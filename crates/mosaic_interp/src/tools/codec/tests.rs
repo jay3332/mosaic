@@ -109,6 +109,11 @@ fn input_can_be_read_again() {
             items: vec![DropItem::Text(name.clone()), DropItem::File(file())],
         },
         Input::Paste(name.clone()),
+        Input::PasteItems(vec![
+            DropItem::Picture([0, 200].into()),
+            DropItem::File(file()),
+            DropItem::Text(name.clone()),
+        ]),
         assist(AssistAction::Press),
         assist(AssistAction::SetText(name)),
     ];

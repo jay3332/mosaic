@@ -174,8 +174,9 @@ impl Update {
         }
     }
 
-    /// Takes passwords out of the values of states.
+    /// Takes passwords out of the values of states, and out of why it went no further.
     pub(crate) fn hide(&mut self, secrets: &Secrets) {
+        self.refused.iter_mut().for_each(|why| secrets.hide_in(why));
         for state in &mut self.states {
             secrets.hide_in(&mut state.from);
             secrets.hide_in(&mut state.to);

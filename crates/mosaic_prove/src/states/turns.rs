@@ -177,7 +177,10 @@ impl<'p> Turns<'p> {
         let is_free = match cause {
             Cause::Start | Cause::Mount => true,
             Cause::Event(_, event) => {
-                matches!(event, EventId::Click | EventId::Change | EventId::Submit)
+                matches!(
+                    event,
+                    EventId::Click | EventId::Change | EventId::SelectionChange | EventId::Submit
+                )
             }
             Cause::GoOn(point) => {
                 let log = self.log();
@@ -271,6 +274,19 @@ impl<'p> Turns<'p> {
             args.push(self.m().outside_value(&path, ty));
         }
         self.run(RootCode::Func(func), scope, args);
+    }
+
+    /// What a field tells is selected in it begins at a place in the text, and doesn't end before that.
+    fn in_order(&mut self, inputs: &[Given]) {
+        for given in inputs {
+            let m = self.m();
+            let range = m.outside_value(&given.path, given.ty);
+            if let Value::Parts(parts) = m.settle(&range)
+                && let [Value::Num(start), Value::Num(end), ..] = &parts[..]
+            {
+                self.given = self.given.clone() & start.ge(0) & start.le(end.clone());
+            }
+        }
     }
 
     /// Something that may or may not happen.
@@ -426,7 +442,18 @@ impl<'p> Turns<'p> {
             }
             let own = t.case.machine.scene.nodes[node.0 as usize].handlers.clone();
             for (_, func, scope) in own.iter().filter(|h| h.0 == event) {
+                // Typing in a field with a selection is one turn with both.
+                if event == EventId::Change {
+                    let mut ranges = Vec::new();
+                    for (_, func, scope) in own.iter().filter(|h| h.0 == EventId::SelectionChange) {
+                        t.handle(*func, scope.as_ref(), &mut ranges);
+                        t.in_order(&ranges);
+                    }
+                }
                 t.handle(*func, scope.as_ref(), &mut inputs);
+            }
+            if event == EventId::SelectionChange {
+                t.in_order(&inputs);
             }
         });
         if event == EventId::Shortcut && self.did_nothing() {
@@ -472,7 +499,7 @@ impl<'p> Turns<'p> {
         let there = self.case.machine.g.there(node);
         let is_for_one = matches!(
             event,
-            Click | Change | Submit | Increment | Decrement | Shortcut
+            Click | Change | SelectionChange | Submit | Increment | Decrement | Shortcut
         );
         if !is_for_one || self.has_companions() {
             // Who gets it was decided before others got something, which may have changed that.

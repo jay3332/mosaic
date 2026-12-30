@@ -266,6 +266,15 @@ fn manifest(app: &App, package: &str, library: &str, resources: &Resources) -> E
             .with("foregroundServiceType", Value::Flags(2));
         all.push(keeper);
     }
+    if app.copies_pictures {
+        // `Clipboard.java` gives them to whoever pastes one, and to nobody else.
+        let giver = Element::new("provider")
+            .with("name", "dev.mosaic.Clipboard")
+            .with("exported", false)
+            .with("authorities", format!("{package}.clipboard"))
+            .with("grantUriPermissions", true);
+        all.push(giver);
+    }
     root.push(all);
     root
 }
@@ -571,6 +580,14 @@ mod tests {
         let has = in_manifest(|app| app.permissions = vec![notifications]);
         assert!(has("dev.mosaic.Notes$Alarm"));
         assert!(!in_manifest(|_| ())("dev.mosaic.Notes$Alarm"));
+    }
+
+    #[test]
+    fn only_what_copies_pictures_gives_them_to_others() {
+        let texts = ["dev.mosaic.Clipboard", "com.example.todo.clipboard"];
+        let has = in_manifest(|app| app.copies_pictures = true);
+        assert!(texts.iter().all(|text| has(text)));
+        assert!(!in_manifest(|_| ())(texts[0]));
     }
 
     #[test]

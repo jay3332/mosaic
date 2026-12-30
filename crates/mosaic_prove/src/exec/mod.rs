@@ -32,6 +32,7 @@ use std::rc::Rc;
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::stacks::{PileId, Stacks};
+use mosaic_ir::stops::before_call;
 use mosaic_ir::{
     CellId, Code, Func, FuncBody, FuncId, Local, LocalId, Program, ServiceId, Ty, TyId,
 };
@@ -460,6 +461,18 @@ impl<'p> Machine<'p> {
     pub fn code(&mut self, code: &Code, scope: Option<&Scope>) -> Value {
         let mut frame = Frame::new(&code.locals, scope.cloned());
         self.expr(&code.expr, &mut frame)
+    }
+
+    /// Evaluates only the arguments of a call.
+    pub fn arguments(&mut self, call: &Code, scope: Option<&Scope>) {
+        let mut frame = Frame::new(&call.locals, scope.cloned());
+        let (before, args) = before_call(&call.expr);
+        for stmt in before {
+            self.stmt(stmt, &mut frame);
+        }
+        for arg in args {
+            self.expr(arg, &mut frame);
+        }
     }
 
     /// Evaluates code with some of its locals set already.

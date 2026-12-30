@@ -334,6 +334,20 @@ pub(super) fn begin() -> std::result::Result<i32, HttpProblem> {
     number.map_or_else(no_java, Ok)
 }
 
+/// How many bytes of the body have left that goes with this number.
+pub(super) fn sent(number: i32) -> u64 {
+    let count = java(|env, class| {
+        env.call_static_method(
+            class,
+            jni_str!("sent"),
+            jni_sig!((number: jint) -> jint),
+            &[number.into()],
+        )?
+        .i()
+    });
+    count.map_or(0, |count| count.max(0) as u64)
+}
+
 /// Waits for more of an answer. Nothing at its end.
 pub(super) fn next(number: i32) -> std::result::Result<Vec<u8>, HttpProblem> {
     let result = java(|env, class| {

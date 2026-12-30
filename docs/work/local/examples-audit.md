@@ -1,7 +1,7 @@
 # The examples as accessible programs
 
-Status: working
-Updated:
+Status: ready
+Updated: 2026-12-30 03:10 UTC
 Paths: `examples/apps/{calendar,chat,player,sheet,stack}`, `examples/ports/{compass,drawing_board,glow,jetsnack,jless,piano_roll,puzzles,seven_guis,sonner,sqlime,uptime}`
 
 On top of `local/both-next`, with the command of its Tool run 52597385857. `mosaic audit` was run on every program in `examples`, `examples/apps` and `examples/ports`, before and after.
@@ -48,6 +48,7 @@ On top of `local/both-next`, with the command of its Tool run 52597385857. `mosa
 - **The audit tries less at 200 % than before**: tests that expect the wide layout or a number of rows fail there and count as not tried. They were 0 and are 6 in `glow`, 0 and 5 in `piano_roll`, 1 and 4 in `uptime`, 1 and 2 in `jless`. So the pages of `uptime` and `piano_roll` were looked at with `mosaic render --text-scale 2` as well. That found one more word that broke, which is repaired.
 - No run on GitHub yet: `mosaic_interp mosaic_prove mosaic_cli mosaic_js` waits in line. These crates read the examples in their tests.
 - Not run: any program on a page, on a phone, or as a native program.
+- **Together with the other branches** (`local/four-together`, which is in `local/both-next`): *Try* 52651994405 (native programs), 52661025780 (checker, interpreter, scene, prover, tools), 52636806158 (command line), 52665472331 (all Rust tests of pages) and 52663698040 (random programs) passed for this part.
 
 ## Questions
 

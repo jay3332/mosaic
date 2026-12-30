@@ -236,7 +236,7 @@ impl Scene {
     }
 
     /// Whether a view that moves forever may be seen now, or at another moment of its movement.
-    pub(super) fn may_be_seen(&self, mut ix: u32) -> bool {
+    pub(crate) fn may_be_seen(&self, mut ix: u32) -> bool {
         // Things have no box, but the scene that they are in has one.
         while self.nodes[ix].is_thing() {
             let Some(around) = self.nodes.parent(ix) else {

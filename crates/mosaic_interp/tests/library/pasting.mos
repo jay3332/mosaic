@@ -1,0 +1,166 @@
+//! `on paste`, and pictures on the clipboard.
+
+const png: Bytes = [137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]
+
+func shown(item: DropItem) -> string = match item {
+  case text(t) => "text $t"
+  case file(file) => "file ${file.name}"
+  case picture(data) => "picture ${data.count}"
+}
+
+component Chat {
+  state heard = ""
+  state inner = ""
+  state message = ""
+  state password = ""
+  Column(on paste(items) => heard = items.map(shown).join(", ")) {
+    TextInput(label: "Message", value: bind message)
+    TextInput(label: "Password", value: bind password, input: .password)
+    Button("Inside", on paste(items) => inner = items.map(shown).join(", "))
+    Text(heard, id: "heard")
+    Text(inner, id: "inner")
+    Text("$message/${password.count}", id: "fields")
+  }
+}
+
+test "without a focus the outermost view hears what is pasted" {
+  let view = render Chat()
+  view.paste([.text("some")])
+  expect view.by_id("heard").text == "text some"
+  view.paste([.picture(png)])
+  expect view.by_id("heard").text == "picture 11"
+  // There is nothing on the clipboard.
+  view.paste([])
+  expect view.by_id("heard").text == "picture 11"
+}
+
+test "the innermost view with a handler hears it" {
+  let view = render Chat()
+  view.find(.button, "Inside").focus()
+  view.paste([.picture(png)])
+  expect view.by_id("inner").text == "picture 11"
+  expect view.by_id("heard").text == ""
+}
+
+test "files come before a text, and a text before a picture" {
+  let view = render Chat()
+  view.paste([.text("a.txt"), .picture(png), .file(File("a.txt", "a.txt")), .file(File("b.txt", "b.txt"))])
+  expect view.by_id("heard").text == "file a.txt, file b.txt"
+  view.paste([.picture(png), .text("cells")])
+  expect view.by_id("heard").text == "text cells"
+}
+
+test "a field takes a text and tells nobody, and lets the rest go by" {
+  let view = render Chat()
+  view.find(.text_field, "Message").focus()
+  view.paste([.text("hi")])
+  expect view.by_id("fields").text == "hi/0"
+  expect view.by_id("heard").text == ""
+  view.paste([.picture(png)])
+  expect view.by_id("fields").text == "hi/0"
+  expect view.by_id("heard").text == "picture 11"
+  // The name of a file isn't typed.
+  view.paste([.text("a.txt"), .file(File("a.txt", "a.txt"))])
+  expect view.by_id("fields").text == "hi/0"
+  expect view.by_id("heard").text == "file a.txt"
+}
+
+test "nobody hears a password" {
+  let view = render Chat()
+  view.find(.text_field, "Password").focus()
+  view.paste([.text("secret"), .picture(png)])
+  expect view.by_id("fields").text == "/6"
+  expect view.by_id("heard").text == ""
+}
+
+component Marked {
+  state text = "Hello"
+  state selection = TextRange.at(0)
+  state log: List<string> = []
+  state heard = 0
+  Column(on paste(items) => heard += items.count) {
+    TextInput(
+      text,
+      label: "Text",
+      selection: selection,
+      on selection_change(new) {
+        log.push("${new.start}-${new.end}")
+        selection = new
+      },
+      on change(new) {
+        log.push(new)
+        text = new
+      },
+    )
+    Text(log.join(" "), id: "log")
+    Text("$heard", id: "heard")
+  }
+}
+
+test "a field with a selection hears the place and then the text" {
+  let view = render Marked()
+  let field = view.find(.text_field)
+  field.focus()
+  view.select(1, 4)
+  view.paste([.text("ipp")])
+  expect field.value == "Hippo"
+  expect view.by_id("log").text == "1-4 4-4 Hippo"
+  // The next one goes to the caret.
+  view.paste([.text("😀"), .text("!")])
+  expect field.value == "Hipp😀!o"
+  expect view.by_id("log").text == "1-4 4-4 Hippo 6-6 Hipp😀!o"
+  expect view.by_id("heard").text == "0"
+  view.paste([.picture(png)])
+  expect view.by_id("log").text == "1-4 4-4 Hippo 6-6 Hipp😀!o"
+  expect view.by_id("heard").text == "1"
+}
+
+component Copies {
+  consume clipboard
+  property data: Bytes
+  state said = ""
+  Column {
+    Button("Copy", on click => said = if await clipboard.write_picture(data) { "copied" } else { "refused" })
+    Button("Copy text", on click { await clipboard.write_text("words") })
+    Button(
+      "Read",
+      on click => said = "${(await clipboard.read_picture())?.count} ${await clipboard.read_text()}",
+    )
+    Text(said, id: "said")
+  }
+}
+
+test "a picture and a text take each other's place" {
+  let view = render Copies(png)
+  view.find(.button, "Read").click()
+  expect view.by_id("said").text == "none none"
+  view.find(.button, "Copy").click()
+  expect view.by_id("said").text == "copied"
+  view.find(.button, "Read").click()
+  expect view.by_id("said").text == "11 none"
+  view.find(.button, "Copy text").click()
+  view.find(.button, "Read").click()
+  expect view.by_id("said").text == "none words"
+}
+
+test "only a PNG file is copied" {
+  let view = render Copies([1, 2, 3])
+  view.find(.button, "Copy").click()
+  expect view.by_id("said").text == "refused"
+}
+
+test "a clipboard of the test" {
+  let clipboard = TestClipboard()
+  clipboard.picture = png
+  let view = render Copies(png.concat([4])) with { clipboard }
+  view.find(.button, "Read").click()
+  expect view.by_id("said").text == "11 none"
+  view.find(.button, "Copy").click()
+  expect clipboard.picture?.count == 12
+  clipboard.allowed = false
+  view.find(.button, "Copy").click()
+  expect view.by_id("said").text == "refused"
+  let other = render Copies([1]) with { clipboard: TestClipboard() }
+  other.find(.button, "Copy").click()
+  expect other.by_id("said").text == "refused"
+}

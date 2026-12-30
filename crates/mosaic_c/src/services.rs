@@ -559,8 +559,12 @@ component App {
             ("files", "read"),
             ("clipboard", "read_text"),
             ("clipboard", "write_text"),
+            ("clipboard", "write_picture"),
         ];
-        assert_eq!(are_functions(source, &asked), [true, true, false, true]);
+        assert_eq!(
+            are_functions(source, &asked),
+            [true, true, false, true, true]
+        );
     }
 
     /// `http` is written in Mosaic and asks `system` for the platform. That needs no instance, so functions outside of components can send requests,

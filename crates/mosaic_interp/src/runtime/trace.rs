@@ -338,6 +338,7 @@ impl Runtime {
         }
         self.has_been(scope.plan.comp, cell, &old);
         self.has_been(scope.plan.comp, cell, &new);
+        let (old, new) = (self.told(scope, cell, &old), self.told(scope, cell, &new));
         let cell = &self.program.comps[scope.plan.comp].cells[cell];
         let show = |value: &Value| crate::value::show(&self.program, cell.ty, value);
         Some(Change {
@@ -367,7 +368,10 @@ impl Runtime {
     pub(super) fn trace_event(&self, view: &NodeView, event: &'static str, data: &EventData) {
         let window = view.scope.inst().window;
         let path = self.node_path(view).unwrap_or_default();
-        let is_typed = matches!(data, EventData::Text(_) | EventData::Key(_));
+        let is_typed = matches!(
+            data,
+            EventData::Text(_) | EventData::Edited { .. } | EventData::Range(_) | EventData::Key(_)
+        );
         let data = match is_typed && self.is_secret(window, view.id) {
             true => super::HIDDEN.to_owned(),
             false => describe(data),
@@ -392,7 +396,10 @@ impl Runtime {
         if !args.is_empty() {
             let shown = event.params.iter().zip(args);
             let shown: Vec<_> = shown
-                .map(|((_, ty), value)| crate::value::show(&self.program, *ty, value))
+                .map(|((_, ty), value)| {
+                    let told = self.told_by(instance, *ty, value);
+                    crate::value::show(&self.program, *ty, &told)
+                })
                 .collect();
             let _ = write!(text, "({})", shown.join(", "));
         }
@@ -803,7 +810,8 @@ fn describe(data: &EventData) -> String {
         EventData::Scroll { offset, .. } => format!("to {}, {}", offset.x, offset.y),
         EventData::Drop(items) => format!("{} items", items.len()),
         EventData::Carried(_) => "what a view carries".to_owned(),
-        EventData::Text(text) => format!("{text:?}"),
+        EventData::Text(text) | EventData::Edited { text, .. } => format!("{text:?}"),
+        EventData::Range(range) => format!("{} to {}", range.start, range.end),
         EventData::Hit(hit) => format!("at {}", in_space(hit.at)),
         EventData::SpaceDrag(drag) => {
             let offset = drag.pointer.offset;

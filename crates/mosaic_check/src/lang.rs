@@ -25,6 +25,8 @@ pub(crate) struct Lang {
     pub binary: Option<TraitId>,
     pub describable: Option<TraitId>,
     pub image: Option<OpaqueDeclId>,
+    /// `ModelData`, which `asset("chair.glb")` gives.
+    pub model: Option<StructId>,
     /// `Lanes<T>`, what most versions of kernels work on.
     pub lanes: Option<OpaqueDeclId>,
     pub asset: Option<FuncId>,
@@ -65,6 +67,8 @@ pub(crate) struct Lang {
     pub storage_save: Option<FuncId>,
     pub storage_load: Option<FuncId>,
     pub http_download: Option<FuncId>,
+    pub http_subscribe: Option<FuncId>,
+    pub http_upload: Option<FuncId>,
     /// What is behind an effect. It has the name of a component, so only the library itself finds it by its name.
     pub layer: Option<OpaqueDeclId>,
     /// `Canvas`, on which a `draw` paints.
@@ -177,6 +181,13 @@ impl Checker<'_> {
                 }
             })
         };
+        lang.model = self.modules.iter().find_map(|module| {
+            let found = module.names.get(&Symbol::new("ModelData"))?;
+            match found.def {
+                Def::Type(TypeDef::Struct(id)) if module.is_std => Some(id),
+                _ => None,
+            }
+        });
         lang.binary = one_of("Binary", "core.binary");
         lang.hashed = one_of("Hashed", "core.keys");
         lang.layer = opaque("Layer");
@@ -222,6 +233,8 @@ impl Checker<'_> {
             lang.storage_save = module.func(Symbol::new("save"));
             lang.storage_load = module.func(Symbol::new("load"));
             lang.http_download = module.func(Symbol::new("download"));
+            lang.http_subscribe = module.func(Symbol::new("subscribe"));
+            lang.http_upload = module.func(Symbol::new("upload"));
             lang.own_files = module.func(Symbol::new("own_files"));
             lang.own_answer = module.func(Symbol::new("own_answer"));
             lang.own_text = module.func(Symbol::new("own_text"));

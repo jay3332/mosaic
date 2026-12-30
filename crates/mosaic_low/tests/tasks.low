@@ -1,0 +1,75 @@
+layout Todo  16 bytes, by 8
+   0  text  ptr
+   8  done  i8
+layout mos_part  16 bytes, by 8
+   0  kind  i32
+   8  as  i64
+data [text ". "]  15 bytes
+data [Todo.type]  24 bytes  8: Todo.keep_all, 16: Todo.drop_all
+
+public func f_add(todos.0: ptr owns, text.1: ptr) -> ptr owns
+  t4: Todo on the stack
+  t7: 3 mos_part on the stack
+  out.3: ptr owns = give todos.0                             // 4
+  t5: i32 = load out.3 + 4                                   // 5
+  t6: i32 = checked add t5, 1
+  t8: i64 = signed.i32 t6
+  store.i32 t7 + 0, 1
+  store.i64 t7 + 8, t8
+  store.i32 t7 + 16, 0
+  store.ptr t7 + 24, [text ". "]
+  store.i32 t7 + 32, 0
+  store.ptr t7 + 40, text.1
+  t9: ptr owns = call mos_str_from(t7, 3)
+  store.ptr t4 + 0, give t9
+  store.i8 t4 + 8, 0
+  full t4
+  t10: i32 = load out.3 + 0
+  t11: i32 = load out.3 + 4
+  t12: i32 = load out.3 + 8
+  t13: i8 = not_equal.i32 t10, 1
+  t14: i8 = equal.i32 t11, t12
+  t15: i8 = or t13, t14
+  if t15
+    out.3: ptr owns = call mos_list_own(give out.3, 1, [Todo.type])
+  t16: ptr = address out.3 + 16 + t11 * 16
+  copy Todo t16 + 0, t4 + 0
+  empty t4
+  t17: i32 = add t11, 1
+  store.i32 out.3 + 4, t17
+  return give out.3                                          // 6
+
+func Todo.keep_all(t0: ptr, t1: i32)
+  t2: i32 = 0
+  loop
+    t3: i8 = less_unsigned.i32 t2, t1
+    unless t3
+      leave 0
+    t4: ptr = address t0 + 0 + t2 * 16
+    call Todo.keep(t4)
+  next
+    t2: i32 = add t2, 1
+  return
+
+func Todo.drop_all(t0: ptr, t1: i32)
+  t2: i32 = 0
+  loop
+    t3: i8 = less_unsigned.i32 t2, t1
+    unless t3
+      leave 0
+    t4: ptr = address t0 + 0 + t2 * 16
+    call Todo.drop(t4)
+  next
+    t2: i32 = add t2, 1
+  return
+
+func Todo.drop(t0: ptr)
+  t1: ptr owns = load t0 + 0
+  release t1 by mosc_str_free(t1)
+  return
+
+func Todo.keep(t0: ptr)
+  t1: ptr = load t0 + 0
+  t2: ptr owns = keep t1
+  empty t2
+  return

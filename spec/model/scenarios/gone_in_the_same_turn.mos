@@ -1,0 +1,71 @@
+/// The last line goes away in the same turn as its item. Its `watch` and its `async computed` are looked at before the views are updated, and what
+/// they name would stop the program. So they are put off, and then the line isn't there any more. The first `watch` of the app is put off too, until
+/// the second one has mended the choice. Without any item nothing can mend it, and the program stops.
+service store {
+  state items = ["a", "b", "c"]
+  func drop_last() { items.pop() }
+}
+
+component App {
+  consume store
+  state chosen = 2
+  Column {
+    Button(on click => store.drop_last()) { "less" }
+    Column(role: .group, label: "lines") {
+      for i in 0..<store.items.count { Line(i: i) }
+    }
+  }
+  watch store.items[chosen] { print("${store.items[chosen]} is chosen") }
+  watch store.items.count {
+    if chosen >= store.items.count && chosen > 0 { chosen = store.items.count - 1 }
+  }
+}
+
+component Line {
+  property i: int
+  consume store
+  computed own = store.items[i]
+  async computed given = measure(store.items[i])
+  async computed named = look()
+  Text(
+    "${store.items[i]} ${given.value ?? 0} ${named.value ?? "-"}",
+    on disappear => print("line $i goes"),
+  )
+  watch store.items[i] { print("another item in line $i") }
+  async func measure(item: string) -> int {
+    print("measure $item")
+    return item.count
+  }
+  async func look() -> string {
+    print("look at $own")
+    return own
+  }
+}
+
+test "what goes away in the same turn" {
+  let view = render App()
+  for _ in 1..3 {
+    view.find(.button, "less").click()
+    print(view.find(.group, "lines").text.replace("\n", ", "))
+  }
+}
+
+/* log
+measure a
+look at a
+measure b
+look at b
+measure c
+look at c
+measure a
+measure b
+b is chosen
+line 2 goes
+a 1 a, b 1 b
+measure a
+a is chosen
+line 1 goes
+a 1 a
+line 0 goes
+stops: list.index
+*/

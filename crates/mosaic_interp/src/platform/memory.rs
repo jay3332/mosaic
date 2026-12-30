@@ -31,6 +31,8 @@ pub struct Memory {
     pub storage_problem: Option<StorageProblem>,
     /// The text on the clipboard.
     pub clipboard: Option<Str>,
+    /// The picture on the clipboard, as a PNG file. There is only this or a text.
+    pub copied_picture: Option<Vec<u8>>,
     /// The program may not write to the clipboard, as in a browser where nobody has pressed anything.
     pub clipboard_is_closed: bool,
     /// Every line that was printed.
@@ -100,6 +102,7 @@ impl Default for Memory {
             storage: BTreeMap::new(),
             storage_problem: None,
             clipboard: None,
+            copied_picture: None,
             clipboard_is_closed: false,
             printed: Vec::new(),
             requests: Vec::new(),
@@ -414,6 +417,16 @@ impl Platform for Memory {
             Request::Socket(call) => return no_network(&call),
             Request::Picture(call) => Answer::Converted(call.work()),
             Request::ReadClipboard => Answer::Text(self.clipboard.clone()),
+            Request::ReadPicture => {
+                Answer::Bytes(self.copied_picture.clone().ok_or(FileFailure::NotFound))
+            }
+            Request::CopyPicture(data) => {
+                if !self.clipboard_is_closed {
+                    self.clipboard = None;
+                    self.copied_picture = Some(data);
+                }
+                Answer::Agreed(!self.clipboard_is_closed)
+            }
             Request::ReadInput => Answer::Text(None),
             Request::ShowAtPrompt => Answer::Agreed(false),
             Request::Foreign {
@@ -470,6 +483,7 @@ impl Platform for Memory {
     fn copy_text(&mut self, text: &str) -> bool {
         if !self.clipboard_is_closed {
             self.clipboard = Some(Str::new(text));
+            self.copied_picture = None;
         }
         !self.clipboard_is_closed
     }

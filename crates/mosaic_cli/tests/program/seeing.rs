@@ -78,6 +78,20 @@ Tower
       Mesh #floor 1 in space
 problems: none";
     assert_eq!(words(&text), expected);
+    // Whoever can turn it can do so with the keyboard too.
+    let turned = program
+        .replace(
+            "export component Tower {",
+            "export component Tower {\n  state camera = Camera()",
+        )
+        .replace("height: 200px", "camera: bind camera, height: 200px")
+        .replace("{Group", "{Camera, Group");
+    let folder = Folder::package(&turned);
+    let text = folder.run(&["tree", "Tower"]).ended(0);
+    assert!(
+        text.contains("slider \"Turn\"") && text.contains("problems: none"),
+        "{text}"
+    );
 }
 
 #[test]

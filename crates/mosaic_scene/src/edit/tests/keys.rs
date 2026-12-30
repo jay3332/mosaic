@@ -268,7 +268,7 @@ fn copying_and_pasting() {
     assert!(desk.key("Control-x"));
     assert_eq!(desk.copied(), None);
     desk.key("Control-v");
-    assert_eq!(desk.asks(), [Ask::Paste]);
+    assert_eq!(desk.asks(), [Ask::Paste { items: false }]);
     desk.insert("1\r\n2\n3");
     assert_eq!(desk.state(), "one 123| three");
     desk.run("Control-z Control-z");
@@ -282,7 +282,7 @@ fn copying_and_pasting() {
     desk.run("Shift-Left Control-Insert");
     assert_eq!(desk.copied().as_deref(), Some("\n"));
     desk.key("Shift-Insert");
-    assert_eq!(desk.asks(), [Ask::Paste]);
+    assert_eq!(desk.asks(), [Ask::Paste { items: false }]);
 
     let mut desk = Desk::new("a^b|c", field()).system(System::Apple);
     desk.key("Control-c");
@@ -483,7 +483,7 @@ fn texts_that_only_can_be_read() {
         assert_eq!(desk.state(), "one ^two| three");
         let asks = desk.asks();
         assert!(asks.contains(&Ask::Copy("two".into())), "{asks:?}");
-        assert!(!asks.contains(&Ask::Paste));
+        assert!(!asks.contains(&Ask::Paste { items: false }));
         assert!(
             !asks
                 .iter()

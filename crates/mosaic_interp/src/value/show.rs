@@ -112,6 +112,8 @@ fn write(program: &Program, ty: TyId, value: &Value, out: &mut String) {
                 );
             }
         }
+        // Something hidden stands there as a text, whatever it is.
+        (Ty::Struct(..), Value::Str(hidden)) => out.push_str(hidden.as_str()),
         (Ty::Service(service, _), _) => out.push_str(program.services[*service].name.as_str()),
         _ => {
             let _ = write!(out, "{value:?}");

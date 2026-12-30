@@ -220,6 +220,22 @@ impl Scene {
     }
 }
 
+impl Scene {
+    /// A press in a layer at the caret leaves the focus in the field, unless another one is pressed. True if this was one.
+    pub(super) fn is_at_caret(&mut self, pressed: &[NodeId]) -> bool {
+        let mut views = pressed.iter().filter_map(|&id| self.there(id));
+        let Some(field) = views.clone().find_map(|ix| self.field_of_layer(ix)) else {
+            return false;
+        };
+        let innermost = views.find(|&ix| self.can_focus(ix));
+        if innermost.is_some_and(|ix| self.is_text_input(ix)) {
+            return false;
+        }
+        edit::settle(self, field);
+        true
+    }
+}
+
 /// The keys of a command as the system calls them, out of `Mod+Alt+S`.
 pub(crate) fn keys_on(system: System, keys: &str) -> String {
     match system {

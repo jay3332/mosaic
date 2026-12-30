@@ -234,6 +234,7 @@ impl Cx<'_> {
             Op::See => self.see_head(self_ty),
             Op::Mark => self.mark_head(self_ty),
             Op::Hash => format!("MOS_LOCAL uint32_t {name}({})", param("x")),
+            Op::Numbers => format!("MOS_LOCAL void {name}(const {ty} *x)"),
             Op::Order => format!("MOS_LOCAL int {name}({}, {})", param("x"), param("y")),
             Op::Write | Op::WriteKey => {
                 format!("MOS_LOCAL void {name}(mos_writer *w, const {ty} *x)")
@@ -257,6 +258,7 @@ impl Cx<'_> {
         out.need(self, Item::Type(self.layouts.base(ty)));
         let mut needs = Needs::default();
         let text = match op {
+            Op::Numbers => self.numbers(&mut needs, ty),
             _ if self.layouts.is_held(ty) => self.fixed_op(&mut needs, ty, op),
             Op::Write | Op::WriteKey => self.json_write(&mut needs, ty, op),
             Op::Read | Op::ReadKey => self.json_read(&mut needs, ty, op),

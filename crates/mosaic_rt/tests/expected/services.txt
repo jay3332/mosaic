@@ -50,6 +50,11 @@ remove: ok
 remove again: not found
 copied: 1
 clipboard: copied
+picture: 0
+copied: 1
+copied: 0
+picture: 9 bytes, the last one 7
+text: 0
 may notify: 1
 notification: 1
 share: 0
@@ -116,6 +121,7 @@ foreign after it: 2
   tap: success
   tap: selection
   clipboard: copied
+  clipboard: a picture of 9 bytes
   asks whether it may show notifications
   notification: Title: Text
   shares look, https://example.org/

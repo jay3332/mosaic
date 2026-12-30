@@ -139,7 +139,7 @@ impl<'p> Gen<'p> {
         if let Some(steps) = beside_the_page(name) {
             let steps = self.call(steps, args, at);
             return if self.options.entry == Entry::Tests {
-                self.call("counted", vec![steps], at)
+                self.call("countSteps", vec![steps], at)
             } else {
                 steps
             };
@@ -622,6 +622,8 @@ fn in_test(name: &str) -> Option<&'static str> {
         "window.set_full_screen" => "testFill",
         "clipboard.read_text" => "testPaste",
         "clipboard.write_text" => "testCopy",
+        "clipboard.read_picture" => "testPastePicture",
+        "clipboard.write_picture" => "testCopyPicture",
         "window.close" | "window.open_url" | "haptics.tap" => "idle",
         "system.language" => "testLanguage",
         "wire.open" => "testSocket",
@@ -709,6 +711,7 @@ fn direct(name: &str) -> Option<&'static str> {
         "http.open" => "openAnswer",
         "http.is_there" => "hasAnswer",
         "http.hear" => "hearAnswer",
+        "http.left" => "leftOf",
         "http.hang_up" => "closeAnswer",
         "storage.get" => "getKept",
         "storage.set" => "setKept",
@@ -732,6 +735,8 @@ fn direct(name: &str) -> Option<&'static str> {
         "share.send" => "shareWith",
         "clipboard.read_text" => "readClipboard",
         "clipboard.write_text" => "writeClipboard",
+        "clipboard.read_picture" => "readPicture",
+        "clipboard.write_picture" => "writePicture",
         "window.announce" => "sayText",
         "wire.open" => "openLine",
         "wire.receive" => "receiveLine",

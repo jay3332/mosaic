@@ -47,9 +47,14 @@ pub(super) const TABLE: &Table = &[
         Later(|_, _| wait(Request::ShowAtPrompt, agreed)),
     ),
     (
+        "clipboard.read_picture",
+        Later(|_, _| wait(Request::ReadPicture, picture)),
+    ),
+    (
         "clipboard.read_text",
         Later(|_, _| wait(Request::ReadClipboard, text)),
     ),
+    ("clipboard.write_picture", Later(copy_picture)),
     (
         "clipboard.write_text",
         Later(|cx, a| Ok(Wait::Done(cx.platform().copy_text(a[0].as_str()).into()))),
@@ -132,6 +137,13 @@ pub(super) const TABLE: &Table = &[
         Now(|cx, a| {
             let line = a[0].as_int() as i32;
             Ok(cx.runtime.http_lines.open.contains(&line).into())
+        }),
+    ),
+    (
+        "http.left",
+        Now(|cx, a| {
+            let left = cx.platform().http_left(a[0].as_int() as i32);
+            Ok(Value::Int(left.into()))
         }),
     ),
     (
@@ -448,6 +460,23 @@ fn text(_: &mut Cx<'_>, answer: Answer) -> Result {
         Answer::Text(text) => Ok(text.map(Value::Str).into()),
         other => wrong(&other),
     }
+}
+
+/// Every reason why there is none is the same for a program.
+fn picture(_: &mut Cx<'_>, answer: Answer) -> Result {
+    let Answer::Bytes(answer) = answer else {
+        wrong(&answer)
+    };
+    Ok(answer.ok().map(Value::bytes).into())
+}
+
+/// Other programs would only find out that it is no PNG when they paste it.
+fn copy_picture(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
+    let data = bytes(&args[0]);
+    if !data.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Ok(Wait::Done(false.into()));
+    }
+    wait(Request::CopyPicture(data), agreed)
 }
 
 fn choose(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {

@@ -12,8 +12,6 @@ use mosaic_c::whole::{self, Front, Whole};
 use mosaic_c::{Exports, Linked, Options as How, Target, java_package};
 use mosaic_check::Checked;
 use mosaic_check::package::Loader;
-use mosaic_ir::Program;
-use mosaic_ir::mono::MonoOptions;
 
 use super::folder::Folder;
 use super::native::{
@@ -21,7 +19,7 @@ use super::native::{
     wrong,
 };
 use super::native_fonts::{How as Fonts, native_files};
-use super::{Content, Options, Said, level, scene_in};
+use super::{Content, Options, Said, level};
 use crate::answer::Failure;
 use crate::workspace::{Workspace, check_all};
 
@@ -43,19 +41,6 @@ pub fn build(
         return Err(Failure::usage(message).hint(
             "Write `export` in front of a component or a function. It can't have type parameters, a component can't be a thing in space, and a function can't be `async` or use services.",
         ));
-    }
-    // It has nothing of what the app shows.
-    let alone = Program {
-        app: None,
-        ..checked.program.clone()
-    };
-    let paths = found.components.iter().map(|comp| alone.comps[*comp].path);
-    let only = MonoOptions {
-        roots: paths.collect(),
-        ..MonoOptions::app()
-    };
-    if let Some(found) = scene_in(&alone, &only, "libraries") {
-        return Ok(Err(vec![found]));
     }
     let name = name_in_c(&workspace.name());
     let is_android = target == "android";
@@ -88,6 +73,7 @@ pub fn build(
     // The windows of a phone belong to the app.
     let fronts: &[Front] = if is_phone { &[] } else { &[Front::Window] };
     let mut made = Vec::new();
+    let mut has_space = false;
     for goal in &goals {
         let links = links(workspace, *goal);
         let how = if options.develop {
@@ -119,7 +105,10 @@ pub fn build(
             };
             let program = checked.program.clone();
             match whole::build_library(program, workspace.sources(), &whole, &exports) {
-                Ok(built) => made.push((*goal, file, built)),
+                Ok(built) => {
+                    has_space |= built.space;
+                    made.push((*goal, file, built));
+                }
                 Err(error) => return wrong(error).map(Err),
             }
         }
@@ -172,9 +161,10 @@ pub fn build(
         take_along(&taken.all, &mut folder)?;
     }
     let front = (!is_phone).then_some(Front::Window);
+    let has = [false, false, has_space];
     folder.write(
         NOTICES,
-        notices(goals[0], front, [false; 2], &taken.notices).as_bytes(),
+        notices(goals[0], front, has, &taken.notices).as_bytes(),
     )?;
     content.files = folder.finish()?;
     Ok(Ok(content))

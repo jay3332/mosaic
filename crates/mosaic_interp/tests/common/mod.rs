@@ -98,10 +98,15 @@ pub fn expected(source: &str) -> Vec<String> {
 /// Runs a program as it is and optimized, and compares what it prints with the comment at its end.
 #[track_caller]
 pub fn check(name: &str, source: &str) {
-    let program = lower(source);
+    check_program(name, source, &lower(source));
+}
+
+/// The same with a program that somebody else has made from its source.
+#[track_caller]
+pub fn check_program(name: &str, source: &str, program: &Program) {
     let wanted = expected(source);
     for level in [OptLevel::None, OptLevel::Dev, OptLevel::Release] {
-        let program = optimized(&program, level);
+        let program = optimized(program, level);
         let (mut lines, result) = run(&program);
         if let Err(trap) = &result {
             lines.push(format!("stops: {}", trap.code().name()));

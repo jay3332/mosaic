@@ -1,8 +1,8 @@
 # `File` and `files`
 
-Status: working
+Status: ready
 
-Updated: 2026-12-29 23:39 UTC
+Updated: 2026-12-30 03:10 UTC
 
 Paths: `std/core/{services,input,test}.mos`, `std/ui/panes.mos`, `crates/mosaic_rt/src/services/{disk,files,watch}.rs`, `crates/mosaic_js/runtime/src/files.js`, `crates/mosaic_interp/src/platform`, `crates/mosaic_tools/src/run/system`, and all who use `DropItem.file`
 
@@ -69,6 +69,7 @@ Step 5 of [`cores.md`](../../design/cores.md#9-files). `MOS_INTERFACE` is 34, an
 - `mosaic_bind`, `mosaic_cli`, `mosaic_prove` and `mosaic_interp` since the repairs, `commander` in C since the last one, other browsers than Chromium, and iOS and Android.
 - On Windows, C programs that use files, which can't be linked in the tests yet, and who may read a file (its access list) after it was copied. On macOS, a move to a disk that is really another one: the test does there what such a move does, on one disk.
 - Pipes in a finished program of the command line. The test is there: `builds` in `crates/mosaic_cli/tests/program/command_line.rs`. It compiles the library, so it is ignored in runs, and it can't be done on the small server. The test `runs` does the same with `mosaic run`.
+- **Together with the other branches** (`local/four-together`, which is in `local/both-next`): *Try* 52651994405 (native programs), 52661025780 (checker, interpreter, scene, prover, tools), 52636806158 (command line), 52665472331 (all Rust tests of pages) and 52663698040 (random programs) passed for this part.
 
 ## Questions
 

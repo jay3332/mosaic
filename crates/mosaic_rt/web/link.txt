@@ -22,6 +22,7 @@ stack-size=1048576
 --export=mos_page_not_awake
 --export=mos_page_stays
 --export=mos_page_clipboard
+--export=mos_page_clipboard_picture
 --export=mos_page_done
 --export=mos_page_file
 --export=mos_page_chosen

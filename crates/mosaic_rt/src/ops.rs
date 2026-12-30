@@ -93,6 +93,8 @@ pub(crate) enum Answer {
     Spoken(Spoken),
     /// Text of the clipboard.
     Text(Option<String>),
+    /// The picture on the clipboard, as a PNG file.
+    Picture(Option<Vec<u8>>),
     Http(Result<Answered, HttpProblem>),
     HttpPart(Result<Vec<u8>, HttpProblem>),
     FileText(Result<Content<String>, FileProblem>),
@@ -129,6 +131,9 @@ pub(crate) enum Arrival {
     /// Files, or a text, that were dropped here.
     #[cfg(any(feature = "desktop", target_family = "wasm"))]
     Drop(usize, mosaic_scene::Point, Vec<Entry>, Option<String>),
+    /// Files that were pasted here.
+    #[cfg(feature = "desktop")]
+    Paste(usize, Vec<Entry>),
 }
 
 struct Inbox {
@@ -612,6 +617,10 @@ pub(crate) fn finish(ticket: Ticket, answer: Answer) {
         Answer::Text(text) => {
             let text: TextRef = text.as_deref().map_or(ptr::null_mut(), give_new);
             done(op, text);
+        }
+        Answer::Picture(data) => {
+            let data = data.as_deref().map_or(ptr::null_mut(), give_bytes);
+            done(op, data);
         }
         Answer::Http(result) => done(op, http_result(&result)),
         Answer::HttpPart(result) => done(op, http_part(&result)),

@@ -189,7 +189,7 @@ impl Runtime {
             name: cell.name,
             kind,
             ty: mosaic_ir::print::ty(&self.program, cell.ty),
-            shown: crate::value::show(&self.program, cell.ty, &value),
+            shown: crate::value::show(&self.program, cell.ty, &self.told(scope, id, &value)),
             data: Data::of(&self.program, cell.ty, &value),
             inputs: (kind == CellRole::Load)
                 .then(|| self.load_inputs(scope, id))
@@ -203,7 +203,9 @@ impl Runtime {
         let loads = scope.inst().loads.borrow();
         let inputs = loads.get(at)?.inputs.as_ref()?;
         let cells = &self.program.comps[scope.plan.comp].cells;
-        let of = |(cell, value): (&CellId, &Value)| Data::of(&self.program, cells[*cell].ty, value);
+        let of = |(cell, value): (&CellId, &Option<Value>)| {
+            Data::of(&self.program, cells[*cell].ty, value.as_ref()?)
+        };
         scope.plan.loads[at]
             .inputs
             .iter()
@@ -347,8 +349,9 @@ impl Runtime {
         };
         let mut inputs = Vec::with_capacity(load.inputs.len());
         for (at, cell) in load.inputs.iter().enumerate() {
-            let value = self.read_cell(scope, *cell)?;
-            if Data::of(&program, cells[*cell].ty, &value).as_ref() != old_inputs.get(at) {
+            let value = self.input_of_load(scope, *cell)?;
+            let data = (value.as_ref()).and_then(|v| Data::of(&program, cells[*cell].ty, v));
+            if data.is_none() || data.as_ref() != old_inputs.get(at) {
                 return Ok(false);
             }
             inputs.push(value);

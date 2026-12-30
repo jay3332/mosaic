@@ -100,6 +100,7 @@ struct Field {
     from: u32,
     to: u32,
     multiline: bool,
+    enter_submits: bool,
 }
 
 /// A function of the other program, and what it gets.
@@ -372,7 +373,7 @@ fn after() {
             match ask {
                 Ask::Copy(text) => tell("copy", &text),
                 Ask::Open(url) => tell("open", &url),
-                Ask::Paste => {
+                Ask::Paste { .. } => {
                     let text = clipboard();
                     turns::input(place, Input::Paste(Str::new(&text)));
                 }
@@ -418,6 +419,9 @@ fn fulfill(wish: Wish) {
             let text = Some(clipboard()).filter(|text| !text.is_empty());
             answer(ticket, Answer::Text(text));
         }
+        // The other program only gives and takes text.
+        Wish::PastePicture(ticket) => answer(ticket, Answer::Picture(None)),
+        Wish::CopyPicture { ticket, .. } => answer(ticket, Answer::Done(false)),
         // Nobody can choose anything here.
         Wish::Choose { ticket, .. } | Wish::Pick { ticket, .. } => {
             answer(ticket, Answer::Files(Vec::new()));
@@ -823,6 +827,7 @@ unsafe extern "C" fn mosaic_text_field(item: *mut Item, field: *mut Field) -> bo
                 from: typing.state.selection.0,
                 to: typing.state.selection.1,
                 multiline: typing.state.multiline,
+                enter_submits: typing.state.enter_submits,
             };
         }
         true

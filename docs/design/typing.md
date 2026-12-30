@@ -2,7 +2,7 @@
 
 Typing into views of one's own, and shortcuts of the window. It answers [additions](additions.md) 17, "To be designed" 1 and 3, and there under "What is still missing" the numbers 9, 15 and 18, and of 22 `History<T>` and pasting files. The reports that asked for it are [`ports.md`](../work/local/ports.md) (21, 38), [`ports-2.md`](../work/local/ports-2.md), [`ports-3.md`](../work/local/ports-3.md) and the programs `kilo`, `sqlime`, `sheet`, `seven_guis`, `drawing_board` and `piano_roll`.
 
-**Everything here is designed, and only steps 1, 2a, 2b and 3 are built.** Until a step is built, [`language.md`](language.md) and the specification say what holds. Whoever builds one changes both in the same commit.
+**Everything here is designed, and only steps 1, 2a, 2b, 3 and 6 are built.** Until a step is built, [`language.md`](language.md) and the specification say what holds. Whoever builds one changes both in the same commit.
 
 "Checked" means: the code ran in today's `mosaic check`, with stand-ins for `Key` and `graphemes`, which it doesn't have for constants. "Tried" means: a page that does it by hand ran in Chromium without a window, with composing played through its debugging protocol. Safari, Firefox, a real phone, a real input method and a real screen reader weren't there.
 
@@ -537,6 +537,8 @@ TextField(
 8. **Files first, then text, then pictures.** If there are files on the clipboard, or a picture and no text, the first `on paste(items)` that fits is asked, from the focus outward, also around a field. If there is none, or only text is there, the innermost view takes it that is a `TextInput` or has one of the three handlers. On one view, `on paste(items)` comes before `on paste(more)`, and this before `text`. So a text always goes into the field that one writes in, and cells of a spreadsheet, which bring a picture of themselves, arrive as text.
 9. Where the system has a second clipboard for what is selected (X11, Wayland), a view with `selection` fills it like a `TextInput`, and a view with `copy` when a press in it ends. The middle button pastes it.
 10. Text that is dropped arrives as `text` only in a view with `selection`. Everywhere else `on drop` is needed, because only the program knows what lies under the pointer.
+
+`on paste(items)` is there already, without a condition, and a picture arrives as `.picture(data)`: [pictures first](asks-the-system.md#pictures-first).
 
 `clipboard.read_text()` stays for a button "Paste". Browsers ask the person then. With `on paste` they don't.
 

@@ -1,0 +1,48 @@
+[package]
+name = "mosaic_cranelift"
+description = "Turns the low form of Mosaic programs into machine code with Cranelift."
+version.workspace = true
+edition.workspace = true
+rust-version = "1.97"
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lib]
+# Whoever uses the core says what stops and prints, so it can't be linked alone.
+test = false
+doctest = false
+
+[dependencies]
+mosaic_base = { workspace = true }
+mosaic_ir = { workspace = true }
+mosaic_low = { path = "../mosaic_low" }
+cranelift-codegen = { version = "=0.138.2", default-features = false, features = ["std", "unwind", "x86", "arm64"] }
+cranelift-frontend = "=0.138.2"
+cranelift-jit = { version = "=0.138.2", optional = true }
+cranelift-module = "=0.138.2"
+cranelift-native = { version = "=0.138.2", optional = true }
+cranelift-object = { version = "=0.138.2", optional = true }
+target-lexicon = { version = "0.13", optional = true }
+
+[features]
+default = ["memory"]
+# Code in the memory of this process, linked with the core. The tests need it.
+memory = ["dep:cranelift-jit", "dep:cranelift-native"]
+# Object files, and programs for the command line without a C compiler.
+programs = ["dep:cranelift-object", "dep:target-lexicon"]
+
+[build-dependencies]
+cc = "1"
+
+[dev-dependencies]
+mosaic_abi = { workspace = true }
+mosaic_c = { path = "../mosaic_c" }
+mosaic_check = { workspace = true }
+mosaic_fuzz = { path = "../mosaic_fuzz" }
+mosaic_interp = { workspace = true }
+mosaic_locale = { workspace = true }
+mosaic_text = { workspace = true }
+
+[lints]
+workspace = true

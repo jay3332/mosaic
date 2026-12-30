@@ -46,12 +46,8 @@ pub fn build(
         target: Some(Symbol::new(target)),
         ..MonoOptions::app()
     };
-    let what = if in_terminal {
-        "programs in a terminal"
-    } else {
-        "native programs"
-    };
-    if let Some(found) = scene_in(&checked.program, &only, what) {
+    let what = "programs in a terminal";
+    if in_terminal && let Some(found) = scene_in(&checked.program, &only, what) {
         return Ok(Err(vec![found]));
     }
     let cache = Loader::default().cache.join("build");
@@ -100,6 +96,7 @@ pub fn build(
                 .push((mosaic_bundle::Permission::Internet, String::new()));
         }
         about.reads_aloud = uses.voices;
+        about.copies_pictures = uses.pictures;
     }
     // Before the work, so that nobody waits for a mistake in the description.
     if !kinds.is_empty() {
@@ -129,7 +126,7 @@ pub fn build(
     });
     let mut programs = Vec::new();
     let mut card = None;
-    let mut has_kernels = false;
+    let (mut has_kernels, mut has_space) = (false, false);
     for goal in &goals {
         let place_of_one = match &work {
             Some(work) => work.join(goal.rust_name()),
@@ -162,11 +159,20 @@ pub fn build(
             cache: &cache,
             program: &program,
         };
+        #[cfg(feature = "quick")]
+        if options.quick {
+            if let Err(found) = super::quick::build(workspace, checked, &whole)? {
+                return Ok(Err(found));
+            }
+            programs.push(program);
+            continue;
+        }
         let built = whole::build(checked.program.clone(), workspace.sources(), &whole);
         match built {
             Ok(built) => {
                 card = card.or(built.card);
                 has_kernels |= built.kernels;
+                has_space |= built.space;
             }
             Err(error) => {
                 _ = list.iter().try_for_each(fs::remove_file);
@@ -178,7 +184,7 @@ pub fn build(
     about.notices = notices(
         goals[0],
         Some(front),
-        [card.is_some(), has_kernels],
+        [card.is_some(), has_kernels, has_space],
         &taken.notices,
     );
     let program = &programs[0];
@@ -325,6 +331,8 @@ pub struct Uses {
     pub network: bool,
     /// It reads texts aloud.
     pub voices: bool,
+    /// It puts pictures on the clipboard.
+    pub pictures: bool,
 }
 
 impl Uses {
@@ -343,6 +351,7 @@ impl Uses {
             if let FuncBody::Intrinsic(name) = func.body {
                 uses.network |= name.as_str().starts_with("http.");
                 uses.voices |= name.as_str() == "speech.utter";
+                uses.pictures |= name.as_str() == "clipboard.write_picture";
             }
         }
         uses
@@ -525,7 +534,7 @@ impl Ready {
 pub fn notices(
     host: Target,
     front: Option<Front>,
-    [has_card, has_kernels]: [bool; 2],
+    [has_card, has_kernels, has_space]: [bool; 3],
     fonts: &[Notice],
 ) -> String {
     // As `mosaic_c::whole` makes the library.
@@ -549,6 +558,9 @@ pub fn notices(
     }
     if has_kernels {
         features.push("kernels");
+    }
+    if has_space {
+        features.push("space");
     }
     // Icons are a part of the usual controls.
     let mut all = mosaic_rt::notices::notices(host.rust_name(), &features, true);

@@ -1,0 +1,59 @@
+//! A chair to turn around, in three fabrics, with notes on its parts.
+
+import scene3d.{Camera, Mesh, Model, Pin, Scene3D}
+
+struct Fabric { name: string, dye: Color }
+struct Note { name: string, at: float3, text: string }
+
+const fabrics = [Fabric("Sand", #cdb592), Fabric("Moss", #66754b), Fabric("Night", #2b3348)]
+const notes = [
+  Note("Joints", float3(0.31, 0.58, -0.22), "Glued without a screw."),
+  Note("Seat", float3(0, 0.44, 0.12), "The cover comes off for washing."),
+  Note("Feet", float3(-0.29, 0.03, 0.27), "Felt, for floors that scratch."),
+]
+
+export component ChairPage {
+  event order?(fabric: string)
+  state fabric = fabrics[0]
+  state shown: Note? = none
+  state camera = Camera(turn: 35deg)
+
+  func show(note: Note?) {
+    shown = note
+    camera = camera.with(look_at: note?.at, zoom: if note == none { 1 } else { 2.2 })
+  }
+
+  Page(title: "Lounge chair") {
+    Scene3D(
+      "A chair with a cover in ${fabric.name}",
+      camera: bind camera,
+      animate: motion.settle,
+      height: 480px,
+    ) {
+      Model(asset("chair.glb"), colors: ["Fabric": fabric.dye], animate: motion.quick) {
+        for note in notes key note.name {
+          Pin(at: note.at) {
+            IconButton(icon: .plus, label: note.name, active: note == shown, on click => show(note))
+          }
+        }
+      }
+      Mesh(.disc(1.4), material: .shadow)
+    }
+    if let note = shown {
+      Callout(title: note.name, text: note.text) {
+        Button(use Quiet, on click => show(none)) { "Show the whole chair" }
+      }
+    }
+    Segments(label: "Cover", options: fabrics, name: f => f.name, value: bind fabric)
+    Button(use Primary, on click => order(fabric.name)) { "Order" }
+  }
+}
+
+test "goes near to a part, and turns" {
+  let view = render ChairPage() at (800px, 900px)
+  view.find(.button, "Seat").click()
+  expect view.text.contains("comes off for washing")
+  let before = view.find(.button, "Joints").bounds.x
+  view.find(.group, "A chair with a cover in Sand").drag(by: Point(80px, 0px))
+  expect view.find(.button, "Joints").bounds.x != before
+}

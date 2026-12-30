@@ -97,6 +97,7 @@ impl Checker<'_> {
         let call = super::called(wanted);
         let (given, one, other) = match wanted {
             Wanted::Picture | Wanted::Icon => ("picture", "night.png", "day.png"),
+            Wanted::Model => ("model", "chair.glb", "table.glb"),
             Wanted::Text => ("text", "long.md", "short.md"),
             Wanted::Bytes => ("bytes", "long.pdf", "short.pdf"),
             Wanted::Value => ("value", "summer.json", "winter.json"),

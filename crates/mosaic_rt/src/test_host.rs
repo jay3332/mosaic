@@ -10,7 +10,7 @@ use mosaic_scene::{EventData, Host, Input, NodeId, Scene, Size, Str, Value};
 use mosaic_text::FontDb;
 
 use crate::abi::{self, App, Surroundings, TextRef};
-use crate::core::{mos_settle, mos_wake, mos_wake_at};
+use crate::core::{mos_settle, mos_state_changed, mos_wake, mos_wake_at};
 use crate::events::offer;
 use crate::host::{Program, events_of, turn_is_over};
 use crate::images::Made;
@@ -62,6 +62,8 @@ static SHEET: Main<RefCell<Option<Sheet>>> = Main::new(RefCell::new(None));
 static VALUES: Main<RefCell<Vec<(Number, u32, Value)>>> = Main::new(RefCell::new(Vec::new()));
 /// Items that the next layout wants of a lazy column.
 static WANTED: Main<RefCell<Items>> = Main::new(RefCell::new(Vec::new()));
+/// What `fake_states` has said of each node: the scene knows of no pointer.
+static HOLDING: Main<RefCell<Vec<(Number, u32)>>> = Main::new(RefCell::new(Vec::new()));
 /// How many items lazy columns have.
 static TOTALS: Main<RefCell<Vec<(Number, u32)>>> = Main::new(RefCell::new(Vec::new()));
 
@@ -229,6 +231,7 @@ extern "C" fn fake_reset() {
     runtime::end();
     VALUES.borrow_mut().clear();
     WANTED.borrow_mut().clear();
+    HOLDING.borrow_mut().clear();
     TOTALS.borrow_mut().clear();
     // SAFETY: only one thread.
     unsafe {
@@ -417,6 +420,43 @@ unsafe extern "C" fn fake_send_all(node: Number, event: u32, data: *const c_void
             settle();
             fake_layout();
         }
+    }
+}
+
+/// What holds for a node, if a test has said so.
+pub(crate) fn holding(node: Option<Number>) -> Option<u32> {
+    let all = HOLDING.borrow();
+    all.iter()
+        .find(|(of, _)| Some(*of) == node)
+        .map(|one| one.1)
+}
+
+/// The pointer, a press or the focus came to a node or left it: a bit for each that holds now.
+#[unsafe(no_mangle)]
+extern "C" fn fake_states(node: Number, holds: u32) {
+    HOLDING.borrow_mut().retain(|(of, _)| *of != node);
+    HOLDING.borrow_mut().push((node, holds));
+    let told = with(|rt| {
+        let mut told = Vec::new();
+        let askers = rt.nodes.more(node).map(|more| &mut more.askers);
+        for asker in askers.into_iter().flatten() {
+            let now = holds & asker.wants;
+            if now != asker.holds {
+                asker.holds = now;
+                told.push((asker.cx, now));
+            }
+        }
+        told
+    });
+    if told.is_empty() {
+        return;
+    }
+    // SAFETY: as in `state_changed` of the real host.
+    unsafe {
+        for (cx, holds) in told {
+            mos_state_changed(cx, holds);
+        }
+        mos_settle();
     }
 }
 

@@ -66,9 +66,17 @@ fn every_function_is_there() {
             .0;
         before.rsplit([' ', '*']).next()
     });
-    // Programs for the command line have a library of their own.
+    // Programs for the command line have a library of their own, and only those that show things in space have what paints them.
+    const SPACE: &[&str] = &[
+        "mos_about_model",
+        "mos_number",
+        "mos_number_color",
+        "mos_set_numbers",
+        "mos_space_use",
+    ];
     let names: Vec<&str> = names
         .filter(|name| cfg!(feature = "command-line") || *name != "mos_main_line")
+        .filter(|name| cfg!(feature = "space") || !SPACE.contains(name))
         .collect();
     assert!(names.len() > 100, "{names:?}");
     let list: Vec<String> = names

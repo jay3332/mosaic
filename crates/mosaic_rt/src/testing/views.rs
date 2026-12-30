@@ -61,7 +61,7 @@ pub(crate) struct Painted {
 const SETTLES: f64 = 10_000.0;
 
 unsafe extern "C" {
-    fn mos_test_open(
+    fn mos_test_make(
         view: View,
         level: *const c_void,
         root: u32,
@@ -248,7 +248,7 @@ pub(crate) unsafe extern "C" fn mos_test_render(
         state.views.len() - 1
     });
     // SAFETY: the caller promises both, and no turn runs.
-    let open = |root, around| unsafe { mos_test_open(given, level, root, around) };
+    let open = |root, around| unsafe { mos_test_make(given, level, root, around) };
     let is_moving = or(look.motion, usual.motion);
     show(view, is_moving, around, open).unwrap_or_else(|trap| trap.stop(at));
     view as u32
@@ -638,6 +638,37 @@ pub(crate) unsafe extern "C" fn mos_test_type(view: u32, text: TextRef, at: At) 
     Rendered::hands(window_of(view), at, |hands| hands.type_text(text));
 }
 
+/// `view.select(…)`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_test_select(view: u32, from: i32, to: i32, at: At) {
+    let place = |at: i32| u32::try_from(at).unwrap_or(0);
+    Rendered::hands(window_of(view), at, |hands| {
+        hands.select(place(from), place(to))
+    });
+}
+
+/// `view.compose(…)`
+///
+/// # Safety
+/// `text` is a string of the program.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn mos_test_compose(view: u32, text: TextRef, at: At) {
+    // SAFETY: the caller promises it.
+    let text = unsafe { borrow(text) };
+    Rendered::hands(window_of(view), at, |hands| hands.compose(text));
+}
+
+/// `view.finish(…)`
+///
+/// # Safety
+/// `text` is a string of the program.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn mos_test_finish(view: u32, text: TextRef, at: At) {
+    // SAFETY: the caller promises it.
+    let text = unsafe { borrow(text) };
+    Rendered::hands(window_of(view), at, |hands| hands.finish(text));
+}
+
 /// `view.matches_picture(…)`: the picture is beside the file of the test.
 ///
 /// # Safety
@@ -764,11 +795,21 @@ pub(crate) extern "C" fn mos_found_drag(of: u32, x: f64, y: f64, over: f64, to: 
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn mos_found_drop(of: u32, items: *const List<abi::DropItem>, at: At) {
     // SAFETY: the caller promises it.
-    let items: Vec<_> = unsafe { List::items(items) }
+    let items = unsafe { items_of(items) };
+    touch(of, at, |hands, node| hands.drop(node, &items));
+}
+
+/// # Safety
+/// It is a list of the program with the `DropItem`s of the library.
+unsafe fn items_of(items: *const List<abi::DropItem>) -> Vec<DropItem> {
+    // SAFETY: the caller promises it.
+    unsafe { List::items(items) }
         .iter()
         .map(|item| match item.tag {
             // SAFETY: the parts of an item are strings and lists of the program too.
             0 => DropItem::Text(Str::new(unsafe { borrow(item.value.text) })),
+            // SAFETY: as above.
+            2 => DropItem::Picture(unsafe { List::items(item.value.picture) }.into()),
             _ => {
                 // SAFETY: as above.
                 let file = unsafe { item.value.file };
@@ -783,8 +824,22 @@ pub(crate) unsafe extern "C" fn mos_found_drop(of: u32, items: *const List<abi::
                 })
             }
         })
-        .collect();
-    touch(of, at, |hands, node| hands.drop(node, &items));
+        .collect()
+}
+
+/// `view.paste(…)`
+///
+/// # Safety
+/// `items` is a list of the program with the `DropItem`s of the library.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn mos_test_paste(
+    view: u32,
+    items: *const List<abi::DropItem>,
+    at: At,
+) {
+    // SAFETY: the caller promises it.
+    let items = unsafe { items_of(items) };
+    Rendered::hands(window_of(view), at, |hands| hands.paste(&items));
 }
 
 /// `found.scroll(…)`
