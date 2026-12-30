@@ -188,7 +188,8 @@ impl Scene {
         for ix in nodes {
             match self.nodes[ix].kind {
                 NodeKind::Text | NodeKind::TextInput => self.stale_text(ix),
-                NodeKind::Canvas => {
+                // Nobody draws one again that goes away.
+                NodeKind::Canvas if !self.nodes[ix].has(Flags::LEAVING) => {
                     if let Content::Canvas(drawing) = &mut self.nodes[ix].content {
                         drawing.outdate();
                     }

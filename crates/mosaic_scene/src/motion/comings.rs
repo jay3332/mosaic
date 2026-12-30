@@ -384,7 +384,7 @@ pub(crate) fn leave(scene: &mut Scene, ix: u32, is_let_go: bool) -> bool {
         }
         if node.state != 0 || node.kind == NodeKind::TextInput {
             if node.has_ring() {
-                scene.mark_paint(at, Flags::REPAINT);
+                scene.repaint_with_text(at);
             }
             input::detached(scene, at);
             edit::detached(scene, at);

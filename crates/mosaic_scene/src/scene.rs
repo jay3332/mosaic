@@ -923,9 +923,7 @@ impl Scene {
         }
         if ring {
             // A span has no box, so the text around it paints its ring.
-            let is_span = self.nodes[ix].kind == NodeKind::Span;
-            let text = self.nodes.parent(ix).filter(|_| is_span);
-            self.mark_paint(text.unwrap_or(ix), Flags::REPAINT);
+            self.repaint_with_text(ix);
         }
     }
 
