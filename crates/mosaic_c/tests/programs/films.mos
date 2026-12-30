@@ -31,7 +31,7 @@ component Page {
     Button("Prepare", on click => player.prepare(asset("steps.webm")))
     Button("Go on", on click => player.resume())
     Button("Film", on click => shows_film = !shows_film)
-    Button("Camera", on click => shows_camera = !shows_camera)
+    Button("See", on click => shows_camera = !shows_camera)
     Button("Shoot", on click { photo = (await camera.photo()).value })
   }
 }

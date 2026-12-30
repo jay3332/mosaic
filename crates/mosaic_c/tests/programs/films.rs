@@ -78,14 +78,14 @@ fn a_camera_is_seen() {
     let made = made();
     let seen = made.folder().join("seen.png");
     let script = format!(
-        "click Camera
+        "click See
 finish
 tree
 picture {}
 click Shoot
 finish
 tree
-click Camera
+click See
 finish
 click Shoot
 tree",
@@ -105,7 +105,7 @@ tree",
     );
     // Without one, the person reads why.
     let (text, _) = made.hear_with(
-        "click Camera\nfinish\ntree",
+        "click See\nfinish\ntree",
         &[("MOSAIC_CAMERA", Path::new("none"))],
     );
     assert!(text.contains("There is no camera"), "{text}");
