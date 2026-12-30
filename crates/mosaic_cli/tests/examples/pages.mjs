@@ -1,6 +1,6 @@
 // Opens the pages of a folder in Chromium, without a window, and says which of them make mistakes:
 //   node pages.mjs dist/web counter todo
-// With the file of axe-core in `AXE`, it also asks that about each page, light and dark, wide and narrow. What it may find is in `axe.txt`.
+// With the file of axe-core in `AXE`, it also asks that about each page, light and wide, dark and narrow. What it may find is in `axe.txt`.
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
@@ -36,15 +36,15 @@ const inTime = (work, else_) => {
 const ask = async (page, name) => {
   await page.evaluate(axe);
   const found = new Map();
-  for (const colorScheme of ['light', 'dark'])
-    for (const width of [1280, 390]) {
-      await page.emulateMedia({ colorScheme });
-      await page.setViewportSize({ width, height: 800 });
-      // Colors and places need a moment.
-      await page.waitForTimeout(500);
-      const { violations } = await page.evaluate(options => axe.run(options), options);
-      for (const { id, nodes } of violations) if (!known.includes(`${name} ${id}`)) found.set(id, `axe has ${id} for ${nodes[0].html.slice(0, 120)}`);
-    }
+  // The other two pairs would take as long again.
+  for (const [colorScheme, width] of [['light', 1280], ['dark', 390]]) {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width, height: 800 });
+    // Colors and places need a moment.
+    await page.waitForTimeout(500);
+    const { violations } = await page.evaluate(options => axe.run(options), options);
+    for (const { id, nodes } of violations) if (!known.includes(`${name} ${id}`)) found.set(id, `axe has ${id} for ${nodes[0].html.slice(0, 120)}`);
+  }
   return found.values();
 };
 

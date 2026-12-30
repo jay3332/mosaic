@@ -1,7 +1,7 @@
 # What `mosaic audit` answers by itself
 
 Status: working
-Updated: 2026-12-30 20:08 UTC
+Updated: 2026-12-30 20:22 UTC
 Paths: crates/mosaic_tools/src/audit, crates/mosaic_tools/src/stage, crates/mosaic_interp/src/runtime, crates/mosaic_interp/src/tools/session.rs, crates/mosaic_scene/src/dump/contrast.rs, crates/mosaic_text/src, crates/mosaic_js/src/code/view, crates/mosaic_cli/tests/examples, .github/workflows/pages.yml
 
 ## Contrast in `site/previews`
@@ -84,7 +84,7 @@ What is left for a person in these five: films, what no test and no state opens,
 
 ## What axe finds and the audit didn't
 
-axe-core 4.14.1 over the pages of the 38 examples that have one, in light and dark, 1280 and 390 px wide. It takes 68 s with the builds, so it is a test now, in the run Site beside the other tests in browsers: `run.py --target web` with `AXE`. `axe.txt` has what it may find.
+axe-core 4.14.1 over the pages of the 38 examples that have one, in light and dark, 1280 and 390 px wide. It is a test now, in the run Site beside the other tests in browsers: `run.py --target web` with `AXE`. `axe.txt` has what it may find. With all four pairs of look and width it took 68 s and 109 s with the builds, on two computers of GitHub. To stay below two minutes it now looks at two, light and wide, dark and narrow.
 
 | axe | Where | What came of it |
 | --- | --- | --- |
@@ -103,6 +103,7 @@ axe-core 4.14.1 over the pages of the 38 examples that have one, in light and da
 - `mosaic audit` over the 42 programs with a build of `70781d00f`. After that, only the check of labels has changed: it took what was chosen in a field for its name, in `board`, `calendar` and the previews.
 - The five examples that weren't among the 42: `receipts` has a finding, a text in the color for mistakes with 3.5:1 on the dark picture of the camera. It is real and still there.
 - `mosaic check`, `fmt --check` and `test` for the examples that have changed.
-- Not yet: `Try` and Clippy for the crates, and the test with axe with the repaired pages.
+- The test with axe: 38 of 38 pages are fine in run 52829145963, for `bc59c236e`. The run itself is red for the two reasons below. The test with two pairs instead of four hasn't run yet.
+- Not yet: `Try` and Clippy for the crates, so no new test in Rust has run, and nobody has compared the changed pages with the interpreter. The last change to the check of labels is in no build yet.
 
-The run Site for `918a92c57` had two failures that aren't from here: `examples/` has too little contrast in light, in the small picture of `memos`, and a list with 300 packages is 260 px too wide at 320 px.
+The three runs of Site here have two failures in tests of the site itself, whose files this branch doesn't touch: `examples/` has too little contrast in light, in the small picture of `memos`, and a list with 300 packages is 260 px too wide at 320 px.
