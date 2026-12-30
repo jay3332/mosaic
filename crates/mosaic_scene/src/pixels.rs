@@ -40,6 +40,9 @@ pub enum PixelFunction {
     Shared(Rc<Shared>),
     /// Only the thread of the scene can call it.
     Own(Rc<Own>),
+    /// Nobody computes the colors, and nothing is painted: for whoever only measures a window and hasn't the time for them.
+    /// [`Scene::problems`](crate::Scene::problems) says nothing about the colors of what is on it.
+    Unseen,
 }
 
 /// A shader, as `mosaic_shader::Pixel` makes it.
@@ -59,6 +62,7 @@ impl Pixels {
         let reference = match &self.reference {
             PixelFunction::Shared(f) => Reference::Shared(&**f),
             PixelFunction::Own(f) => Reference::Own(&**f),
+            PixelFunction::Unseen => return,
         };
         let mut computed = Computed::new(rect, reference);
         computed.shader = self.shader.as_ref().map(|texts| PixelShader {
@@ -85,6 +89,12 @@ impl Pixels {
     }
 }
 
+impl Pixels {
+    pub(crate) fn is_unseen(&self) -> bool {
+        matches!(self.reference, PixelFunction::Unseen)
+    }
+}
+
 impl PartialEq for Pixels {
     fn eq(&self, other: &Self) -> bool {
         let bits = |pixels: &Self| {
@@ -96,6 +106,7 @@ impl PartialEq for Pixels {
         };
         self.key == other.key
             && self.is_effect == other.is_effect
+            && self.is_unseen() == other.is_unseen()
             && self.pictures == other.pictures
             && bits(self) == bits(other)
     }

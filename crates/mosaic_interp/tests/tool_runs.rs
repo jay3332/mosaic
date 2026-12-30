@@ -460,4 +460,42 @@ fn the_end_of_a_test_can_be_seen() {
         late.tree()
     );
     assert_eq!(after("shows nothing").windows(), []);
+    // Who knows that it passes needs only one run.
+    let at = names
+        .iter()
+        .position(|one| *one == "ends with two")
+        .unwrap();
+    let options = common::options();
+    let mut known =
+        Session::after_passing_test(program.clone(), at, &world, Setup::default(), options)
+            .unwrap();
+    assert!(known.snapshot() == after("ends with two").snapshot());
+}
+
+/// A program that works in every frame has no end, so somebody who only wants a look says how much it may do.
+#[test]
+fn a_program_may_take_only_so_many_more_steps() {
+    let source = "
+app Busy { window Main() { Work() } }
+component Work {
+  consume clock
+  state sum = 0
+  mount {
+    while true {
+      await clock.frame()
+      for i in 0..<1000 { sum = i }
+    }
+  }
+  Text(\"$sum\")
+}";
+    let program = Rc::new(common::lower(source));
+    let mut session =
+        Session::start(program, world(), Setup::default(), common::options()).unwrap();
+    let before = session.allow_steps(1_000_000);
+    session.advance(50.0).unwrap();
+    session.limit_steps(before);
+    session.advance(1000.0).unwrap();
+    session.allow_steps(20_000);
+    let trap = session.advance(10_000.0).unwrap_err();
+    assert_eq!(trap.code(), Code::Interrupted);
 }
