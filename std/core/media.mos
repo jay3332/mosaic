@@ -197,7 +197,7 @@ export service player {
   computed media: Media? = queue.get(at)
   /// How much of it was heard, 0% as long as nobody knows its length.
   computed progress: Ratio =
-    if let all = length && all > 0ms { clamp(position / all * 100%, 0%, 100%) } else { 0% }
+    if let all = length, all > 0ms { clamp(position / all * 100%, 0%, 100%) } else { 0% }
   /// Whether `next` leads to something.
   computed has_next: bool = after != none
 
@@ -217,7 +217,7 @@ export service player {
     var found: int? = none
     for (i, other) in queue.enumerated() {
       if other.address != old?.address { continue }
-      if let best = found && abs(i - at) >= abs(best - at) { continue }
+      if let best = found, (i - at).abs() >= (best - at).abs() { continue }
       found = i
     }
     if let found = found {
@@ -244,8 +244,8 @@ export service player {
   /// Goes to a place.
   func seek(to: Duration) {
     if media == none { return }
-    let end = length ?? Duration.infinity
-    position = clamp(to, 0ms, end)
+    position = max(to, 0ms)
+    if let end = length { position = min(position, end) }
     since = clock.now()
     ended = false
     moves += 1
@@ -260,7 +260,7 @@ export service player {
     playing = false
     queue = []
     choose(0)
-    if line != 0 { tape.load(line, number, "", 0ms, false) }
+    if line != 0 { tape.load(line, number, "", 0ms, runs: false) }
   }
   func set_volume(to: Ratio) {
     volume = clamp(to, 0%, 100%)
@@ -373,7 +373,7 @@ export service player {
       await clock.sleep(step)
       keep_up()
       if is_silent {
-        if position >= (length ?? 0ms) { over() }
+        if position >= (length ?? 0ms) { return over() }
       } else {
         position = await tape.place(line)
       }
@@ -438,7 +438,7 @@ export service player {
         case not_found => fail(.not_found)
         case unsupported => fail(.unsupported)
         case failed => fail(.failed(news.text))
-        case silent => pretend()
+        case silent => spawn pretend()
         case _ => {}
       }
     }
