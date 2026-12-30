@@ -1,12 +1,12 @@
 # Benchmarks that anyone can repeat
 
 Status: working
-Updated:
-Paths: `bench/`, `.github/workflows/bench.yml`, `site/lib/content.mjs`
+Updated: 2026-12-30 16:27 UTC
+Paths: `bench/`, `.github/workflows/bench.yml`, `site/lib/content.mjs`, `site/src/site.mos`
 
 Row 4 of section 7 in [reach.md](../../design/reach.md): one command, and a page with date, machine and versions.
 
-## What somebody outside has to do today
+## What somebody outside had to do before
 
 For pages (`bench/web`):
 
@@ -19,20 +19,47 @@ For pages (`bench/web`):
 For programs with a window (`bench/native`):
 
 1. The toolkits: `node run.mjs --list` says well what is missing and how to get it.
-2. Mosaic's counter, to-do list and rows. **Here everybody stops**: they aren't in the repository, and never were.
+2. Mosaic's counter, to-do list and rows. **Here everybody stopped**: they were only on `local/race`, which wasn't taken into the shared branch.
 3. The probe, Tesseract, and a display or Xvfb. Each is only missed when its turn comes, after everything was built.
 4. `node run.mjs`, for one to two hours. The results are in a second place and a second form.
 
-What is wrong beyond the many steps:
+What was wrong beyond the many steps:
 
-- The only thing that fills `bench/web/apps/mosaic` is `crates/mosaic_js/runtime/build.mjs`. It takes scripts that people wrote by hand, as the generator was meant to write them one day. A number for "Mosaic" from them isn't one for what `mosaic build` makes.
+- The only thing that filled `bench/web/apps/mosaic` was `crates/mosaic_js/runtime/build.mjs`. It takes scripts that people wrote by hand, as the generator was meant to write them one day. A number for "Mosaic" from them isn't one for what `mosaic build` makes.
 - The results have the exact processor and the release of the kernel in them, and paths of libraries. An error can have paths of the person who ran it.
-- Memory, and the means of the ratios, are shown without a spread.
-- Downloads begin without a word: packages of npm for Electron and Tauri, crates, and Flutter's packages.
+- Memory of pages, and the means of the ratios, were shown without a spread.
+- Downloads began without a word: packages of npm for Electron and Tauri, crates, and Flutter's packages.
 
-## The plan
+## Done
 
-- `node bench/run.mjs` looks first at what is there, says what is missing with the command that gets it, and says what it would download. It only downloads with `--fetch`. `--short` takes minutes, without it everything is measured. It builds Mosaic's programs with `mosaic build`, starts the two scripts that exist, and writes one file into `bench/results/`.
-- Mosaic's sources stand beside those of the others, in `bench/web/apps/mosaic` and `bench/native/apps/mosaic`.
-- `node bench/page.mjs` makes `bench/RESULTS.md` out of these files, with the reports that exist, and the site shows it. Each machine has a part of its own. Short runs and shared computers are refused.
-- `.github/workflows/bench.yml` starts by hand and does the short run.
+- `local/race` is in here, whole. Its three programs are right with the command of today (`mosaic check`, all-next at 5921da79d). Its tables stay as they are, with their date.
+- **`node bench/run.mjs`** looks first at what is there, and says what is missing, how to get it, and what it would download. Without `--fetch` it stops there, and cargo, rustup and npm can't download anything either. `--short` is for trying, `--list` only looks. It builds Mosaic, starts `bench/web`, `bench/native` and, in the full form on Linux, `bench/large`, and writes one file into `bench/results`.
+- That file has only what `bench/results.mjs` names: the date, the versions, the numbers, and of the computer its system, architecture, number of cores, and its card if that painted. If the name of the computer or its user, a path or an address is in it all the same, it isn't put into `bench/results`, and the command says where it is and what was found.
+- **Mosaic's pages are made by `mosaic build`**, from sources in the repository. The counter and the to-do list are the same source for pages and for windows.
+- **`node bench/page.mjs`** writes `bench/README.md`, which is also the page `/benchmarks` of the site. Each computer has a part of its own, which begins with where Mosaic takes more. A part is left out if the run was short, on a shared computer, on a busy one, from source that nobody else has, or had fewer than ten rounds; and programs with a window also if there was no display with a card. Now the page has no numbers, and says which are missing.
+- Memory of pages and means of ratios have their spread.
+- `.github/workflows/bench.yml` starts by hand only.
+
+## How it was tested
+
+- `node --test bench/test.mjs`, five tests with made-up results: what is kept, what is found, what is refused, and the page.
+- The run on GitHub: still to come.
+
+## Questions
+
+None.
+
+## For others
+
+1. **The computer with a card and a display** (the tenth machine): after `local/small-tooltips`, `local/first-screen` and `local/prelude-switch` are in the shared branch, on a clean checkout of it, from a terminal on its own desktop (so that `DISPLAY` is set), with nothing else running:
+
+   ```sh
+   node bench/run.mjs --list            # get what it says is missing, above all slint-viewer, slint-lsp and slint-compiler 1.19.1
+   node bench/run.mjs --short --fetch   # does everything work?
+   node bench/run.mjs --fetch           # the numbers
+   node bench/page.mjs                  # says what isn't on the page, and why
+   ```
+
+   Then commit the file in `bench/results` and `bench/README.md`.
+2. `bench/web/RESULTS.md` and `results.json` are from a busy machine and have no Mosaic in them. They can go when the first real file is there.
+3. GitHub only starts a workflow by hand once it is on `main`. So `bench.yml` was tried as `try.yml` on `local/bench-once-try`, which can be deleted.
