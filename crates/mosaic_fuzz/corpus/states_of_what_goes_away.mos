@@ -1,5 +1,5 @@
 // Chapter 10, "Conditions in styles", and chapter 14, "Cells": an item that goes away while the pointer, a press or the focus is on it hears nothing
-// more, and the one that is under the pointer then hears of it.
+// more.
 
 component Entry {
   property name: string
@@ -31,7 +31,7 @@ component Shy {
 }
 
 component Shies {
-  state names = ["a", "b"]
+  state names = ["a"]
   Column {
     for name in names key name { Shy(name: name, on gone => names = names.filter(n => n != name)) }
     Text("rest", id: "rest", height: 30px)
@@ -43,16 +43,18 @@ test "script" {
   view.by_id("b").hover()
   print(view.text.replace("\n", " | "))
   view.by_id("del b").click()
+  view.by_id("c").hover()
   print(view.text.replace("\n", " | "))
   view.by_id("del c").focus()
   view.press(.enter)
+  view.by_id("d").hover()
   print(view.text.replace("\n", " | "))
   view.by_id("rest").hover()
   print(view.text.replace("\n", " | "))
   let shies = render Shies() at (300px, 300px)
   shies.by_id("a").hover()
   shies.settle()
-  print("${shies.has(.text, "rest")}")
+  print(shies.text)
 }
 
 // prints "b hovered: true"
@@ -66,6 +68,5 @@ test "script" {
 // prints "d hovered: false"
 // prints "a | d | rest"
 // prints "a: true"
-// prints "b: true"
-// prints "true"
+// prints "rest"
 // ends

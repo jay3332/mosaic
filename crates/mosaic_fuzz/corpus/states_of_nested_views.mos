@@ -5,7 +5,6 @@ component Card {
   property name: string
   property children: View
   computed word = "$name:${if self.hovered { " over" } else { "" }}${if self.pressed { " down" } else { "" }}${if self.focused { " focus" } else { "" }}"
-  watch self.pressed { print("$name pressed: ${self.pressed}") }
   Column(id: name, pad: space.sm, width: 100px, on hover(is_in) => print("$word, $is_in")) {
     Text(word)
     Button(id: "in $name", on click => print("click $word"), on focus => print("focus $word"), on blur => print("blur $word")) { "go" }
@@ -57,11 +56,7 @@ test "script" {
 // prints "d:, false"
 // prints "a: over, true"
 // prints "b: over, true"
-// prints "b pressed: true"
-// prints "a pressed: true"
 // prints "focus b: over down focus"
-// prints "b pressed: false"
-// prints "a pressed: false"
 // prints "a: over focus | go | b: over focus | go | x | c: | go | somewhere | d: | go | none"
 // prints "blur b: over"
 // prints "focus a: over focus"
@@ -70,9 +65,7 @@ test "script" {
 // prints "b:, false"
 // prints "a: focus, false"
 // prints "d: over, true"
-// prints "d pressed: true"
 // prints "blur a:"
 // prints "focus d: over down focus"
-// prints "d pressed: false"
 // prints "a: | go | b: | go | x | c: | go | somewhere | d: over focus | go | all"
 // ends

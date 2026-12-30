@@ -133,8 +133,8 @@ fn blocks_of_the_library() {
     let user = user.expect("it is there");
     user.modules = vec![("private_members.mos", of_interpreter.join("private.mos"))];
     for name in [
-        "blocks", "first", "focus", "gaps", "given", "lazy", "loops", "owners", "pages", "parts",
-        "settled", "until", "works",
+        "blocks", "first", "focus", "gaps", "given", "going", "lazy", "loops", "owners", "pages",
+        "parts", "settled", "until", "works",
     ] {
         cases.push(Case::new(
             &root().join(format!("crates/mosaic_c/tests/programs/{name}.mos")),
