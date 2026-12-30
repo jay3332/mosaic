@@ -572,7 +572,7 @@ impl Gen {
     /// Puts parts without a prediction into the program, and what is done with them into its
     /// script.
     fn show_scenes(&mut self, app: usize, count: usize, script: &mut Vec<Action>) {
-        let (items, calls, steps) = self.add_scenes(count);
+        let (items, calls, steps, given) = self.add_scenes(count);
         self.p
             .items
             .extend(items.into_iter().map(|text| Item::Raw(text.into())));
@@ -588,6 +588,7 @@ impl Gen {
             script.insert(at, step);
             at += 1;
         }
+        script.splice(0..0, given);
     }
 
     /// Finds things to do in what the program shows.

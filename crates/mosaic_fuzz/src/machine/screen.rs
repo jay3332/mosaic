@@ -237,7 +237,7 @@ impl Eval<'_> {
                 self.press(key)?;
                 self.idle()
             }
-            Action::Raw(_) => Err(Exit::Fuel),
+            Action::Raw(_) | Action::Given(..) => Err(Exit::Fuel),
             Action::Text => {
                 let mut texts = Vec::new();
                 if let Some(window) = self.screen.window {

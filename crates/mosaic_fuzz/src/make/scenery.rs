@@ -6,16 +6,22 @@
 //! specification isn't printed. Programs with such a part have no prediction, so the parts of
 //! Mosaic are compared with each other only.
 
-use super::Gen;
+use super::{Gen, many, system};
 use crate::ui::Action;
 
 /// A component as text, and what a test does with it.
-struct Scene {
+#[derive(Default)]
+pub(super) struct Scene {
     /// Declarations: the component, and what it needs.
-    items: Vec<String>,
-    /// Statements of the test. They can use `view`, `clock` and `corners(…)`.
-    steps: Vec<String>,
+    pub items: Vec<String>,
+    /// Statements of the test. They can use `view`, `clock`, `corners(…)` and what is given.
+    pub steps: Vec<String>,
+    /// Services that the test gives to the app, with their implementations.
+    pub given: Vec<(&'static str, String)>,
 }
+
+/// Something that makes a scene for a component with this name, and whether it is only about sizes.
+pub(super) type Kind = (fn(&mut Gen, &str) -> Scene, bool);
 
 const SPACES: &[&str] = &[
     "space.xs", "space.sm", "space.md", "space.lg", "raw 4px", "raw 12px", "0px",
@@ -35,30 +41,31 @@ pub(super) const CORNERS: &str = "func corners(r: Rect) -> string =
   \"${(r.x / 0.25px).round()} ${(r.y / 0.25px).round()} ${(r.width / 0.25px).round()} ${(r.height / 0.25px).round()}\"";
 
 impl Gen {
-    fn one_of(&mut self, all: &[&'static str]) -> &'static str {
+    pub(super) fn one_of(&mut self, all: &[&'static str]) -> &'static str {
         self.rng.pick::<&str>(all)
     }
 
     /// A whole number of steps of 4, as a length.
-    fn length(&mut self, from: usize, to: usize) -> String {
+    pub(super) fn length(&mut self, from: usize, to: usize) -> String {
         format!("{}px", 4 * (from + self.rng.below(to - from + 1)))
     }
 
-    fn text_name(&mut self) -> String {
+    pub(super) fn text_name(&mut self) -> String {
         let id = self.name();
         self.p.name(id).to_string()
     }
 
-    fn type_name(&mut self) -> String {
+    pub(super) fn type_name(&mut self) -> String {
         let id = self.upper_name();
         self.p.name(id).to_string()
     }
 
-    /// Adds parts to a program, and their steps to its script. The result is the calls for the root
-    /// view of the app.
-    pub(super) fn add_scenes(&mut self, count: usize) -> (Vec<String>, Vec<String>, Vec<Action>) {
-        /// Each with whether it is only about sizes.
-        type Kind = (fn(&mut Gen, &str) -> Scene, bool);
+    /// Adds parts to a program, and their steps to its script. The result is the declarations, the calls for the root
+    /// view of the app, the steps in their order, and what the test gives to the app.
+    pub(super) fn add_scenes(
+        &mut self,
+        count: usize,
+    ) -> (Vec<String>, Vec<String>, Vec<Action>, Vec<Action>) {
         const KINDS: &[Kind] = &[
             (Gen::boxes, true),
             (Gen::boxes, true),
@@ -81,20 +88,26 @@ impl Gen {
             (Gen::carried, true),
             (Gen::spans, false),
         ];
-        let kinds: Vec<_> = (KINDS.iter())
+        let kinds: Vec<_> = (KINDS.iter().chain(system::KINDS).chain(many::KINDS))
             .filter(|(_, is_measured)| self.set.measures || !is_measured)
             .map(|(kind, _)| *kind)
             .collect();
         let (mut items, mut calls, mut steps) = (vec![CORNERS.to_string()], Vec::new(), Vec::new());
+        let mut given = Vec::new();
         for _ in 0..count {
             let name = self.type_name();
             let kind = *self.rng.pick(&kinds);
             let scene = kind(self, &name);
-            items.extend(scene.items);
+            for item in scene.items {
+                if !items.contains(&item) {
+                    items.push(item);
+                }
+            }
             calls.push(format!("{name}()"));
+            given.extend((scene.given.into_iter()).map(|(name, made)| Action::Given(name, made.into())));
             steps.extend(scene.steps.into_iter().map(|step| Action::Raw(step.into())));
         }
-        (items, calls, steps)
+        (items, calls, steps, given)
     }
 
     fn look(&mut self) -> String {
@@ -242,7 +255,7 @@ impl Gen {
             .collect()
     }
 
-    fn sizes(&mut self) -> String {
+    pub(super) fn sizes(&mut self) -> String {
         let (width, height) = (
             self.rng.below(12) * 100 + 200,
             self.rng.below(6) * 100 + 300,
@@ -262,6 +275,7 @@ impl Gen {
         Scene {
             items: vec![format!("component {name} {{\n  {root}\n}}")],
             steps,
+            ..Scene::default()
         }
     }
 
@@ -297,7 +311,7 @@ impl Gen {
         let mut steps = self.places(&ids);
         steps.push(self.sizes());
         steps.extend(self.places(&ids));
-        Scene { items, steps }
+        Scene { items, steps, ..Scene::default() }
     }
 
     /// What depends on `self.width`: branches, a watch, a computed value and a rule.
@@ -327,7 +341,7 @@ impl Gen {
             steps.push(self.sizes());
             steps.extend(places.clone());
         }
-        Scene { items, steps }
+        Scene { items, steps, ..Scene::default() }
     }
 
     /// Themes in themes, templates that use others, and rules.
@@ -376,7 +390,7 @@ impl Gen {
         steps.extend(self.places(&ids));
         steps.push(format!("view.find(.switch, \"{id}\").click()"));
         steps.extend(self.places(&ids));
-        Scene { items, steps }
+        Scene { items, steps, ..Scene::default() }
     }
 
     /// Items that come, go and move, with motion.
@@ -434,7 +448,7 @@ impl Gen {
                 self.rng.pick(&[0, 16, 50, 1000, 5000])
             ));
         }
-        Scene { items, steps }
+        Scene { items, steps, ..Scene::default() }
     }
 
     /// Something in front of the rest, that closes.
@@ -501,7 +515,7 @@ impl Gen {
                 "print(\"{id} ${{view.has(.button, \"{inner}\")}}\")"
             ));
         }
-        Scene { items, steps }
+        Scene { items, steps, ..Scene::default() }
     }
 
     /// Stops of the Tab key, in groups and out of them.
@@ -561,7 +575,7 @@ impl Gen {
                 }
             });
         }
-        Scene { items, steps }
+        Scene { items, steps, ..Scene::default() }
     }
 
     /// Handlers for keys, from the inside out.
@@ -600,7 +614,7 @@ impl Gen {
             });
             steps.push(format!("print(view.by_id(\"{count}\").text)"));
         }
-        Scene { items, steps }
+        Scene { items, steps, ..Scene::default() }
     }
 
     /// Texts and pictures from the clipboard, for a field whose program knows its selection and for the views around it.
@@ -646,7 +660,7 @@ impl Gen {
             });
         }
         steps.push(format!("print(view.find(.text_field, \"{field}\").value)"));
-        Scene { items, steps }
+        Scene { items, steps, ..Scene::default() }
     }
 
     /// Keys that stay down, while the view that used one loses the focus, is disabled or goes away.
@@ -691,7 +705,7 @@ impl Gen {
             });
         }
         steps.extend(down.iter().map(|key| format!("view.release({key})")));
-        Scene { items, steps }
+        Scene { items, steps, ..Scene::default() }
     }
 
     /// Commands with the same keys in several places, some of them off or not there, beside a field that stores what was typed first.
@@ -741,7 +755,7 @@ impl Gen {
             });
             steps.push(format!("print(view.by_id(\"{count}\").text)"));
         }
-        Scene { items, steps }
+        Scene { items, steps, ..Scene::default() }
     }
 
     /// Files and texts from other programs, for views in views that don't always take them.
@@ -789,7 +803,7 @@ impl Gen {
             });
             steps.push(format!("print(view.by_id(\"{count}_text\").text)"));
         }
-        Scene { items, steps }
+        Scene { items, steps, ..Scene::default() }
     }
 
     /// The wheel over a view that perhaps listens to it, in a gesture or by itself, and is disabled now and then. A list around it moves if nobody
@@ -841,7 +855,7 @@ impl Gen {
                 format!("view.by_id(\"{inner}{end}\").scroll(by: Point({x}px, {y}px))")
             });
         }
-        Scene { items, steps }
+        Scene { items, steps, ..Scene::default() }
     }
 
     /// A gesture with phases, that claims presses or not.
@@ -895,7 +909,7 @@ impl Gen {
                 format!("view.by_id(\"{id}\").drag(by: Point({x}px, {y}px))")
             });
         }
-        Scene { items, steps }
+        Scene { items, steps, ..Scene::default() }
     }
 
     /// A list that is scrolled, perhaps lazy. How many items a lazy list makes is left open, so
@@ -929,7 +943,7 @@ impl Gen {
                 }
             });
         }
-        Scene { items, steps }
+        Scene { items, steps, ..Scene::default() }
     }
 
     /// A list that a finger pulls down beyond its start, perhaps again before it has gone back. What is new in it is seen while the finger still
@@ -967,7 +981,7 @@ impl Gen {
                 }
             });
         }
-        Scene { items, steps }
+        Scene { items, steps, ..Scene::default() }
     }
 
     /// `drag`, `hover` and the `pointer_` events of views in views, with buttons that are disabled
@@ -1028,7 +1042,7 @@ impl Gen {
                 ),
             });
         }
-        Scene { items, steps }
+        Scene { items, steps, ..Scene::default() }
     }
 
     /// Two lists whose items go from one to the other and back, by the mouse and by keys. The first item can perhaps not be carried.
@@ -1104,7 +1118,7 @@ impl Gen {
             }
             steps.push(format!("print(view.by_id(\"{said}\").text)"));
         }
-        Scene { items, steps }
+        Scene { items, steps, ..Scene::default() }
     }
 
     /// Text in parts, and what assistive technology is told.
@@ -1136,6 +1150,6 @@ impl Gen {
             ));
             steps.push("print(view.spoken.join(\" | \"))".to_string());
         }
-        Scene { items, steps }
+        Scene { items, steps, ..Scene::default() }
     }
 }

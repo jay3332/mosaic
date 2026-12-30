@@ -52,18 +52,34 @@ fn watched(program: &Program, app: usize, script: &[Action], watch: Watch) -> St
     let has_clock = is_moving
         || script.iter().any(|a| {
             matches!(a, Action::Advance(_))
-                || matches!(a, Action::Raw(text) if text.contains("clock."))
+                || matches!(a, Action::Raw(text) | Action::Given(_, text) if text.contains("clock."))
         });
-    let has_view =
-        watch != Watch::Nothing || script.iter().any(|a| !matches!(a, Action::Advance(_)));
+    let has_view = watch != Watch::Nothing
+        || script
+            .iter()
+            .any(|a| !matches!(a, Action::Advance(_) | Action::Given(..)));
     if has_clock {
         out.push_str("  let clock = TestClock()\n");
     }
+    let mut with = Vec::new();
+    if has_clock {
+        with.push("clock");
+    }
+    for action in script {
+        if let Action::Given(service, implementation) = action
+            && !with.contains(service)
+        {
+            let _ = writeln!(out, "  let {service} = {implementation}");
+            with.push(service);
+        }
+    }
+    if is_moving {
+        with.push("motion: true");
+    }
     let start = if has_view { "let view = " } else { "" };
-    let with = match (is_moving, has_clock) {
-        (true, _) => " with { clock, motion: true }",
-        (false, true) => " with { clock }",
-        (false, false) => "",
+    let with = match with.is_empty() {
+        true => String::new(),
+        false => format!(" with {{ {} }}", with.join(", ")),
     };
     let _ = writeln!(out, "  {start}render {app}(){with}");
     let look = match watch {
@@ -83,6 +99,7 @@ fn watched(program: &Program, app: usize, script: &[Action], watch: Watch) -> St
     out.push_str(look);
     for action in script {
         let _ = match action {
+            Action::Given(..) => continue,
             Action::Click(role, label) => writeln!(
                 out,
                 "  view.find(.{role}, {}).click()",
