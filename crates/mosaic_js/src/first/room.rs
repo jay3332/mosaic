@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::dom::{Dom, Id, What};
-use super::left_out::Hole;
+use super::left_out::{Hole, Part};
 use crate::css::WINDOW_CLASS;
 
 /// The declarations of classes that a rule is for alone, such as `.a{width:20px}`.
@@ -87,9 +87,10 @@ impl Room<'_> {
         };
         match self.dom.what(hole.node) {
             What::Text(_) => self.contents(parent),
-            What::Element { .. } if !hole.has_size => {
+            What::Element { .. } if hole.part == Part::Look => {
                 self.hidden.insert(hole.node);
             }
+            What::Element { .. } if hole.part == Part::Contents => self.contents(hole.node),
             _ => self.item(parent, hole.node),
         }
     }
@@ -132,10 +133,16 @@ impl Room<'_> {
             let Some(parent) = self.dom.parent(id) else {
                 return;
             };
-            if !self.flows(parent, id) {
+            if self.has(parent, &["box"])
+                && self.has(id, &["fy", "fl"])
+                && self.is_fixed(parent, Axis::X)
+            {
+                // It begins at the top. Others can stand in the middle or at the bottom.
+                let others = self.dom.children(parent).iter();
+                self.hidden.extend(others.filter(|other| **other != id));
+            } else if !self.flows(parent, id) {
                 return self.contents(parent);
-            }
-            if let Some(next) = self.dom.sibling(id, 1) {
+            } else if let Some(next) = self.dom.sibling(id, 1) {
                 self.hide_from(parent, next);
             }
             id = parent;
@@ -307,7 +314,7 @@ mod tests {
             .filter(|id| dom.text(**id).starts_with('?'))
             .map(|id| Hole {
                 node: *id,
-                has_size: true,
+                part: Part::Size,
                 what: "the time",
                 at: Vec::new(),
             })
@@ -325,7 +332,7 @@ mod tests {
     fn only_what_can_move_is_hidden() {
         let css = "@layer{.m{margin:0}.C>.fx{width:100%}}.wide{width:80px;height:20px}\
                    .part{width:50%}.middle{justify-content:center}.line{max-height:1lh;overflow:clip}";
-        let same: [(&str, &[&str]); 10] = [
+        let same: [(&str, &[&str]); 11] = [
             // What comes after it moves, and what stands before it doesn't.
             (
                 "<main class=\"m C fx fy\"><p class=\"m tx\">a</p><p class=\"m tx\">?</p><p class=\"m tx\">b</p></main>",
@@ -343,6 +350,11 @@ mod tests {
             (
                 "<main class=\"m C fx fy\"><p class=\"m tx line\">?</p><p class=\"m tx\">b</p></main>",
                 &["b"],
+            ),
+            // What fills a box begins at its top, however high it gets.
+            (
+                "<main class=\"m B box fx fy\"><div class=\"m C fx fy\"><p class=\"m tx\">a</p><p class=\"m tx\">?</p></div><p class=\"m tx\">b</p></main>",
+                &["a"],
             ),
             // A row puts all of its views in the middle.
             (

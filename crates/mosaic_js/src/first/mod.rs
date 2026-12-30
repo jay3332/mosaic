@@ -223,7 +223,8 @@ fn hide<'a>(browser: &Browser<'a>, css: &str) -> Result<'a, ()> {
     let Some(first) = holes.first() else {
         return Ok(());
     };
-    let hidden = room::around(&browser.dom.borrow(), browser.body, &holes, css);
+    let all = [&holes[..], &browser.later.borrow()[..]].concat();
+    let hidden = room::around(&browser.dom.borrow(), browser.body, &all, css);
     let Some(hidden) = hidden else {
         return Err(Stop::Unknown(first.what, first.at.clone()));
     };

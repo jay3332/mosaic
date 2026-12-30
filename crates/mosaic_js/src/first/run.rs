@@ -11,7 +11,7 @@ use super::left_out::Hole;
 use super::value::{Kind, Obj, Slot, Steps, V, forget};
 use super::visitor::unknown_about;
 use crate::js::tree::{Binary, Binding, Call, ForOf, FuncKind, Prop, StmtKind, Try, Unary};
-use crate::js::{Expr, Func, Script, Stmt, Var};
+use crate::js::{Expr, Func, Script, Stmt, Var, Vars};
 
 /// Why something doesn't go on.
 pub(super) enum Stop<'a> {
@@ -77,6 +77,15 @@ impl<'a> Scope<'a> {
         self.around().find_map(|scope| {
             let vars = scope.vars.borrow();
             let found = vars.iter().find(|(own, _)| *own == var);
+            found.map(|(_, value)| value.clone())
+        })
+    }
+
+    /// The nearest variable that the generator has called this.
+    pub fn named(&self, name: &str, all: &Vars) -> Option<V<'a>> {
+        self.around().find_map(|scope| {
+            let vars = scope.vars.borrow();
+            let found = vars.iter().find(|(own, _)| all.name(*own).as_str() == name);
             found.map(|(_, value)| value.clone())
         })
     }
@@ -151,6 +160,8 @@ pub(super) struct Browser<'a> {
     pub leaves_out: bool,
     /// Where that is.
     pub holes: RefCell<Vec<Hole>>,
+    /// Elements whose contents need a layout.
+    pub later: RefCell<Vec<Hole>>,
     depth: Cell<u32>,
     steps: Cell<u64>,
 }
@@ -216,6 +227,7 @@ impl<'a> Browser<'a> {
             script,
             leaves_out: names.any(|name| name.as_str() == "isGap"),
             holes: RefCell::default(),
+            later: RefCell::default(),
             items: (script.items.iter())
                 .map(|item| (item.var, &item.value))
                 .collect(),

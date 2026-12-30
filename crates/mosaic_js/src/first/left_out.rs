@@ -23,11 +23,21 @@ use crate::js::{Expr, Func, Stmt, Var, Vars};
 pub(super) struct Hole {
     /// A text, an element, or the comment before a place for blocks.
     pub node: Id,
-    /// Whether it can have another size when it is known.
-    pub has_size: bool,
+    pub part: Part,
     pub what: &'static str,
     /// Where the calls are that led to it, as in [`super::run::Wait`].
     pub at: Vec<Span>,
+}
+
+/// What isn't known of a node.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Part {
+    /// Its colors and the like, which have nothing to do with its size.
+    Look,
+    /// Its size too.
+    Size,
+    /// What is in it.
+    Contents,
 }
 
 /// What is put back when a place for blocks is given up in the middle.
@@ -211,18 +221,18 @@ impl<'a> Browser<'a> {
         let Some(what) = values.iter().find_map(unknown_about) else {
             return false;
         };
-        let has_size = match part {
-            "style" => !matches!(
+        let is_look = match part {
+            "style" => matches!(
                 name,
                 "color" | "background" | "backgroundColor" | "backgroundImage" | "opacity"
             ),
             // The styles of the program don't look at these.
-            "" => !matches!(name, "title" | "href" | "ariaLabel") && !name.starts_with("ariaValue"),
-            _ => true,
+            "" => matches!(name, "title" | "href" | "ariaLabel") || name.starts_with("ariaValue"),
+            _ => false,
         };
         self.leave(Hole {
             node,
-            has_size,
+            part: if is_look { Part::Look } else { Part::Size },
             what,
             at: self.here(what).at,
         });
@@ -245,6 +255,7 @@ impl<'a> Browser<'a> {
         let Some(first) = first.filter(|_| self.is_of_runtime(var)) else {
             return self.call(f, args);
         };
+        self.leave_later(name, &args);
         if PLACES.contains(&name) {
             let before = self.before();
             return match self.call(f, args) {
@@ -272,13 +283,39 @@ impl<'a> Browser<'a> {
             Err(Stop::Unknown(what, at)) => {
                 self.leave(Hole {
                     node: *node,
-                    has_size: true,
+                    part: Part::Size,
                     what,
                     at,
                 });
                 Ok(V::Undefined)
             }
             other => other,
+        }
+    }
+
+    /// Notes elements whose contents come or move after the first layout. That is no reason for a hole, but a page with a hole shows nothing that moves.
+    fn leave_later(&self, name: &str, args: &[V<'a>]) {
+        let node = match (name, args) {
+            // `watchSize(o, el, f)` of a component that has asked for its own size, which stands in `known`.
+            ("watchSize", [_, node, f, ..]) => {
+                let Some(Kind::Func(_, scope)) = f.kind() else {
+                    return;
+                };
+                let known = scope.named("known", &self.script.vars);
+                known
+                    .filter(|known| matches!(known, V::Num(0.0)))
+                    .map(|_| node)
+            }
+            ("arranging", [node, ..]) => Some(node),
+            _ => None,
+        };
+        if let Some(Kind::Node(node)) = node.and_then(V::kind) {
+            self.later.borrow_mut().push(Hole {
+                node: *node,
+                part: Part::Contents,
+                what: "its size",
+                at: Vec::new(),
+            });
         }
     }
 
@@ -356,7 +393,7 @@ impl<'a> Browser<'a> {
         drop(dom);
         self.leave(Hole {
             node,
-            has_size: true,
+            part: Part::Size,
             what,
             at,
         });

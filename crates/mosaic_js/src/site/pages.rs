@@ -238,6 +238,13 @@ pub(crate) fn with_screens(
         leaves_out = count(&more) > count(&pages);
         if leaves_out {
             (made, pages, elsewhere) = (other, more, rest);
+        } else {
+            // What it needs besides is the reason then.
+            for (page, other) in pages.iter_mut().zip(more) {
+                if page.screen.is_err() && other.screen.is_err() {
+                    page.screen = other.screen;
+                }
+            }
         }
     }
     let has_screens = count(&pages) > 0;
