@@ -23,7 +23,7 @@ fn v(text: &str) -> Version {
 
 impl Folder {
     /// Commits a version of a package, which needs others.
-    fn release(&self, name: &str, version: &str, needs: &[&str]) {
+    fn tagged(&self, name: &str, version: &str, needs: &[&str]) {
         let mut text = format!("name = \"{name}\"\nversion = \"{version}\"\n\n[dependencies]\n");
         for other in needs {
             let url = self.url(other);
@@ -94,9 +94,9 @@ impl Folder {
     /// `charts` with two versions, of which the second one needs `colors`.
     fn two() -> Self {
         let folder = Self::new("served");
-        folder.release("colors", "1.0.0", &[]);
-        folder.release("charts", "1.0.0", &[]);
-        folder.release("charts", "2.0.0", &["colors"]);
+        folder.tagged("colors", "1.0.0", &[]);
+        folder.tagged("charts", "1.0.0", &[]);
+        folder.tagged("charts", "2.0.0", &["colors"]);
         folder.propose("charts", "charts", "words = [\"plot\"]\n");
         folder.propose("colors", "colors", "");
         folder
@@ -188,7 +188,7 @@ fn what_is_there_stays() {
     // A tag that moves changes nothing, and a new version adds a line.
     folder.write("charts/src/charts.mos", "// other\n");
     folder.commit("charts", &["v1.0.0"]);
-    folder.release("charts", "2.1.0", &[]);
+    folder.tagged("charts", "2.1.0", &[]);
     let second = folder.publish();
     assert_eq!(second.added, [("charts".to_owned(), v("2.1.0"))]);
     assert_eq!(
@@ -255,13 +255,13 @@ fn files_of_somebody_else() {
 #[test]
 fn versions_that_are_not_taken() {
     let folder = Folder::two();
-    folder.release("stranger", "1.0.0", &[]);
+    folder.tagged("stranger", "1.0.0", &[]);
     // Not in the list.
-    folder.release("maps", "1.0.0", &["stranger"]);
+    folder.tagged("maps", "1.0.0", &["stranger"]);
     folder.propose("maps", "maps", "");
-    folder.release("other", "1.0.0", &[]);
+    folder.tagged("other", "1.0.0", &[]);
     folder.propose("sounds", "other", "");
-    folder.release("late", "1.0.0", &[]);
+    folder.tagged("late", "1.0.0", &[]);
     folder.commit("late", &["v1.1.0"]);
     folder.propose("late", "late", "");
     folder.propose("nowhere", "nowhere", "");
@@ -296,11 +296,11 @@ fn a_name_belongs_to_somebody() {
     let folder = Folder::two();
     folder.publish();
     // Who was there first keeps the name, and two new ones that look alike both wait.
-    folder.release("co_lors", "1.0.0", &[]);
+    folder.tagged("co_lors", "1.0.0", &[]);
     folder.propose("co_lors", "co_lors", "");
-    folder.release("tool", "1.0.0", &[]);
+    folder.tagged("tool", "1.0.0", &[]);
     folder.propose("tool", "tool", "");
-    folder.release("t00l", "1.0.0", &[]);
+    folder.tagged("t00l", "1.0.0", &[]);
     folder.propose("t00l", "t00l", "");
     folder.propose("graphs", "charts", "");
     let published = folder.publish();
@@ -593,7 +593,7 @@ fn a_new_state_after_the_last_question() {
     let store = folder.with_list(&address);
     let url = folder.url("charts");
     assert_eq!(store.versions(&url), Ok(vec![V1, V2]));
-    folder.release("charts", "2.1.0", &[]);
+    folder.tagged("charts", "2.1.0", &[]);
     folder.publish();
     let new = folder.made().into_iter();
     *answers.lock().unwrap() = new.map(|(path, bytes)| (path, fine(&bytes))).collect();
