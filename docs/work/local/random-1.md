@@ -36,6 +36,7 @@ Paths: crates/mosaic_fuzz, crates/mosaic_scene, crates/mosaic_js, crates/mosaic_
 - **A `watch` that is the first to need a service, on pages** (`ui` 87537). In a window of a test that provides something, the page looked at the component again in the same round, so the second run came before what else had to start.
 - **`when hovered` and `when pressed` in tests in a real browser** (`ui` 88849). The events of a test move no mouse, so Chromium never took a view for one that the mouse is on, and the styles didn't come. Now the test marks the views, and the rules of the page look for that mark. Only pages of tests have the code.
 - **Behind a modal layer, in the pages of Node** (`ui` 89287). A test could still click there. Now it stops with `test.gone`, as everywhere else. What else covers something isn't known in Node.
+- **Something that can be carried, and that only other uses of its component let be pressed** (`ui` 90239). On pages it couldn't have the focus, so `focus.to` and the arrow keys in a table went to a field in the row.
 - **The selection of a field** (`ui` 84426). A place in the middle of a character, what a range takes, the dots of a password and Shift with an arrow gave other places in the scene, in C and on pages. Now a place inside of a character stands in front of it, a range takes all of it, a password counts its dots, and Shift moves the end with the caret.
 - **`provide` in native programs** (`ui` 84765). `consume` gave the new value in the middle of a handler, though the interpreter and pages set it when the views are updated, so a proof that holds there didn't hold in C. Now it is set with the views everywhere, and the C got shorter. This settles the question in `joined.md` about a `watch` on a context.
 - **The check of the optimizer** told of mistakes that were none: after an input was folded away (`ui` 84157), for a computed value that a call writes, and for a call that got the code of a computed value before that turned out to be constant (`ui` 90126).
@@ -58,6 +59,7 @@ Found with the other random tests of the scene, tried 20 to 40 times as long as 
 - What is carried, or the target, lost `when carried` or `when targeted` if the program put something around it into another place in the tree.
 - A `Layer` that is carried was painted twice and stayed where it was. Now it follows the pointer, as on a page.
 - When what is around a carried view was removed, the view stayed on the screen.
+- A field without room that cuts what is in it kept no height when it got several lines, where it shows one at least (256323).
 - A layer that was on its way out when motion no longer takes time, as in some tests, stayed (227182 of `MOSAIC_FROM`).
 - When a view that is carried without a button went away, nobody looked for what the pointer is on by then (story 26397).
 - The picture of a view in its old place kept an old caret or scroll bar while the view itself was outside of the window.
@@ -67,11 +69,13 @@ False alarms of these tests are gone too (1e300 as a time, motions slower than a
 ## How it was tested
 
 - Random programs since the first commit here, with the interpreter as the measure. All that differed is above or below, and is right now where it was ours:
-  - `ui` on pages (`page`, `page-dev` in Node, `page-chromium`): 83500 to 88229.
-  - `ui` in C (`native`, `native-dev`, and `native-gcc` up to 85299): 84580 to 86199. 84640 to 84699 were cut off by a time limit, without a finding until then.
-  - `nested` with all parts: 975200 to 979899. `pure`: 975160 to 980059.
+  - `ui` on pages (`page`, `page-dev` in Node, `page-chromium`): 83500 to 91429.
+  - `ui` in C (`native`, `native-dev`, and `native-gcc` up to 85299): 84580 to 87999.
+  - `nested` with all parts: 975200 to 980349. `pure`: 975160 to 980509.
+  - The numbers ran while mistakes were being repaired, each on the state of its time. On the last state: `ui` on pages from 90630 and in C from 88000, `nested` from 980200, `pure` from 980360, every number of `ui` that is named here, and all programs of the corpus on pages in Node and in Chromium.
+  - With both `native` and `page`, `run` makes programs that pages stop with `program.unsupported`, so those have to run apart.
 
-- Random scenes: 0 to 194,999 of `MOSAIC_FROM` in a window and 0 to 131,999 in a terminal, of each 3000 at least the first 2400. All that failed passes now. **The next free numbers are 195000 and 132000.** Random stories of input: 0 to 24,999. Random edits: 1000 to 14,499. The size of text that a person chooses is a setting of the program, so scenes don't cover it.
+- Random scenes: 0 to 266,999 of `MOSAIC_FROM` in a window and 0 to 182,999 in a terminal, of each 3000 at least the first 2400. All that failed passes now. **The next free numbers are 267000 and 183000.** Random stories of input: 0 to 49,999. Random edits: 1000 to 23,499. The size of text that a person chooses is a setting of the program, so scenes don't cover it.
 - Old open numbers. `ui` 300116, 80889 and 200163 and `pure` 951541 are right now. `ui` 200722 differs in Chromium only by the width of a text, which comes from the font, and in Node by what the mouse is on, because the stand-in breaks lines elsewhere. `ui` 200565 was a mistake of the random programs. `pure` 971362 is below. `torture` 1440, 1560, 4639 and 5481 pass, but what these numbers make has changed since they were noted, so this doesn't say whether the old mistakes are gone.
 - Unfinished programs (`hunt unfinished`), with the checker of dfe7cefc2. All parts of 0 to 8000: 1.5 programs in a second with four processes on this busy computer, because `check` and `editor` take nearly a second for each. A million of them would take days. So 0 to 1,000,000 only ran with `together,format`, the checker with many files at once and the formatter, at about 350 in a second. **The editor's server and `mosaic check` have not been tried with more than the first 8000.** What was found is below: one kind of overflow, one panic, one wrong type. `1660`, `1888`, 13 groups of the long run (the first at `71664`, which takes 0.1 seconds alone) and a chunk that broke off from 4000 on only took too long because the computer was busy; I tried the first of each again, not all 13.
 
