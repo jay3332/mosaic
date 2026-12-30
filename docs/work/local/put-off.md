@@ -1,7 +1,7 @@
 # What can't be worked out waits until the views are updated
 
 Status: working
-Updated: 2026-12-30 00:58 UTC
+Updated: 2026-12-30 02:06 UTC
 Paths: `spec/src/chapters/{14,15}-*.typ`, `spec/model`, `crates/mosaic_ir/src/{text,stops}.rs`, `crates/mosaic_interp/src/runtime`, `crates/mosaic_js`, `crates/mosaic_c`, `crates/mosaic_fuzz/src/machine`, `crates/mosaic_prove/src/states/due.rs`
 
 `items[3]` with two items left, in the same turn in which the view that shows it goes away. This is question 7 of [`for-jay.md`](../for-jay.md), and `put-off.patch` taken up again after [`after-pass.md`](after-pass.md) and [`view-names.md`](view-names.md).
@@ -36,9 +36,15 @@ Paths: `spec/src/chapters/{14,15}-*.typ`, `spec/model`, `crates/mosaic_ir/src/{t
 - `python3 spec/model/check_turns.py`: 46 scenarios, 60 random programs. In 20 of these, watches were put off 1944 times and `async computed` 4056 times.
 - *Try* 52631649575 passed on 34ffae0a6: all tests of `mosaic_ir` and `mosaic_interp`, with the three new scenarios and the random programs of the model.
 - *Try* 52643312924 on 2dd518b57 (`mosaic_c`, `mosaic_js`) failed, and no expected text of the generated code changed. Repaired since, not run again yet: a name in the C for watches that collided with one in the generated code, the order of the parts in `names.js`, and "division by 0" in native programs where the interpreter says "division by zero". The C compiler refused `board`, `gallery`, `gallery_layers`, `pages` and `options`, so nothing is known yet about what these do. The three new scenarios did the same in native programs as in the interpreter, but for that text, and passed on pages.
-- After it, `local/four-together` came in. The state with both hasn't been compiled yet.
+- After it, `local/four-together` came in. *Try* 52657531156 on 0e56781d4 passed with both: `mosaic_fuzz`, `mosaic_prove` and `mosaic_rt`, and no expected text changed. In it, random programs were compared only between the checker, the interpreter and what is known about them. **The comparison with pages and native programs wasn't in it**: it needs the features `js` and `c` of `mosaic_fuzz`, which `try.yml` didn't turn on. It has the input `features` for that now, and that run is still to come.
+
+## Questions
+
+- Question 7 of [`for-jay.md`](../for-jay.md) isn't answered. This is built as recommended there, and can still be taken back.
 
 ## For others
+
+- `whole.yml` tests `mosaic_fuzz` without the features `js` and `c`, so no run on GitHub compares random programs with pages or native programs unless it is asked to.
 
 - `local/four-together` is in here at b4d833199, and `MOS_INTERFACE` is 39.
 - `computed_paths` of `mosaic_js` fails with `Maximum call stack size exceeded` in a function that calls itself 8226 times. It does so in the logs of other branches too.
