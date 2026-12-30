@@ -48,7 +48,11 @@ impl Stop {
 /// A place in the tree, from the inside out: next to which view it was in the one around it. The innermost view that is
 /// still there counts.
 #[derive(Clone, Debug, Default)]
-pub(super) struct Place(Vec<Step>);
+pub(super) struct Place {
+    steps: Vec<Step>,
+    /// Something was pressed there.
+    pub is_of_press: bool,
+}
 
 #[derive(Clone, Copy, Debug)]
 struct Step {
@@ -403,7 +407,7 @@ impl Scene {
 
     /// Where in a view that is still there a place is: before which child.
     fn find(&self, place: &Place) -> Option<(u32, usize)> {
-        place.0.iter().find_map(|step| {
+        place.steps.iter().find_map(|step| {
             let around = self.there(step.around)?;
             let children = self.nodes.children(around);
             let next = step.next.and_then(|id| {
@@ -415,7 +419,7 @@ impl Scene {
     }
 
     /// The place of a view, which may just be on its way out of the tree.
-    fn place_of(&self, ix: u32) -> Place {
+    pub(super) fn place_of(&self, ix: u32) -> Place {
         let mut steps = Vec::new();
         let mut at = ix;
         while let Some(parent) = self.nodes.parent(at) {
@@ -430,7 +434,10 @@ impl Scene {
             });
             at = parent;
         }
-        Place(steps)
+        Place {
+            steps,
+            is_of_press: false,
+        }
     }
 
     /// Called for a view with some state that is taken out of the tree. What is around it comes before what is inside.
@@ -469,8 +476,9 @@ impl Scene {
     /// Something was pressed that can't have the focus. Tab goes on from there.
     pub(super) fn tab_goes_on_at(&mut self, ix: u32) {
         let mut place = self.place_of(ix);
+        place.is_of_press = true;
         // What is inside of it comes next.
-        place.0.insert(
+        place.steps.insert(
             0,
             Step {
                 around: self.nodes.id(ix),

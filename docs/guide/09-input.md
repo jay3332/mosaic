@@ -376,7 +376,7 @@ export component Letter {
 The caret is then always where `selection` says, so a function that changes the text says where it goes: `selection.after(more)` is behind what was written. `Layer(anchor: .caret)` opens a list right there, and the focus stays in the field. [`mentions.mos`](../../examples/mentions.mos) names people that way, after an `@`.
 
 - `k.types("b")` asks for a letter alone, without Command or Control. A handler around a field gets a letter before it is typed. If it answers `true` to `k.types("b")`, nobody can write a "b" in that field. Use a `k.shortcut(…)` there.
-- A button that turns itself off or goes away when it is pressed loses the focus, and then nothing has it. The views around it get a `blur`: a game that pauses `on blur` pauses when its own "Play" button goes away. The next Tab goes on from there.
+- A button that turns itself off or goes away when it is pressed loses the focus, and then nothing has it. The views around it get a `blur`: a game that pauses `on blur` pauses when its own "Play" button goes away. The next Tab goes on from there, also after `focus.clear()`, or when a dialog has deleted the row that it was opened from.
 - `focus_group: .vertical` on a container makes a list one stop for Tab, and the arrow keys go through what is inside. Menus, tabs and tables of the library do that. For tiles in rows and columns, take `.both`: then each arrow goes where it points.
 - `focus.to("name")` moves the focus to the view with `id: "name"`: to the first field with a mistake, or to what comes after such a button. `focus` is a service: write `consume focus` in the component, as in [the next chapter](10-shared-state.md).
 - The ring around what has the focus is there for a reason. Don't take it away.

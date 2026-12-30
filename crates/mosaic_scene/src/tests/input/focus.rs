@@ -477,6 +477,74 @@ fn going_back() {
     assert_eq!(stage.focused(), "b");
 }
 
+/// Tab goes on from the last place, however the focus was lost there.
+#[test]
+fn tab_goes_on_where_the_focus_was() {
+    let mut stage = Stage::new(column().with([stop(), stop(), stop(), stop()]));
+    let [b, c, d] = ["b", "c", "d"].map(|name| stage.node(name));
+    let clear = |stage: &mut Stage, node| {
+        stage.scene.focus(Some(node), false);
+        stage.scene.focus(None, false);
+    };
+    clear(&mut stage, c);
+    assert_eq!(tabs(&mut stage, 1, false), "d");
+    // What had it is still there, so this leads back to it.
+    clear(&mut stage, c);
+    assert_eq!(tabs(&mut stage, 1, true), "c");
+    // `focus_back` to nothing goes back to that place, too.
+    clear(&mut stage, b);
+    stage.scene.focus(Some(d), false);
+    stage.scene.focus_back(Some(d));
+    assert_eq!(stage.focused(), "");
+    assert_eq!(tabs(&mut stage, 1, false), "c");
+}
+
+/// A menu or a dialog can delete what it was opened from.
+#[test]
+fn tab_goes_on_where_a_layer_was_opened() {
+    let item = || row().size(100.0, 20.0).with([stop()]);
+    let layer = |modal: bool| {
+        let layer = view(NodeKind::Layer).on(EventId::Dismiss);
+        let first = stop().p(PropId::Autofocus, yes());
+        let modal = Value::Bool(modal);
+        layer.p(PropId::Modal, modal).with([first])
+    };
+    for back in [false, true] {
+        let mut stage = Stage::new(column().with([item(), item(), item(), item()]));
+        let from = stage.node("e");
+        stage.scene.focus(Some(from), false);
+        let layer = stage.put(layer(true));
+        stage.check();
+        assert_eq!(stage.focused(), "k");
+        stage.remove("d");
+        stage.scene.remove(layer);
+        stage.check();
+        assert_eq!(stage.focused(), "");
+        let to = if back { "c" } else { "g" };
+        assert_eq!(tabs(&mut stage, 1, back), to);
+    }
+    // Where nothing had the focus, it was the place of a press.
+    let mut stage = Stage::new(column().with([item(), item(), item(), item()]));
+    stage.click(60.0, 50.0);
+    let menu = stage.put(layer(false));
+    stage.check();
+    assert_eq!(stage.focused(), "k");
+    stage.scene.remove(menu);
+    stage.check();
+    assert_eq!(tabs(&mut stage, 1, false), "g");
+    // A press beside the layer comes later.
+    let from = stage.node("c");
+    stage.scene.focus(Some(from), false);
+    let menu = stage.put(layer(false));
+    stage.check();
+    stage.click(60.0, 50.0);
+    assert_eq!(stage.focused(), "");
+    stage.remove("b");
+    stage.scene.remove(menu);
+    stage.check();
+    assert_eq!(tabs(&mut stage, 1, false), "g");
+}
+
 /// A view that is moved in the tree keeps the focus. Only those hear of it that are around it no longer, or now.
 #[test]
 fn moving_what_has_the_focus() {

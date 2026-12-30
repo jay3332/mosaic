@@ -178,6 +178,10 @@ test "back to where the focus was" {
   expect view.find(.text_field, "Find").focused
   view.press(.escape)
   expect view.find(.button, "Second").focused
+  // Tab goes on from what had it last.
+  view.find(.button, "Nothing").click()
+  view.press(.tab)
+  expect view.find(.button, "First").focused
   // What had it before nothing had it doesn't get it again.
   view.find(.button, "Nothing").click()
   view.find(.text_field, "Find").focus()
