@@ -27,8 +27,11 @@ mosaic_space = { path = "crates/mosaic_space" }
 mosaic_check = { path = "crates/mosaic_check" }
 mosaic_package = { path = "crates/mosaic_package" }
 mosaic_scene = { path = "crates/mosaic_scene" }
+mosaic_secrets = { path = "crates/mosaic_secrets" }
 mosaic_socket = { path = "crates/mosaic_socket" }
+mosaic_gamepad = { path = "crates/mosaic_gamepad" }
 mosaic_interp = { path = "crates/mosaic_interp" }
+mosaic_speech = { path = "crates/mosaic_speech" }
 mosaic_tools = { path = "crates/mosaic_tools" }
 mosaic_lsp = { path = "crates/mosaic_lsp" }
 mosaic_mcp = { path = "crates/mosaic_mcp" }

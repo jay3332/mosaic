@@ -1,6 +1,6 @@
 //! `app A { … }`
 
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{ASKS, Ask, Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{ContextId, Fidelity, FuncId, Optimize, ThemeId, TyId, TypeTable, Window};
 use mosaic_syntax::ast::{self, ItemKind};
 
@@ -8,6 +8,7 @@ use super::constants::{Constant, Goal};
 use super::{Once, or_similar};
 use crate::checker::Checker;
 use crate::decl::{Def, ModuleId, OtherId};
+use crate::language::Titled;
 use crate::members::Env;
 use crate::types::Wanted;
 
@@ -30,8 +31,15 @@ const SETTINGS: [&str; 15] = [
     "run",
 ];
 
+/// All of them, with the reasons for what people are asked for.
+fn settings() -> impl Iterator<Item = &'static str> + Clone {
+    SETTINGS
+        .into_iter()
+        .chain(ASKS.iter().map(|ask| ask.setting))
+}
+
 /// Names that are given to settings elsewhere.
-const OTHER_SETTINGS: [(&str, &str); 17] = [
+const OTHER_SETTINGS: [(&str, &str); 20] = [
     ("name", "title"),
     ("identifier", "id"),
     ("bundle_id", "id"),
@@ -49,6 +57,9 @@ const OTHER_SETTINGS: [(&str, &str); 17] = [
     ("files", "file_types"),
     ("documents", "file_types"),
     ("single_instance", "once"),
+    ("camera", "camera_reason"),
+    ("location", "location_reason"),
+    ("microphone", "microphone_reason"),
 ];
 
 /// The targets that have a command line.
@@ -120,6 +131,7 @@ impl<'a> Checker<'a> {
             schemes: Vec::new(),
             file_types: Vec::new(),
             once: None,
+            reasons: Vec::new(),
             provides: Vec::new(),
             contexts: Vec::new(),
             on_stop: None,
@@ -298,7 +310,7 @@ impl<'a> Checker<'a> {
                 Some(self.list(kind))
             }
             "once" => Some(TypeTable::BOOL),
-            _ => None,
+            _ => Ask::of_setting(name).map(|_| TypeTable::STR),
         }
     }
 
@@ -353,7 +365,7 @@ impl<'a> Checker<'a> {
                 continue;
             }
             let text = name.name.as_str();
-            let is_known = SETTINGS.contains(&text);
+            let is_known = settings().any(|known| known == text);
             if !is_known {
                 let is_free = |name: &str| !ast.settings.iter().any(|(n, _)| n.name == name);
                 let mut known = OTHER_SETTINGS.iter();
@@ -387,14 +399,14 @@ impl<'a> Checker<'a> {
                         *better,
                     ),
                     // Not the next best one: `themes` beside a `theme` doesn't mean `schemes`.
-                    None => match crate::text::similar(text, SETTINGS) {
+                    None => match crate::text::similar(text, settings()) {
                         Some(better) if is_free(better) => or_similar(diagnostic, *name, [better]),
                         _ => diagnostic,
                     },
                 };
                 self.report(diagnostic.note(format!(
                     "the settings are {}",
-                    crate::text::list_of_names(SETTINGS.iter())
+                    crate::text::list_of_names(settings())
                 )));
             } else if let Some(twice) = once.add(name.name, name.span, "app.setting") {
                 self.report(twice);
@@ -428,7 +440,9 @@ impl<'a> Checker<'a> {
                 });
             } else if is_known && !crate::body::has_errors(&code.expr) {
                 if text == "title" {
-                    self.notes.title(&code, None);
+                    self.notes.title(&code, Titled::App);
+                } else if let Some(ask) = Ask::of_setting(text) {
+                    self.notes.title(&code, Titled::Reason(ask));
                 }
                 self.apps.constants.push(Constant {
                     effects,

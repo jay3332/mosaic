@@ -18,7 +18,12 @@ pub(super) enum Leads {
     Outside,
     /// `Redirect`, which shows another place of the program.
     Inside,
+    /// `to` of a message of the system, which does the same after a click.
+    Message,
 }
+
+/// Hardly anywhere more are shown.
+const MOST_BUTTONS: usize = 3;
 
 /// Ends of names that look like those of sites and are files.
 const FILES: [&str; 9] = [
@@ -26,6 +31,73 @@ const FILES: [&str; 9] = [
 ];
 
 impl<'a> Body<'_, 'a> {
+    /// `notifications.ask()` without anything was once the question for permission. True if it is that, and was reported.
+    pub(super) fn asks_for_permission(
+        &mut self,
+        service: ServiceId,
+        func: FuncId,
+        given: Given<'a>,
+    ) -> bool {
+        let is_it = given.args.is_empty()
+            && given.children.is_none()
+            && self.is_about_messages(service)
+            && self.c.sig(func).name == "ask";
+        if is_it {
+            self.report(
+                Diagnostic::error(
+                    "notification.request",
+                    given.span,
+                    "`ask` shows a message with buttons, and has nothing to show here",
+                )
+                .note("`request` asks the person whether the program may show messages")
+                .fix(
+                    FixStatus::Likely,
+                    "use `request`".to_owned(),
+                    given.name,
+                    "request",
+                ),
+            );
+        }
+        is_it
+    }
+
+    fn is_about_messages(&self, service: ServiceId) -> bool {
+        let service = &self.c.program.services[service];
+        service.name == "notifications" && self.c.project.is_std(service.span.file)
+    }
+
+    /// Looks at the place and the buttons of a message.
+    pub(super) fn message_given(&mut self, service: ServiceId, given: Given<'a>) {
+        if !self.is_about_messages(service) {
+            return;
+        }
+        for arg in given.args {
+            let ast::ArgKind::Value {
+                name: Some(name),
+                value,
+                ..
+            } = &arg.kind
+            else {
+                continue;
+            };
+            match (name.name.as_str(), &value.kind) {
+                ("to", _) => self.address(value, Leads::Message),
+                ("buttons", ast::ExprKind::List(all)) if all.len() > MOST_BUTTONS => {
+                    let count = all.len();
+                    self.report(
+                        Diagnostic::error(
+                            "notification.buttons",
+                            all[MOST_BUTTONS].span,
+                            format!("a message has at most {MOST_BUTTONS} buttons, and this one has {count}"),
+                        )
+                        .note("a click on the message opens its `to`, and that page has room for more"),
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+
     /// Looks at the address that `window.open_url` is given.
     pub(super) fn address_given(&mut self, service: ServiceId, func: FuncId, given: Given<'a>) {
         let service = &self.c.program.services[service];
@@ -78,19 +150,29 @@ impl<'a> Body<'_, 'a> {
             let address = text.to_owned();
             self.c.apps.links.push(Link { address, span });
         }
-        if leads == Leads::Inside {
+        if matches!(leads, Leads::Inside | Leads::Message) {
             // Anything else is relative to the place that is shown, as for the router.
             if is_outside(text) {
                 let shown = self.c.text(span);
+                let (who, note) = match leads {
+                    Leads::Message => (
+                        "a message",
+                        "`window.open_url` opens an address in the browser",
+                    ),
+                    _ => (
+                        "`Redirect`",
+                        "a `Link` can lead there, and so can the server that has the pages",
+                    ),
+                };
                 let message = format!(
-                    "`{shown}` is outside of the program, and `Redirect` only leads to its places"
+                    "`{shown}` is outside of the program, and {who} only leads to its places"
                 );
-                self.report(
-                    Diagnostic::warning("link.nowhere", span, message)
-                        .note("a `Link` can lead there, and so can the server that has the pages"),
-                );
+                self.report(Diagnostic::warning("link.nowhere", span, message).note(note));
+                return;
             }
-            return;
+            if leads == Leads::Inside {
+                return;
+            }
         }
         // Without an address there is no link.
         if text.trim().is_empty() || !leads_nowhere(text, is_whole, leads) {
@@ -109,7 +191,7 @@ impl<'a> Body<'_, 'a> {
             false => what_is_meant(text).filter(|better| {
                 let found = Address::read(better);
                 match leads {
-                    Leads::Anywhere | Leads::Inside => found.is_some(),
+                    Leads::Anywhere | Leads::Inside | Leads::Message => found.is_some(),
                     Leads::Outside => matches!(found, Some(Address::Outside(_))),
                 }
             }),
@@ -122,7 +204,7 @@ impl<'a> Body<'_, 'a> {
             Leads::Outside => {
                 "an address outside begins with `https:`, `http:`, `mailto:`, `tel:` or `sms:`"
             }
-            Leads::Anywhere | Leads::Inside => {
+            Leads::Anywhere | Leads::Inside | Leads::Message => {
                 "a place in the program begins with `/`, and an address outside with `https:`, `http:`, `mailto:`, `tel:` or `sms:`"
             }
         });
@@ -150,7 +232,9 @@ impl<'a> Body<'_, 'a> {
 fn leads_nowhere(text: &str, is_whole: bool, leads: Leads) -> bool {
     match (Address::read(text), leads) {
         (Some(Address::Outside(_)), _)
-        | (Some(Address::Inside(_)), Leads::Anywhere | Leads::Inside) => return false,
+        | (Some(Address::Inside(_)), Leads::Anywhere | Leads::Inside | Leads::Message) => {
+            return false;
+        }
         (Some(Address::Inside(_)), Leads::Outside) => return true,
         (None, _) if is_whole => return true,
         (None, _) => {}

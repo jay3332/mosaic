@@ -44,8 +44,10 @@ A stop of the program (#sec("execution-stopping")) fails the test too, with its 
   [`clock`], [`TestClock()`: stands still at `Instant(0.0)`, in UTC],
   [`random`], [`TestRandom()`],
   [`storage`, `files`, `clipboard`], [work in memory, and are empty at the start of the test. `choose` gives an empty list, `choose_folder` and `choose_place` give `none`, and `save_as` gives `false`. Folders have no `changed`],
-  [`notifications`, `share`], [nothing happens. `ask` and `show` of `notifications` give `false`, `schedule` gives `.refused`, and `share.send` gives `.cancelled`],
-  [`http`], [none: a call is the failure #code-ref("test.outside"). The message suggests a fake],
+  [`notifications`, `share`], [nothing happens. `request` and `show` of `notifications` give `false`, `ask` and `schedule` give `.refused`, and `share.send` gives `.cancelled`],
+  [`haptics`], [nothing happens],
+  [`speech`], [nothing is heard, and `say` gives `.ok` at once],
+  [`http`, `location`], [none: a call is the failure #code-ref("test.outside"). The message suggests a fake],
   [`window`], [nothing happens. `announce` gives `true`, and `v.announced` has its texts. A window is visible and active until the test hides it, and others that are rendered don't change that. `set_full_screen` gives `true`, and the window fills the screen then. `keep_awake` waits, and holds up neither the test nor the closing of the window],
   [`system`], [`platform()` is `"web"`, `language()` is `"en-US"`],
   [`router`, `focus`, `log`], [as in a program. The router starts at `"/"`. Lines of `log` and `print` are shown if the test fails],
@@ -59,13 +61,18 @@ Writing works there: `write_text` gives `true`, and `storage.problem` is `none`.
   [`TestStorage(fails: p)`], [A `storage` of its own. With a `fails` it can't keep anything, for this reason. `fail(p)` changes that, and `values` is what is stored],
   [`TestClipboard(allowed: b)`], [A `clipboard` of its own, which refuses every text and picture if `allowed` is `false`. `text` and `picture` are what is on it: the last one that was copied],
   [`TestHttp(status: n, headers: m)`], [An `http` together with its server, which gives its answers in parts (see below)],
+  [`TestSecrets(fails: p, kept: m)`], [From `std.test`, a `secrets` of its own (#sec("async-secrets")). With a `fails`, everything fails for this reason. `fail(p)` changes that, and `values` is what is kept, at first `m`],
   [`TestSocket(hello: s)`], [A `socket` together with its server (#sec("async-sockets"))],
+  [`TestLocation()`], [A `location` whose person allows it, and whose device is where the test says (#sec("async-location"))],
+  [`TestHaptics()`], [From `std.test`, a `haptics` whose `taps` lists what was wanted, the last one at the end],
+  [`TestSpeech(waits: b, fails: p)`], [From `std.test`, a `speech` that notes in `said` and `languages` what was begun. With a `fails`, `say` fails for this reason. With `waits`, a text goes on until `finish()`, and `now` is the one that is being read, or `none`],
+  [`TestGamepad(sleep: f)`], [A `gamepad` with one gamepad of the kind `xbox` (#sec("async-gamepads"))],
   [`TestFiles(m, chosen: l)`], [A `files` of its own, with the data in `m` at the paths in it. The paths in `l` are what the user chooses. `change(path, data)` writes as another program would, and removes the file if `data` is `none`],
   [`TestCli(reads: s, at_terminal: b, called_with: l)`], [From `std.cli`, a `cli` with this input and these arguments. `written` and `complaints` are what was written (#sec("apps-cli"))],
-  [`TestNotifications(allowed: b)`], [`ask` and `show` give `allowed`. `shown` lists what was shown. `schedule` gives `.while_running` if `allowed`, and `scheduled` lists what is planned, the next one first. With `until: clock.until`, where `clock` is a `TestClock`, a planned message goes to `shown` when its time has come],
+  [`TestNotifications(allowed: b)`], [`request` and `show` give `allowed`. `ask` gives `.refused` unless `allowed`, and otherwise waits for `answer(what, id)`, which answers the last message in `open`, or the one with this `id`, and stops the test if there is none, or no such button. With `.opened`, the `to` of the message opens in the view that was rendered last. `open` lists what can be answered or clicked: messages of `ask`, and others with a `to`. `shown` lists what was shown. `schedule` gives `.while_running` if `allowed`, and `scheduled` lists what is planned, the next one first. With `until: clock.until`, where `clock` is a `TestClock`, a planned message goes to `shown` when its time has come],
 )
 
-The body of a test can call functions with `needs`, without a declaration. A function of its own service is called on an instance: `let clock = TestClock()`, `clock.advance(1s)`.
+The body of a test can call functions with `needs`, without a declaration. A function of its own service is called on an instance: `let clock = TestClock()`, `clock.advance(1s)`. The `with` of the test gives such an instance, too: in the block, the name of the service also has what only its implementation has, and by itself it is this instance. So `test "…" with { clock: TestClock() } { clock.advance(1s) }` moves the clock of all functions that the block calls.
 Foreign functions run as in the program. If one can't run where the tests run, that is `test.outside`.
 
 A `TestHttp` answers each request with `status` and `headers`. `arrive(text)` and `arrive_bytes(data)` send a part of the answer, `finish()` ends it, and `drop(why)` breaks it with an error, `.offline` if nothing else is said. What comes before a request is for the next one. `requests` lists what was asked, also where a redirect leads, and `is_open` says whether the program still waits for more of the answer. `refuse(status, headers)` answers the next request, or the one after those that were refused before, with this status and without a body. `take(size)` says how much of the body the server has got, for `http.upload`: it has all of it when it sends something itself. After each of these functions but `refuse` the program runs until it is idle. `http.send` gets its answer at `finish()`.

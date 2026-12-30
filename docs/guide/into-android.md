@@ -115,13 +115,13 @@ Review(title = book.title, stars = book.stars, onRate = { stars -> book = book.c
 - **All of it is for the main thread**, as for every view.
 - `close()` frees the component at once. Without it, that happens some time after nobody has the view any more.
 
-What a component wants from the system happens as in every app: `open` shows an address in the browser, `copy` and `share` do what they say. If you want to do it yourself, `MosaicView.onAsk { what, text -> … }` hears it first, and says with `true` that it is done. Messages for the user reach you only this way, as `"notify"`.
+What a component wants from the system happens as in every app: `open` shows an address in the browser, `copy` and `share` do what they say, and `tap` is felt. If you want to do it yourself, `MosaicView.onAsk { what, text -> … }` hears it first, and says with `true` that it is done. Messages for the user reach you only this way, as `"notify"`.
 
 ## Ship it
 
 - The computer that builds your program needs the command `mosaic`: see [chapter 1](01-first-program.md).
 - The library is for processors with 64 bits, `arm64-v8a` and `x86_64`, as apps of Mosaic are, and for Android 6 and later. If your app also has code for others, `ndk { abiFilters += listOf("arm64-v8a", "x86_64") }` in `defaultConfig` leaves them out.
-- R8 needs no rules from you: they are in the `.aar`. So is the permission `INTERNET`, if the component sends requests.
+- R8 needs no rules from you: they are in the `.aar`. So is the permission `INTERNET`, if the component sends requests, has sockets, or shows pictures whose address is on the web or only known when it runs.
 - With `--develop`, the library is for an emulator on this computer only, and is built faster.
 
 ## What a view can and can't do

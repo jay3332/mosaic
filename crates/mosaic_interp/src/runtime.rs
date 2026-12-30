@@ -44,7 +44,7 @@ use std::sync::atomic::AtomicBool;
 use mosaic_base::{Idx, IndexVec, Span};
 use mosaic_ir::stacks::{PileId, Stacks};
 use mosaic_ir::{CellId, CompId, FuncId, Program, ServiceId, TokenId};
-use mosaic_scene::{ImageRef, Picture, Ruler, Scene};
+use mosaic_scene::{ImageRef, NamedKey, Picture, Ruler, Scene};
 use mosaic_text::FontDb;
 
 use crate::cells::Facts;
@@ -55,7 +55,7 @@ use crate::exec::TICKS;
 use crate::instance::{Level, Scope};
 use crate::plan::{Plans, ProvidePlan};
 use crate::platform::{OperationId, Platform};
-use crate::stack::Stack;
+use crate::stack::{Saved, Stack};
 use crate::task::Task;
 use crate::views::NodeView;
 use crate::{Trap, Value};
@@ -158,7 +158,9 @@ pub struct Runtime {
     /// What was removed and whose code still has to run, in this order.
     ending: VecDeque<remove::Removed>,
     /// What has stopped so far, while [all code ends](Self::end_all_code).
-    stops: Option<Vec<Trap>>,
+    pub(crate) stops: Option<Vec<Trap>>,
+    /// The call that stopped last meanwhile, as it was then.
+    pub(crate) stopped_in: Option<Saved>,
     /// Scopes and nodes that are about to go, for each removal that has begun behind those of the one around it.
     going: (Vec<Rc<Scope>>, Vec<Rc<NodeView>>),
     routes: Vec<Option<Rc<routes::Route>>>,
@@ -210,6 +212,8 @@ pub struct Runtime {
     timers: time::Timers,
     /// What was there at once, and is given to those who wait in a later turn.
     known: VecDeque<(u64, Rc<Task>, Value)>,
+    /// Keys that the program gives its window in the next turn, and whether they repeat. They have numbers as `known`.
+    typed: VecDeque<(u64, Rc<Task>, NamedKey, bool)>,
     frame_waiters: Vec<Rc<Task>>,
     operations: BTreeMap<u64, open::Operation>,
 
@@ -434,6 +438,7 @@ impl Runtime {
             removed_before: 0,
             ending: VecDeque::new(),
             stops: None,
+            stopped_in: None,
             going: Default::default(),
             routes: Vec::new(),
             theme_now: InForce::default(),
@@ -466,6 +471,7 @@ impl Runtime {
             numbers: 1,
             timers: time::Timers::default(),
             known: VecDeque::new(),
+            typed: VecDeque::new(),
             frame_waiters: Vec::new(),
             operations: BTreeMap::new(),
             works: BTreeMap::new(),

@@ -1,0 +1,27 @@
+// Chapter 13, "Carrying views": what comes from another program comes with the mouse. In pages, the mouse of a test stayed where it was.
+component App {
+  Row {
+    Box(id: "a", size: 40px, on hover(on) => print("a $on"))
+    Box(
+      id: "b",
+      size: 40px,
+      on hover(on) => print("b $on"),
+      on drop(all: List<DropItem>) => print("drop ${all.count}"),
+    )
+  }
+}
+
+test "script" {
+  let view = render App()
+  view.by_id("a").hover()
+  view.by_id("b").drop([.text("x"), .text("y")])
+  view.by_id("a").hover()
+}
+
+// prints "a true"
+// prints "a false"
+// prints "b true"
+// prints "drop 2"
+// prints "b false"
+// prints "a true"
+// ends

@@ -401,8 +401,19 @@ impl Runtime {
             }
 
             Op::Keep { cleanup } => {
-                let (saved, frame) = self.stack.save(cleanup);
-                let task = frame.task.expect("a `mount` is a task");
+                let frame = self.stack.frames.last_mut().expect("a frame runs");
+                let task = frame.task.clone().expect("what has `defer`s is a task");
+                // Between two `defer`s of a call that is over.
+                if task.state.get() != State::Running {
+                    if self.stops.is_none() {
+                        frame.pc = cleanup;
+                        return Ok(Next::Frame);
+                    }
+                    let (saved, _) = self.stack.save(cleanup);
+                    task.body.replace(Body::Defers(saved));
+                    return Ok(Next::Leave);
+                }
+                let (saved, _) = self.stack.save(cleanup);
                 task.body.replace(Body::Defers(saved));
                 if let Some(owner) = &task.owner {
                     owner.inst().mounted.borrow_mut().push(task.clone());

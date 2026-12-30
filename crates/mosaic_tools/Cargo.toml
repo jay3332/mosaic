@@ -38,7 +38,10 @@ mosaic_c = { path = "../mosaic_c" }
 mosaic_js = { path = "../mosaic_js" }
 # Only for the notices of what it is made of.
 mosaic_rt = { path = "../mosaic_rt", default-features = false }
+mosaic_secrets.workspace = true
 mosaic_socket.workspace = true
+mosaic_gamepad.workspace = true
+mosaic_speech.workspace = true
 mosaic_tui = { path = "../mosaic_tui" }
 # Only for `quick`.
 mosaic_cranelift = { path = "../mosaic_cranelift", default-features = false, features = ["programs"], optional = true }

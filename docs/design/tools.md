@@ -57,6 +57,7 @@ What agents need that people don't is in the design from the start: answers that
 | `--rtl` | From right to left in any language | |
 | `--text-scale 1.5` | Larger text | `1,1.5` |
 | `--touch` | Fingers, which need larger controls | |
+| `--terminal` | The cells of a terminal, each 8 by 16 px, 80 by 24 of them if no size is given. A program that is only made for terminals, or for the command line, is always shown like that | |
 | `--reduced-motion` | People who want less motion | |
 | `--time 2026-05-15T10:30` | What the clocks show. Without it, 10:30 on 15 May 2026 in UTC | |
 | `--with service=Fake` | What takes the place of a service | `http=FakeHttp,clock=FakeClock` for different ones |
@@ -149,7 +150,20 @@ Problems it reports by itself: content outside its container or the window, over
 
 `mosaic try App 'type "New item" "Buy milk"; press enter; click checkbox "Buy milk"; wait 1s'` runs the actions in order in a live instance and prints, for each, events sent, state changed, and the difference in the tree. Time stands still but for `wait`, which takes a time, or [what to wait for](#a-program-that-is-running): `wait text "Saved"`, `wait gone "Loading"`, `wait idle`.
 
-Actions: `click`, `double_click`, `context_menu`, `hover`, `focus`, `type`, `press`, `shortcut`, `drag`, `scroll`, `wait`, `resize`, `back`, `set property value`. A view is named by role and label, by `#id`, or by text, and a number after it takes one of several: `click button "Delete" 2`. An action that can't be done says what there is instead, and ends it.
+Actions: `click`, `double_click`, `context_menu`, `hover`, `focus`, `type`, `press`, `shortcut`, `drag`, `scroll`, `paste`, `drop`, `select`, `wait`, `resize`, `back`, `set property value`. A view is named by role and label, by `#id`, or by text, and a number after it takes one of several: `click button "Delete" 2`. An action that can't be done says what there is instead, and ends it.
+
+Three of them stand for what other programs give, in the order of the others: the view, and then what happens to it.
+
+| | |
+|---|---|
+| `paste "Hello"` | As with the shortcut, while this text is on the clipboard: for the field or the view with the focus |
+| `paste text_field "Note" "Hello"` | The view gets the focus first |
+| `paste file notes.txt "my photo.jpg"` | Files, with their paths. In quotes alone, it would be a text |
+| `paste picture shot.png` | The picture without its file, as after a screenshot. It has to be a PNG file |
+| `drop #files file notes.txt`, `drop #files "Hello"` | From another program onto a view |
+| `select 0,5`, `select "Note" 0,5`, `select "Note" all` | In a text field, in characters. The caret is at the second place, so `5,0` selects backward |
+
+The files have to be there, because the program hears of their names and sizes. On a stage it can't read them, as it can't read any other. `select` doesn't choose something in a list: that is `click`, and the message for `select "Color" "Red"` says so. What is pasted into a field for a password is `•••` in every answer.
 
 | Option | Does |
 |---|---|
@@ -193,10 +207,10 @@ Board
 - **`apps`** says what runs. The same program from the same folder keeps its number when it is started again, and no other one gets it.
 - **`state`** shows what components and services have: all of the program itself, or `Row` for each row, `Row[2]` for one, and `Row[2].draft` for one state, with the names that `try` uses. Long values are cut, but not that of the one state that somebody asks for. `state 1 Cards 'filter = .all'` sets one, and says what that changes; `set Cards.filter .all` does the same between other actions of `try`. Values are written as in Mosaic and can be set as they are written. Properties belong to whoever gives them, so they are shown and can't be set.
 - **`log`** has what happened, a line each: what a person or a tool did and what else set the program going, with the states and events that came of it, how many views got something new, and how long the code took. Requests, stored values, printed lines, a stop, another version of the program, and frames that needed more than a 60th of a second have lines too. What comes again directly after itself is one line, such as each key in a field or a clock that ticks. `--since 30s` is only the last part. A program begins to note this when a tool looks at it for the first time, and goes on until ten minutes after the last one, so that a person can show something in between. It keeps 4,096 lines, and only words, never values.
-- **`wait`** takes `text "Saved"`, `gone "Loading"`, `idle` or a time. Nobody has to guess how long something takes, and the answer says how long it was. `idle` means that no request, motion or timer is left. What never ends, such as a spinner or a clock, isn't waited for, but told. An answer in parts counts by what the program asked for: `http.send`, `parts`, `lines`, `events`, `download` and `upload` ask once and have an end, so they are waited for, however long the server takes. `http.subscribe` and a socket stay open as long as the program wants, so they aren't: not for the next event or message, and not while they connect again. Each waits ten seconds at most, or as long as it says: `wait idle 45s`. Without a time it gives up as soon as nothing goes on that could bring it, and in every case it says what still goes on and where: `a timer of 340ms with 140ms left at src/main.mos:10:11`.
+- **`wait`** takes `text "Saved"`, `gone "Loading"`, `idle` or a time. Nobody has to guess how long something takes, and the answer says how long it was. `idle` means that no request, motion or timer is left. What never ends, such as a spinner or a clock, isn't waited for, but told. An answer in parts counts by what the program asked for: `http.send`, `parts`, `lines`, `events`, `download` and `upload` ask once and have an end, so they are waited for, however long the server takes. `http.subscribe`, `location.follow` and a socket stay open as long as the program wants, so they aren't: not for the next event, place or message, and not while they connect again. Each waits ten seconds at most, or as long as it says: `wait idle 45s`. Without a time it gives up as soon as nothing goes on that could bring it, and in every case it says what still goes on and where: `a timer of 340ms with 140ms left at src/main.mos:10:11`.
 - **`mosaic record 1`** writes what happened since then as a `test` block with the names of the views, no matter whether a person or an agent did it. A mistake that somebody shows once is a test afterwards.
 - **Motion isn't in the answers.** Everything is told and painted where it comes to rest, and what is on its way out is gone. So a dialog that was closed isn't there anymore, a button that fades in isn't half see-through, and the same actions have the same answers as on a stage, however fast the computer is.
-- **After an edit** the program goes on with its state, as with hot reload, and whoever asks waits until the new version is there. What the old version has under way ends before, as if all of it was removed: tasks are cancelled, `disappear` is told, and `defer`s run. So a state that a `defer` sets back is set back, and nobody waits for something that is gone. If that code stops, `mosaic run` says so, a page in its console, and the new version goes on all the same. So an agent edits, looks and corrects without starting anything anew. If the files have mistakes, the program before the edit goes on, and every answer says that it is that one.
+- **After an edit** the program goes on with its state, as with hot reload, and whoever asks waits until the new version is there. What the old version has under way ends before, as if all of it was removed: tasks are cancelled, `disappear` is told, and every `defer` runs, also when another one stops. So a state that a `defer` sets back is set back, and nobody waits for something that is gone. If some of that code stops, `mosaic run` says so, a page in its console, and the new version goes on all the same. So an agent edits, looks and corrects without starting anything anew. If the files have mistakes, the program before the edit goes on, and every answer says that it is that one.
 - **Without a display**, `mosaic run --hidden` runs a program with a real clock, network and files, and shows it to nobody but the tools that attach.
 - Names of views, types and places in the source are always there. No option for debugging is needed.
 
@@ -208,9 +222,10 @@ Board
 
 What is selected in such a field would say how long it is, and there the place decides: a state, a property or a part of a struct is told as `•••` if the program hands it to the `selection` of a field for passwords, also through components, computed values and services. So is each `TextRange` in an event of a component with such a field in it.
 
-Five things stay open:
+These things are to know:
 
 - Four letters and more are hidden everywhere. Shorter ones are in too many words, so they are only hidden where they are a value by themselves: `"123"`, `pin=123`.
+- What the program gives to the service `secrets`, or gets from it, is hidden in the same way, with a little more care for short texts: see [secrets.md](secrets.md#nobody-else-hears-of-it).
 - What a program makes of a password, such as its length, a hash or capitals, is told. So is what `mosaic render` paints: a dot for each letter, and the text itself while its button shows it.
 - `mosaic profile` counts how often code ran, which is once for each key.
 - A `selection` that a handler takes apart, or puts into a state that no field gets, is told: `on selection_change(range) => place = range.end`.

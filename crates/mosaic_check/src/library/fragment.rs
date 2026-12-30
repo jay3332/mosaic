@@ -64,6 +64,7 @@ pub fn imports_for(code: &str) -> String {
         }
         let is_used = word.is_called
             || word.text.starts_with(char::is_uppercase)
+            || word.is_service
             || NEVER_CALLED.contains(&word.text);
         if let [Home::Module(module)] = homes(word.text)[..]
             && is_used
@@ -108,6 +109,8 @@ struct Word<'a> {
     place: Place,
     is_declared: bool,
     is_called: bool,
+    /// Behind `consume` or in `needs { … }`. A name such as `location` can be a variable elsewhere.
+    is_service: bool,
     /// The name behind the dot that follows.
     member: Option<&'a str>,
 }
@@ -123,6 +126,7 @@ fn words(code: &str) -> Vec<Word<'_>> {
     };
     let mut words = Vec::new();
     let mut in_import = false;
+    let mut in_services = false;
     for (i, token) in tokens.iter().enumerate() {
         in_import = match kind(i) {
             T::Import => true,
@@ -130,6 +134,15 @@ fn words(code: &str) -> Vec<Word<'_>> {
             _ => in_import && !(token.newline_before && kind(i - 1).is_name()),
         };
         let before = i.checked_sub(1).map_or(T::Eof, kind);
+        in_services = match kind(i) {
+            T::Consume | T::Needs => true,
+            T::LBrace => before == T::Needs,
+            T::Comma => in_services,
+            kind if kind.is_name() => {
+                in_services && matches!(before, T::Consume | T::LBrace | T::Comma)
+            }
+            _ => false,
+        };
         let is_behind_dot = matches!(before, T::Dot | T::QuestionDot);
         if !kind(i).is_name() || is_behind_dot && !in_import {
             continue;
@@ -153,6 +166,7 @@ fn words(code: &str) -> Vec<Word<'_>> {
             },
             is_declared,
             is_called: kind(i + 1) == T::LParen,
+            is_service: in_services,
             member: (kind(i + 1) == T::Dot && kind(i + 2).is_word()).then(|| text(i + 2)),
         });
     }
@@ -202,6 +216,15 @@ mod tests {
             ("let a = parts(text)", ""),
             ("consume files", ""),
             ("consume toasts", "import std.ui.{toasts}\n"),
+            (
+                "consume clock, location\nlet speech = 1",
+                "import std.location.{location}\n",
+            ),
+            (
+                "func a() needs { secrets, haptics } { haptics.tap(.light) }",
+                "import std.haptics.{haptics}\nimport std.secrets.{secrets}\n",
+            ),
+            ("func a(location: string) -> string = location.trim()", ""),
             ("let days: List<Date> = []", "import std.time.{Date}\n"),
             // Its own.
             ("import std.time.{Date}\nconst day = Date(2026, 1, 1)", ""),

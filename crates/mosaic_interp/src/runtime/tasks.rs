@@ -162,8 +162,31 @@ impl Runtime {
             && let Some(cleanup) = saved.chunk.cleanup(saved.pc)
         {
             saved.pc = cleanup;
+            self.run_defers(task, saved)?;
+        }
+        Ok(())
+    }
+
+    /// Runs the `defer`s of a call that is over, from the one at which `saved` goes on. While all code ends, one that stops keeps no other from running.
+    pub(super) fn run_defers(&mut self, task: &Rc<Task>, saved: Saved) -> Result<(), Trap> {
+        let mut next = Some(saved);
+        while let Some(saved) = next {
+            let after = match self.stops {
+                Some(_) => saved.after_next(),
+                None => None,
+            };
+            self.stopped_in = None;
             self.stack.restore(saved, Some(task.clone()));
-            self.run(&mut Outside::Nothing)?;
+            let ended = self.run(&mut Outside::Nothing);
+            next = match (&ended, task.body.take()) {
+                (Ok(()), Body::Defers(saved)) => Some(saved),
+                (Ok(()), _) => None,
+                (Err(_), _) => after.map(|after| match self.stopped_in.take() {
+                    Some(stopped) => after.with_variables(stopped),
+                    None => after,
+                }),
+            };
+            self.has_ended(ended)?;
         }
         Ok(())
     }
@@ -190,9 +213,13 @@ impl Runtime {
         self.check_owner(task)
     }
 
-    /// The place in `held` of the task that has waited longest of those whose `until` holds.
-    fn next_to_go(&mut self) -> Result<Option<usize>, Trap> {
+    /// The place in `held` of the task that has waited longest of those whose `until` holds: of the program, or of the code of a test, which
+    /// isn't asked in a turn, because what it waits for can be about views.
+    fn next_to_go(&mut self, of_test: bool) -> Result<Option<usize>, Trap> {
         for at in 0..self.held.len() {
+            if self.held[at].is_outside.get() != of_test {
+                continue;
+            }
             let holds = match &*self.held[at].pending.borrow() {
                 Some(Pending::Until(holds)) => holds.clone(),
                 _ => continue,
@@ -209,12 +236,12 @@ impl Runtime {
 
     /// Whether [`Self::let_one_go`] would find one.
     pub(super) fn may_let_one_go(&mut self) -> Result<bool, Trap> {
-        Ok(self.next_to_go()?.is_some())
+        Ok(self.next_to_go(false)?.is_some())
     }
 
     /// Lets the task go on that has waited longest of those whose `until` holds. False if there is none.
     pub(super) fn let_one_go(&mut self) -> Result<bool, Trap> {
-        let Some(at) = self.next_to_go()? else {
+        let Some(at) = self.next_to_go(false)? else {
             return Ok(false);
         };
         if self.let_go == MOST_LET_GO {
@@ -224,10 +251,23 @@ impl Runtime {
         }
         self.let_go += 1;
         self.has_worked = true;
+        self.end_until(at)?;
+        Ok(true)
+    }
+
+    /// The same for the code of a test itself, once the program has nothing to do.
+    pub(super) fn let_test_go(&mut self) -> Result<bool, Trap> {
+        let Some(at) = self.next_to_go(true)? else {
+            return Ok(false);
+        };
+        self.end_until(at)?;
+        Ok(true)
+    }
+
+    fn end_until(&mut self, at: usize) -> Result<(), Trap> {
         let task = self.held.remove(at);
         task.pending.take();
-        self.resume(&task, Some(Value::Void))?;
-        Ok(true)
+        self.resume(&task, Some(Value::Void))
     }
 
     /// Notes what a task waits for outside of the program.
@@ -283,6 +323,11 @@ impl Runtime {
                 self.held.push(task.clone());
                 Pending::Until(holds)
             }
+            Wait::Key(named, repeated) => {
+                self.typed
+                    .push_back((number, task.clone(), named, repeated));
+                Pending::Known(number)
+            }
             Wait::Closing => {
                 let window = self.window_of_caller();
                 self.closing.push((task.clone(), window));
@@ -299,6 +344,7 @@ impl Runtime {
                         | Request::FileDiffers(..)
                         | Request::StoredChanged(_)
                         | Request::Socket(SocketCall::Receive(_) | SocketCall::Online)
+                        | Request::Pad
                         // It only has an answer if it can't.
                         | Request::KeepAwake { .. }
                 );
@@ -314,7 +360,10 @@ impl Runtime {
         match pending {
             Pending::Timer(number) => self.timers.remove(*number),
             Pending::Work(number) => self.drop_work(*number),
-            Pending::Known(number) => self.known.retain(|(other, ..)| other != number),
+            Pending::Known(number) => {
+                self.known.retain(|(other, ..)| other != number);
+                self.typed.retain(|(other, ..)| other != number);
+            }
             Pending::Until(_) => self
                 .held
                 .retain(|task| task.state.get() != State::Cancelled),

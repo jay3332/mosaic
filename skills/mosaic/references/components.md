@@ -19,7 +19,7 @@
 | Yes or no in a form, several of a few things | `Checkbox` | |
 | A setting that acts at once | `Switch` | A switch that needs "Save" |
 | One of 2 to 5 short choices | `Segments`, or `RadioGroup` when they need explaining: `row:` shows a view for each | `Select` |
-| One of up to about 15, one of many | `Select`, `Combobox`. In each row of a table `Select(use Quiet, use Small, hide_label: true, …)` | `Select` with 200 entries |
+| One of up to about 15, one of many | `Select`, `Combobox`. `Select(clear: () => city = none, …)` lets people take the choice away. In each row of a table `Select(use Quiet, use Small, hide_label: true, …)` | `Select` with 200 entries |
 | Several of many, or several that people type, such as labels and addresses | `ChipField(label, options: all, name: l => l.name, value: bind chosen)`. `make: text => …` takes new ones; without it, text that fits nothing goes away when the field is left | A `Checkbox` for each of 50 |
 | One of many, always in sight, beside its details | `ListBox` | |
 | A date, a time of day | `DateField`, `Calendar`, `TimeField`, which also takes "930" or "9:30 pm" from the keyboard. `clear: () => due = none` lets people take it away, `allowed: d => …` leaves days out | Number fields |

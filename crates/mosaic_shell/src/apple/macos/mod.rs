@@ -16,6 +16,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use block2::StackBlock;
+use mosaic_abi::Tap;
 use objc2::rc::Retained;
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
 use objc2::{
@@ -539,6 +540,30 @@ pub(crate) fn watch_session(_: &mut dyn Backend) {
 thread_local! {
     /// What the system calls the time in which the screen stays on.
     static AWAKE: RefCell<Option<Retained<NSObject>>> = const { RefCell::new(None) };
+}
+
+/// The system does it while a finger is on the trackpad.
+pub(crate) fn tap(tap: Tap) {
+    /// `NSHapticFeedbackPattern`
+    const GENERIC: isize = 0;
+    const ALIGNMENT: isize = 1;
+    /// `NSHapticFeedbackPerformanceTimeNow`
+    const NOW: usize = 1;
+    let pattern = if tap == Tap::Selection {
+        ALIGNMENT
+    } else {
+        GENERIC
+    };
+    // SAFETY: the class always has a performer, and the method has these types.
+    unsafe {
+        let performer: Retained<NSObject> =
+            msg_send_id![class!(NSHapticFeedbackManager), defaultPerformer];
+        let _: () = msg_send![
+            &performer,
+            performFeedbackPattern: pattern,
+            performanceTime: NOW
+        ];
+    }
 }
 
 pub(crate) fn set_menus(menus: &[crate::MenuEntry]) {

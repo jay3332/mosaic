@@ -146,6 +146,18 @@ test "chosen" with { greeting: if said("yes") == "yes" { Polite(title: "Mr.") } 
   print("${greeting.hello("A")} ${clock.now().ms}")
 }
 
+test "what stands in has more than the service" with { greeting: Polite(title: "Mr."), clock: TestClock() } {
+  let start = clock.now()
+  let task = spawn cart.add_later("tea", 5)
+  clock.advance(2s)
+  await task
+  expect clock.now() - start == 2s && cart.count == 1
+  let hello = welcome(["A"])
+  print("$hello ${greeting.title} ${greeting.count()}")
+  let more = [3, 4].map(n => n + greeting.count())
+  expect more == [4, 5]
+}
+
 test "it stops before it begins" with { level: [1, 2][said("").count + 2] } { print("never") }
 
 test "a service that waits" {
@@ -205,7 +217,7 @@ test "storage and files" {
   }
   print("${(await files.read("notes/a.txt")).or("?")} ${(await files.read("notes/b.txt")).or("?")}")
   print(match await share.send("text") { case shared => "shared", case copied => "copied", case cancelled => "cancelled" })
-  print("${await clipboard.write_text("copied")} ${await notifications.ask()} ${storage.problem == none}")
+  print("${await clipboard.write_text("copied")} ${await notifications.request()} ${storage.problem == none}")
   print("${await clipboard.read_text() ?? "none"} ${system.platform()} ${system.language()}")
 }
 

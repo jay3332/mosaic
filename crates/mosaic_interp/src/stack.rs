@@ -52,6 +52,30 @@ pub(crate) fn window(numbers: &mut [u64], n: usize) -> &mut [u64; WINDOW] {
         .expect("there is a window for each call")
 }
 
+impl Saved {
+    /// The same call at the `defer` after the one that is next here, if there is one.
+    pub(crate) fn after_next(&self) -> Option<Self> {
+        Some(Self {
+            chunk: self.chunk.clone(),
+            pc: self.chunk.defer_after(self.pc)?,
+            scope: self.scope.clone(),
+            numbers: self.numbers.clone(),
+            values: self.values.clone(),
+        })
+    }
+
+    /// Takes over what the variables were where the call has stopped. A value that an instruction had just taken out stays as it was.
+    pub(crate) fn with_variables(mut self, stopped: Self) -> Self {
+        self.numbers = stopped.numbers;
+        for (value, new) in self.values.iter_mut().zip(stopped.values) {
+            if !matches!(new, Value::Void) {
+                *value = new;
+            }
+        }
+        self
+    }
+}
+
 impl Stack {
     /// The first registers that nobody uses.
     pub(crate) fn top(&self) -> (u32, u32) {

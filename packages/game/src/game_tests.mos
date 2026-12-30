@@ -2,12 +2,15 @@
 
 import game.{Game, Input, Playable, TouchButton, mixed, play, script}
 import keys.{Hands, Trigger, pressed_by, rebound}
+import pads.{held_on}
 import replay.{Replay}
 import rules.{breaks, shortest}
 import std.drawing.{Canvas, Point, Size}
+import std.gamepad.{gamepad}
 import std.input.{Key, Modifiers}
 import std.json
-import std.test.{TestClock}
+import std.num.{float2}
+import std.test.{TestClock, TestGamepad}
 import std.ui.{Button}
 
 enum Move {
@@ -250,6 +253,36 @@ test "a replay is a value that can be saved" {
   expect view.text.contains("x 15, 1 jumps, 216 steps")
   expect view.text.contains("1 ends")
   expect view.text.contains("taps 3 4.5")
+}
+
+component Padded {
+  consume gamepad
+  state world = Line()
+  Column {
+    Game(
+      world: bind world,
+      held: () =>
+        held_on(gamepad.read(), [.left: [.left], .right: [.right], .jump: [.south, .right_trigger]]),
+    )
+    Text("x ${world.x}, ${world.jumps} jumps")
+  }
+}
+
+test "a gamepad plays" {
+  let (clock, pad) = (TestClock(), TestGamepad())
+  let view = render Padded() with { clock, gamepad: pad }
+  pad.hold(.south)
+  clock.advance(100ms)
+  // Holding it is one jump.
+  expect view.text == "x 0, 1 jumps"
+  pad.tilt(left: float2(1, 0))
+  clock.advance(100ms)
+  expect view.text.contains("1 jumps") && !view.text.contains("x 0,")
+  pad.let_go_of(.south)
+  clock.advance(100ms)
+  pad.pull(right: 1)
+  clock.advance(100ms)
+  expect view.text.contains("2 jumps")
 }
 
 test "a rule that doesn't hold is found, with few inputs" {

@@ -312,7 +312,7 @@ With **UIKit**, `ReviewView()` is a view like any other. Its height follows from
 
 - **Values** that the type of a property doesn't allow stop the program, as a wrong index of a list does. `review_set_title` says `false` for them, if you want to ask first.
 - **All of it is for the main thread**, as for every view.
-- **What a component wants from the system** happens: `open` shows an address, `copy` and `share` do what they say. `MosaicLoop.shared.onAsk` hears it first, and is the only way for messages to the user, as `"notify"`.
+- **What a component wants from the system** happens: `open` shows an address, `copy` and `share` do what they say, and `tap` is felt. `MosaicLoop.shared.onAsk` hears it first, and is the only way for messages to the user, as `"notify"`.
 - **Put all components into one package.** Two such libraries in one app have functions with the same names, and the linker refuses that.
 - Text has the size that the component gives it: Dynamic Type doesn't change it yet. The marks for selected text and the menu of the system for it aren't there either.
 

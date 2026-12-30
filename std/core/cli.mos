@@ -272,6 +272,25 @@ func typed_at(path: List<string>, text: string) -> string? {
 /// complaints go.
 ///
 /// One view is shown at a time, and others wait for it. What the program writes meanwhile comes after it.
+///
+/// A view that only shows something needs no answer, and no type for one. It stays until somebody presses Escape, or until it is told to close.
+/// Then the result says whether there was somebody to show it to:
+///
+/// ```mosaic
+/// component Report {
+///   property lines: List<string>
+///   event done()
+///   Column {
+///     for line in lines { Text(line) }
+///     Button("Close", on click => done())
+///   }
+/// }
+///
+/// async func report(lines: List<string>) needs { cli } {
+///   if await cli.show(close => Report(lines, on done => close())) { return }
+///   for line in lines { cli.print(line) }
+/// }
+/// ```
 export async func show<T: Codable>(view: ((T) -> void) -> View) -> T? needs { cli } {
   if !cli.fact(.can_show) { return none }
   await until(() => cli.shown == none)
@@ -280,6 +299,15 @@ export async func show<T: Codable>(view: ((T) -> void) -> View) -> T? needs { cl
   if !await cli.screen() { return none }
   let answer = cli.answer else { return none }
   return json.decode<T>(answer).value
+}
+
+/// What the compiler takes for `cli.show(close => …)`, where nothing says which type an answer has.
+async func show_alone(view: (() -> void) -> View) -> bool needs { cli } {
+  if !cli.fact(.can_show) { return false }
+  await until(() => cli.shown == none)
+  cli.begin(() => view(() => cli.take("")))
+  defer { cli.forget() }
+  return await cli.screen()
 }
 
 /// What `show` shows at the moment. A program doesn't need it, but its tests can show it: `render CliView()`.

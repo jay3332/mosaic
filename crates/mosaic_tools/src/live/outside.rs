@@ -4,10 +4,12 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use mosaic_abi::Tap;
 use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
 use mosaic_interp::platform::{
-    Alteration, Answer, OperationId, PictureCall, Platform, Request, SocketCall, StorageProblem,
+    Alteration, Answer, LocationCall, OperationId, PadAxes, PictureCall, Platform, Request,
+    SecretAsk, SocketCall, StorageProblem,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap, Value};
@@ -49,10 +51,19 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
         Request::ChoosePlace(name) => (asked, format!("a place for {name:?}")),
         Request::SaveAs(..) => (asked, "a place to save a file".to_owned()),
         Request::AskToNotify => (asked, "the permission to show messages".to_owned()),
+        Request::Location(LocationCall::Allowed { .. }) => (
+            asked,
+            "the permission to know where the device is".to_owned(),
+        ),
+        Request::Location(LocationCall::Measured { .. }) => {
+            ("waits for", "the place of the device".to_owned())
+        }
         Request::MenuChoice { .. } => ("shows", "menus in the bar of the system".to_owned()),
         Request::KeepAwake { .. } => ("keeps", "the screen on".to_owned()),
+        Request::Speak { text, language } => ("reads", format!("{text:?} aloud, in {language}")),
         Request::FullScreen { on: true, .. } => (asked, "the full screen".to_owned()),
         Request::FullScreen { on: false, .. } => (asked, "the end of the full screen".to_owned()),
+        Request::Question { title, .. } => (asked, format!("with the message {title:?}")),
         Request::Schedule { title, .. } => ("planned", format!("the message {title:?}")),
         Request::Notify { title, .. } => ("showed", format!("the message {title:?} of the system")),
         Request::Share { text, .. } => ("shared", format!("{text:?}")),
@@ -62,6 +73,13 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
             SocketCall::Send(_, text) => ("sent", format!("{text:?} to a socket")),
             SocketCall::SendBytes(_, data) => ("sent", format!("{} bytes to a socket", data.len())),
             SocketCall::Online => ("waits for", "the network".to_owned()),
+        },
+        Request::Pad => ("waits for", "a gamepad".to_owned()),
+        // Never the text itself.
+        Request::Secret(name, ask) => match ask {
+            SecretAsk::Get => (asked, format!("the secret {name:?}")),
+            SecretAsk::Set(_) => ("kept", format!("the secret {name:?}")),
+            SecretAsk::Remove => ("removed", format!("the secret {name:?}")),
         },
         Request::Picture(PictureCall::Decode { data, .. }) => {
             ("read", format!("a picture of {} bytes", data.len()))
@@ -194,7 +212,10 @@ impl<P: Platform> Platform for Watched<P> {
         // Whoever waits for a change waits for ever, and nobody has to wait for that.
         if !matches!(
             request,
-            Request::FileChanged(_) | Request::FileDiffers(..) | Request::StoredChanged(_)
+            Request::FileChanged(_)
+                | Request::FileDiffers(..)
+                | Request::StoredChanged(_)
+                | Request::Pad
         ) {
             self.trace.0.borrow_mut().waiting.push((id, what));
         }
@@ -248,6 +269,14 @@ impl<P: Platform> Platform for Watched<P> {
         self.inner.close_http(line);
     }
 
+    fn pad_axes(&mut self, pad: i32) -> PadAxes {
+        self.inner.pad_axes(pad)
+    }
+
+    fn rumble(&mut self, pad: i32, strong: f64, weak: f64, time: f64) {
+        self.inner.rumble(pad, strong, weak, time);
+    }
+
     fn http_left(&mut self, line: i32) -> i32 {
         self.inner.http_left(line)
     }
@@ -255,6 +284,11 @@ impl<P: Platform> Platform for Watched<P> {
     fn close_window(&mut self, window: u32) {
         self.trace.note("closed", || "the window".to_owned());
         self.inner.close_window(window);
+    }
+
+    fn tap(&mut self, tap: Tap) {
+        self.trace.note("tapped", || tap.name().to_owned());
+        self.inner.tap(tap);
     }
 
     fn open_url(&mut self, url: &str) {
@@ -343,6 +377,8 @@ mod tests {
         platform.store("name", Some(&Str::new("\"Ana\"")));
         platform.store("name", None);
         platform.print("one\ntwo");
+        platform.tap(Tap::Success);
+        assert_eq!(platform.inner.tapped, [Tap::Success]);
         let request = Request::ReadFile(Str::new("a.txt"));
         platform.start(OperationId(7), request).expect("it starts");
         let request = Request::FileChanged(Str::new("a.txt"));
@@ -359,6 +395,7 @@ mod tests {
                 "removed from storage \"name\"",
                 "printed one",
                 "printed two",
+                "tapped success",
                 "read the file \"a.txt\"",
                 "waits for changes of the file \"a.txt\"",
             ]

@@ -60,7 +60,7 @@ pub mod view;
 pub mod visit;
 
 use mosaic_base::index::IndexVec;
-use mosaic_base::{Span, Symbol, define_index};
+use mosaic_base::{Ask, Span, Symbol, define_index};
 
 pub use expr::*;
 pub use scenes::first_scene;
@@ -207,6 +207,11 @@ pub struct Lang {
     pub structs: Vec<(Symbol, StructId)>,
     /// Enums by name.
     pub enums: Vec<(Symbol, EnumId)>,
+}
+
+impl Lang {
+    /// What all blocks of a text in Markdown get. It is in [`Self::structs`] only if a program uses it.
+    pub const MARKDOWN_STYLE: &str = "MarkdownStyle";
 }
 
 /// A module-level constant.
@@ -541,7 +546,7 @@ pub enum Verify {
 pub struct Test {
     /// Its name.
     pub name: String,
-    /// An async function without parameters.
+    /// An async function. Its parameters are what stands in for services: the implementations of those in `services` that have the same type.
     pub func: FuncId,
     /// What `with` gives in place of services, evaluated once before the function is called: those that the function uses itself, and those
     /// of what it renders.
@@ -644,6 +649,8 @@ pub struct App {
     pub file_types: Vec<FileType>,
     /// Whether starting it again shows the one that runs, if the program says so. See [`App::is_once`].
     pub once: Option<bool>,
+    /// Why it wants what the system asks people about, as far as it says so.
+    pub reasons: Vec<Reason>,
     /// Service implementations for the whole app, as calls that make instances.
     pub provides: Vec<(ServiceId, Provided)>,
     /// Values for contexts wherever nothing nearer provides them. Tests go without them. There are none after [`crate::mono`], which puts them in
@@ -672,6 +679,17 @@ impl App {
         let place = mosaic_abi::Address::of_program(address, schemes)?;
         Some(format!("/{place}"))
     }
+}
+
+/// `location_reason = "To show the weather where you are."`
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reason {
+    /// What it is about.
+    pub ask: &'static Ask,
+    /// The sentence for people.
+    pub text: String,
+    /// The same in other languages of the program, by their tags, where it is another one.
+    pub others: Vec<(Symbol, String)>,
 }
 
 /// `FileType("To-do list", endings: ["todo"], mime: "application/x-todo")`: a kind of file that a program opens.

@@ -1,0 +1,23 @@
+import std.secrets.{secrets}
+
+component App {
+  consume secrets
+  consume storage
+  consume http
+  state token = ""
+  state said = ""
+  async func ask() {
+    let found = (await secrets.get("token")).or(none) ?? ""
+    token = found
+    print("goes on with $found")
+    storage.set("copy", "{\"token\":\"$found\"}")
+    let _ = await http.get("https://example.com/me?token=$found")
+  }
+  Column {
+    Button("Keep", on click { let _ = await secrets.set("token", "tok_4f9a81") })
+    Button("Ask", on click => ask())
+    Button("Tell", on click => said = "Bearer $token")
+    Button("Break", on click => panic("no user has $token"))
+    Text(said)
+  }
+}

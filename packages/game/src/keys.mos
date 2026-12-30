@@ -39,6 +39,8 @@ export func pressed_by<A: Hashable>(k: Key, keys: Map<A, List<Trigger>>) -> A? {
 export enum Holder {
   case key(Trigger)
   case finger(int)
+  /// What the `held` of a [Game] says.
+  case other
 }
 
 /// The same keys, where this one does nothing but `action` now. For a screen on which players choose their keys.
@@ -72,6 +74,16 @@ export struct Hands<A: Equatable> {
     pressed.push(action)
   }
   mutating func let_go(by: Holder) { holds.remove_where(h => h.by == by) }
+  /// What is held elsewhere now, such as on a gamepad.
+  mutating func follow(actions: List<A>) {
+    let before = holds.filter(h => h.by == .other).map(h => h.action)
+    holds.remove_where(h => h.by == .other && !actions.contains(h.action))
+    for action in actions {
+      if before.contains(action) { continue }
+      holds.push(Hold(action: action, by: .other))
+      pressed.push(action)
+    }
+  }
   mutating func let_go_all() { self = Hands(pointer: pointer) }
   mutating func tap(at: Point) {
     taps.push(at)

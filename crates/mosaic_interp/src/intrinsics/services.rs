@@ -1,5 +1,7 @@
 //! Functions of the services that reach the world outside, which is [`crate::platform::Platform`].
 
+use mosaic_abi::Tap;
+
 use super::Intrinsic::{Later, Now};
 use super::{Finish, Table, Wait};
 use crate::platform::{Alteration, Answer, FileEntry, FileFailure, HttpFailure, Request};
@@ -101,6 +103,14 @@ pub(super) const TABLE: &Table = &[
         "focus.to",
         act!(|cx, a| cx.focus(FocusWish::To(a[0].as_str().clone()))),
     ),
+    (
+        "haptics.tap",
+        act!(|cx, a| {
+            if let Some(tap) = Tap::from_u8(a[0].as_case() as u8) {
+                cx.platform().tap(tap);
+            }
+        }),
+    ),
     ("http.exchange", Later(|_, a| send(&a[0], 0))),
     (
         "http.hang_up",
@@ -155,8 +165,9 @@ pub(super) const TABLE: &Table = &[
             send(&a[1], line)
         }),
     ),
+    ("notifications.question", Later(question)),
     (
-        "notifications.ask",
+        "notifications.request",
         Later(|_, _| wait(Request::AskToNotify, agreed)),
     ),
     ("notifications.schedule", Later(schedule)),
@@ -172,6 +183,19 @@ pub(super) const TABLE: &Table = &[
         Now(|cx, _| Ok(cx.platform().random().into())),
     ),
     ("share.send", Later(share)),
+    (
+        "speech.utter",
+        Later(|_, a| {
+            let request = Request::Speak {
+                text: a[0].as_str().clone(),
+                language: a[1].as_str().clone(),
+            };
+            wait(request, |_, answer| match answer {
+                Answer::Spoken(how) => Ok(Value::case(how as u32, [])),
+                other => wrong(&other),
+            })
+        }),
+    ),
     (
         "storage.changed",
         Later(|_, a| wait(Request::StoredChanged(path(a)), changed)),
@@ -531,18 +555,36 @@ fn differs(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
 }
 
 fn notify(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
-    let [title, text] = [0, 1].map(|i| args[i].as_str().clone());
-    wait(Request::Notify { title, text }, agreed)
+    let [title, text, to] = [0, 1, 2].map(|i| args[i].as_str().clone());
+    wait(Request::Notify { title, text, to }, agreed)
+}
+
+/// `notifications.ask`
+fn question(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
+    let [title, text, to, id] = [0, 1, 3, 4].map(|i| args[i].as_str().clone());
+    let buttons = args[2].as_list().iter();
+    let request = Request::Question {
+        title,
+        text,
+        buttons: buttons.map(|label| label.as_str().clone()).collect(),
+        to,
+        id,
+    };
+    wait(request, |_, answer| match answer {
+        Answer::Chosen(what) => Ok(Value::Int(what.number().into())),
+        other => wrong(&other),
+    })
 }
 
 fn schedule(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
-    let [title, text, id] = [0, 1, 3].map(|i| args[i].as_str().clone());
+    let [title, text, id, to] = [0, 1, 3, 4].map(|i| args[i].as_str().clone());
     let at = args[2].as_struct()[0].as_float();
     let request = Request::Schedule {
         title,
         text,
         at,
         id,
+        to,
     };
     wait(request, |_, answer| match answer {
         Answer::Scheduled(who) => Ok(Value::case(who as u32, [])),

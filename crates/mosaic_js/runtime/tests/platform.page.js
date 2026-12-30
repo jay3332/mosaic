@@ -566,6 +566,92 @@ test('a screen that stays on', async () => {
   Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: undefined }), same(await wait(), 0);
   delete navigator.wakeLock, delete document.hidden;
 });
+test('where the device is', async () => {
+  const log = [], real = navigator.geolocation, see = hidden => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden }), document.dispatchEvent(new Event('visibilitychange')) };
+  let asks, found, failed, ids = 0, o;
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: {
+    getCurrentPosition: (yes, no) => queueMicrotask(() => asks === 0 ? yes({}) : no({ code: asks })),
+    watchPosition: (yes, no, how) => { found = (latitude, timestamp) => yes({ coords: { latitude, longitude: -2, accuracy: 30 }, timestamp }), failed = code => no({ code }), log.push(how.enableHighAccuracy ? 'exact' : 'rough'); return ids++ },
+    clearWatch: id => { same(id, ids - 1), log.push('off') },
+  } });
+  const run = steps => new Promise(done => { program(up => { o = child(up), o._n = document.createElement('div'); return o }), turn(() => start(o, function* () { done(yield* steps()) }())) });
+  // Nothing at hand is no refusal.
+  for (const [code, answer] of [[0, 0], [1, 1], [2, 0], [3, 0]]) asks = code, same(await run(m.mayLocate), answer);
+  const two = run(function* () {
+    const one = yield* m.locateDevice(false, 10);
+    return [one, yield* m.locateDevice(false, one.$at)];
+  });
+  same(log.splice(0), ['rough']), found(1, 10), found(2, 20), await pause(5), same(log, []), found(2, 20), found(3, 30);
+  same((await two).map(({ $what, $latitude, $longitude, $accuracy, $at }) => [$what, $latitude, $longitude, $accuracy, $at]), [[0, 2, -2, 30, 20], [0, 3, -2, 30, 30]]);
+  await pause(5), same(log.splice(0), ['off']);
+  // A browser is silent about a device that lies still.
+  const long = run(function* () { return yield* m.locateDevice(false, (yield* m.locateDevice(false, 0)).$at) });
+  found(4, 40), await pause(5), same((await run(() => m.locateDevice(false, 1000))).$latitude, 4);
+  found(5, 50), same((await long).$latitude, 5), await pause(5), same(log.splice(0), ['rough', 'off']);
+  // Out of sight nothing is measured, and neither for a view that is gone.
+  const none = run(() => m.locateDevice(true, 0));
+  same(log.splice(0), ['exact']), see(true), same(log.splice(0), ['off']), see(false), same(log.splice(0), ['exact']);
+  failed(2), same((await none).$what, 3), await pause(5), same(log.splice(0), ['off']);
+  run(() => m.locateDevice(false, 0)), same(log.splice(0), ['rough']), turn(() => m.kill(o)), await pause(5), same(log.splice(0), ['off']);
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: undefined }), same(await run(m.mayLocate), 2);
+  delete navigator.geolocation, delete document.hidden, same(navigator.geolocation, real);
+});
+test('taps that are felt', () => {
+  const felt = [], phone = (vibrate, hasBeenActive) => {
+    Object.defineProperty(navigator, 'vibrate', { configurable: true, value: vibrate });
+    Object.defineProperty(navigator, 'userActivation', { configurable: true, value: { hasBeenActive } });
+  };
+  phone(ms => felt.push(ms), true);
+  for (const tap of [0, 1, 2, 3, 4]) m.tapDevice(tap);
+  same(felt.splice(0), [10, 20, [15, 60, 25], [30, 60, 30], [30, 50, 30, 50, 30]]);
+  // Nobody has touched the page, and a browser that has nothing for it.
+  phone(ms => felt.push(ms), false), m.tapDevice(0), phone(undefined, true), m.tapDevice(0), same(felt, []);
+  delete navigator.vibrate, delete navigator.userActivation;
+});
+test('texts that are read aloud', async () => {
+  const log = [], said = [], { warn, setInterval: real } = { warn: console.warn, setInterval }, warned = [];
+  let all = [{ lang: 'en-US', default: true }, { lang: 'fr-CA' }, { lang: 'fr_FR' }], voices, tick;
+  const browser = (more, hasBeenActive = true) => {
+    voices = Object.assign(new EventTarget, { getVoices: () => all, speak: one => { said.push(one), voices.pending = true }, cancel: () => { log.push('cancel'), voices.speaking = voices.pending = false } }, more);
+    Object.defineProperty(globalThis, 'speechSynthesis', { configurable: true, value: more && voices });
+    Object.defineProperty(navigator, 'userActivation', { configurable: true, value: { hasBeenActive } });
+  };
+  globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } };
+  globalThis.setInterval = (f, ms) => (tick = f, real(() => {}, ms)), console.warn = text => warned.push(text.split(':')[0]);
+  const read = async (text, language) => { const over = result(() => m.readAloud(text, language)); return await pause(5), over };
+  const starts = (text, language) => { const over = result(() => m.readAloud(text, language)); return { over } };
+  try {
+    browser({});
+    // Sentence by sentence, with the voice of the same region.
+    let { over } = starts('One. Two.', 'fr-FR');
+    await pause(5), same(said.map(one => [one.text.trim(), one.lang]), [['One.', 'fr_FR'], ['Two.', 'fr_FR']]);
+    said[0].onstart(), said[0].onend(), said[1].onend(), same(await over, 0);
+    // Another region, and then the one that the person has chosen.
+    said.length = 0, { over } = starts('Hi', 'en-GB'), await pause(5), same(said[0].lang, 'en-US'), said[0].onerror({ error: 'network' }), same(await over, 4);
+    said.length = 0, same([await read('Hallo', 'de'), said], [3, []]);
+    // A browser that never tells the end, and one whose voice doesn't begin.
+    ({ over } = starts('Hi', 'en')), await pause(5), said[0].onstart(), tick(), voices.pending = false, tick(), same(await over, 0);
+    said.length = 0, { over } = starts('Hi', 'en'), await pause(5);
+    for (let i = 0; i < 11; i++) tick();
+    same(await over, 4);
+    // Voices that come later.
+    said.length = 0, all = [], browser({}), { over } = starts('Hi', 'en'), await pause(5), same(said, []);
+    all = [{ lang: 'en-US' }], voices.dispatchEvent(new Event('voiceschanged')), same(said.length, 1), said[0].onerror({ error: 'not-allowed' }), same([await over, warned.splice(0)], [2, ['speech.refused']]);
+    // Nobody wants to hear it any more.
+    said.length = 0, log.length = 0;
+    let o;
+    program(up => { o = child(up), o._n = document.createElement('div'); return o });
+    turn(() => start(o, m.readAloud('A long story', 'en'))), await pause(5), same(said.length, 1), turn(() => m.kill(o)), same(log, ['cancel']);
+    // Nor when the page is left, or the program has stopped. An error of something else is none of its business.
+    said.length = log.length = 0, { over } = starts('A long story', 'en'), await pause(5), dispatchEvent(new Event('error')), same(log, []);
+    dispatchEvent(new Event('pagehide')), same([await over, log], [0, ['cancel']]);
+    browser({}, false), same([await read('Hi', 'en'), warned.splice(0)], [2, ['speech.refused']]);
+    browser(undefined), same(await read('Hi', 'en'), 1);
+  } finally {
+    globalThis.setInterval = real, console.warn = warn;
+    delete globalThis.speechSynthesis, delete globalThis.SpeechSynthesisUtterance, delete navigator.userActivation;
+  }
+});
 test('the theme of a part, for code', async () => {
   // What the generator writes for `theme: chosen` around a component whose code reads `dark` and a token.
   const themes = [['light', false], ['dark', true], ['night', true]].map(([name, dark]) => ({ _name: name, _dark: dark, _accent: name + '-accent' })), [light, dark, night] = themes;
@@ -808,6 +894,36 @@ test('notifications at a time', async () => {
   m.withdrawNotice('y'), m.withdrawNotice('y'), same(taken(), ['closes d']);
   may = 'denied', same([await plan('f', -5, 'f'), taken()], [2, []]);
   globalThis.Notification = undefined, same(await plan('g', -5, 'g'), 2), globalThis.Notification = real;
+});
+test('notifications that somebody clicks', async () => {
+  const real = globalThis.Notification, all = [], log = [];
+  let may = 'granted';
+  globalThis.Notification = class {
+    static requestPermission() { return Promise.resolve(may) }
+    constructor(title, { body, tag }) { all.push(Object.assign(this, { title, body, tag })) }
+    // Browsers tell of it, whoever closes it.
+    close() { this.isGone || (this.isGone = true, this.onclose?.()) }
+  };
+  const go = (o, place) => log.push(place), taken = () => log.splice(0), shown = async count => (await until(() => all.length === count), all[count - 1]);
+  same([await result(() => m.noticeTo('a', 'text', '/tea', go)), all[0].body], [true, 'text']);
+  all[0].onclick(), same([taken(), all[0].isGone], [['/tea'], true]);
+  // One that leads nowhere, or to another site, only shows the page.
+  for (const [i, to] of ['', '//a.b', 'https://a.b', '#part'].entries()) await result(() => m.noticeTo('a', '', to, go)), all[i + 1].onclick();
+  await result(() => m.noticeTo('a', '', '/tea')), all[5].onclick(), same(taken(), []);
+  // One for later.
+  same(await result(() => m.planNotice('b', '', 0, 'b', '/later', go)), 1), all[6].onclick(), same(taken(), ['/later']);
+  all.length = 0;
+  const ask = (id = '', to = '/tea') => { const answer = result(() => m.askNotice('c', 'text', to, id, go)); answer.then(number => log.push(number)); return answer };
+  // The place comes before the answer.
+  let answer = ask('c');
+  (await shown(1)).onclick(), same([await answer, all[0].tag, all[0].isGone], [-1, 'c', true]), same(taken(), ['/tea', -1]);
+  answer = ask(), (await shown(2)).close(), same(await answer, -2);
+  // Another one takes its place, and it is taken back.
+  answer = ask('d'), await shown(3);
+  const next = ask('d');
+  same(await answer, -2), await shown(4), same(all[2].isGone, true), m.withdrawNotice('d'), same([await next, all[3].isGone], [-2, true]);
+  taken(), may = 'denied', same(await ask(), -3), may = 'granted', globalThis.Notification = undefined, same(await ask(), -3);
+  globalThis.Notification = real;
 });
 
 test('a first screen in the HTML is used, and goes on from there', () => {

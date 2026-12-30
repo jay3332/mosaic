@@ -1,0 +1,214 @@
+//! Gamepads, which the tests hold themselves.
+
+import std.gamepad.{Pad, PadButton, PadPress, gamepad}
+import std.test.{Rumble, TestClock, TestGamepad}
+import std.ui.{Button}
+
+/// Shows who is there and what is pressed.
+component Lobby {
+  consume gamepad
+  state heard: List<string> = []
+  func sign(press: PadPress) -> string =
+    gamepad.pads.find(pad => pad.number == press.pad)?.sign(press.button) ?? "?"
+  mount {
+    await gamepad.listen(press => { heard.push("${press.pad}${sign(press)}") })
+  }
+  Column {
+    for pad in gamepad.pads { Text("${pad.number} is ${pad.name}") }
+    Text(gamepad.problem?.message ?? "fine")
+    Text("heard: ${heard.join(" ")}")
+  }
+}
+
+test "gamepads come and go, and a number is free again" {
+  let pad = TestGamepad()
+  let view = render Lobby() with { gamepad: pad }
+  expect view.text.contains("1 is Xbox Wireless Controller") && view.text.contains("fine")
+  expect pad.connect("DualSense", kind: .playstation) == 2
+  expect pad.connect("Pro Controller", kind: .nintendo) == 3
+  expect view.text.contains("2 is DualSense") && view.text.contains("3 is Pro Controller")
+  pad.press(.south, pad: 1)
+  pad.press(.south, pad: 2)
+  pad.press(.south, pad: 3)
+  pad.press(.left_trigger, pad: 3)
+  expect view.text.contains("heard: 1A 2✕ 3B 3ZL")
+  pad.disconnect(2)
+  expect !view.text.contains("DualSense") && view.text.contains("3 is Pro Controller")
+  expect pad.connect("Pad", kind: .other) == 2
+}
+
+test "none can be read" {
+  let pad = TestGamepad()
+  let view = render Lobby() with { gamepad: pad }
+  pad.fail(.refused)
+  expect view.text.contains("This program may not read the gamepad") && !view.text.contains("1 is")
+  pad.connect()
+  expect view.text.contains("1 is") && view.text.contains("fine")
+}
+
+test "without a fake, there is none" {
+  let view = render Lobby()
+  expect !view.text.contains("1 is") && view.text.contains("fine")
+}
+
+/// A thing that a stick moves.
+component Ship {
+  consume gamepad, clock
+  state x = 0.0
+  state shots = 0
+  mount {
+    while true {
+      let time = await clock.frame()
+      let pad = gamepad.read()
+      x += pad.left.x * (time / 1ms)
+      if pad.holds(.right_shoulder) { shots += 1 }
+    }
+  }
+  Text("$shots shots, ${if x > 90 { "right" } else if x < -90 { "left" } else { "middle" }}")
+}
+
+test "a game reads in each frame" {
+  let (pad, clock) = (TestGamepad(), TestClock())
+  let view = render Ship() with { gamepad: pad, clock }
+  clock.advance(100ms)
+  expect view.text == "0 shots, middle"
+  pad.tilt(left: float2(1, 0))
+  clock.advance(200ms)
+  expect view.text == "0 shots, right"
+  pad.tilt(left: float2(-1, 0))
+  clock.advance(1s)
+  expect view.text == "0 shots, left"
+  pad.tilt(left: float2(0, 0))
+  pad.hold(.right_shoulder)
+  clock.advance(16ms)
+  pad.let_go_of(.right_shoulder)
+  clock.advance(100ms)
+  expect !view.text.contains("0 shots,")
+}
+
+test "sticks have a dead zone, and triggers count from the half on" {
+  let pad = TestGamepad()
+  let view = render Lobby() with { gamepad: pad }
+  pad.tilt(left: float2(0.1, -0.1), right: float2(0, 0.55))
+  expect pad.read().left == float2.zero
+  let right = pad.read().right
+  expect right.x == 0 && right.y > 0.499 && right.y < 0.501
+  pad.tilt(left: float2(1, 1))
+  let left = pad.read().left
+  expect left.length > 0.999 && left.length < 1.001 && left.x == left.y
+  pad.pull(left: 0.4)
+  expect !pad.read().holds(.left_trigger) && pad.read().left_trigger > 0.3
+  pad.pull(left: 0.6)
+  expect pad.read().holds(.left_trigger) && view.text.contains("heard: 1LT")
+  pad.connect()
+  pad.tilt(left: float2(0, 0.3), pad: 2)
+  pad.hold(.home, pad: 2)
+  // All together, and one alone.
+  expect pad.read().left == left && pad.read().holds(.home)
+  expect pad.read(2).left.x == 0 && !pad.read(1).holds(.home) && !pad.read(3).holds(.home)
+}
+
+test "a program that has no window in front hears nothing" {
+  let pad = TestGamepad()
+  let view = render Lobby() with { gamepad: pad }
+  pad.hold(.north)
+  expect pad.read().holds(.north)
+  view.hide()
+  expect !pad.read().holds(.north)
+  view.show()
+  expect pad.read().holds(.north) && view.text.contains("heard: 1Y")
+}
+
+test "only those that can shake do" {
+  let pad = TestGamepad()
+  let view = render Lobby() with { gamepad: pad }
+  pad.connect("Old", can_rumble: false)
+  expect view.text.contains("2 is Old")
+  pad.rumble(strong: 2, weak: -1)
+  pad.rumble(pad: 2)
+  expect pad.rumbles == [Rumble(1, strong: 1, weak: 0, time: 200ms)]
+}
+
+/// An ordinary program, which knows nothing of gamepads but this one line.
+component Shop {
+  consume gamepad
+  property has_menu: bool = false
+  state log: List<string> = []
+  state is_open = has_menu
+  mount { await gamepad.as_keys() }
+  Column(gap: space.sm) {
+    Button("Bread", on click => log.push("bread"))
+    Row(gap: space.sm) {
+      Button("Rice", on click => log.push("rice"))
+      Button("Beans", on click => log.push("beans"))
+    }
+    Box(
+      width: 100px,
+      height: 20px,
+      focusable: true,
+      label: "Volume",
+      on key(key) {
+        log.push(key.named.name)
+        return key.named == .right
+      },
+    )
+    if is_open {
+      Layer(
+        modal: true,
+        on dismiss {
+          log.push("dismissed")
+          is_open = false
+        },
+      ) { Button("Close", on click {}) }
+    }
+    Text(log.join(" "))
+  }
+}
+
+test "a gamepad goes from view to view and presses" {
+  let clock = TestClock()
+  let pad = TestGamepad(sleep: clock.sleep)
+  let view = render Shop() with { gamepad: pad, clock }
+  pad.press(.down)
+  expect view.find(.button, "Bread").focused
+  pad.press(.south)
+  // Both are as near, and this one is nearer to the middle.
+  pad.press(.down)
+  expect view.find(.button, "Beans").focused
+  pad.tilt(left: float2(-0.9, 0.2))
+  pad.tilt(left: float2(0, 0))
+  expect view.find(.button, "Rice").focused
+  pad.press(.south)
+  pad.press(.up)
+  expect view.find(.button, "Bread").focused && view.text.contains("bread rice")
+  // Held, it goes on after a moment.
+  pad.hold(.down)
+  expect view.find(.button, "Beans").focused
+  clock.advance(410ms)
+  expect !view.find(.button, "Beans").focused
+  pad.let_go_of(.down)
+  // The box uses this one, so the focus stays.
+  pad.press(.right)
+  expect view.text.contains("right")
+  pad.press(.up)
+  expect view.find(.button, "Rice").focused
+}
+
+test "east closes what is in front, and goes back" {
+  let pad = TestGamepad()
+  let view = render Shop(has_menu: true) with { gamepad: pad }
+  pad.press(.east)
+  expect view.text.contains("dismissed") && !view.has(.button, "Close") && pad.backs == 0
+  let other = render Shop() with { gamepad: pad }
+  pad.press(.east)
+  expect pad.backs == 1 && !other.text.contains("dismissed")
+}
+
+test "every kind has its signs" {
+  let pads = [Pad(1, "a", .xbox), Pad(2, "b", .playstation), Pad(3, "c", .nintendo), Pad(4, "d", .other)]
+  let signs = (button: PadButton) => pads.map(pad => pad.sign(button)).join(" ")
+  expect signs(.south) == "A ✕ B A"
+  expect signs(.east) == "B ○ A B"
+  expect signs(.menu) == "Menu Options + Menu"
+  expect signs(.up) == "↑ ↑ ↑ ↑"
+}

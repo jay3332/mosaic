@@ -52,6 +52,7 @@ In `mosaic.toml` it is a folder for now: `game = { path = "…/packages/game" }`
 | --- | --- |
 | `game` | `Playable`, `Input`, `Game`, `play`; `script` for the inputs of a test, `mixed` for places between two steps, `TouchButton` |
 | `game.keys` | `Trigger`, a key that does something, and `rebound` for a screen on which players choose their keys |
+| `game.pads` | `held_on`, what is held on a gamepad, for the `held` of a `Game`. Without it, a game has no code for gamepads |
 | `game.replay` | `Replay`, the inputs of a session. `json.encode` saves it, and `Game(replay: …)` shows it again |
 | `game.shapes` | `touches` for rectangles and circles, and for shapes of your own with the trait `Shape`; `kept_inside`, `around` |
 | `game.tiles` | `Tiles`, a map that is written as text. `moved` moves a box until a wall stops it, however fast it is |
@@ -75,7 +76,7 @@ In `mosaic.toml` it is a folder for now: `game = { path = "…/packages/game" }`
 
 ## What is missing
 
-- Help with sheets of pictures, sound, gamepads, particles and a camera of its own: later steps of the design. `canvas.sprites` paints parts of a sheet today.
+- Help with sheets of pictures, sound, particles and a camera of its own: later steps of the design. `canvas.sprites` paints parts of a sheet today.
 - What touches what is asked one by one. That is enough for some hundred pairs in a step, and not for 5,000 things that all meet each other.
 
 ## How long a step takes

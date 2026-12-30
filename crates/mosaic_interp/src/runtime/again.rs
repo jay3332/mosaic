@@ -27,6 +27,7 @@ impl Runtime {
         self.stops = Some(Vec::new());
         let ended = self.end_scopes();
         let mut stops = self.stops.take().unwrap_or_default();
+        self.stopped_in = None;
         self.now.end_code();
         self.is_in_turn = false;
         if self.is_traced() {
@@ -43,9 +44,12 @@ impl Runtime {
                     .with_message(why.to_owned()),
             );
         }
+        // Whoever shows them has no program any more to ask what is a password.
+        let secrets = self.secrets();
         let stops = stops.into_iter();
         stops
             .map(|trap| trap.in_turn(|| cause.to_owned()))
+            .map(|trap| trap.without(&|text| secrets.hide(text).into_owned()))
             .collect()
     }
 

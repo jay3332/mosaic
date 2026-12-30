@@ -184,6 +184,12 @@ test "with" with { clock: TestClock(at: Instant(5000.0)), size: 3, dark: true } 
   print(now())
 }
 
+test "moved" with { clock: TestClock(at: Instant(5000.0)) } {
+  clock.advance(1s)
+  print(now())
+  print((render Shows() with { clock }).text)
+}
+
 test "without" {
   print(now())
   print((render Shows()).text)
@@ -197,7 +203,7 @@ import std.ui.{Button}
 fn a_test_has_services_of_its_own() {
     check(
         AROUND,
-        "at 5000\nsize 3, dark, 5000\nwait\nnothing yet\nsize 3, light, 7\nwait\nnothing yet\nat 5000\nat 0\nsize 1, light, 0\nwait\nnothing yet",
+        "at 5000\nsize 3, dark, 5000\nwait\nnothing yet\nsize 3, light, 7\nwait\nnothing yet\nat 5000\nat 6000\nsize 1, light, 6000\nwait\nnothing yet\nat 0\nsize 1, light, 0\nwait\nnothing yet",
     );
 }
 

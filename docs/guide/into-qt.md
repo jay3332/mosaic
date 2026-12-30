@@ -188,8 +188,10 @@ QByteArray name_of(const QKeyEvent *event) {
       {Qt::Key_Return, "enter"},   {Qt::Key_Enter, "enter"},     {Qt::Key_Space, "space"},   {Qt::Key_Escape, "escape"},
       {Qt::Key_Delete, "delete"},  {Qt::Key_Up, "up"},           {Qt::Key_Down, "down"},     {Qt::Key_Left, "left"},
       {Qt::Key_Right, "right"},    {Qt::Key_Home, "home"},       {Qt::Key_End, "end"},       {Qt::Key_PageUp, "page_up"},
-      {Qt::Key_PageDown, "page_down"}, {Qt::Key_Backspace, "backspace"}};
+      {Qt::Key_PageDown, "page_down"}, {Qt::Key_Backspace, "backspace"},
+      {Qt::Key_Insert, "insert"},  {Qt::Key_Menu, "menu"}};
   QByteArray key = named.value(event->key());
+  if (event->key() >= Qt::Key_F1 && event->key() <= Qt::Key_F12) key = "f" + QByteArray::number(event->key() - Qt::Key_F1 + 1);
   if (key.isEmpty() && event->key() < Qt::Key_Escape) key = QString(QChar(event->key())).toLower().toUtf8();
   if (key.isEmpty()) return key;
   const int keys = held(event->modifiers());

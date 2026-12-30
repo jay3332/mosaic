@@ -494,6 +494,7 @@ A handler is a property of the node: `n0._click = (event, node) => …`. One lis
 | `change`, `submit` | `_change`, `_submit` | the text |
 | `increment`, `decrement` | `_more`, `_less` | |
 | `wheel` | `onWheel(n0, w => …)` | the `Wheel` |
+| `wheel` of a gesture | `onPhaseWheel(n0, w => …, () => phase === 1)` | the `Wheel`, in the phases that have a handler |
 | `drop` of files and text | `onDrop(n0, items => …)` | the `List<DropItem>` |
 | `drop` of what is carried | `takes(n0, 5, 7, (item, before) => …)` | see below |
 | `change` of a `Scroll` | `onScroll(n0, p => …)` | the `ScrollPosition` |
@@ -621,8 +622,11 @@ n0._motion = settle;                               // animate
 | `clipboard` | `yield* readClipboard()`, `yield* writeClipboard(text)`, which gives whether it worked. `yield* readPicture()` and `yield* writePicture(data)` do the same with a PNG file |
 | `clock` | `turnTime()`, `sleep`, `frame`, `utcOffset(ms)`. The service behind the last one calls `followClocks(travelled)` at its end, which also tells of a new day. `zoneOffset(zone, ms)` is for the clocks of another place, in `std.facts` |
 | `random.float`; `TestRandom(seed)` | `randomFloat()`; `const next = randomFrom(seed)`, whose calls give the numbers |
-| notifications, sharing | `yield* askToNotify()`, `yield* showNotice(title, body)`, `yield* planNotice(title, body, at, id)`, `withdrawNotice(id)`, `yield* shareWith(text, title, url)`, a case of `ShareResult` |
+| notifications, sharing | `yield* askToNotify()`, `yield* showNotice(title, body)`, `yield* planNotice(title, body, at, id)`, and with a place `yield* noticeTo(title, body, to, go)`, `yield* askNotice(title, body, to, id, go)` and `planNotice(…, id, to, go)`: `go(o, place)` tells the program the place that somebody wants to see, `withdrawNotice(id)`, `yield* shareWith(text, title, url)`, a case of `ShareResult` |
 | `window` | `openUrl closeWindow`, `sayText(words, urgent)` for `announce`, `yield* fillScreen(on)` for `set_full_screen`, `yield* keepAwake()`, `yield* stayOpen()`: while a task waits there, `beforeunload` has the browser ask |
+| `location` | `yield* mayLocate()` asks the person: 0 is yes, 1 refused, 2 unsupported. `yield* locateDevice(isExact, since)` is the library's `Found`. All calls share one watch of the browser, which ends with the last one, and while the page can't be seen |
+| `haptics.tap` | `tapDevice(tap)`, with the number of the case |
+| `speech.utter` | `yield* readAloud(text, language)`, with a case of `Spoken`. A task that is cancelled stops the voice |
 | `theme` | `setDark(true, false or undefined)`; the argument `theme` of a view is in section 8 |
 | `print`, `log`, `system` | `print language`, and `platform` as a constant |
 | `image.bytes` | `imageFrom(bytes)`, an address that begins with `data:` |

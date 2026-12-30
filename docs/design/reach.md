@@ -176,7 +176,7 @@ A package, `game`, in this repository and with the version of the compiler, impo
 | `Scene3D` | Products, maps, data. [Designed](space.md), its first step lies unfinished in [docs/work](../work/stopped.md) |
 | Many pictures at once: [`canvas.sprites(sheet, list)`](#many-pictures-at-once) | Maps, charts, particles |
 | Sound on all systems, several at once, soon after the press | Instruments, messages ([additions.md, 16](additions.md#16-later-steps)) |
-| `gamepad`, a service, with a fake for tests | Televisions, exhibitions |
+| `gamepad`, a service, with a fake for tests: [built](gamepad.md), and not tried with a real gamepad | Televisions, exhibitions |
 | Threads, lent parts, lists in the fields of a struct at full speed | All that computes. [Approved](proposal.md) |
 
 | In `game` | |

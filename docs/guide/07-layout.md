@@ -30,7 +30,7 @@ If there is space left along the main axis, `justify:` says where: `.end` moves 
 | `.fill` | All the space that is left |
 | `.hug` | As large as what is inside, never stretched |
 
-`min_width`, `max_width` and the same for heights are limits: a length, a percentage of the container, or `.hug`. `width: 50%, min_width: .hug` is half as wide as the container, but never narrower than what is inside. In a `Row`, `min_width: .hug` keeps a label whole while a long text beside it breaks.
+`min_width`, `max_width` and the same for heights are limits: a length, a percentage of the container, or `.hug`. `width: 50%, min_width: .hug` is half as wide as the container, but never narrower than what is inside. A percentage needs a container that has a width of its own: `max_width: 85%` of a text in a `Column` that is only as wide as this text breaks every line of it. Then the limit belongs on the `Column`, and `mosaic why` says so. In a `Row`, `min_width: .hug` keeps a label whole while a long text beside it breaks.
 
 On web pages, two limits do something else than in a window. An `Image` with `max_height: 50%` gets narrower there and is seen whole, where a window cuts it at the top and the bottom. With a `width` in px it is cut in both. And in a view with `min_height: .hug` or `max_height: .hug`, a child with `height: 50%` is only as high as what is inside it.
 

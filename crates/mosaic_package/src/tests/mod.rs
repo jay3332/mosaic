@@ -706,10 +706,16 @@ fn mistakes_in_manifests() {
             None,
         ),
         (
-            "[publish.permissions]\ncamra = \"To scan codes.\"",
-            "camra",
-            "`camra` has no meaning here",
-            Some("[publish.permissions]\ncamera = \"To scan codes.\""),
+            "[publish.permissions]\ncontact = \"To invite others.\"",
+            "contact",
+            "`contact` has no meaning here",
+            Some("[publish.permissions]\ncontacts = \"To invite others.\""),
+        ),
+        (
+            "[publish.permissions]\ncamera = \"To scan codes.\"",
+            "camera",
+            "the reason for `camera` is in the `app`",
+            None,
         ),
         (
             "source = \"../src\"",
@@ -1346,7 +1352,7 @@ fn how_large_scripts_may_be() {
 #[test]
 fn what_packages_say() {
     let text = "name = \"a\"\nversion = \"1.0.0\"\n[publish]\npublisher = \"Example\"\nmaintainer = \"Ada Example <ada@example.com>\"\n\
-                category = \"music\"\n[publish.permissions]\nmicrophone = \"To record.\"\n";
+                category = \"music\"\n[publish.permissions]\ncontacts = \"To invite others.\"\n";
     let (manifest, errors) = read_manifest(FILE, text);
     assert!(errors.is_empty(), "{errors:?}");
     let publish = manifest.publish;
@@ -1356,7 +1362,7 @@ fn what_packages_say() {
     assert_eq!(publish.category.as_deref(), Some("music"));
     assert_eq!(
         publish.permissions,
-        [("microphone".to_owned(), "To record.".to_owned())]
+        [("contacts".to_owned(), "To invite others.".to_owned())]
     );
 }
 

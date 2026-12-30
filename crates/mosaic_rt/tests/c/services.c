@@ -306,6 +306,7 @@ static bool Mount_run(mos_task *task) {
       // Nobody ever writes this one. That holds nothing up.
       mos_task_own(&f->self->inst, WITH(void_op, mos_files_changed(op, T("never.txt"), false, 0, 0)));
       mos_window_set_title(0, T("A title")), mos_window_open_url(T("https://example.org/")), mos_window_open_url(T("file:///etc/passwd"));
+      mos_haptics_tap(2), mos_haptics_tap(0), mos_haptics_tap(200); // There is no such case.
     }
       AWAIT(1, WITH(done_op, mos_files_write(op, T("notes/a.txt"), T("Gr\xC3\xBC\xC3\x9F" "e"), true)))
       say_done("write", &f->got.done);
@@ -391,12 +392,16 @@ static bool Mount_run(mos_task *task) {
       printf("picture: %u bytes, the last one %d\n", f->got.data->head.count, f->got.data->at[8]), mos_bytes_drop(f->got.data);
       AWAIT(65, WITH(str_op, mos_clipboard_read_text(op)))
       printf("text: %d\n", f->got.str != NULL);
-      AWAIT(41, WITH(bool_op, mos_notifications_ask(op)))
+      AWAIT(41, WITH(bool_op, mos_notifications_request(op)))
       printf("may notify: %d\n", f->got.yes);
       AWAIT(13, WITH(bool_op, mos_notifications_show(op, T("Title"), T("Text"))))
       printf("notification: %d\n", f->got.yes);
+      AWAIT(66, WITH(bool_op, mos_notifications_show_place(op, T("Title"), T("Text"), T("/tea"))))
+      printf("one with a place: %d\n", f->got.yes);
       AWAIT(14, WITH(how_op, mos_share_send(op, T("look"), T(""), T("https://example.org/"))))
       printf("share: %d\n", f->got.how);
+      AWAIT(61, WITH(how_op, mos_speech_utter(op, T("Hello"), T("en"))))
+      printf("read aloud: %d\n", f->got.how);
       AWAIT(15, WITH(files_op, mos_files_choose(op, (mos_strs)&mos_no_items, false)))
       printf("chosen: %u\n", f->got.files->head.count), drop_files(&f->got.files);
       AWAIT(60, WITH(files_op, mos_files_pick(op, T("a.txt"), false)))
