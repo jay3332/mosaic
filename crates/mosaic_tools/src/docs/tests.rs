@@ -1154,6 +1154,12 @@ fn names_of(project: &Project, path: &str) -> Vec<String> {
     let declared = declarations(project.sources(), file, module).into_iter();
     let declared = declared.filter(|found| found.kind != Kind::Extend);
     let imported = module.items.iter().flat_map(|item| match &item.kind {
+        // This is the library itself.
+        mosaic_syntax::ast::ItemKind::Import(import)
+            if (import.path.first()).is_some_and(|first| first.name == "std") =>
+        {
+            Vec::new()
+        }
         mosaic_syntax::ast::ItemKind::Import(import) => {
             let names = import.names.iter().flatten();
             let names = names.map(|name| name.alias.unwrap_or(name.name));

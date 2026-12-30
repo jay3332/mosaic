@@ -1,3 +1,8 @@
+const pad_start = (self, width, with2) => {
+  const a = sub(width, count(self));
+  return filled(a < 0 ? 0 : a, String.fromCodePoint(with2)).join('') + self;
+};
+
 const main_gcd = (a, b) => {
   let x = a, y = b;
   while (y !== 0) {
@@ -27,11 +32,6 @@ const main_mean = values => {
   let out = 0;
   for (const x of values) out += x;
   return out / values.length;
-};
-
-const pad_start = (self, width, with2) => {
-  const a = sub(width, count(self));
-  return filled(a < 0 ? 0 : a, String.fromCodePoint(with2)).join('') + self;
 };
 
 export { main_gcd, main_squares, main_hash, main_big, main_price, main_mean };

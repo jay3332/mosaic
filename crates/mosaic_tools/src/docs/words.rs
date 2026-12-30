@@ -345,7 +345,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     (
         "clock.sleep",
-        "wait delay timeout pause debounce throttle settimeout",
+        "wait delay second timeout pause debounce throttle settimeout",
     ),
     ("clock.utc_offset", "timezone zone"),
     (
