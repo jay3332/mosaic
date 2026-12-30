@@ -648,6 +648,27 @@ fn contrast_as_painted() {
     assert_eq!(found, [faded, half]);
 }
 
+/// What is a little larger, as many controls are under the pointer, has edges between two pixels. Their color is nobody's.
+#[test]
+fn what_is_scaled_has_the_same_contrast() {
+    for (color, expected) in [
+        (0xd078_00ff, &[][..]),
+        (
+            0xf0d0_a0ff,
+            &[(Kind::Contrast, ""), (Kind::Contrast, "Four")],
+        ),
+    ] {
+        for scale in [1.0, 1.15, 0.97] {
+            let star = icon("M4 4h16v16H4z", 16.0, color)
+                .is(Role::Image)
+                .called("Star");
+            let words = text("Four").font(26.0, 34.0, 700).color(color);
+            let both = row().f(PropId::Scale, scale).with([star, words]);
+            expect(&format!("{scale}"), &mut plain([both]), expected);
+        }
+    }
+}
+
 /// A drawing that nobody computes says nothing about what is on it. What hides it is known again.
 #[test]
 fn nothing_is_known_on_a_picture_that_is_not_computed() {
