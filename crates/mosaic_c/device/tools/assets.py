@@ -36,7 +36,7 @@ def rows_of(image):
 
 
 def draw_font(size, weight, chars):
-    font = ImageFont.truetype(str(FONT), size * FINE, layout_engine=ImageFont.LAYOUT_BASIC)
+    font = ImageFont.truetype(str(FONT), size * FINE, layout_engine=ImageFont.Layout.BASIC)
     font.set_variation_by_axes([min(max(size, 14), 32), weight])
     ascent, descent = font.getmetrics()
     glyphs, bits = [], bytearray()
