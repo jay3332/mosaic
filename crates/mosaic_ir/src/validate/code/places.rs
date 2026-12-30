@@ -47,6 +47,46 @@ impl<'v, 'a> Body<'v, 'a> {
     }
 
     pub(super) fn place(&mut self, place: &'a Place) {
+        let Some(ty) = self.type_of_place(place) else {
+            return;
+        };
+        if !self.accepts(place.ty, ty) {
+            self.recorded_wrong(place, ty);
+        }
+    }
+
+    /// A place that a function changes. It can take a value of a refinement type for one of its base, as `swap` does with an `int[3]`. That the
+    /// condition still holds after it is for the checker to know.
+    pub(super) fn place_as_base(&mut self, place: &'a Place) {
+        let program = self.v.program;
+        let Some(ty) = self.type_of_place(place) else {
+            return;
+        };
+        let mut base = ty;
+        for _ in 0..=program.refined.len() {
+            match self.ty(base) {
+                Ty::Refined(id) if !self.accepts(place.ty, base) => {
+                    base = program.refined[*id].base;
+                }
+                _ => break,
+            }
+        }
+        if !self.accepts(place.ty, base) {
+            self.recorded_wrong(place, ty);
+        }
+    }
+
+    fn recorded_wrong(&mut self, place: &Place, ty: TyId) {
+        let message = format!(
+            "a place of type `{}` is recorded as `{}`",
+            self.name(ty),
+            self.name(place.ty)
+        );
+        self.v.error(message);
+    }
+
+    /// The type that a place has where it is, if there is such a place.
+    fn type_of_place(&mut self, place: &'a Place) -> Option<TyId> {
         let program = self.v.program;
         let mut ty = match place.root {
             PlaceRoot::Local(id) => {
@@ -64,7 +104,7 @@ impl<'v, 'a> Body<'v, 'a> {
             PlaceRoot::Cell(id) => {
                 let Some(ty) = self.cell(id) else {
                     self.v.error("a cell that can't be used here is changed");
-                    return;
+                    return None;
                 };
                 let kind = self.at.comp.map(|c| &program.comps[c].cells[id].kind);
                 if !matches!(kind, Some(CellKind::State(_))) {
@@ -110,18 +150,11 @@ impl<'v, 'a> Body<'v, 'a> {
                 None => {
                     let message = format!("`{}` has no {step:?}", self.name(ty));
                     self.v.error(message);
-                    return;
+                    return None;
                 }
             }
         }
-        if !self.accepts(place.ty, ty) {
-            let message = format!(
-                "a place of type `{}` is recorded as `{}`",
-                self.name(ty),
-                self.name(place.ty)
-            );
-            self.v.error(message);
-        }
+        Some(ty)
     }
 
     /// The type that `pattern` is with these type arguments, if it exists in the program.
