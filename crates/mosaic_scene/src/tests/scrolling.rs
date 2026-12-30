@@ -43,6 +43,28 @@ fn rows(count: usize) -> impl Iterator<Item = Spec> {
     })
 }
 
+/// The ring of a view reaches over the one after it. It stays where it is if that scrolls.
+#[test]
+fn under_the_ring_of_what_is_before_it() {
+    let mut world = World::new(200.0, 100.0);
+    let node = world.add(
+        column().p(PropId::FocusRing, Value::Color(RED)).with([
+            block(100.0, 20.0, GREEN).on(EventId::Click),
+            scroll(Axis::Vertical)
+                .size(100.0, 60.0)
+                .fill(WHITE)
+                .with([column().wide().with(rows(10))]),
+        ]),
+    );
+    world.check();
+    world.scene.focus(Some(world.child(node, 0)), true);
+    world.check();
+    for by in [10.0, 25.0, -5.0] {
+        wheel(&mut world, 50.0, 50.0, Point::new(0.0, by));
+        assert_eq!(world.check().moves.len(), 1);
+    }
+}
+
 #[test]
 fn stays_within_its_content() {
     let mut world = World::new(200.0, 100.0);

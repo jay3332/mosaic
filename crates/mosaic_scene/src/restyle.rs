@@ -679,7 +679,7 @@ impl Scene {
             _ => {}
         }
         if ring {
-            self.mark_paint(ix, Flags::REPAINT);
+            self.repaint_with_text(ix);
         }
         if turns {
             self.turn_round(ix);

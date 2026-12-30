@@ -806,7 +806,8 @@ impl Scene {
                 if sorted || (!after && !covered) {
                     return None;
                 }
-                if after {
+                // The ring of one behind it is painted after it too.
+                if after || geometry.has_rings(node) {
                     over.push(ink);
                 }
             }

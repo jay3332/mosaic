@@ -219,6 +219,15 @@ fn a_field_loses_the_focus_in_another_window() {
     world.check();
     world.scene.focus(None, false);
     world.check();
+    // The same if it goes away with the focus.
+    let away = field("other words").p(PropId::Exit, fade(1600.0));
+    let away = world.add(away);
+    world.check();
+    world.scene.focus(Some(away), false);
+    world.scene.select(away, 0, 4);
+    world.check();
+    world.scene.remove(away);
+    world.check();
     // Nothing would end what is composed there.
     world.scene.focus(Some(node), false);
     let composed = Input::Compose {
