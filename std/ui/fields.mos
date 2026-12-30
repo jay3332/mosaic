@@ -424,7 +424,8 @@ export component Checkbox {
       hint: if error == "" { hint } else { error },
       checked: if mixed { .mixed } else { value },
       width: .hug,
-      min_width: control.target,
+      // With words, it is never narrower than its box and the longest of them.
+      min_width: if hide_label { control.target } else { .auto },
       justify: if hide_label { .center } else { .start },
       align: .start,
       gap: space.sm,
@@ -644,7 +645,7 @@ component RadioLine {
     align: .start,
     gap: space.sm,
     // Without words it is a circle, and can still be hit.
-    min_width: control.small,
+    min_width: if label == "" { control.small } else { .auto },
     pad_y: space.xxs,
     pad_end: if fills { 0px } else { space.xs },
     radius: radius.xs,
@@ -1558,6 +1559,60 @@ test "a word that is wider than a phone breaks beside a box and a circle" {
   let circles = render RadioGroup(label: "Work", options: [word, "None"], name: it => it, value: "None")
   circles.resize(width: 320px, height: 200px)
   expect circles.find(.radio, word).bounds.width <= 320px
+}
+
+/// Each control beside a text that would fill the row alone.
+component Crowded {
+  property whole: bool
+  computed least: Extent = if whole { .hug } else { .auto }
+  Column(width: 320px) {
+    Beside {
+      Button(id: "0", min_width: least, on click {}) { "Two words here" }
+    }
+    Beside { Badge("Two words here", id: "1", min_width: least) }
+    Beside {
+      Switch("Two words here", id: "2", min_width: least, value: true, on change {})
+    }
+    Beside {
+      Checkbox("Two words here", id: "3", min_width: least, value: true, on change {})
+    }
+    Beside {
+      RadioGroup(
+        label: "Words",
+        id: "4",
+        min_width: least,
+        hide_label: true,
+        options: ["Two words here"],
+        name: words => words,
+        value: "Two words here",
+        on change {},
+      )
+    }
+  }
+}
+component Beside {
+  property children: View
+  Row(id: "row", gap: space.sm) {
+    children
+    Text("A long text beside it, which takes more room than there is in this row, and in the next one, too")
+  }
+}
+
+test "a checkbox is never narrower than its words" {
+  let view = render Beside {
+    Checkbox("Two words here", id: "box", value: true, on change {})
+  }
+  view.resize(width: 320px, height: 200px)
+  let (box, words) = (view.by_id("box").bounds, view.find(.text, "Two words here").bounds)
+  expect words.height > 20px && words.x + words.width <= box.x + box.width
+}
+
+test "beside a long text, the label of every control breaks, and `.hug` keeps it in one line" {
+  let (broken, whole) = (render Crowded(whole: false), render Crowded(whole: true))
+  for i in 0..<5 {
+    let (narrow, wide) = (broken.by_id("$i").bounds, whole.by_id("$i").bounds)
+    expect wide.height <= 36px && narrow.height >= wide.height + 24px
+  }
 }
 
 test "signs of Chinese and parts with hyphens go to the next line before anything sticks out" {

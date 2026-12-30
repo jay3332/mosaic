@@ -3,7 +3,9 @@
 //! The functions of the services in the standard library end here, except for the clock, whose time comes with every call of the
 //! [`Runtime`](crate::Runtime).
 
+mod location;
 mod memory;
+mod pad;
 mod pictures;
 mod socket;
 
@@ -11,13 +13,19 @@ use std::any::Any;
 use std::fmt;
 use std::time::Duration;
 
+use mosaic_abi::Tap;
 use mosaic_base::FileId;
 use mosaic_paint::Pixmap;
 use mosaic_scene::{ImageRef, Picture, Str};
 
 pub use mosaic_scene::FileEntry;
 
+pub use location::{Located, LocationCall};
 pub use memory::{Files, Memory};
+pub use mosaic_abi::NoLocation;
+pub use mosaic_abi::Spoken;
+pub use mosaic_secrets::{Ask as SecretAsk, Told as SecretTold};
+pub use pad::{PadAxes, PadNews};
 pub(crate) use pictures::enlarged;
 pub use pictures::{
     Converted, PictureCall, PictureFailure, compare_picture, decode_picture, has_same_picture,
@@ -84,6 +92,17 @@ pub trait Platform: Any {
         let _ = line;
     }
 
+    /// How a gamepad is held now.
+    fn pad_axes(&mut self, pad: i32) -> PadAxes {
+        let _ = pad;
+        PadAxes::default()
+    }
+
+    /// Shakes a gamepad for some time in ms, with its heavy and its light motor, each from 0 to 1.
+    fn rumble(&mut self, pad: i32, strong: f64, weak: f64, time: f64) {
+        let _ = (pad, strong, weak, time);
+    }
+
     /// Closes the connection of a [`Request::Http`] with this number, which means nothing any more.
     fn close_http(&mut self, line: i32) {
         let _ = line;
@@ -117,7 +136,12 @@ pub trait Platform: Any {
         let _ = url;
     }
 
-    /// Takes back the message that was planned with this `id`: [`Request::Schedule`].
+    /// Gives a short tap that a finger feels, where there is something for it.
+    fn tap(&mut self, tap: Tap) {
+        let _ = tap;
+    }
+
+    /// Takes back the message that was planned with this `id`, or shown: [`Request::Schedule`], and [`Request::Question`], which is answered then.
     fn withdraw(&mut self, id: &str) {
         let _ = id;
     }
@@ -333,6 +357,13 @@ pub enum Request {
         /// Which one.
         window: u32,
     },
+    /// Reads a text aloud, until [`Platform::cancel`]. The answer is [`Answer::Spoken`]. There is one at a time.
+    Speak {
+        /// What is read.
+        text: Str,
+        /// The tag of its language: `de`, `en-GB`.
+        language: Str,
+    },
     /// Shows menus in the bar of the system until [`Platform::cancel`], while this window has the keyboard. The answer is [`Answer::Text`]: the
     /// number of what was chosen, or nothing where there is no such bar.
     MenuChoice {
@@ -347,6 +378,22 @@ pub enum Request {
         title: Str,
         /// The rest.
         text: Str,
+        /// The place in the program that a click opens, or empty. Whoever runs the program calls `Session::open_place` then.
+        to: Str,
+    },
+    /// Shows a message of the system, in the place of the one with the same `id`, and waits for what somebody does with it. The answer is
+    /// [`Answer::Chosen`]. When it is cancelled, the message goes away.
+    Question {
+        /// First line.
+        title: Str,
+        /// The rest.
+        text: Str,
+        /// What is on its buttons, at most three.
+        buttons: Vec<Str>,
+        /// The place in the program that a click opens before the answer comes, or empty.
+        to: Str,
+        /// What [`Platform::withdraw`] knows it by, or empty.
+        id: Str,
     },
     /// Shows a message of the system at a time, in the place of the one with the same `id`. The answer is [`Answer::Scheduled`], and comes at once.
     Schedule {
@@ -358,6 +405,8 @@ pub enum Request {
         at: f64,
         /// What [`Platform::withdraw`] knows it by.
         id: Str,
+        /// The place in the program that a click opens, or empty.
+        to: Str,
     },
     /// Hands something to another app. The answer is [`Answer::Shared`].
     Share {
@@ -368,6 +417,8 @@ pub enum Request {
         /// An address, or empty.
         url: Str,
     },
+    /// Something about where the device is. The answer is [`Answer::Location`].
+    Location(LocationCall),
     /// Reads the clipboard. The answer is [`Answer::Text`].
     ReadClipboard,
     /// Reads the picture on the clipboard as a PNG file. The answer is [`Answer::Bytes`], and any failure means that there is none.
@@ -381,6 +432,11 @@ pub enum Request {
     ShowAtPrompt,
     /// Something with a connection of a socket. The answer is [`Answer::Socket`].
     Socket(SocketCall),
+    /// Waits for what happens next to a gamepad. The answer is [`Answer::Pad`].
+    Pad,
+    /// Something with a text that the system keeps for the program, under this name. What is asked for is done in this order. The answer is
+    /// [`Answer::Secret`].
+    Secret(Str, SecretAsk),
     /// Reads the pixels of a picture, or makes a file of them. The answer is [`Answer::Converted`], which [`PictureCall::work`] makes.
     Picture(PictureCall),
     /// Calls an `async` function of a foreign library. The answer is [`Answer::Foreign`].
@@ -417,12 +473,22 @@ pub enum Answer {
     Shared(Sharing),
     /// The screen doesn't stay on, or not any longer.
     NotAwake(NotAwake),
+    /// What became of a text that was to be read aloud.
+    Spoken(Spoken),
     /// Who will show a message at its time.
     Scheduled(Scheduled),
+    /// What somebody did with a message.
+    Chosen(Chosen),
     /// Text, if there is some.
     Text(Option<Str>),
+    /// Where the device is.
+    Location(Located),
     /// What has happened to a connection.
     Socket(SocketNews),
+    /// What has happened to a gamepad.
+    Pad(PadNews),
+    /// A text that the system keeps, or what became of it.
+    Secret(SecretTold),
     /// The pixels of a picture, or a file.
     Converted(Result<Converted, PictureFailure>),
     /// What a foreign function gave, as for [`Platform::foreign`].
@@ -451,6 +517,41 @@ pub enum Scheduled {
     WhileRunning,
     /// Nobody.
     Refused,
+}
+
+/// What somebody did with a message that asks something.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Chosen {
+    /// A press on the button at this place.
+    Button(u8),
+    /// A click on the message itself.
+    Opened,
+    /// It is gone.
+    Closed,
+    /// Nobody has seen it.
+    Refused,
+}
+
+impl Chosen {
+    /// The number that the library has for it.
+    pub const fn number(self) -> i32 {
+        match self {
+            Self::Button(place) => place as i32,
+            Self::Opened => -1,
+            Self::Closed => -2,
+            Self::Refused => -3,
+        }
+    }
+
+    /// The other way round.
+    pub fn from_number(number: i32) -> Option<Self> {
+        Some(match number {
+            -1 => Self::Opened,
+            -2 => Self::Closed,
+            -3 => Self::Refused,
+            place => Self::Button(place.try_into().ok()?),
+        })
+    }
 }
 
 /// Why the screen can't be kept on, in the order of the cases of the library's `NotAwake`.

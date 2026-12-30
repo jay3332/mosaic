@@ -9,6 +9,7 @@ use super::later::value_name;
 use super::{Once, or_similar};
 use crate::checker::Checker;
 use crate::decl::ModuleId;
+use crate::language::Titled;
 use crate::members::Env;
 
 /// The arguments of a window.
@@ -140,7 +141,7 @@ impl<'a> Checker<'a> {
         let (code, effects, _) = self.constant_code(value, Some(ty), Env::module(module), None);
         if ty != TypeTable::ERROR && !crate::body::has_errors(&code.expr) {
             if name.name == "title" {
-                self.notes.title(&code, Some(at));
+                self.notes.title(&code, Titled::Window(at));
             }
             self.apps.constants.push(Constant {
                 effects,

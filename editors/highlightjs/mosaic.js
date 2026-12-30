@@ -43,6 +43,9 @@ export default function mosaic(hljs) {
     re`(?<!case[ \t]+)(?:page|semantics)(?=\([\p{L}_]+:)`,
     re`(?<=(?:^|[{;])[ \t]*)reference(?=[ \t]*(?:\{|=(?:\s|$)))`,
     re`(?<=^[ \t]*type[ \t]+${UPPER}[ \t]+(?:=[ \t]*"[^"\n]*"[ \t]+)?(?:(?:close|cancel):[ \t]*${NAME}[ \t]+)?)(?:close|cancel)${END}`,
+    // `-> Bytes count: size free: "pack_free"`, but not `out count: int`
+    re`(?:count(?=:[ \t]+[\p{L}_\d(\-])|free(?=:[ \t]+"))(?<=[\p{L}\p{N}_?>)\]"][ \t]+(?:count|free))`
+      + re`(?<!${START}(?:computed|const|context|keep|let|mutating|out|private|property|state|var)[ \t]+(?:count|free))`,
     re`keep(?=[ \t]+(?:if${END}|${NAME}[ \t]*:))`,
     re`at(?=[ \t]+\()`,
     re`on(?=[ \t]+\.)`,

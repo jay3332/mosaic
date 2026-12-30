@@ -150,9 +150,7 @@ fn rights(app: &App) -> Dict {
     let mut rights = Dict::new();
     for (permission, _) in &app.permissions {
         let name = match permission {
-            Permission::Camera => "device.camera",
-            Permission::Microphone => "device.audio-input",
-            Permission::Location => "personal-information.location",
+            Permission::Ask(ask) => ask.right,
             Permission::Photos => "personal-information.photos-library",
             Permission::Contacts => "personal-information.addressbook",
             Permission::Calendars => "personal-information.calendars",

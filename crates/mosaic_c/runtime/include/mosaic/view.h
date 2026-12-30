@@ -35,7 +35,8 @@ void mosaic_set_appearance(bool dark, bool reduced_motion, bool right_to_left);
 void mosaic_set_can_hover(bool can_hover); // false if people use fingers; true at first, except on phones
 void mosaic_set_language(const char *language);
 // `call` gets what the program wants from the system while it isn't in a window: "open" with an address, "copy" with a text, "title", "close",
-// "notify" with a title and a text in two lines, and "share".
+// "notify" with a title and a text in two lines, "share", and "tap" with what a tap of the device says: "selection", "impact", "success", "warning" or
+// "error".
 void mosaic_on_ask(void (*call)(void *context, const char *what, const char *text), void *context);
 // What a text field takes when somebody pastes, and what the program reads.
 void mosaic_set_clipboard(const char *text);
@@ -58,8 +59,9 @@ enum { MOSAIC_SHIFT = 1, MOSAIC_CONTROL = 2, MOSAIC_ALT = 4, MOSAIC_META = 8 }; 
 // Each of these says whether something in the instance had a use for it. `id` tells fingers apart.
 bool mosaic_pointer(mosaic_view *view, int action, float x, float y, int kind, int id, int button, int modifiers);
 bool mosaic_scroll(mosaic_view *view, float x, float y, float right, float down, int modifiers);
-// `key` is a character or one of enter, tab, space, escape, backspace, delete, up, down, left, right, home, end, page_up, page_down. The modifiers can
-// stand before it, as in "control+shift+z". It goes down and up. A key that nothing used doesn't type its character: that is what mosaic_type is for.
+// `key` is a character or one of enter, tab, space, escape, backspace, delete, up, down, left, right, home, end, page_up, page_down, insert,
+// menu, and f1 to f12. The modifiers shift, control, alt and meta can stand before it, as in "control+shift+z". Another name is no key: this gives false,
+// and says so on stderr. A key goes down and up. One that nothing used doesn't type its character: that is what mosaic_type is for.
 // Tab behind the last view that can have the focus, or before the first one with shift, isn't used: then nothing in the instance has the focus, and it
 // is the turn of what is around it. The next Tab comes in at the first one, and with shift at the last one.
 bool mosaic_key(mosaic_view *view, const char *key);

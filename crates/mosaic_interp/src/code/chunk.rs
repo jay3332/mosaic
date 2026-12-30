@@ -202,6 +202,16 @@ impl Chunk {
         let at = self.cleanups.binary_search_by_key(&pc, |c| c.0).ok()?;
         Some(self.cleanups[at].1)
     }
+
+    /// The `defer` that runs after the one that begins at `pc`.
+    pub(crate) fn defer_after(&self, pc: Pc) -> Option<Pc> {
+        // Both of these are only at the end of one.
+        self.ops[pc as usize..].iter().find_map(|op| match *op {
+            Op::Keep { cleanup } => Some(Some(cleanup)),
+            Op::Cleaned => Some(None),
+            _ => None,
+        })?
+    }
 }
 
 #[cfg(test)]

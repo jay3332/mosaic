@@ -102,8 +102,8 @@ pub use notes::Notes;
 pub(crate) use notes::stop_text;
 pub use offstage::Offstage;
 pub use render::{File, Film, Picture, Place, Rendered, SIDE, Shot, Shots};
-pub use script::Play;
 pub(crate) use script::Script;
+pub use script::{Play, is_only_in_cells};
 pub use seen::{Seen, Sight};
 pub use states::States;
 pub use subject::{Subject, components, open, stand_ins, themes};
@@ -188,7 +188,8 @@ impl Stage {
     /// Shows what is ready.
     pub fn of(mut play: Play) -> Result<Self, Failure> {
         let mut session = start(&play)?;
-        if play.around.text_scale != 1.0 {
+        let is_test = matches!(play.subject, Subject::Test { .. });
+        if play.around.text_scale != 1.0 && !is_test {
             play.setup.tokens = larger_text(&mut session, play.around.text_scale);
             session = start(&play)?;
         }
@@ -228,6 +229,12 @@ impl Stage {
         self.has_test() && self.session.stopped().is_some()
     }
 
+    /// Shows the end of the same test with something else around it, as a person would change that. The test doesn't run again.
+    pub(crate) fn go_on_in(&mut self, play: Play) -> Result<(), Failure> {
+        self.play = play;
+        self.show_end()
+    }
+
     /// Gives the windows that a test has left what somebody wants to see around them. The test had what it has with `mosaic test`, so this
     /// doesn't change whether it passes.
     fn show_end(&mut self) -> Result<(), Failure> {
@@ -241,7 +248,6 @@ impl Stage {
             // None of its code runs any more, so nothing can change.
             self.play.around = Surroundings {
                 theme: around.theme,
-                text_scale: around.text_scale,
                 scale: around.scale,
                 touch: around.touch,
                 ..Surroundings::default()
@@ -255,6 +261,14 @@ impl Stage {
                 // `larger_text` makes it larger, also in programs that don't follow the person.
                 text_size: 0,
             });
+            // From its own ones, and not from those that are larger already.
+            if !self.session.setup().tokens.is_empty() {
+                set_tokens(&mut self.session, Vec::new())?;
+            }
+            if around.text_scale != 1.0 {
+                let tokens = larger_text(&mut self.session, around.text_scale);
+                set_tokens(&mut self.session, tokens)?;
+            }
             if let Some(size) = around.size {
                 let height = size.height.unwrap_or(HIGH);
                 self.session.resize(Size::new(size.width, height));
@@ -316,7 +330,12 @@ impl Stage {
     }
 
     /// The picture of what is shown of the window of the session, all of it or down to a height in px.
-    fn picture(&mut self, scale: f32, down_to: Option<f32>) -> Pixmap {
+    pub(crate) fn picture(&mut self, scale: f32, down_to: Option<f32>) -> Pixmap {
+        if self.play.is_in_cells() {
+            // Its own pixels are those of a window with one for each px.
+            let height = down_to.unwrap_or(self.size().1);
+            return render::in_cells(&mut self.session, height, scale);
+        }
         self.session.rescale(scale);
         let part = self.part();
         let (_, height) = self.size();
@@ -429,12 +448,16 @@ impl Stage {
         let tokens = std::mem::take(&mut self.play.setup.tokens);
         self.play = play;
         self.play.setup.tokens = tokens;
+        self.refit();
+        Ok(restored)
+    }
+
+    /// The same after something has changed: what fills the window would be as high as it was before, and what can shrink would do so.
+    pub(crate) fn refit(&mut self) {
         if self.play.size().height.is_none() {
-            // What fills the window would be as high as it was before.
             self.session.resize(self.play.setup.size);
             self.fit();
         }
-        Ok(restored)
     }
 
     /// The program that runs.
@@ -787,7 +810,8 @@ fn around(moment: &Moment) -> Surroundings {
 }
 
 fn start(play: &Play) -> Result<Session, Failure> {
-    let mut platform = Box::new(Offstage::new(&play.around));
+    let in_cells = play.is_in_cells();
+    let mut platform = Box::new(Offstage::new(&play.around, in_cells));
     platform.assets = play.places.clone();
     let usual = Options::default();
     let counts = play.counts.then(|| -> IsOwn {
@@ -799,13 +823,20 @@ fn start(play: &Play) -> Result<Session, Failure> {
         counts,
         traces: play.traces,
         stack_limit: STACK_LIMIT,
-        fonts: OwnFonts::among(&play.places).with(usual.fonts.clone()),
+        fonts: match in_cells {
+            true => Rc::new(render::terminal_fonts),
+            false => OwnFonts::among(&play.places).with(usual.fonts.clone()),
+        },
         ..usual
     };
     if let Subject::Test { .. } = play.subject {
         return tested::run(play, options);
     }
-    let session = Session::start(play.program.clone(), platform, play.setup.clone(), options);
+    let mut setup = play.setup.clone();
+    if in_cells {
+        setup.scale = 1.0;
+    }
+    let session = Session::start(play.program.clone(), platform, setup, options);
     session.map_err(|wrong| Failure::usage(wrong.to_string()))
 }
 
@@ -817,6 +848,11 @@ pub fn height(session: &mut Session) -> f32 {
         Some(lowest) if lowest >= 1.0 => lowest.ceil(),
         _ => HIGH,
     }
+}
+
+fn set_tokens(session: &mut Session, tokens: Vec<(String, Data)>) -> Result<(), Failure> {
+    let done = session.set_tokens(tokens);
+    done.map_err(|wrong| Failure::usage(wrong.to_string()))
 }
 
 /// The tokens for text and controls with larger sizes, for [`Setup::tokens`](mosaic_interp::tools::Setup::tokens). The program has to

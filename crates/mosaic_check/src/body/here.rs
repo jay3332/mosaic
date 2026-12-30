@@ -278,6 +278,11 @@ impl<'a> Body<'_, 'a> {
                 }
             });
         }
+        if let Some(comp) = self.is_stood_in_by(id) {
+            let mut more = self.members_of_comp(comp, Origin::Member);
+            more.retain(|choice| out.iter().all(|known| known.name != choice.name));
+            out.extend(more);
+        }
         self.found_members(sorted(out));
     }
 

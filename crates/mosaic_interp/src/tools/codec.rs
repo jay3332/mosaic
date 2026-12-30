@@ -1,6 +1,6 @@
 //! Recordings as JSON. Numbers are exact.
 
-use mosaic_abi::Role;
+use mosaic_abi::{NoLocation, Place, Role};
 use mosaic_base::json::Json;
 use mosaic_base::{Symbol, obj};
 use mosaic_scene::{
@@ -8,7 +8,7 @@ use mosaic_scene::{
     PointerKind, Size, Str,
 };
 
-use super::action::{Action, Keys, Target};
+use super::action::{Action, Handed, Keys, Target};
 use super::lookout::Awaited;
 use super::outside::{self, Outside};
 use super::recording::Step;
@@ -16,10 +16,10 @@ use super::session::{Given, Setup};
 use crate::data::{Data, from_hex, hex};
 use crate::intrinsics::KEYS;
 use crate::platform::{
-    Answer, Converted, FileFailure, HttpFailure, HttpResponse, NotAwake, PictureFailure, Scheduled,
-    Sharing, SocketNews, StorageProblem,
+    Answer, Chosen, Converted, FileFailure, HttpFailure, HttpResponse, Located, NotAwake, PadAxes,
+    PadNews, PictureFailure, Scheduled, SecretTold, Sharing, SocketNews, Spoken, StorageProblem,
 };
-use crate::runtime::{CellRole, CellState, InstanceState, Snapshot};
+use crate::runtime::{CellRole, CellState, HIDDEN, InstanceState, Snapshot};
 use crate::{Code, Look, Trap, Value};
 
 mod answers;
@@ -258,8 +258,23 @@ fn action(action: &Action) -> Json {
             };
             list(["shortcut".into(), key.as_str().into()])
         }
+        Action::Pad(name) => list(["pad".into(), name.as_str().into()]),
         Action::Drag(target, by) => list(["drag".into(), self::target(target), point(*by)]),
         Action::Scroll(target, by) => list(["scroll".into(), self::target(target), point(*by)]),
+        Action::Paste(target, handed) => list([
+            "paste".into(),
+            target.as_ref().map(self::target).into(),
+            self::handed(handed),
+        ]),
+        Action::Drop(target, handed) => {
+            list(["drop".into(), self::target(target), self::handed(handed)])
+        }
+        Action::Select(target, from, to) => list([
+            "select".into(),
+            target.as_ref().map(self::target).into(),
+            (*from).into(),
+            (*to).into(),
+        ]),
         Action::Wait(ms) => list(["wait".into(), num(*ms)]),
         Action::WaitFor(what, within) => {
             let (kind, text) = match what {
@@ -296,8 +311,24 @@ fn read_action(json: &Json) -> Option<Action> {
             modifiers: read_modifiers(held)?,
         }),
         ("shortcut", [key]) => Action::shortcut(&string(key)?),
+        ("pad", [name]) => Action::Pad(string(name)?),
         ("drag", [target, by]) => Action::Drag(read_target(target)?, read_point(by)?),
         ("scroll", [target, by]) => Action::Scroll(read_target(target)?, read_point(by)?),
+        ("paste", [target, handed]) => {
+            let target = match target {
+                Json::Null => None,
+                target => Some(read_target(target)?),
+            };
+            Action::Paste(target, read_handed(handed)?)
+        }
+        ("drop", [target, handed]) => Action::Drop(read_target(target)?, read_handed(handed)?),
+        ("select", [target, from, to]) => {
+            let target = match target {
+                Json::Null => None,
+                target => Some(read_target(target)?),
+            };
+            Action::Select(target, read_count(from)?, read_count(to)?)
+        }
         ("wait", [ms]) => Action::Wait(read_num(ms)?),
         ("wait_for", [kind, text, within]) => {
             let what = match (kind.as_str()?, text) {
@@ -315,6 +346,29 @@ fn read_action(json: &Json) -> Option<Action> {
         ("resize", [size]) => Action::Resize(read_size(size)?),
         ("back", []) => Action::Back,
         ("set", [name, value]) => Action::Set(string(name)?, read_given(value)?),
+        _ => return None,
+    })
+}
+
+/// A text is alone, and paths are in a list behind what they are.
+fn handed(handed: &Handed) -> Json {
+    match handed {
+        Handed::Text(text) => text.as_str().into(),
+        Handed::Files(paths) => {
+            let paths = paths.iter().map(|path| path.as_str().into());
+            Json::Arr(std::iter::once("files".into()).chain(paths).collect())
+        }
+        Handed::Picture(path) => list(["picture".into(), path.as_str().into()]),
+    }
+}
+
+fn read_handed(json: &Json) -> Option<Handed> {
+    let Some((kind, paths)) = json.as_arr().and_then(|all| all.split_first()) else {
+        return Some(Handed::Text(string(json)?));
+    };
+    Some(match (kind.as_str()?, paths) {
+        ("files", paths) => Handed::Files(paths.iter().map(string).collect::<Option<_>>()?),
+        ("picture", [path]) => Handed::Picture(string(path)?),
         _ => return None,
     })
 }

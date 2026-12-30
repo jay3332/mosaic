@@ -20,7 +20,7 @@ type Changed = (Value, Option<Value>);
 const MOST_FILLED: i64 = 8;
 
 /// What only somebody outside hears of: nothing that the program can read is another one afterwards.
-const ONLY_SAYS: [&str; 1] = ["window.announce"];
+const ONLY_SAYS: [&str; 2] = ["haptics.tap", "window.announce"];
 
 /// Up to so many colors, or pairs of them, are looked at one by one.
 const MOST_COLORS: usize = 64;

@@ -139,6 +139,21 @@ test "searches when nobody types any more" {
 
 `TestClock` is a clock that you move by hand. `with { clock }` gives it to the component in place of the real one. That works because time is a [service](10-shared-state.md), like everything that comes from outside.
 
+Functions that the test calls itself get their services from the test, with `with` behind its name. In the test, `clock` is then your clock:
+
+```mosaic
+import std.test.{TestClock}
+
+func greeting() -> string needs { clock } =
+  if clock.now() - Instant(0) < 12h { "Good morning" } else { "Hello" }
+
+test "knows when it is noon" with { clock: TestClock() } {
+  expect greeting() == "Good morning"
+  clock.advance(12h)
+  expect greeting() == "Hello"
+}
+```
+
 `TestRandom(seed: 7)` does the same for `random`: it gives numbers that look like chance and are the same ones every time.
 
 `clock.advance(1h)` lets an hour pass as it does while somebody watches: whatever happens every minute happens sixty times. `clock.skip(1h)` is what a program notices of a computer that has slept: an hour has passed at once, and whatever slept goes on a single time. Try your timer with both.
@@ -250,7 +265,7 @@ test "still has the books of yesterday" {
 
 A test may use services directly, without `consume`.
 
-Three stand-ins come with Mosaic, because real ones don't refuse when you want them to: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)`, which has a `text` and a `picture`, and `TestNotifications(allowed: false)`. They also show what the program did, as in `expect notifications.shown == ["Tea: It is ready"]`. What was planned for later is in `notifications.scheduled`, and with `TestNotifications(until: clock.until)` it is shown when your `TestClock` has come to its time. And `TestFiles([path: data], chosen: [path])` is a [disk](10-shared-state.md#files) on which somebody chooses files.
+Several stand-ins come with Mosaic, because real ones don't refuse when you want them to: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)`, which has a `text` and a `picture`, and `TestNotifications(allowed: false)`. They also show what the program did, as in `expect notifications.shown == ["Tea: It is ready"]`. What was planned for later is in `notifications.scheduled`, and with `TestNotifications(until: clock.until)` it is shown when your `TestClock` has come to its time. `notifications.answer(.button(0))` presses the first button of the last message of `ask`, and `notifications.answer(.opened)` clicks the message, which opens its `to`. And `TestFiles([path: data], chosen: [path])` is a [disk](10-shared-state.md#files) on which somebody chooses files. `TestSecrets(fails: .unsupported)`, from `std.test`, is a computer without a place for [secrets](10-shared-state.md#secrets).
 
 ## Closing and opening again
 

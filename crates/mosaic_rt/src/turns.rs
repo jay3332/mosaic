@@ -486,10 +486,26 @@ pub(crate) fn arrive_by_scheme(window: usize, address: &str) -> bool {
     feature = "desktop",
     feature = "terminal",
     feature = "headless",
-    feature = "test"
+    feature = "test",
+    target_family = "wasm"
 ))]
 fn arrive_at(window: usize, path: &str) -> bool {
     tell_place(window, path, |app| app.arrive.or(app.push))
+}
+
+/// Somebody has clicked a message that leads to this place. Anything else than a place in the program shows nothing.
+#[cfg(any(feature = "desktop", target_family = "wasm"))]
+pub(crate) fn lead(place: &str) {
+    lead_in(0, place);
+}
+
+#[cfg(any(feature = "desktop", feature = "test", target_family = "wasm"))]
+pub(crate) fn lead_in(window: usize, place: &str) {
+    if let Some(Address::Inside(path)) = Address::read(place)
+        && path.starts_with('/')
+    {
+        arrive_at(window, path);
+    }
 }
 
 fn tell_place(

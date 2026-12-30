@@ -302,9 +302,18 @@ fn works_on_instance(name: &str) -> bool {
 /// Whether a library function is one of a clock or of random numbers for tests: a C function that gets the instance.
 pub fn is_test_service(name: &str) -> bool {
     let name = &*mosaic_ir::intrinsics::normalized(name);
-    ["testclock.", "testhttp.", "testrandom.", "testsocket."]
-        .iter()
-        .any(|t| name.starts_with(t))
+    [
+        "testclock.",
+        "testgamepad.",
+        "testhttp.",
+        "testlocation.",
+        "testnotifications.",
+        "testrandom.",
+        "testsocket.",
+        "testspeech.",
+    ]
+    .iter()
+    .any(|t| name.starts_with(t))
 }
 
 /// Whether an expression starts a work in the background, or is a tuple with one.

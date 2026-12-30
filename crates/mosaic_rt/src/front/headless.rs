@@ -290,6 +290,7 @@ impl Headless {
                     self.is_closed = true;
                 }
                 Wish::OpenUrl(url) => done(format!("opens {url}")),
+                Wish::Tap(tap) => done(format!("tap: {}", tap.name())),
                 Wish::FullScreen { ticket, window, on } => {
                     done(format!("full screen: {}", if on { "on" } else { "off" }));
                     turns::input(window, Input::WindowFull(on));
@@ -356,6 +357,22 @@ impl Headless {
                 } => {
                     done(format!("notification: {title}: {text}"));
                     answer(ticket, Answer::Done(true));
+                }
+                Wish::Message(message) => {
+                    let mut line = format!("notification: {}: {}", message.title, message.text);
+                    for (what, words) in [
+                        (" with the buttons ", message.buttons.join(", ")),
+                        (", which leads to ", message.to.clone()),
+                    ] {
+                        if !words.is_empty() {
+                            line += what;
+                            line += &words;
+                        }
+                    }
+                    done(line);
+                    if let services::messages::Tells::Shown(ticket) = message.tells {
+                        answer(ticket, Answer::Done(true));
+                    }
                 }
                 Wish::Plan(ticket, planned) => {
                     let Planned {

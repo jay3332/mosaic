@@ -481,8 +481,15 @@ impl<'a> Validator<'a> {
         for t in &program.tests {
             self.place = format!("test {:?}", t.name);
             let f = &program.funcs[t.func];
-            let fits = f.is_async && f.params == 0 && f.captures == 0 && f.owner.is_none();
-            self.ensure(fits, || "isn't an async function without parameters".into());
+            let mut params = f.locals.iter().take(f.params as usize);
+            let is_given = |ty| t.services.iter().any(|(_, code)| code.expr.ty == ty);
+            let fits = f.is_async
+                && params.all(|param| is_given(param.ty))
+                && f.captures == 0
+                && f.owner.is_none();
+            self.ensure(fits, || {
+                "isn't an async function of what stands in for services".into()
+            });
             for (service, code) in &t.services {
                 self.code(At::NOWHERE, code, code.expr.ty);
                 let ty = program.types.get(code.expr.ty);

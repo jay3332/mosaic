@@ -592,6 +592,7 @@ Others need the stars, and not the dinner. So move the stars into `src/stars.mos
 ```toml mosaic.toml
 name = "stars"
 version = "1.0.0"
+edition = "2027"
 ```
 
 ```mosaic src/stars.mos

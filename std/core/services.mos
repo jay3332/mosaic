@@ -4,10 +4,14 @@ import core.tasks.{first, until}
 import core.url.{Url, decode}
 
 /// A moment in time: milliseconds since 1970-01-01 00:00 UTC. `began + 5min` and `began - 5min` are other moments, and
-/// `clock.now() - began` is the time between two, as for a stopwatch.
+/// `clock.now() - began` is the time between two, as for a stopwatch. `<` says which one is earlier, and lists of them can be sorted.
 export struct Instant {
   /// The number of milliseconds, less than 0 before 1970.
   ms: float
+}
+/// The earlier one is less.
+extend Instant: Comparable {
+  func compare(other: Instant) -> Order = ms.compare(other.ms)
 }
 
 /// Time and timers.
@@ -1486,9 +1490,49 @@ const nowhen: float = -float.infinity
 export service notifications {
   /// Asks whether the app may show notifications, and says what the person has answered. Browsers only ask right after a press, so call it
   /// first in the handler of the button that turns notifications on. `true` at once when the app may already, or when the system doesn't ask.
-  async intrinsic func ask() -> bool
+  async intrinsic func request() -> bool
   /// Asks for permission when that is needed. `false` when it wasn't given or the system has none.
-  async intrinsic func show(title: Words, text: Words = "") -> bool
+  ///
+  /// `to` is a route of the program, such as `/chats/7`. When somebody clicks the message, the program comes to the front and shows it, without any code
+  /// for that: `router.push(to)` does the same. If the program has ended by then, the click starts it there on phones, and for installed programs on
+  /// Windows and macOS.
+  async intrinsic func show(title: Words, text: Words = "", to: string = "") -> bool
+  /// Shows a message with buttons, and waits for what becomes of it, which can take days. Asks for permission when that is needed.
+  /// ```
+  /// match await notifications.ask("Tea is ready", buttons: ["5 more minutes"], to: "/timers") {
+  ///   case button(_) => start(5min)
+  ///   case opened | closed | refused => {}
+  /// }
+  /// ```
+  /// Not everybody sees the buttons: some desktops on Linux, browsers and terminals show none. So let `to` lead to a page with the same choice. A click
+  /// on the message opens it, as for `show`, and a button does so only if the program has ended.
+  ///
+  /// At most three buttons are shown. With an `id`, `withdraw` takes the message back, and another one with the same `id` takes its place. If the
+  /// component that waits is removed, the message goes away, too. Some systems don't tell when somebody puts a message away, and then this goes on
+  /// waiting, so nothing important may depend on `.closed`.
+  async func ask(
+    title: Words,
+    text: Words = "",
+    buttons: List<Words> = [],
+    to: string = "",
+    id: string = "",
+  ) -> MessageAnswer needs {} {
+    let chosen = await question(title, text, buttons.slice(0, 3), to, id)
+    return match chosen {
+      case -1 => .opened
+      case -2 => .closed
+      case -3 => .refused
+      case _ => .button(at: chosen)
+    }
+  }
+  /// The number of the button, or -1 for a click on the message, -2 for one that is gone, and -3 for one that nobody has seen.
+  private async intrinsic func question(
+    title: string,
+    text: string,
+    buttons: List<string>,
+    to: string,
+    id: string,
+  ) -> int
   /// Shows a message at a time, such as for a reminder or an alarm, and says at once who will do it. Asks for permission when that is needed.
   ///
   /// `id` is a name of your own for the message. Another one with the same `id` takes its place, and `withdraw` takes it back. A time that has
@@ -1502,9 +1546,17 @@ export service notifications {
   /// ```
   /// The system may be some minutes late to save power, and Android forgets what was planned when the phone starts again. So a program for alarms
   /// plans them again whenever it starts, with the same `id`s.
-  async intrinsic func schedule(title: Words, text: Words = "", at: Instant, id: string) -> Scheduled
+  ///
+  /// `to` is a route that a click on the message opens, as for `show`.
+  async intrinsic func schedule(
+    title: Words,
+    text: Words = "",
+    at: Instant,
+    id: string,
+    to: string = "",
+  ) -> Scheduled
   /// Takes back what `schedule` has planned with this `id`, also before the program was started this time. If it has been shown already, it goes
-  /// away, where the system lets it. Without such a message it does nothing.
+  /// away, where the system lets it. So does what `ask` has shown with it. Without such a message it does nothing.
   intrinsic func withdraw(id: string)
 }
 
@@ -1868,6 +1920,18 @@ struct Waiting {
   number: int
   page: string
   answer: string? = none
+}
+
+/// What became of a message: see `notifications.ask`.
+export enum MessageAnswer {
+  /// Somebody has clicked the message itself. Its `to` is open already.
+  case opened
+  /// Somebody has pressed one of its buttons. The first one is 0.
+  case button(at: int)
+  /// Nobody will answer any more: somebody has put it away, it was withdrawn, or another one has taken its place.
+  case closed
+  /// Nobody has seen it. The person hasn't allowed messages, or there are none here.
+  case refused
 }
 
 /// Who shows a message at its time: see `notifications.schedule`.

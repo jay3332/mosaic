@@ -135,9 +135,15 @@ export async function start(canvas, source) {
     plan?.shown?.close();
     plans.delete(id);
   };
+  // Messages that somebody can click, by their numbers.
+  const messages = new Map();
   // The number of the last wish to keep the screen on or not, and what the browser gives for it.
   let awake = 0;
   let lock = null;
+  // The watch of the browser for where the device is.
+  let watch = 0;
+  // What stops a text that is read aloud, by its request.
+  const spoken = new Map();
   const mayNotify = async () => {
     const pressed = navigator.userActivation?.isActive !== false;
     const answer = "Notification" in window && (await Notification.requestPermission());
@@ -261,6 +267,77 @@ export async function start(canvas, source) {
       wasm.mos_page_full(isFull);
       wasm.mos_page_done(request, isFull === !!on);
     },
+    // The cases of `Tap`: ms, with pauses in between. A browser only does it once somebody has touched the page, and complains before.
+    tap: (number) => {
+      const taps = [10, 20, [15, 60, 25], [30, 60, 30], [30, 50, 30, 50, 30]];
+      if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(taps[number]);
+    },
+    // As `readAloud` in service.js of mosaic_js.
+    speak: async (request, at, length, tag, tagLength) => {
+      const [words, language] = [text(at, length), text(tag, tagLength)];
+      const voices = window.speechSynthesis;
+      const main = (tag) => tag.split(/[-_]/)[0].toLowerCase();
+      const fits = (voice) => 2 * (voice.lang.replace("_", "-").toLowerCase() === language.toLowerCase()) + voice.default;
+      const said = [];
+      let isOver = false;
+      let hasBegun = false;
+      let seconds = 0;
+      let clock;
+      const stop = () => {
+        isOver = true;
+        clearInterval(clock);
+        voices?.removeEventListener("voiceschanged", begin);
+        for (const type of ends) removeEventListener(type, leave);
+        if (said.length) voices.cancel();
+      };
+      const end = (how) => {
+        if (isOver) return;
+        stop();
+        spoken.delete(request);
+        if (how === 2) console.warn("speech.refused: the browser doesn't read aloud yet. It does once somebody has pressed something on the page");
+        wasm.mos_page_spoken(request, how);
+      };
+      // Some browsers read on when the page is left, or when the program has stopped, which nothing may call then.
+      const ends = ["pagehide", "error", "unhandledrejection"];
+      const leave = (e) => {
+        if (e.type === "pagehide") end(0);
+        else if ((e.error ?? e.reason) instanceof WebAssembly.RuntimeError) stop();
+      };
+      const begin = () => {
+        const all = voices.getVoices();
+        // Some browsers only load them when somebody asks.
+        if (said.length || (!all.length && !seconds)) return;
+        const voice = all.filter((voice) => main(voice.lang) === main(language)).sort((a, b) => fits(b) - fits(a))[0];
+        if (all.length && !voice) return end(3);
+        const sentences = window.Intl?.Segmenter ? [...new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(words)].map((part) => part.segment) : [words];
+        for (const sentence of sentences) {
+          const one = Object.assign(new SpeechSynthesisUtterance(sentence), { lang: voice?.lang ?? language, voice: voice ?? null });
+          one.onstart = () => (hasBegun = true);
+          one.onend = () => one === said.at(-1) && end(0);
+          one.onerror = ({ error }) => end({ "not-allowed": 2, "language-unavailable": 3, "voice-unavailable": 3, canceled: 0, interrupted: 0 }[error] ?? 4);
+          said.push(one);
+        }
+        for (const one of said) voices.speak(one);
+      };
+      spoken.set(request, stop);
+      await null; // The program is in the middle of something.
+      if (isOver) return;
+      if (!voices) return end(1);
+      if (navigator.userActivation?.hasBeenActive === false) return end(2);
+      for (const type of ends) addEventListener(type, leave);
+      voices.addEventListener("voiceschanged", begin);
+      clock = setInterval(() => {
+        seconds++;
+        if (!said.length) begin();
+        // Not every browser tells the end.
+        else if (hasBegun ? !voices.speaking && !voices.pending : seconds > 10) end(hasBegun ? 0 : 4);
+      }, 1000);
+      begin();
+    },
+    hush: (request) => {
+      spoken.get(request)?.();
+      spoken.delete(request);
+    },
     keep_awake: async (on) => {
       const wish = ++awake;
       lock?.release();
@@ -278,6 +355,28 @@ export async function start(canvas, source) {
       } catch {
         end(true);
       }
+    },
+    ask_location: async () => {
+      await null;
+      if (!isSecureContext || !navigator.geolocation) return wasm.mos_page_may_locate(2);
+      // The browser only asks for a place, so this wants any that it has already, or none in no time.
+      navigator.geolocation.getCurrentPosition(
+        () => wasm.mos_page_may_locate(0),
+        (e) => wasm.mos_page_may_locate(e.code === 1 ? 1 : 0),
+        { maximumAge: Infinity, timeout: 0 },
+      );
+    },
+    locate: (how) => {
+      navigator.geolocation?.clearWatch(watch);
+      if (!how) return;
+      const own = (watch = navigator.geolocation.watchPosition(
+        ({ coords, timestamp }) => wasm.mos_page_located(0, coords.latitude, coords.longitude, coords.accuracy, timestamp),
+        (e) => {
+          navigator.geolocation.clearWatch(own);
+          wasm.mos_page_located(e.code === 1 ? 1 : 3, 0, 0, 0, 0);
+        },
+        { enableHighAccuracy: how === 2, maximumAge: 10000 },
+      ));
     },
     ask_to_notify: async (request) => wasm.mos_page_done(request, await mayNotify()),
     notify_user: async (request, title, titleLength, at, length) => {
@@ -304,6 +403,7 @@ export async function start(canvas, source) {
         if (left > 0) return (plan.timer = setTimeout(look, Math.min(left, 60000)));
         try {
           plan.shown = new Notification(title, { body, tag: id });
+          plan.shown.onclick = () => (focus(), wasm.mos_page_told(request, 2));
         } catch {
           return false;
         }
@@ -314,6 +414,29 @@ export async function start(canvas, source) {
       wasm.mos_page_done(request, isPlanned);
     },
     withdraw_message: (at, length) => withdraw(words(at, length)[0]),
+    show_message: async (request, at, length) => {
+      const [title, body] = words(at, length);
+      messages.set(request, undefined);
+      const may = await mayNotify();
+      // It may have been taken back meanwhile.
+      if (!messages.has(request)) return;
+      const tell = (what) => messages.has(request) && (what && messages.delete(request), wasm.mos_page_told(request, what));
+      try {
+        if (!may) return tell(1);
+        const shown = new Notification(title, { body });
+        messages.set(request, shown);
+        shown.onclick = () => (focus(), tell(2), shown.close());
+        shown.onclose = () => tell(3);
+      } catch {
+        return tell(1); // Phones only allow it in a service worker.
+      }
+      tell(0);
+    },
+    take_message: (request) => {
+      const shown = messages.get(request);
+      messages.delete(request);
+      shown?.close();
+    },
     share: async (request, at, length) => {
       const [title, message, url] = words(at, length);
       let how = navigator.share ? 0 : 1;

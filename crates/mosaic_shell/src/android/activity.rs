@@ -63,6 +63,35 @@ impl Activity {
         self.flag(jni_str!("keepAwake"), on);
     }
 
+    /// The answer comes as a call. False if there will be none.
+    pub(super) fn ask_location(&self, exact: bool, reason: &str) -> bool {
+        self.with(|env, this| {
+            let reason = env.new_string(reason)?;
+            env.call_method(
+                this,
+                jni_str!("askLocation"),
+                jni_sig!((exact: jboolean, reason: JString) -> void),
+                &[exact.into(), (&reason).into()],
+            )
+            .map(drop)
+        })
+        .is_some()
+    }
+
+    /// Places come as calls. False if there will be none.
+    pub(super) fn locate(&self, exact: Option<bool>) -> bool {
+        self.with(|env, this| {
+            env.call_method(
+                this,
+                jni_str!("locate"),
+                jni_sig!((on: jboolean, exact: jboolean) -> void),
+                &[exact.is_some().into(), (exact == Some(true)).into()],
+            )
+            .map(drop)
+        })
+        .is_some()
+    }
+
     /// Shows what was there before.
     pub(super) fn to_back(&self) {
         self.with(|env, this| {
@@ -98,6 +127,19 @@ impl Activity {
                 jni_str!("setPointer"),
                 jni_sig!((kind: jint) -> void),
                 &[kind.into()],
+            )
+            .map(drop)
+        });
+    }
+
+    /// The number is that of a case of `Tap`.
+    pub(super) fn tap(&self, number: i32) {
+        self.with(|env, this| {
+            env.call_method(
+                this,
+                jni_str!("tap"),
+                jni_sig!((number: jint) -> void),
+                &[number.into()],
             )
             .map(drop)
         });
@@ -193,13 +235,16 @@ impl Activity {
             let title = env.new_string(&new.title)?;
             let text = env.new_string(&new.text)?;
             let actions = strings(env, &new.actions)?;
-            let signature =
-                jni_sig!((number: jint, title: JString, text: JString, actions: [JString]) -> void);
+            let place = env.new_string(&new.place)?;
+            let signature = jni_sig!(
+                (number: jint, title: JString, text: JString, actions: [JString], place: JString) -> void
+            );
             let arguments = [
                 number.into(),
                 (&title).into(),
                 (&text).into(),
                 (&actions).into(),
+                (&place).into(),
             ];
             env.call_method(this, jni_str!("showNotification"), signature, &arguments)
                 .map(drop)
@@ -220,14 +265,16 @@ impl Activity {
             let title = env.new_string(&new.title)?;
             let text = env.new_string(&new.text)?;
             let signature = jni_sig!(
-                (number: jint, name: JString, time: jlong, title: JString, text: JString) -> void
+                (number: jint, name: JString, time: jlong, title: JString, text: JString, place: JString) -> void
             );
+            let place = env.new_string(&new.place)?;
             let arguments = [
                 number.into(),
                 (&name).into(),
                 time.into(),
                 (&title).into(),
                 (&text).into(),
+                (&place).into(),
             ];
             env.call_method(this, jni_str!("planNotification"), signature, &arguments)
                 .map(drop)

@@ -117,6 +117,10 @@ fn elf(is_android: bool) -> Vec<u8> {
 
 const ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><circle cx="4" cy="4" r="4" fill="#26f"/></svg>"##;
 
+fn camera() -> Permission {
+    Permission::Ask(mosaic_base::Ask::of_service("camera").unwrap())
+}
+
 fn app(folder: &Folder) -> App {
     App {
         summary: "Says hello".into(),
@@ -132,7 +136,9 @@ fn app(folder: &Folder) -> App {
             is_own: true,
             identifier: String::new(),
         }],
-        permissions: vec![(Permission::Camera, "To see you.".into())],
+        permissions: vec![(camera(), "To see you.".into())],
+        languages: vec!["en".into(), "de".into()],
+        reasons: vec![("de".into(), camera(), "Um dich zu sehen.".into())],
         files: vec![
             File {
                 name: "data/grüße für Vie\u{ea}\u{323}t.txt".into(),
@@ -307,6 +313,13 @@ fn only_the_same_app_is_replaced() {
     make(&newer).unwrap();
     let info = std::fs::read(made[0].path.join("Contents/Info.plist")).unwrap();
     assert!(contains(&info, b"<string>2</string>"));
+    assert!(contains(&info, b"<string>To see you.</string>"));
+    let german = made[0]
+        .path
+        .join("Contents/Resources/de.lproj/InfoPlist.strings");
+    let german = std::fs::read(german).unwrap();
+    assert!(contains(&german, b"<key>NSCameraUsageDescription</key>"));
+    assert!(contains(&german, b"<string>Um dich zu sehen.</string>"));
     assert_eq!(std::fs::read_dir(&out).unwrap().count(), 1);
 }
 

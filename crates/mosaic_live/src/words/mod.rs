@@ -84,6 +84,8 @@ pub enum Act {
     },
     /// Presses a key.
     Press(Keys),
+    /// Presses a button of a gamepad, by its name in `PadButton`.
+    Pad(String),
     /// Drags a view.
     Drag {
         /// The view.
@@ -98,6 +100,27 @@ pub enum Act {
         /// How far its content goes on, to the right and down.
         by: [f32; 2],
     },
+    /// Pastes this, as with the shortcut.
+    Paste {
+        /// Gets the focus first. Without it, what has the focus hears of it.
+        view: Option<u64>,
+        /// What is on the clipboard.
+        what: Handed,
+    },
+    /// Drops this on a view.
+    Drop {
+        /// The view.
+        view: u64,
+        /// What another program lets go there.
+        what: Handed,
+    },
+    /// Selects a part of a text field.
+    Select {
+        /// The text field, or a view with only one in it. Without it, the one with the focus is meant.
+        view: Option<u64>,
+        /// In characters. The caret is at the second place, and one behind the end is at the end.
+        part: [u32; 2],
+    },
     /// Makes the window as wide and as high as this.
     Resize([f32; 2]),
     /// Goes to the place before, as the button of a phone or a browser does it.
@@ -110,6 +133,17 @@ pub enum Act {
         /// As `json.decode` reads it.
         value: Json,
     },
+}
+
+/// What another program gives.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Handed {
+    /// A text.
+    Text(String),
+    /// Files or folders, by whole paths.
+    Files(Vec<String>),
+    /// The picture in this PNG file, without the file.
+    Picture(String),
 }
 
 /// A key with those that are held.
@@ -665,7 +699,7 @@ impl fmt::Debug for Pixels {
 }
 
 /// Which words there are. A larger number has more of them: every version still knows those before.
-pub const WORDS: u32 = 2;
+pub const WORDS: u32 = 3;
 
 /// Who a program is. It says so itself, also while it is busy.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

@@ -417,7 +417,8 @@ fn places_from_outside() {
     };
     let mut window = command(&program);
     window
-        .args(["places:/notes/3", "/notes/4"])
+        // What comes after an address isn't read any more.
+        .args(["/notes/3", "places:/notes/4", "/notes/5"])
         .env("DISPLAY", &display)
         .env("MOSAIC_RUN", "window")
         .env("MOSAIC_ONCE", "1");

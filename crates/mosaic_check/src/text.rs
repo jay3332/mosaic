@@ -2,11 +2,29 @@
 
 use std::fmt::Display;
 
-use mosaic_base::Span;
+use mosaic_base::{SourceMap, Span};
 
 /// Whether a place is a part of another.
 pub(crate) fn is_inside(inner: Span, outer: Span) -> bool {
     inner.file == outer.file && outer.start <= inner.start && inner.end <= outer.end
+}
+
+/// All that is written for a value, to replace it. The place of a member begins with its own name, as `small` in `control.small`.
+pub(crate) fn whole_value(sources: &SourceMap, value: Span) -> Span {
+    let text = &sources.file(value.file).text;
+    let mut start = value.start as usize;
+    while let Some(before) = text[..start].strip_suffix('.') {
+        let outer = before.trim_end_matches(|c: char| c.is_alphanumeric() || c == '_');
+        if outer.len() == before.len() {
+            // `.white`, but nothing after a call.
+            if before.ends_with(|c: char| c.is_whitespace() || "([{,:=".contains(c)) {
+                start = before.len();
+            }
+            break;
+        }
+        start = outer.len();
+    }
+    Span::new(value.file, start as u32, value.end)
 }
 
 /// `` `a`, `b` and `c` ``

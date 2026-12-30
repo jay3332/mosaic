@@ -1,7 +1,7 @@
 //! What the platform does: the clock, files, the clipboard, … A service that no component of the program replaces is a few functions of the
 //! runtime library. Others belong to the [`crate::host::Host`].
 
-use mosaic_ir::{Expr, ExprKind, FuncId, ServiceId, Ty, TyId, intrinsics};
+use mosaic_ir::{Const, Expr, ExprKind, FuncId, ServiceId, Ty, TyId, intrinsics};
 
 use super::Fun;
 use super::args::Want;
@@ -33,6 +33,7 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("cli.put", "mos_cli_put", ACTS),
     ("clock.now", "mos_clock_now", SEES),
     ("focus.clear", "mos_focus_clear", ACTS),
+    ("haptics.tap", "mos_haptics_tap", ACTS),
     ("http.hang_up", "mos_http_close", ACTS),
     ("http.is_there", "mos_http_is_there", SEES),
     // On a page, the first call says that somebody will ask, so it stays also where nobody looks at the number.
@@ -40,6 +41,8 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("http.new_line", "mos_http_line", ACTS),
     ("notifications.withdraw", "mos_notifications_withdraw", ACTS),
     ("open_window", "mos_window_of_app", ACTS),
+    ("pad_port.axes", "mos_pad_axes", SEES),
+    ("pad_port.rumble", "mos_pad_rumble", ACTS),
     ("page_is_on_apple", "mos_page_is_on_apple", Fx::NONE),
     ("random.float", "mos_random_float", ACTS),
     ("storage.get", "mos_storage_get", SEES),
@@ -94,16 +97,39 @@ const LATER: &[(&str, &str, &str)] = &[
     ("http.exchange", "mos_http_send", "mos_http_result"),
     ("http.hear", "mos_http_hear", "mos_http_part"),
     ("http.open", "mos_http_open", "mos_http_result"),
+    ("location.allowed", "mos_location_allowed", "int32_t"),
+    ("location.measured", "mos_location_measured", "mos_located"),
     ("next_turn", "mos_next_turn", "uint8_t"),
-    ("notifications.ask", "mos_notifications_ask", "bool"),
+    (
+        "notifications.question",
+        "mos_notifications_question",
+        "int32_t",
+    ),
+    ("notifications.request", "mos_notifications_request", "bool"),
     (
         "notifications.schedule",
         "mos_notifications_schedule",
         "uint8_t",
     ),
+    (
+        "notifications.schedule_place",
+        "mos_notifications_schedule_place",
+        "uint8_t",
+    ),
     ("notifications.show", "mos_notifications_show", "bool"),
+    (
+        "notifications.show_place",
+        "mos_notifications_show_place",
+        "bool",
+    ),
+    ("pad_port.next", "mos_pad_next", "mos_pad_news"),
+    ("pad_port.type", "mos_pad_type", "bool"),
     ("share.send", "mos_share_send", "uint8_t"),
+    ("speech.utter", "mos_speech_utter", "uint8_t"),
     ("storage.changed", "mos_storage_changed", "uint8_t"),
+    ("vault.get", "mos_secrets_get", "mos_secret_told"),
+    ("vault.remove", "mos_secrets_remove", "mos_secret_told"),
+    ("vault.set", "mos_secrets_set", "mos_secret_told"),
     ("window.closing", "mos_window_closing", "uint8_t"),
     ("window.keep_awake", "mos_window_keep_awake", "uint8_t"),
     ("window.menu_choice", "mos_window_menu_choice", "mos_str"),
@@ -118,6 +144,21 @@ const LATER: &[(&str, &str, &str)] = &[
     ("wire.send", "mos_socket_send", "uint8_t"),
     ("wire.send_bytes", "mos_socket_send_bytes", "uint8_t"),
 ];
+
+/// Messages that lead to a place have functions of their own, so that the others need nothing for it.
+fn with_place<'n, 'p>(name: &'n str, args: &'p [Expr]) -> (&'n str, &'p [Expr]) {
+    let other = match name {
+        "notifications.show" => "notifications.show_place",
+        "notifications.schedule" => "notifications.schedule_place",
+        _ => return (name, args),
+    };
+    match args.split_last() {
+        Some((to, args)) if matches!(&to.kind, ExprKind::Const(Const::Str(to)) if to.as_str().is_empty()) => {
+            (name, args)
+        }
+        _ => (other, args),
+    }
+}
 
 /// The C function of a function of the platform.
 pub(crate) fn function_of(name: &str) -> Option<&'static str> {
@@ -427,6 +468,12 @@ impl<'p> Fun<'_, 'p> {
                     ..Val::one(format!("({ty}){{mos_clock_now()}}"), fx)
                 }
             }
+            "pad_port.axes" => {
+                let pad = vals[0].text.clone();
+                self.written(e, "mos_pad_state", fx, |to| {
+                    format!("{function}({pad}, {to})")
+                })
+            }
             // The number of the time zone only says when to ask again.
             "zone_offset" => {
                 let ms = self.ms_of(&vals[0]);
@@ -460,21 +507,28 @@ impl<'p> Fun<'_, 'p> {
             .map(|(val, arg)| self.passed(val, arg.ty))
             .collect();
         texts[1] = format!("(const mos_font *){}", texts[1]);
+        self.written(e, "mos_text_size", fx, |to| {
+            format!("mos_text_measure({}, {to})", texts.join(", "))
+        })
+    }
+
+    /// The struct that a function of the library writes to a pointer. `library` is its name there.
+    fn written(
+        &mut self,
+        e: &Expr,
+        library: &str,
+        fx: Fx,
+        call: impl FnOnce(&str) -> String,
+    ) -> Val {
         let c_type = self.cx.ty(&mut self.needs, e.ty).to_owned();
         let (name, key) = self.temp();
         let (place, head) = self.declare(&name, key, &c_type);
         // Both are written by hand after the same declaration in std/core.
-        self.line(&format!("MOS_SAME_LAYOUT({c_type}, mos_text_size);"));
+        self.line(&format!("MOS_SAME_LAYOUT({c_type}, {library});"));
         if !head.is_empty() {
             self.line(&format!("{head}{place};"));
         }
-        self.stmt(
-            &format!(
-                "mos_text_measure({}, (mos_text_size *)&{place})",
-                texts.join(", ")
-            ),
-            fx,
-        );
+        self.stmt(&call(&format!("({library} *)&{place}")), fx);
         Val::place(place, Own::Plain, Fx::NONE)
     }
 
@@ -626,6 +680,7 @@ impl<'p> Fun<'_, 'p> {
             let time = self.wanted(&args[0], Want::Lent);
             return Some((format!("mos_sleep({})", time.text), time.fx.and(ACTS)));
         }
+        let (name, args) = with_place(name, args);
         let Ok(at) = LATER.binary_search_by_key(&name, |entry| entry.0) else {
             self.problem(e.span, format!("`{name}` can't be waited for"));
             return None;
@@ -643,7 +698,7 @@ impl<'p> Fun<'_, 'p> {
             let text = self.passed(val, arg.ty);
             texts.push(match self.cx.layouts.get(arg.ty).repr {
                 // A moment.
-                Repr::Struct(_) if name == "notifications.schedule" => self.ms_of(val),
+                Repr::Struct(_) if name.starts_with("notifications.schedule") => self.ms_of(val),
                 Repr::Struct(_) => format!("(const mos_request *){text}"),
                 _ => text,
             });

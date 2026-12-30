@@ -1,6 +1,6 @@
 # What a program asks the system for
 
-**This is designed, and not built**, except for [what comes before a window closes](#before-a-window-closes) and the setting [`text_scale`](#the-color-and-the-text-size-of-the-user). [Addresses and files](#addresses-and-files-that-the-system-opens) are being built. What the shells can do for it is there on all systems: [`desktops-2`](../work/local/desktops-2.md).
+**This is designed, and not built**, except for [what comes before a window closes](#before-a-window-closes) and the setting [`text_scale`](#the-color-and-the-text-size-of-the-user). [Addresses and files](#addresses-and-files-that-the-system-opens) and [messages with an answer](#messages-with-an-answer) are being built. What the shells can do for it is there on all systems: [`desktops-2`](../work/local/desktops-2.md).
 
 **One rule.** A program asks by using something: a name, a handler or a setting. The compiler sees that, and only then is anything listened to, connected or asked. There is no permission to declare, and a program that uses none of this pays nothing.
 
@@ -10,9 +10,9 @@
 service timer {
   consume notifications
   async func over(name: string) {
-    match await notifications.ask("$name is over", id: name, buttons: ["Again"], to: "/timers") {
+    match await notifications.ask("$name is over", buttons: ["Again"], to: "/timers", id: name) {
       case button(_) => start(name)
-      case opened, closed, refused => {}
+      case opened | closed | refused => {}
     }
   }
   …
@@ -116,21 +116,89 @@ The library has this with its question: `UnsavedChanges(when: changed, on save =
 
 ## Messages with an answer
 
+**Being built** on `local/answers`.
+
 ```mosaic
-export enum Answer { case opened, case button(int), case closed, case refused }
+/// What became of a message.
+export enum MessageAnswer {
+  case opened
+  case button(at: int)
+  case closed
+  case refused
+}
 
 service notifications {
-  async func show(title: Words, text: Words = "") -> bool
-  async func ask(title: Words, text: Words = "", id: string = "", buttons: List<Words> = [], to: string = "") -> Answer
+  async func request() -> bool
+  async func show(title: Words, text: Words = "", to: string = "") -> bool
+  async func ask(title: Words, text: Words = "", buttons: List<Words> = [], to: string = "", id: string = "") -> MessageAnswer
+  async func schedule(title: Words, text: Words = "", at: Instant, id: string, to: string = "") -> Scheduled
   func withdraw(id: string)
 }
 ```
 
-- `show` stays as it is. `ask` waits for what becomes of the message: somebody has opened it, has pressed a button (counted from 0), or it is gone. `refused` comes without permission, or where there are no messages.
-- A second `ask` with the same `id` takes the place of the first one, which is answered with `closed`. If the task that waits is cancelled, the message is withdrawn.
-- `to` is a route. If the program has ended when somebody opens the message, it starts there. A task can't wait that long, so `to` is all that is left of it.
-- At most three buttons: more are never shown anywhere. With a list of known length that is an error, `notification.buttons`.
-- Where a system has no buttons (a program in a terminal, macOS outside of a bundle), the message is shown without them.
+| `ask` gives | When |
+| --- | --- |
+| `.opened` | Somebody has clicked the message itself |
+| `.button(at)` | Somebody has pressed a button. The first one is 0 |
+| `.closed` | Nobody will answer any more: it was put away, `withdraw` took it back, or another one with its `id` has taken its place |
+| `.refused` | Nobody has seen it: without permission, or where there are no messages |
+
+- **`to` is a route**, and it opens whenever somebody clicks the message, for all three functions. The program doesn't do it itself: `case opened` is for what else there is to do. The window comes to the front, and the place goes the way of [an address from the system](#addresses-and-files-that-the-system-opens), so `router.leaving()` is asked. If the program has ended meanwhile, it starts there, where the system lets it.
+- **A button doesn't open `to`**, because the program that waits knows what to do. If it has ended, nobody knows that any more: then a button starts it at `to` as a click does. So `to` should be a page where people find the same choice.
+- **Not everybody sees the buttons.** Some desktops have none, and neither do pages and terminals. A click on the message still counts, which is another reason for such a page.
+- **`ask` waits as long as the message is there**, also for days. It belongs to whoever calls: if that task is cancelled, the message is withdrawn. A system that doesn't say that a message was put away (a Flatpak, a Mac program outside of a bundle) leaves the call waiting. So nothing important may depend on `.closed`.
+- **One `id`, one message**, whether it was planned or asked. `withdraw` takes back both. Without an `id`, each `ask` is a message of its own.
+- **At most three buttons.** More are shown hardly anywhere. In a list that is written out, that is the error `notification.buttons`. Of any other list, the first three are shown.
+- A `to` that is written out and that no route has is the warning `link.broken`, as for a link. One that isn't a place, such as `https://…`, opens nothing.
+
+**What is different from the first design, and why**
+
+| | |
+| --- | --- |
+| `ask()` for permission is `request()` now | `ask` was taken by it since `library-2`. The question with buttons is what people will look for under this name, and `request` is what all systems call the other one. An old `notifications.ask()` is the error `notification.request`, which names the new function, and `mosaic fix` writes it |
+| `show` and `schedule` have `to`, too | Most messages have no buttons: "Ann has written" should lead to the chat. Nobody should have to wait for an answer for that. For `schedule` it is the only way, since the program has often ended by then |
+| `to` opens by itself | Before, it did so only after the program had ended, and the program had to call `router.push` in all other cases. Whoever forgot one of the two had a message that works only sometimes |
+| `MessageAnswer` | `Answer` is a name that programs have themselves, for a quiz or a form |
+| Pages show `ask` without buttons | Before, it was `refused` until there is a service worker. A question that can be clicked is better than none |
+
+**What each system does**
+
+| | Buttons | A click while the program runs | After it has ended |
+| --- | --- | --- | --- |
+| iOS, macOS in a bundle | yes, `UNNotificationAction` | `didReceiveNotificationResponse` | The system starts it and says the same. It has to be listened to before the start is over |
+| macOS outside of a bundle, as with `mosaic run` | no | isn't told | nothing |
+| Windows | yes | `Activated` | Installed programs: the system starts the class that the installer has registered (`INotificationActivationCallback`). Others: nothing |
+| Android | yes | a `PendingIntent` for the activity | The same intent starts it, and has the place in it |
+| Linux | if the service has `actions` | `ActionInvoked` | Desktops take the messages of a program away when it ends, or forget who sent them |
+| Pages | no | `onclick` of the `Notification` | nothing, once the page is closed |
+| Chrome on Android | `refused`: it shows only messages of a service worker | | |
+| Terminal | no | isn't told | nothing |
+
+**Why no buttons in pages.** Browsers allow buttons only on messages that a service worker shows, and tell only that worker what was pressed. Mosaic writes no worker. A page may have one of its own, but unless that one passes it on, the program would never hear of the press, nor of a click any more. So nothing is given to a worker that Mosaic doesn't know. When Mosaic writes one, buttons and a `to` after the end (`clients.openWindow`) belong there.
+
+**What is written into the registry of Windows.** Only the installer writes the class, and only for a program that uses `to`: `CLSID\{…}\LocalServer32` with the path of the program, and its name under `AppUserModelId\<id>`. These are entries of the package like those for `schemes`, so Windows takes them away when somebody removes the program. The program itself only reads them. One that isn't installed, as with `mosaic run`, writes nothing of this kind.
+
+**Who can send such a place.** On Windows and Android, other programs of the same device can start the program with a place that no message had. It is checked as every address from outside, and is a wish like one: it goes to a page and does nothing else.
+
+**What it costs.** A program without `to` and `ask` has nothing of this. `show("Tea")` is compiled as it was. Programs with one of them listen from their start on: the compiler writes that call into `main`, and only there.
+
+**In tests**, `TestNotifications` answers in one line:
+
+```mosaic
+test "starts the timer again" {
+  let notifications = TestNotifications()
+  let view = render Timers() with { notifications }
+  view.find(.button, "Start").click()
+  notifications.answer(.button(0))
+  expect view.text.contains("25:00")
+}
+```
+
+- `answer(what, id: "")` answers the message that came last, or the one with this `id`. With `.opened`, `to` opens in the view of the test. It also takes messages of `show` and `schedule` with a `to`, for which only `.opened` and `.closed` have a meaning. If there is no such message, or no such button, the test fails and says which ones there are.
+- `open` lists the messages that somebody can still answer or click, each with `text`, `buttons`, `to` and `id`. `shown` has all that were shown, as before.
+- With `allowed: false`, every `ask` is `.refused`. So it is in a test that says nothing about messages.
+
+**An answer that people type** comes later, and fits in here: `ask(…, reply: "Write to Ann")` shows a field with this hint, and `MessageAnswer` gets `case reply(text)`. Apple has `UNTextInputNotificationAction`, Windows an `<input>` in the toast, Android `RemoteInput`, and some desktops on Linux `inline-reply`. Where there is no field, a click leads to `to` as always. A `match` over `MessageAnswer` then needs the new case. If the program has ended, the text needs a place that waits until somebody asks, as files have one in `arrivals`: that is the part to think about first.
 
 ## Addresses and files that the system opens
 
@@ -207,6 +275,112 @@ If two wait for the same path, the one that has waited longest gets it, and only
 | `app.setting` | A scheme with other signs than a-z, 0-9, `+`, `-` and `.`, one that belongs to others (`https`, `file`, `javascript` …), or `todo:` with the colon. A `FileType` without an ending |
 | `app.files_unasked` | A warning: `file_types`, and nothing mentions `arrivals.opened` |
 
+## Why the program asks
+
+**Being built** on `local/location`, for `location`, `microphone` and `camera` alike.
+
+Before a program gets one of these, the system asks the person. iOS and macOS show a sentence of the program with the question, and Android wants a permission in the manifest. The compiler sees that `location` is used and writes the entry. But only a person can write why, once, in the `app`:
+
+```mosaic
+app Weather {
+  id = "com.example.weather"
+  location_reason = "To show the weather where you are."
+  window Main { Forecast() }
+}
+```
+
+`location_reason`, `microphone_reason` and `camera_reason` are settings like `title`: constant texts, which translators get with the other texts of the program.
+
+**The ways compared**
+
+| | For | Against |
+| --- | --- | --- |
+| **A setting of the `app`** | Beside `title` and `icon`, which people read in the same dialog. A fix writes one line. Translated like `title`. Works in a program of a single file | Three more settings |
+| An argument, `location.now(reason: …)`, or a context without a default as in [additions 16](additions.md#16-later-steps) | Stands where it is used | It has to be known while building, so it can't depend on anything, though it looks as if it could. Two calls can say two things, and the systems take one sentence. A context would be missing in tests and pages too, where nobody needs it |
+| `[publish.permissions]` in `mosaic.toml`, as it is today | There already | Another file, which small programs don't have. Its texts aren't translated. The message would have to explain the file first |
+
+**Without a reason**, a build for iOS, macOS or Android is an error, before anything is compiled:
+
+```
+error[app.reason]: `Weather` uses `location`, and doesn't say why
+  --> src/main.mos:3:5
+ 3 | app Weather {
+   |     ^^^^^^^
+14 |     match await location.now() {
+   |                 ------------ used here
+note: iOS shows the reason when it asks the person
+fix: add `location_reason = ""`, and say in it what the person gets from it, such as "To show the weather where you are."
+```
+
+- The fix is never made by `mosaic fix` alone, because the sentence is still missing. An empty reason is the same error at its line, wherever the program is checked. So nothing invented gets into a store.
+- `mosaic run`, `check`, tests, pages, Windows, Linux and terminals need none.
+- Only what the program reaches on that system counts. Behind `if system.platform() == "web"` it asks for nothing.
+- Android shows no sentence of its own. There the program shows it before it asks a second time, as [Google recommends](https://developer.android.com/training/permissions/requesting#explain).
+- With `--lib` the other program has the `Info.plist`. The build says which entries it needs, and the manifest of the Android library has the permission.
+- A reason counts without the service as well, for a function in Swift or Java that takes pictures. So these three names leave `[publish.permissions]`, whose message then names the setting. What has no service yet, such as `contacts`, stays there.
+
+**One table**, `ASKS` in `mosaic_base`, which the checker, the build and the packages read:
+
+| Service | Setting | `Info.plist` | Entitlement on macOS | `android.permission.` |
+| --- | --- | --- | --- | --- |
+| `location` | `location_reason` | `NSLocationWhenInUseUsageDescription`, `NSLocationUsageDescription` | `personal-information.location` | `ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION` |
+| `microphone` | `microphone_reason` | `NSMicrophoneUsageDescription` | `device.audio-input` | `RECORD_AUDIO` |
+| `camera` | `camera_reason` | `NSCameraUsageDescription` | `device.camera` | `CAMERA` |
+
+Each has the code `app.reason`. A service is used if something reaches an `intrinsic` function whose name begins with `location.`, so whoever builds `microphone` or `camera` calls them `microphone.…` and `camera.…`, and has nothing else to do for this.
+
+## Where the device is
+
+**Being built** on `local/location`, after the reason.
+
+```mosaic
+import std.location.{LocationError, Place, location}
+
+component Here {
+  consume location
+  state place: Place? = none
+  state problem: LocationError? = none
+  mount { problem = await location.follow(.exact, new => place = new) }
+  if let place = place {
+    Text("${place.latitude}, ${place.longitude}, within ${place.accuracy.round()} m")
+  } else if let problem = problem {
+    Text(problem.message)
+  }
+}
+```
+
+| | |
+| --- | --- |
+| `await location.now(precision = .rough) -> Result<Place, LocationError>` | Once. A place from the last 10 seconds counts. It asks the person if nobody has yet, and gives up 30 seconds after they have said yes |
+| `await location.follow(precision = .rough, moved) -> LocationError` | Calls `moved` with the place and with each new one, as long as it waits, so it ends with its component. That it ends by itself means that nothing more comes. `follow` is for a value that changes, and `listen`, as in [`gamepad`](gamepad.md), for events |
+| `Place` | `latitude` and `longitude` in degrees (WGS 84), `accuracy` in meters, and `at`, the moment when it was measured |
+| `Precision` | `.rough` for the weather or the next shop, about 1 to 5 km, and `.exact` for a map. It says what is enough: the system can give more or less, and the person can have allowed only a rough place |
+| `LocationError` | `.refused`: the person or the system has said no. `.unsupported`: there is nothing here that knows. `.unavailable`: nothing was found, such as indoors, or it is switched off. Each has a `message` |
+| `TestLocation()` in tests | `move(latitude, longitude, accuracy: 10)`, `fail(.refused)`, and `is_wanted`, whether the program wants to know now |
+
+**Only while somebody looks.** While no window of the program can be seen, nothing is measured, and `follow` goes on waiting. Any window counts, not only the one with the component. Nothing goes on in the background, and there is no way to ask for that. When the last call ends, the device stops measuring.
+
+**The position of a person is private**
+
+- It stands in no line of the log, no message about an error, and no recording. Tools that show the states of a running program write `Place(•••)`. A recording keeps that there was an answer, and gives another place when it is played.
+- What the program does with it is up to the program. So the documentation says: ask when somebody presses something that needs it, take `.rough` if that is enough, don't keep a list of places, and send it to a server only if the person expects that.
+
+**On each system**
+
+| | What answers | What to know |
+| --- | --- | --- |
+| iOS, macOS | Core Location, with "while using the app" and `kCLLocationAccuracyThreeKilometers` for `.rough` | A program on macOS outside of a bundle, as with `mosaic run`, gets `.unsupported` |
+| Android | `LocationManager`, without Google's services: the network and the satellites, whichever is there | `.rough` asks only for the approximate place |
+| Windows | `Geolocator`, with `PositionAccuracy.High` for `.exact` | The person switches it on in the settings, for all programs of the desktop at once |
+| Linux | [GeoClue](https://gitlab.freedesktop.org/geoclue/geoclue) over the bus of the system | `.unsupported` without the service. The portal is only used in a sandbox: outside of one it asks nobody, so a no could be got around. GNOME refuses a program without a desktop file named like its `id`, as with `mosaic run` |
+| Pages | `navigator.geolocation` | Only with `https` or on the own computer, otherwise `.unsupported`. A page in another one needs `allow="geolocation"` |
+| Terminal | Nothing | `.unsupported` |
+| Library in another program | Nothing | `.unsupported`, so it needs no permission and no reason. The app around it can ask itself |
+
+**What crosses into the runtimes** is two calls of an internal service: `location.allowed(exact, reason)`, which asks, and `location.measured(exact, since)`, which waits for a place that was measured later than that moment. All rules above are Mosaic code in `std/core/location.mos`, the same everywhere. `MOS_INTERFACE` is 55.
+
+**Left out.** Distances: on a sphere they are wrong by up to 0.5 %, and the exact way takes a hundred lines. Height, speed and direction: many devices don't have them. Places in the background and "tell me when somebody comes near": they need other permissions and another review by the stores.
+
 ## Several forms on the clipboard
 
 ```mosaic
@@ -261,7 +435,7 @@ Linux only. The setting `middle_button = true` of an `app` lets its texts and fi
 | --- | --- | --- |
 | Accent, text size | nothing: the shells know both already | one cell each |
 | Sleep, the end | no connection, no wait | a connection to the system's bus on Linux |
-| Messages | the code isn't linked | one thread on Windows, from the first message on |
+| Messages | the code isn't linked | one thread on Windows, from the first message on, or from the start with `to` or `ask` |
 | Clipboard | text alone goes through the same code | nothing until it is used |
 | Middle button | the protocol isn't bound | a request for each selection |
 
@@ -273,14 +447,16 @@ A test keeps this so: `hello` has the same operations and calls none of these fu
 | --- | --- |
 | `app.setting` | `accent` or `text_scale` reads something else than `system`. There already, for other settings |
 | `event.unknown` | An `on` in an `app` for something else. The list has the three new ones now |
+| `app.reason` | A build for iOS, macOS or Android with `location`, `microphone` or `camera`, and without a sentence that says why. Everywhere, when the sentence is empty |
 | `app.leave_alone` | A warning: `on leave` without `on sleep`, for phones or pages. The fix writes `on sleep` with the same block |
-| `notification.buttons` | More than three buttons |
+| `notification.buttons` | More than three buttons in a list that is written out |
+| `notification.request` | `notifications.ask()` without anything: it was the question for permission once. The fix writes `request` |
 
 ## Who builds what
 
 1. **`system.accent`, `system.text_scale` and the two settings** (medium): `mosaic_check`, the themes in `mosaic_ir`, the interpreter; then pages, where `accent` is `none` and `text_scale` is 1; then native programs. First, because every program of the library gains from it.
 2. **`on sleep`, `on wake`, `on leave`** (small): beside `on stop` everywhere. Pages have `visibilitychange` and `pagehide`.
-3. **`notifications.ask`** with buttons (medium; `withdraw(id)` is built, with `schedule`): pages can do it only with a service worker, so there it is `refused` until one is there.
+3. **`notifications.ask`** with buttons, and `to` for all messages (medium; being built on `local/answers`): the interpreter with `TestNotifications`, pages, native programs, phones.
 4. **`clipboard.write`, `forms`, `read`** (small): pages have `ClipboardItem`.
 5. **`middle_button`** (small): the shell and the fields.
 

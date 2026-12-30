@@ -216,6 +216,19 @@ impl Runtime {
         Ok(is_place)
     }
 
+    /// `notifications.answer(.opened)` in a test, for a message that leads to this place. Without a view, nobody sees it.
+    pub(crate) fn lead_in_test(&mut self, place: &str) -> Result<(), Trap> {
+        self.leave_test()?;
+        self.run_until_idle()?;
+        let last = self.windows.iter().rposition(|w| w.top.is_some());
+        if let (Some(Address::Inside(path)), Some(window)) = (Address::read(place), last)
+            && path.starts_with('/')
+        {
+            self.arrive_at(window as u32, path);
+        }
+        self.run_until_idle()
+    }
+
     /// `view.open_files(paths)` in a test.
     pub(crate) fn open_files_in_test(&mut self, window: u32, paths: Value) -> Result<(), Trap> {
         self.leave_test()?;

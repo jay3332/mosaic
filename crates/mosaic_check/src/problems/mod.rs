@@ -35,6 +35,7 @@ use crate::apps::targets::TARGETS;
 use crate::checker::Checker;
 use crate::comps::Sort;
 use crate::consts::STEPS;
+use crate::themes::contrast::Colors;
 use around::{Each, Facts, Step, each_view};
 
 /// The number of the case of a size that has a length.
@@ -44,7 +45,7 @@ const LENGTH: u32 = 3;
 struct Look<'c> {
     program: &'c Program,
     facts: &'c Facts,
-    themes: &'c [TokenValues],
+    themes: Vec<&'c TokenValues>,
     evaluator: &'c RefCell<Evaluator<'c>>,
     is_library: &'c dyn Fn(CompId) -> bool,
     in_library: &'c dyn Fn(Span) -> bool,
@@ -81,8 +82,9 @@ impl Checker<'_> {
         }
     }
 
-    /// Finds what can't be hit, seen or found. `themes` are the values of all tokens in each theme of the program.
-    pub fn problems(&mut self, themes: &[TokenValues]) {
+    /// Finds what can't be hit, seen or found. `themes` are the values of all tokens in each theme of the program, and
+    /// `usual` those of the usual theme if the others are there for tests alone.
+    pub(crate) fn problems(&mut self, themes: &[Colors], usual: Option<&TokenValues>) {
         let mut found = Vec::new();
         {
             let facts = Facts::of(&self.program);
@@ -90,12 +92,19 @@ impl Checker<'_> {
             let in_library = |span: Span| self.project.is_std(span.file);
             let evaluator = RefCell::new(Evaluator::new(&self.program, STEPS));
             let terminal = self.in_terminal();
-            let none = [evaluator.borrow_mut().tokens(|_| None)];
+            let none = evaluator.borrow_mut().tokens(|_| None);
             for comp in self.program.comps.indices().filter(|c| !is_library(*c)) {
+                let there = themes.iter().filter(|theme| theme.is_around(comp));
+                let mut there: Vec<&TokenValues> = there.map(|theme| &theme.values).collect();
+                match usual {
+                    _ if there.is_empty() => there.push(&none),
+                    Some(usual) => there.push(usual),
+                    None => {}
+                }
                 let mut look = Look {
                     program: &self.program,
                     facts: &facts,
-                    themes: if themes.is_empty() { &none } else { themes },
+                    themes: there,
                     evaluator: &evaluator,
                     is_library: &is_library,
                     in_library: &in_library,

@@ -97,8 +97,12 @@ impl Program {
 pub(super) fn fulfill(cx: &mut Shell, pastes: &mut Pastes, wish: Wish) {
     match wish {
         // `services::later` has its own thread.
-        Wish::Title(..) | Wish::Window(_) | Wish::Close(_) | Wish::Plan(..) | Wish::Withdraw(_) => {
-        }
+        Wish::Title(..)
+        | Wish::Window(_)
+        | Wish::Close(_)
+        | Wish::Tap(_)
+        | Wish::Plan(..)
+        | Wish::Withdraw(_) => {}
         Wish::OpenUrl(url) => {
             cx.open_url(&url);
         }
@@ -128,6 +132,7 @@ pub(super) fn fulfill(cx: &mut Shell, pastes: &mut Pastes, wish: Wish) {
         | Wish::CopyPicture { .. }
         | Wish::Pick { .. }
         | Wish::SaveAs { .. }
+        | Wish::Message(_)
         | Wish::FullScreen { .. }) => {
             services::refuse(&wish);
         }

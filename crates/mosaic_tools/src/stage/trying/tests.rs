@@ -329,3 +329,84 @@ app Two {
 ";
     assert!(answer.contains(end), "{answer}");
 }
+
+/// Hears of everything that other programs give.
+const TAKES: &str = r##"func told(item: DropItem) -> string = match item {
+  case text(text) => text
+  case file(file) => "file ${file.name} ${file.size}"
+  case picture(data) => "picture ${data.count}"
+}
+
+component App {
+  state note = ""
+  state got: List<string> = []
+  Column(on paste(items) => got = items.map(told)) {
+    TextField(label: "Note", value: bind note)
+    TextField(label: "Password", value: "", input: .password, on change(_) {})
+    Box(id: "files", size: 40px, on drop(items: List<DropItem>) => got = items.map(told))
+    Text("Nothing", id: "other")
+  }
+}
+"##;
+
+#[test]
+fn what_other_programs_give() {
+    let folder = std::env::temp_dir().join(format!("mosaic-gives-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let place = |name: &str| format!("{:?}", folder.join(name).to_str().unwrap());
+    std::fs::write(folder.join("a b.txt"), "abc").unwrap();
+    std::fs::write(folder.join("shot.png"), b"\x89PNG\r\n\x1a\n123").unwrap();
+    let (notes, shot) = (place("a b.txt"), place("shot.png"));
+    let states = |actions: &str| {
+        let answer = tried(TAKES, actions).text(Default::default());
+        assert!(!answer.contains("can't be done"), "{answer}");
+        let lines = answer
+            .lines()
+            .filter_map(|line| line.strip_prefix("  App."));
+        lines.map(str::to_owned).collect::<Vec<_>>()
+    };
+    let pasted = states(
+        "paste \"Note\" \"Hello\"; select 0,4; paste \"J\"; select \"Note\" all; paste \"b\"",
+    );
+    assert_eq!(
+        pasted,
+        [
+            "note: \"\" -> \"Hello\"",
+            "note: \"Hello\" -> \"Jo\"",
+            "note: \"Jo\" -> \"b\""
+        ]
+    );
+    assert_eq!(
+        states(&format!("paste picture {shot}")),
+        ["got: [] -> [\"picture 11\"]"]
+    );
+    assert_eq!(
+        states(&format!("drop #files file {notes}")),
+        ["got: [] -> [\"file a b.txt 3b\"]"]
+    );
+    assert_eq!(states("drop #files \"x\""), ["got: [] -> [\"x\"]"]);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn what_other_programs_cannot_give() {
+    let text = |actions: &str| tried(TAKES, actions).text(Default::default());
+    let answer = text("drop #other \"x\"");
+    assert!(
+        answer.contains("nothing changed: neither it nor a view around it handles `drop`"),
+        "{answer}"
+    );
+    let answer = text("select 0,1");
+    assert!(answer.contains("`select \"Name\" 0,5`"), "{answer}");
+    let answer = text("select #files 0,1");
+    let fields = r#"There is text_field "Note", text_field "Password""#;
+    let why = format!("#files is no text field. {fields}");
+    assert!(answer.contains(&why), "{answer}");
+    let answer = text("drop #files file /nowhere/a.txt");
+    assert!(
+        answer.contains("can't be done: `/nowhere/a.txt` can't be read"),
+        "{answer}"
+    );
+    let answer = text(&format!("paste picture {:?}", file!()));
+    assert!(answer.contains("can't be"), "{answer}");
+}

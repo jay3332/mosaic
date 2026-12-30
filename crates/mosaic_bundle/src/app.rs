@@ -2,7 +2,7 @@
 
 use crate::icon::Icon;
 use crate::{Error, Kind};
-use mosaic_base::decompose;
+use mosaic_base::{Ask, decompose};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
@@ -48,9 +48,15 @@ pub struct App {
     pub url_schemes: Vec<String>,
     /// What it asks people for, each with the reason that they see. iOS and macOS show it, so it should be a sentence.
     pub permissions: Vec<(Permission, String)>,
+    /// These reasons in other languages of [`App::languages`], where they are said in another way.
+    pub reasons: Vec<(String, Permission, String)>,
     /// Its sound goes on when nobody looks at it, as in a program for music. iOS and Android have to know. Stores ask what it is for, and refuse
     /// it to apps that don't need it.
     pub plays_in_background: bool,
+    /// It reads texts aloud. Android lets only programs that say so find the voices.
+    pub reads_aloud: bool,
+    /// It shows notifications that lead to a place in it. Windows starts only programs for that whose installer has said how.
+    pub has_places_in_notifications: bool,
     /// It puts pictures on the clipboard. On Android other apps read them from the app itself.
     pub copies_pictures: bool,
     /// The license of the app itself. Part of every package, in front of the notices.
@@ -100,10 +106,8 @@ pub struct FileType {
 pub enum Permission {
     /// Reach other computers. Only Android wants to know.
     Internet,
-    Camera,
-    Microphone,
-    /// The place of the device, as exact as it can.
-    Location,
+    /// What has a service of its own, and its reason in the `app`.
+    Ask(&'static Ask),
     Photos,
     Contacts,
     Calendars,
@@ -912,7 +916,8 @@ mod tests {
                 other => panic!("{other:?}"),
             }
         };
-        let camera = (Permission::Camera, "To see\nyou.");
+        let asked = Permission::Ask(Ask::of_service("camera").unwrap());
+        let camera = (asked, "To see\nyou.");
         let quiet = [(Permission::Internet, ""), (Permission::Notifications, "")];
         assert_eq!(
             check(&[camera, quiet[0], quiet[1]], &[&["a", "b"], &["c"]]),
@@ -920,7 +925,7 @@ mod tests {
         );
         for bad in [
             &[camera, camera][..],
-            &[(Permission::Camera, "")],
+            &[(asked, "")],
             &[(Permission::Photos, " ")],
             &[(Permission::Photos, "a\0")],
         ] {

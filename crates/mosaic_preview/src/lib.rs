@@ -23,6 +23,7 @@ mod hidden;
 mod interrupt;
 mod line;
 mod live;
+mod messages;
 mod preview;
 mod prompt;
 mod shown;

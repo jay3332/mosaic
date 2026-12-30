@@ -860,6 +860,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic_gamepad"
+version = "0.1.0"
+dependencies = [
+ "block2",
+ "jni",
+ "libc",
+ "objc2",
+ "objc2-foundation",
+ "windows-link 0.2.1",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "mosaic_gpu"
 version = "0.1.0"
 dependencies = [
@@ -897,6 +910,7 @@ dependencies = [
  "mosaic_locale",
  "mosaic_paint",
  "mosaic_scene",
+ "mosaic_secrets",
  "mosaic_shader",
  "mosaic_space",
  "mosaic_syntax",
@@ -1082,15 +1096,18 @@ dependencies = [
  "libc",
  "mosaic_abi",
  "mosaic_compute",
+ "mosaic_gamepad",
  "mosaic_gpu",
  "mosaic_image",
  "mosaic_ir",
  "mosaic_locale",
  "mosaic_paint",
  "mosaic_scene",
+ "mosaic_secrets",
  "mosaic_shell",
  "mosaic_socket",
  "mosaic_space",
+ "mosaic_speech",
  "mosaic_text",
  "mosaic_tui",
  "objc2",
@@ -1108,6 +1125,15 @@ dependencies = [
  "mosaic_layout",
  "mosaic_paint",
  "mosaic_text",
+]
+
+[[package]]
+name = "mosaic_secrets"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "mosaic_base",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1176,6 +1202,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic_speech"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "mosaic_abi",
+ "objc2",
+ "objc2-foundation",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "mosaic_spirv"
 version = "0.1.0"
 dependencies = [
@@ -1220,6 +1257,7 @@ dependencies = [
  "mosaic_check",
  "mosaic_cranelift",
  "mosaic_font",
+ "mosaic_gamepad",
  "mosaic_image",
  "mosaic_interp",
  "mosaic_ir",
@@ -1232,7 +1270,9 @@ dependencies = [
  "mosaic_prove",
  "mosaic_rt",
  "mosaic_scene",
+ "mosaic_secrets",
  "mosaic_socket",
+ "mosaic_speech",
  "mosaic_syntax",
  "mosaic_text",
  "mosaic_tui",

@@ -5,6 +5,7 @@
 //!
 //! - `values`: the code of values and functions, and what every theme gives to every token in the end.
 //! - `app`: the themes of the app, and which others the program uses.
+//! - `shown`: which of them only tests show.
 //! - `check`: circles, tokens without a value, and pairs of colors that can't be read.
 
 mod app;
@@ -15,6 +16,7 @@ pub(crate) mod list;
 pub(crate) mod literals;
 mod misspelled;
 mod shades;
+mod shown;
 mod uses;
 mod values;
 
@@ -44,6 +46,8 @@ pub(crate) struct Themes<'a> {
     pub by_item: Map<OtherId, ThemeId>,
     /// Themes whose names stand in expressions, with the first place of each.
     pub named: Map<ThemeId, Span>,
+    /// Who can show those, when all code is there.
+    shown: Option<shown::Shown>,
     /// `t.light` and `t.dark` are asked of a theme that only the running program knows.
     pub turned: [bool; 2],
     /// Templates that themes use for a component wherever it is shown.

@@ -229,9 +229,10 @@ impl Runtime {
 
     /// Shows a line to whoever develops the program, at once or when the work arrives that prints it.
     pub(crate) fn print(&mut self, line: &str) {
+        let line = self.without_secrets(line);
         match &mut self.printed {
-            Some(printed) => printed.push(line.to_owned()),
-            None => self.platform.print(line),
+            Some(printed) => printed.push(line.into_owned()),
+            None => self.platform.print(&line),
         }
     }
 

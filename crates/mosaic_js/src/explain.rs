@@ -85,7 +85,7 @@ const USES: &[Use] = {
         Use {
             name: "tooltips",
             word: "`tooltip`",
-            functions: &["hint", "hintNear", "onHint"],
+            functions: &["hint", "hintNear", "onHint", "onHintKey", "isOnHint"],
             ..NO_USE
         },
         Use {
@@ -135,7 +135,8 @@ const USES: &[Use] = {
         },
         Use {
             name: "wheels and drops",
-            functions: &["onWheel", "onDrop"],
+            parts: &[WHEEL],
+            functions: &["onWheel", "onPhaseWheel", "onDrop"],
             ..NO_USE
         },
         Use {
@@ -309,8 +310,10 @@ const USES: &[Use] = {
         },
         Use {
             name: "what browsers offer",
-            parts: &[TITLE],
-            modules: &["service", "answers", "files", "socket", "pixels", "outside"],
+            parts: &[TITLE, LEADS],
+            modules: &[
+                "service", "answers", "files", "socket", "gamepad", "location", "pixels", "outside",
+            ],
             ..NO_USE
         },
         Use {
@@ -362,13 +365,13 @@ const USES: &[Use] = {
         },
         Use {
             name: "tests",
-            parts: &[HOME, LOOKED, RESTART, WINDOWS],
+            parts: &[HOME, LOOKED, RESTART, WINDOWS, TESTED],
             modules: &["test", "hands"],
             ..NO_USE
         },
         Use {
             name: "development",
-            parts: &[DEV],
+            parts: &[DEV, AGAIN],
             modules: &["again"],
             ..NO_USE
         },

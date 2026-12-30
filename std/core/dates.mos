@@ -320,6 +320,13 @@ test "dates go around months, years and leap days" {
   }
 }
 
+test "moments have an order" {
+  let (first, second) = (Instant(1.0), Instant(2.0))
+  expect first < second && second >= first && !(second < first)
+  expect max(first, second) == second && [second, first].sorted() == [first, second]
+  expect first + 1ms in first..second
+}
+
 test "a week begins with the day that is asked for, or with that of the language" {
   // A Sunday.
   let day = Date(2026, 3, 1)
