@@ -1050,9 +1050,6 @@ impl App for Program {
         if self.is_library {
             return self.start_library(cx);
         }
-        // Phones show one window at a time.
-        let has_windows = !cfg!(any(target_os = "android", target_os = "ios"));
-        with(|rt| rt.has_windows = has_windows);
         // The others open when the program asks for them.
         if let Some(window) = turns::app_windows(self.app).first() {
             let options = window_options(self.app, window);
@@ -1065,6 +1062,9 @@ impl App for Program {
             (messenger.start)(cx);
         }
         super::begin(self.app, cx.appearance().language);
+        // Phones show one window at a time.
+        let has_windows = !cfg!(any(target_os = "android", target_os = "ios"));
+        with(|rt| rt.has_windows = has_windows);
         turns::pass_time(cx.now());
     }
 
