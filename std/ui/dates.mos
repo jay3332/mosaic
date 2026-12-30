@@ -802,6 +802,7 @@ export component TimeField {
   state open = false
   /// What is being typed. It may be no time yet.
   state draft: string? = none
+  computed signs = max((value.map(t => t.text()) ?? placeholder).count, 5)
   computed every = max((step / 1min).round(), 1)
   /// The first hour of each half of the day, where people count to twelve, or of the whole day.
   computed parts: List<int> = if Locale.current().has_24_hours { [0] } else { [0, 12] }
@@ -835,13 +836,7 @@ export component TimeField {
     hint: hint,
     error: error,
     // About as wide as the digits. Beside them are the button and the room around both.
-    width: if hide_label {
-      font.small.size * 9 / 14 * max((value.map(t => t.text()) ?? placeholder).count, 5)
-        + control.target
-        + 40px
-    } else {
-      .fill
-    },
+    width: if hide_label { font.small.size * 9 / 14 * signs + control.target + 40px } else { .fill },
     on change(text) => draft = text,
     on submit => finish(),
     on blur => finish(),
@@ -994,6 +989,8 @@ component TimeCells {
   /// The half of the day that they are in, which is shown in place of the label.
   property part: Words = ""
   property children: View
+  /// What a `Popover` has at most, without the room at its sides.
+  computed room = max(min(font.small.size * 132 / 7, min(window.width, 400px) - 56px), 264px)
   Column(gap: space.xs) {
     Text(
       if part == "" { label } else { part },
@@ -1005,9 +1002,9 @@ component TimeCells {
     Grid(
       role: .radio_group,
       label: if part == "" { label } else { "$label, $part" },
-      columns: 6,
+      columns: if room / 6 < font.small.size * 7 / 4 { 4 } else { 6 },
       gap: space.xs,
-      width: 264px,
+      width: room,
       focus_group: .both,
     ) { children }
   }
@@ -1091,6 +1088,17 @@ component Alarm {
   property large: bool
   Row(theme: if large { Twice } else { Base }) {
     TimeField(label: "Alarm", hide_label: true, value: Time(22, 30), on change(_) {})
+  }
+}
+
+test "minutes can be read with large text" {
+  for width in [320px, 390px] {
+    let view = render Alarm(large: true) with { locale: Locale.of("en-US") } at (width, 900px)
+    view.find(.button, "Alarm").click()
+    let minutes = view.find(.radio, ":55").bounds
+    // The colon and two digits of 17px.
+    expect minutes.width >= 44px
+    expect minutes.x + minutes.width <= width
   }
 }
 
