@@ -1,7 +1,7 @@
 # After the windows
 
 Status: working
-Updated: 2026-12-30 15:10 UTC
+Updated: 2026-12-30 15:48 UTC
 Paths: `crates/mosaic_shell/src/apple/macos/`, `crates/mosaic_media/src/apple.rs`, `crates/mosaic_bundle/src/macos/ios.rs`, `crates/mosaic_tools/src/stage/`, `crates/mosaic_rt/android/java/dev/mosaic/`
 
 `local/seven-together` (`d8521546c`) with `local/all-next` (`9064f38a6`), and three small things on top.
@@ -43,6 +43,9 @@ What each needs:
 | Video and sound | No text. On iOS the entry in the privacy file, and `UIBackgroundModes` if it goes on in the background | `INTERNET` if it may come from elsewhere, and the service for the background. Both were there |
 
 ## How it was tested
+
+- *Tool* 52781350198 on `9b1db086d`: the command builds on Linux.
+- With that command: `mosaic try x.mos:First` says the sentence after each of two clicks, and with the whole `app` the second window opens as before.
 
 ## Not confirmed
 
