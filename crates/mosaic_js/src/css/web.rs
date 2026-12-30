@@ -1144,6 +1144,13 @@ impl<'a, 'p> Web<'a, 'p> {
         self.is_given(self.node(view), &mut HashSet::new())
     }
 
+    /// The same for everything that a view is directly in.
+    pub fn is_in_given_width(&self, view: ViewId) -> bool {
+        self.parents
+            .get(&view)
+            .is_some_and(|parents| parents.iter().all(|parent| self.has_given_width(*parent)))
+    }
+
     fn is_given(&self, node: ViewId, path: &mut HashSet<ViewId>) -> bool {
         if !path.insert(node) {
             // It is in itself, so there is no first one.

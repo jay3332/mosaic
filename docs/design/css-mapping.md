@@ -285,7 +285,7 @@ For an `Icon`, a `Canvas`, a `TextInput` with one line and an `Image` that cover
 
 For widths `fit-content` works as a limit, with these exceptions:
 
-- **In a `Row`**, a width in px or `%` changes places with `min_width: .hug` in the same way, with `flex-shrink: 0`. While the `Row` looks for its natural width, Chromium doesn't count `min-width: fit-content` of what is in it.
+- **In a `Row`**, a width in px or `%` changes places with `min_width: .hug` in the same way, with `flex-shrink: 0`, unless nothing asks the `Row` for its natural width. While the `Row` looks for its natural width, Chromium doesn't count `min-width: fit-content` of what is in it.
 - **An `Image`** has 0 as its least width, but CSS takes that of the picture. So `.hug` is `max-width: 100%` and `width: fit-content`, and in a `Row` `flex-shrink: 0`.
 - **What fills a `Box`** with `ox` and has `max_width: .hug` is `width: fit-content; max-width: 100%`.
 - **A `Layer`** changes places like a height, because `fit-content` goes by the room beside it and not by the window. Only one that fills has `min-width: min-content`.
@@ -680,7 +680,8 @@ The comparison allows 0.6px, because browsers lay out in steps of 1/64 px and ro
   - *A ratio and `min_height` or `max_height` in `%`*, in an `Image` or a view with `aspect` whose width isn't in px. CSS takes such a limit through the ratio, so an `Image` with `max_height: 50%` gets less wide too and is still seen whole. The engine cuts it at the top and the bottom.
   - *A part of a height that goes by the content.* In a view with `min_height: .hug` or `max_height: .hug`, a child with a height or a limit in `%` has its own height, as if nothing had given one to the view. Several children that fill a `Column` share it by their content first.
   - *`max_width: .hug` or `max_height: .hug` of a view that fills a `Box`* with other views in it: the box makes room for its content, if that is larger than the others.
-  - *`min_width` or `min_height` above `100%` of such a view* counts as `100%`.
+  - *A width in px or `%` and `min_width: .hug` in a `Row`* that goes by its content and then gets less room than that, because of a percentage or a `max_width` further out: the view is as wide as its content on one line, and the engine breaks its text.
+  - *`min_width` or `min_height` above `100%` of what fills a `Box`* counts as `100%`.
   - *An `Image` with a height in px, a limit of its width, and `min_height: .hug` or `max_height: .hug`:* the second counts for the picture without the limit of its width.
 - **Spaces at the end of a line** aren't in the background of a `Span`, unless its text begins or ends with a space, or has several in a row or a tab. Then a browser has to keep all of them, and paints the one at the end of the line too.
 - **A stretched `Image` with `aspect` and `max_width`.** In a browser its least width is 0, because it gets `width: 100%`. In the engine it is the width of the picture, as for every other `Image` with `max_width`. This only matters where there is too little room for it.

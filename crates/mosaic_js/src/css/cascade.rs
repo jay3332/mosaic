@@ -15,7 +15,7 @@ use super::form::Form;
 use super::layout::{Look, looks};
 use super::look::{self, Setting};
 use super::rules::{BORDER_COLORS, BORDER_STYLES, Classes, Decl, Place, layout};
-use super::state::{State, Val};
+use super::state::{Limit, State, Val};
 use super::view::{Block, Change, ViewId};
 use super::web::Web;
 use super::when::{Set, When, can_meet, is_cut, may_be_cut, sets, sets_to_see};
@@ -287,6 +287,9 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
             }
         }
         state.in_scroll = self.web.is_in_scroll(view, state.place);
+        if state.limit(PropId::MinWidth) == Some(Limit::Hug) {
+            state.in_given_width = self.web.is_in_given_width(view);
+        }
         let setting = &self.settings[&self.web.node(view)];
         let mut looks = if kind == NodeKind::Span {
             vec![Look::default()]

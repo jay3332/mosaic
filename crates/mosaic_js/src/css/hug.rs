@@ -277,9 +277,11 @@ pub(crate) fn across(kind: NodeKind, state: &State<'_, '_>, along: Along, frame:
     }
     if in_row
         && is_least
+        && !state.in_given_width
         && let Some(given) = given(&along.size)
     {
-        // While a row looks for its natural width, a browser doesn't count such a limit of what is in it.
+        // While a row looks for its natural width, a browser doesn't count such a limit of what is in it. This way it does, but then the view is as
+        // wide as its content also where there is no room for that.
         return Across {
             along: along.swapped(Some(given)),
             hugs: true,

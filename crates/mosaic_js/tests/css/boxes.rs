@@ -77,6 +77,10 @@ fn tree(seed: u64) -> Arena {
 fn leave_out(arena: &mut Arena, id: usize) {
     let is_own = |extent: Extent| matches!(extent, Extent::Auto | Extent::Hug);
     let depends = height_depends(arena, id);
+    let is_squeezed = arena.nodes[id].parent.is_some_and(|parent| {
+        let kind = arena.nodes[parent as usize].kind;
+        matches!(kind, Some(NodeKind::Row | NodeKind::Flow)) && can_be_squeezed(arena, parent)
+    });
     let node = &mut arena.nodes[id];
     let is_image = node.kind == Some(NodeKind::Image);
     let style = &mut node.style;
@@ -90,6 +94,13 @@ fn leave_out(arena: &mut Arena, id: usize) {
     // CSS takes a limit in percent through the ratio, and the width is another one then.
     if (is_image || style.aspect > 0.0) && !matches!(style.width, Extent::Px(_)) {
         heights(style, &|limit| limit.as_part().is_some());
+    }
+    // A browser asks such a view in a row for its natural width, and forgets how narrow it can be.
+    if is_squeezed
+        && !matches!(style.width, Extent::Auto | Extent::Hug | Extent::Fill(_))
+        && style.min_width.is_hug()
+    {
+        style.min_width = Limit::NONE;
     }
     // The height of the content would depend on itself.
     if depends {
@@ -120,6 +131,20 @@ fn leave_out(arena: &mut Arena, id: usize) {
                 *least = Limit::NONE;
             }
         }
+    }
+}
+
+/// Whether a view can be asked for its natural width and then get less than that.
+fn can_be_squeezed(arena: &Arena, id: u32) -> bool {
+    let node = &arena.nodes[id as usize];
+    let style = &node.style;
+    match style.width {
+        Extent::Px(_) if style.fill == 0.0 => false,
+        Extent::Ratio(_) => true,
+        _ if style.max_width.is_set() => true,
+        _ => node
+            .parent
+            .is_some_and(|parent| can_be_squeezed(arena, parent)),
     }
 }
 
@@ -227,7 +252,7 @@ fn boxes_are_where_the_engine_puts_them() {
             gaps.push(around);
         }
         let options = Options {
-            is_readable: true,
+            is_readable: start % 100 == 0,
             can_mirror: true,
             ..Options::default()
         };
