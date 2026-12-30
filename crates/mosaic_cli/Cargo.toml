@@ -20,6 +20,10 @@ mosaic_preview = { path = "../mosaic_preview" }
 mosaic_tui = { path = "../mosaic_tui" }
 mosaic_tools.workspace = true
 
+[features]
+# `mosaic build --quick`: programs for the command line without a C compiler. It makes the command larger, so it isn't there by itself.
+quick = ["mosaic_tools/quick"]
+
 [target.'cfg(unix)'.dev-dependencies]
 libc = "0.2"
 

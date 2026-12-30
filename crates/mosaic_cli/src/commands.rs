@@ -220,6 +220,14 @@ pub const COMMANDS: &[Command] = &[
                         a program, and the header for both. With `--target android` or `ios`, an `.aar` or an `.xcframework` with a view for apps",
                 value: None,
             },
+            #[cfg(feature = "quick")]
+            Opt {
+                name: "quick",
+                letter: None,
+                about: "Make a program for the command line without a C compiler, which is faster to build and slower to run. Not every program \
+                        can be made this way yet",
+                value: None,
+            },
             Opt {
                 name: "explain-size",
                 letter: None,

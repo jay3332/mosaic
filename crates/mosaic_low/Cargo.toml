@@ -1,0 +1,21 @@
+[package]
+name = "mosaic_low"
+description = "The form between Mosaic's intermediate representation and machine code."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+mosaic_base = { workspace = true }
+mosaic_ir = { workspace = true }
+mosaic_c = { path = "../mosaic_c" }
+mosaic_locale = { workspace = true, features = ["data"] }
+
+[dev-dependencies]
+mosaic_check = { workspace = true }
+
+[lints]
+workspace = true

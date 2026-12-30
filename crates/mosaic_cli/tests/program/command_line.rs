@@ -299,6 +299,96 @@ fn builds() {
     });
 }
 
+/// What it does, `mosaic run` has to do, too: with the interpreter, which is always right.
+#[cfg(all(feature = "quick", target_os = "linux"))]
+#[test]
+#[ignore = "takes some minutes the first time, and needs a linker"]
+fn builds_without_a_compiler() {
+    const TOOL: &str = r#"
+import std.cli.{cli}
+
+app Tool { run = main }
+
+/// Says hello.
+struct Options {
+  /// Who is there
+  name: string
+  /// How often
+  times: int = 1
+  /// Shouts
+  loud: bool = false
+}
+
+func main(args: List<string>) -> int needs { cli } {
+  let options = match cli.parse<Options>(args) {
+    case ok(options) => options
+    case error(code) => return code
+  }
+  for i in 1..options.times {
+    let text = "$i: hello ${options.name}, ${options.name.count} letters"
+    cli.print(if options.loud { text.upper() } else { text })
+  }
+  if options.times > 2 { cli.complain("that was a lot") }
+  print("${cli.name} ${cli.arguments.count} ${cli.is_terminal}")
+  if options.times == 7 { cli.print("${[1, 2, 3][options.times]}") }
+  return options.times
+}
+"#;
+    let folder = Folder::new(&[
+        ("tool.mos", TOOL),
+        ("waits.mos", self::TOOL),
+        ("page.mos", "app Page { window Main { Text(\"a\") } }"),
+    ]);
+    let system = std::env::consts::OS;
+    // Nothing may ask for a C compiler, not even whether there is one.
+    let build = |file: &str| {
+        let words = ["build", file, "--quick", "-t", system, "--out", "made"];
+        let mut command = folder.command(&words);
+        command.env("MOSAIC_CC", "/there/is/none");
+        Ran::of(command.output().expect("the program starts"))
+    };
+    let ran = build("tool.mos");
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    let program = folder.path().join("made").join("tool");
+    for words in [
+        &["Ada"][..],
+        &["Zoë 👩‍👧", "--times", "3", "--loud"],
+        &["Ada", "--times", "7"],
+        &["Ada", "--times", "x"],
+        &["Ada", "--tims", "3"],
+        &["--help"],
+        &[],
+    ] {
+        let mut command = Command::new(&program);
+        command.args(words).stdin(Stdio::null());
+        let made = Ran::of(command.output().expect("it starts"));
+        let mut command = folder.command(&[&["run", "tool.mos", "--"], words].concat());
+        command.stdin(Stdio::null());
+        let right = Ran::of(command.output().expect("it starts"));
+        assert_eq!(made.out, right.out, "{words:?}");
+        // A program that was built says less about a stop, and ends with another code.
+        if words.contains(&"7") {
+            assert_eq!(made.code, Some(70), "{made:#?}");
+            assert_eq!(right.code, Some(1), "{right:#?}");
+            assert!(made.err.contains("list.index"), "{made:#?}");
+            assert!(made.err.contains("tool.mos:27"), "{made:#?}");
+        } else {
+            assert_eq!(made.code, right.code, "{words:?}: {made:#?} {right:#?}");
+            assert_eq!(made.err, right.err, "{words:?}");
+        }
+    }
+    for (file, what) in [
+        ("waits.mos", "that waits"),
+        ("page.mos", "which show views"),
+    ] {
+        let ran = build(file);
+        assert_eq!(ran.code, Some(1), "{ran:#?}");
+        let text = format!("{}{}", ran.out, ran.err);
+        assert!(text.contains("machine code can't have this yet"), "{text}");
+        assert!(text.contains(what), "{text}");
+    }
+}
+
 #[test]
 fn a_package_runs_too() {
     let folder = Folder::package("app Small { run = args => args.count }\n");
