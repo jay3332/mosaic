@@ -106,13 +106,13 @@ fn manifest(app: &App, package: &str, library: &str, resources: &Resources) -> E
             .with("minSdkVersion", OLDEST)
             .with("targetSdkVersion", NEWEST),
     );
-    let has_location = app.permissions.iter().any(|p| p.0 == Permission::Location);
+    let has_location = app.permissions.iter().any(
+        |(permission, _)| matches!(permission, Permission::Ask(ask) if ask.service == "location"),
+    );
     for (permission, _) in &app.permissions {
         let names: &[&str] = match permission {
             Permission::Internet => &["INTERNET"],
-            Permission::Camera => &["CAMERA"],
-            Permission::Microphone => &["RECORD_AUDIO"],
-            Permission::Location => &["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"],
+            Permission::Ask(ask) => ask.android,
             Permission::Photos => &["READ_MEDIA_IMAGES"],
             Permission::Contacts => &["READ_CONTACTS"],
             Permission::Calendars => &["READ_CALENDAR", "WRITE_CALENDAR"],
@@ -147,9 +147,7 @@ fn manifest(app: &App, package: &str, library: &str, resources: &Resources) -> E
         }
         // Without this, stores would hide the app from devices that don't have these.
         let parts: &[&str] = match permission {
-            Permission::Camera => &["camera", "camera.autofocus"],
-            Permission::Microphone => &["microphone"],
-            Permission::Location => &["location"],
+            Permission::Ask(ask) => ask.parts,
             Permission::Bluetooth if has_location => &["bluetooth"],
             Permission::Bluetooth => &["bluetooth", "location"],
             _ => &[],
@@ -490,6 +488,10 @@ mod tests {
     use crate::program::{u16_at, u32_at};
     use xml::tests::has_text;
 
+    fn asked(service: &str) -> Permission {
+        Permission::Ask(mosaic_base::Ask::of_service(service).unwrap())
+    }
+
     fn in_manifest(change: impl FnOnce(&mut App)) -> impl Fn(&str) -> bool {
         let mut app = App::new("To-do", "com.example.todo", "1.2");
         change(&mut app);
@@ -532,7 +534,7 @@ mod tests {
 
     #[test]
     fn devices_without_a_part_get_the_app_too() {
-        let has = in_manifest(|app| app.permissions = vec![(Permission::Camera, String::new())]);
+        let has = in_manifest(|app| app.permissions = vec![(asked("camera"), String::new())]);
         assert!(has("android.hardware.camera") && has("android.hardware.camera.autofocus"));
     }
 
@@ -579,7 +581,7 @@ mod tests {
         };
         assert_eq!(counts(&[Permission::Bluetooth]), [1, 3, 1]);
         assert_eq!(
-            counts(&[Permission::Bluetooth, Permission::Location]),
+            counts(&[Permission::Bluetooth, asked("location")]),
             [1, 2, 1]
         );
     }
@@ -587,7 +589,7 @@ mod tests {
     #[test]
     fn a_manifest_consists_of_whole_pieces() {
         let mut app = App::new("To-do", "com.example.to-do", "1.2");
-        app.permissions = vec![(Permission::Camera, "To scan".into())];
+        app.permissions = vec![(asked("camera"), "To scan".into())];
         let resources = Resources::new(&app).unwrap();
         assert!(resources.table("a.b").is_none());
         let data = manifest(&app, "com.example.to_do", "to_do", &resources).binary();

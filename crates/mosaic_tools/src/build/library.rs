@@ -17,8 +17,8 @@ use mosaic_ir::mono::MonoOptions;
 
 use super::folder::Folder;
 use super::native::{
-    NOTICES, Ready, goals, links, notices, put, refused, runtime, take_along, unwritable,
-    uses_network, wrong,
+    NOTICES, Ready, Used, goals, links, notices, put, refused, runtime, take_along, unwritable,
+    wrong,
 };
 use super::native_fonts::{How as Fonts, native_files};
 use super::{Content, Options, Said, level, scene_in};
@@ -140,14 +140,20 @@ pub fn build(
         let step = progress::begin(What::Packing);
         step.now(if is_android { ".aar" } else { ".xcframework" });
         let packed = if is_android {
-            let uses_network = uses_network(checked, true);
-            for_android(name, made, taken.all, uses_network, folder.path())
+            let used = Used::of(checked, target, true);
+            for_android(name, made, taken.all, used, folder.path())
         } else {
             take_along(&taken.all, &mut folder)?;
             if !taken.all.is_empty() {
                 let note =
                     "The app needs the files in `assets` too: add it to the project as a folder.";
                 content.notes.push(note.to_owned());
+            }
+            for ask in Used::of(checked, target, true).asks {
+                content.notes.push(format!(
+                    "The `Info.plist` of the app has to say in `{}` why it wants the {}.",
+                    ask.plist[0], ask.service
+                ));
             }
             for_ios(name, made, folder.path())
         };
@@ -188,7 +194,7 @@ fn for_android(
     name: String,
     made: Vec<(Target, PathBuf, Built)>,
     files: Vec<mosaic_bundle::File>,
-    uses_network: bool,
+    used: Used,
     out: &Path,
 ) -> Result<Package, mosaic_bundle::Error> {
     let programs = made
@@ -204,7 +210,8 @@ fn for_android(
             .map(|class| (class.name, class.text))
             .collect(),
         files,
-        uses_network,
+        uses_network: used.network,
+        asks: used.asks,
     };
     android_library(&library, &programs, out)
 }

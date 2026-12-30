@@ -23,7 +23,7 @@ mod texts;
 mod titles;
 mod views;
 
-use mosaic_base::Span;
+use mosaic_base::{Ask, Span};
 use mosaic_ir::Code;
 use mosaic_syntax::ast::{self, StrPart};
 
@@ -32,6 +32,15 @@ use crate::hash::Map;
 use crate::project::Project;
 use mark::{WrittenType, beginning};
 use titles::Title;
+
+/// What a text belongs to that systems show before the program runs.
+#[derive(Clone, Copy)]
+pub(crate) enum Titled {
+    App,
+    /// By its number.
+    Window(usize),
+    Reason(&'static Ask),
+}
 
 /// The name of the type.
 pub(crate) const NAME: &str = "Words";
@@ -47,7 +56,7 @@ pub(crate) struct Notes<'a> {
     strings: Map<Span, &'a [StrPart]>,
     /// What is the same in every language.
     raw: Vec<Span>,
-    /// Titles of the program and its windows, which are evaluated while compiling.
+    /// Titles of the program and its windows, and its reasons, which are evaluated while compiling.
     titles: Vec<Title>,
 }
 
@@ -69,16 +78,17 @@ impl<'a> Notes<'a> {
         }
     }
 
-    /// Keeps the title of the program or of a window.
-    pub fn title(&mut self, code: &Code, window: Option<usize>) {
+    /// Keeps the title of the program or of a window, or a reason.
+    pub fn title(&mut self, code: &Code, of: Titled) {
         if self.is_on {
             self.titles.push(Title {
                 code: code.clone(),
-                what: match window {
-                    Some(_) => "title of a window",
-                    None => "title of the program",
+                what: match of {
+                    Titled::App => "title of the program",
+                    Titled::Window(_) => "title of a window",
+                    Titled::Reason(_) => "reason that the system shows when it asks the person",
                 },
-                window,
+                of,
             });
         }
     }

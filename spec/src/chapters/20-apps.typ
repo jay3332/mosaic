@@ -39,6 +39,7 @@ Settings have the form `name = e`, with a constant expression:
   [`schemes`], [`List<string>`], [`[]`], [How the app's own addresses begin: with `["todo"]`, the system opens `todo:/lists/7` with it. See #sec("apps-arrivals")],
   [`file_types`], [`List<FileType>`], [`[]`], [The kinds of files that the system opens with it. See #sec("apps-arrivals")],
   [`once`], [`bool`], [whether there are `schemes`], [Starting the app again gives the one that runs what the second was started for. See #sec("apps-arrivals")],
+  [`camera_reason`, `location_reason`, `microphone_reason`], [`string`], [none], [Why the app wants what the system asks the person about, as a sentence for them. See below],
   [`run`], [a function], [windows], [The program is this function, for the command line: see #sec("apps-run")],
 )
 
@@ -46,6 +47,9 @@ Settings have the form `name = e`, with a constant expression:
 `on stop(p) { … }` runs when the program has stopped (#sec("execution-last-moment")).
 
 #error-rule("app.setting")[A setting has another name, appears twice, isn't constant, or has a value that it can't have. A value of another type is a `type.mismatch`.]
+*Reasons.* The build of an app for `ios`, `macos` or `android` needs `location_reason` if the app uses the service `location` there, and the same for `camera` and `microphone`. It uses a service there if one of its functions can be reached from the windows, routes, `provide`s and `on stop` of the `app`, without what a comparison of `system.platform()` with a constant leaves out. The system shows the reason to the person, in the language of the app that fits. Nothing else needs a reason.
+
+#error-rule("app.reason")[An app without the reason is built for such a system, or a reason is there and has no characters but white space.]
 #error-rule("app.duplicate")[The package that is built has more than one `app`. Those of dependencies don't count.]
 #error-rule("app.provide")[`provide` in an `app` names something that is neither a service nor a context, or something that was given before, or the `locale`.]
 

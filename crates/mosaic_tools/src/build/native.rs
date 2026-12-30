@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use mosaic_base::progress::{self, What};
-use mosaic_base::{Diagnostic, Symbol};
+use mosaic_base::{ASKS, Ask, Diagnostic, Symbol};
 use mosaic_bundle::Kind;
 use mosaic_c::driver::{self, Compiler, Link, Links};
 use mosaic_c::target::{Arch, System};
@@ -54,6 +54,14 @@ pub fn build(
     if let Some(found) = scene_in(&checked.program, &only, what) {
         return Ok(Err(vec![found]));
     }
+    let used = match target {
+        "ios" | "macos" | "android" if !in_terminal => Used::of(checked, target, false),
+        _ => Used::default(),
+    };
+    let unsaid = mosaic_check::reasons(workspace.project(), &checked.program, target, &used.asks);
+    if !unsaid.is_empty() {
+        return Ok(Err(unsaid));
+    }
     let cache = Loader::default().cache.join("build");
     let optimize = options.optimize.as_deref().map_or(app.optimize, level);
     let shown = if in_terminal || options.develop {
@@ -92,7 +100,7 @@ pub fn build(
     };
     let mut about = about(workspace, checked, app)?;
     let goals = goals(target, options.develop);
-    if target == "android" && uses_network(checked, false) {
+    if target == "android" && used.network {
         about
             .permissions
             .push((mosaic_bundle::Permission::Internet, String::new()));
@@ -314,19 +322,37 @@ fn shown_letters(
     Some(Shown::of(&opt(program, &OptOptions::release(optimize))))
 }
 
-/// Whether something that isn't left out of a program for Android sends requests, for which it has to have the permission.
-pub fn uses_network(checked: &Checked, is_library: bool) -> bool {
-    let only = MonoOptions {
-        target: Some(Symbol::new("android")),
-        exported: is_library,
-        ..MonoOptions::app()
-    };
-    let left = mono_with(checked.program.clone(), &only);
-    left.is_ok_and(|program| {
-        program.funcs.iter().any(
-            |func| matches!(func.body, FuncBody::Intrinsic(name) if name.as_str().starts_with("http.")),
-        )
-    })
+/// What a program uses that systems want to know, without what is left out of it for one of them.
+#[derive(Default)]
+pub struct Used {
+    /// It sends requests.
+    pub network: bool,
+    /// What people are asked for.
+    pub asks: Vec<&'static Ask>,
+}
+
+impl Used {
+    pub fn of(checked: &Checked, target: &str, is_library: bool) -> Self {
+        let only = MonoOptions {
+            target: Some(Symbol::new(target)),
+            exported: is_library,
+            ..MonoOptions::app()
+        };
+        let Ok(program) = mono_with(checked.program.clone(), &only) else {
+            return Self::default();
+        };
+        let uses = |fits: &dyn Fn(&str) -> bool| {
+            let mut bodies = program.funcs.iter().map(|func| &func.body);
+            bodies.any(|body| matches!(body, FuncBody::Intrinsic(name) if fits(name.as_str())))
+        };
+        Self {
+            network: uses(&|name| name.starts_with("http.")),
+            asks: ASKS
+                .iter()
+                .filter(|ask| uses(&|name| ask.has(name)))
+                .collect(),
+        }
+    }
 }
 
 /// Packages for Linux, beside the program itself, which whoever makes one for a distribution wants to have.

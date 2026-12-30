@@ -1,8 +1,8 @@
 //! Constants in an app or exploration: settings, sizes of windows, arguments of routes, and lists of values to try.
 
-use mosaic_base::{Diagnostic, FixStatus, Symbol};
+use mosaic_base::{Ask, Diagnostic, FixStatus, Symbol};
 use mosaic_ir::opt::evaluate::Outcome;
-use mosaic_ir::{Code, Const, Expr, ExprKind, Fidelity, Optimize};
+use mosaic_ir::{Code, Const, Expr, ExprKind, Fidelity, Optimize, Reason};
 
 use crate::assets::{Wanted, Written};
 use crate::checker::Checker;
@@ -104,6 +104,18 @@ impl Checker<'_> {
             ExprKind::Const(Const::Str(text)) => text.to_string(),
             _ => String::new(),
         };
+        if let Some(ask) = Ask::of_setting(name.as_str()) {
+            if text.trim().is_empty() {
+                self.report(super::reasons::empty(ask, span));
+            } else if let Some(app) = &mut self.program.app {
+                app.reasons.push(Reason {
+                    ask,
+                    text,
+                    others: Vec::new(),
+                });
+            }
+            return;
+        }
         let wrong = match name.as_str() {
             "id" => wrong_id(&text),
             "icon" => {
