@@ -554,7 +554,7 @@ impl Word for Named {
     }
 }
 
-/// The first field says what to do: `{"click": 17, "times": 2}`.
+/// A text by itself, `{"files": ["/tmp/a.txt"]}` or `{"picture": "/tmp/a.png"}`.
 impl Word for Handed {
     fn write(&self, out: &mut String) {
         match self {
@@ -576,6 +576,7 @@ impl Word for Handed {
     }
 }
 
+/// The first field says what to do: `{"click": 17, "times": 2}`.
 impl Word for Act {
     fn write(&self, out: &mut String) {
         object(out, |fields| match self {

@@ -248,6 +248,13 @@ pub(super) const TABLE: &Table = &[
             })
         }),
     ),
+    (
+        "window.menu_choice",
+        Later(|cx, a| {
+            let (window, menus) = (cx.window(), a[0].as_str().clone());
+            wait(Request::MenuChoice { window, menus }, text)
+        }),
+    ),
     ("window.open_url", Now(open_url)),
     (
         "window.set_full_screen",

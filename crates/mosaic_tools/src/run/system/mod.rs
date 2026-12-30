@@ -66,7 +66,8 @@ pub enum Wish {
     Paste(OperationId),
     /// Something that the front end shows, or answers with "no".
     Ask(OperationId, Request),
-    /// Nobody waits any more for this [`Request::KeepAwake`] or [`Request::Location`], so the screen needn't stay on, and nothing has to be measured.
+    /// Nobody waits any more for this [`Request::KeepAwake`], [`Request::Location`] or [`Request::MenuChoice`], so the screen needn't stay on,
+    /// nothing has to be measured, and the menus go.
     Sleep(OperationId),
     /// A message of the system that somebody can click. Only for front ends that show them: [`Around::shows_messages`].
     Message(Message),
@@ -667,7 +668,7 @@ impl Platform for System {
             Request::Picture(call) => {
                 self.on_thread(Some(id), move || Found::Converted(call.work()));
             }
-            Request::KeepAwake { .. } | Request::Location(_) => {
+            Request::KeepAwake { .. } | Request::Location(_) | Request::MenuChoice { .. } => {
                 self.is_lasting = true;
                 self.desk.wish(Wish::Ask(id, request));
             }

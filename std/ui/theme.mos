@@ -89,7 +89,7 @@ export theme Base {
     /// Text and icons on `chosen`.
     on_chosen: Color = color.text
 
-    /// Destroying things, and failures.
+    /// The background of what destroys something, and marks of failures. Words on the page are easier to read in `text_danger`.
     danger: Color = oklch(0.55, 0.20, 27.0)
     /// Text and icons on `danger`.
     on_danger: Color = color.danger.readable()

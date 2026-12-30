@@ -2268,6 +2268,24 @@ struct A { computed x = 1 }
 ---
 struct A { computed x: int = 1 }
 
+=== computed without a type, with a comparison and a branch
+struct A {
+  n: int
+  computed x = if n == 0 { "none" } else { "$n" }
+  computed y = n > 1 && !(n == 5)
+}
+---
+3:12 error syntax.missing_type at `x`: a computed value of a type needs its type: `x: T`
+    fix (Likely): add `: string`
+4:12 error syntax.missing_type at `y`: a computed value of a type needs its type: `y: T`
+    fix (Likely): add `: bool`
+---
+struct A {
+  n: int
+  computed x: string = if n == 0 { "none" } else { "$n" }
+  computed y: bool = n > 1 && !(n == 5)
+}
+
 === missing body
 func f() -> int
 ---

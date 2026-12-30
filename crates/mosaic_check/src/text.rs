@@ -41,6 +41,20 @@ pub(crate) fn char_as_text(value: &str) -> String {
     }
 }
 
+/// `'0'` for `"0"`, if there is one character in the quotes.
+pub(crate) fn text_as_char(text: &str) -> Option<String> {
+    let inner = text.strip_prefix('"')?.strip_suffix('"')?;
+    let mut chars = inner.chars();
+    let one = match (chars.next()?, chars.next(), chars.next()) {
+        ('\'', None, _) => "\\'",
+        ('\\', Some('"' | '$'), None) => &inner[1..],
+        ('\\', Some('n' | 't' | 'r' | '\\'), None) => inner,
+        ('$' | '\\', ..) | (_, Some(_), _) => return None,
+        (_, None, _) => inner,
+    };
+    Some(format!("'{one}'"))
+}
+
 /// `1 argument`, `2 arguments`
 pub(crate) fn count_of(count: usize, word: &str) -> String {
     match count {

@@ -88,4 +88,5 @@ export const parts = {
   OFF: '`watch` or `async computed` of which a value, an input or an argument could stop the program (`tried`)',
   DEV: 'development builds',
   AGAIN: 'pages of `mosaic run`, whose state goes on when the program was changed (`runAgain`)',
+  TESTED: 'tests (`runTest`)',
 };

@@ -169,6 +169,8 @@ component MenuPanel {
   property anchor: Anchor
   /// It opens from an entry of another menu, and the arrow key that leads back closes it.
   property is_inner: bool = false
+  /// It belongs to a `MenuBar`, whose other menus stay in reach. This goes to the next one, or with -1 to the one before.
+  property along: ((int) -> void)? = none
   /// The keyboard goes into it when it opens, to the first entry of an inner one.
   property takes_focus: bool = true
   property children: View
@@ -229,7 +231,7 @@ component MenuPanel {
       free_around(min(length + 2px, highest), room: window.height)
     },
     // The entry of an inner one stays in reach.
-    modal: !is_inner,
+    modal: !is_inner && along == none,
     // Its first entry stands beside the one that opens it.
     offset_y: if is_inner { -space.xs - 1px } else { 0px },
     focus_group: .vertical,
@@ -269,6 +271,12 @@ component MenuPanel {
           if is_inner && k.leads_back(direction) {
             leave()
             return true
+          }
+          if let go = along {
+            if k.leads_on(direction) || k.leads_back(direction) {
+              go(if k.leads_on(direction) { 1 } else { -1 })
+              return true
+            }
           }
           if k.is(.character) && k.types(k.text) {
             seek(k.text.lower())
@@ -708,6 +716,278 @@ export component MenuButton {
       }
     }
   }
+}
+
+/// One menu of a `MenuBar`.
+export struct BarMenu {
+  /// One word, such as "File".
+  title: Words
+  /// What is in it. There is a line where a command has another `group` than the one before.
+  commands: List<Command>
+  /// Menus in it, after its commands.
+  menus: List<BarMenu> = []
+
+  /// Its commands, and those of the menus in it.
+  func all() -> List<Command> = commands.concat(menus.flat_map(menu => menu.all()))
+}
+
+/// Everything that a program for the desktop can do, in a row of menus at the top of its window. The keys of all these commands are heard.
+///
+/// ```mosaic
+/// MenuBar(
+///   settings: preferences,
+///   menus: [BarMenu("File", [create, save]), BarMenu("Edit", [undo, redo])],
+/// )
+/// ```
+export component MenuBar {
+  /// From the start of the row.
+  property menus: List<BarMenu>
+  /// Opens what people can choose, such as `Command("Settings…", keys: Shortcut(","), run: () => is_choosing = true)`. It is the last command
+  /// of the first menu.
+  property settings: Command? = none
+  consume system
+  /// Which menu is open.
+  state open: int? = none
+  /// Only macOS has a bar for the menus of all programs, and not where the program is a part of another one.
+  state is_in_window = system.platform() != "macos"
+  computed shown = with_settings(menus, settings)
+  computed all = menus.flat_map(menu => menu.all()).concat(if let one = settings { [one] } else { [] })
+
+  if !is_in_window {
+    Box(commands: all) {
+      // Whatever changes in the menus, a new one tells it.
+      for said in [for_system(menus, settings)] key said {
+        SystemMenus(said: said, on choose(number) => do_number(all, number), on missing => is_in_window = true)
+      }
+    }
+  } else {
+    Row(role: .menu_bar, label: "Menu bar", commands: all, focus_group: .horizontal, pad: space.xs) {
+      for (i, menu) in shown.enumerated() key i {
+        BarTitle(
+          menu: menu,
+          is_open: open == i,
+          on open => open = i,
+          on close => if open == i { open = none },
+          // Once one is open, the pointer goes from one to the next.
+          on pointed => if open != none { open = i },
+          on along(by) => open = (i + by + shown.count) % shown.count,
+        )
+      }
+    }
+  }
+}
+
+func do_number(all: List<Command>, number: int) needs {} {
+  if let command = all.get(number) {
+    if !command.disabled { command.run() }
+  }
+}
+
+/// Shows menus in the bar of the system as long as it is there.
+component SystemMenus {
+  property said: string
+  event choose(number: int)
+  /// There is no such bar.
+  event missing()
+  consume window
+  mount {
+    while true {
+      let answer = await window.menu_choice(said) else {
+        missing()
+        return
+      }
+      if let number = int.parse(answer) { choose(number) }
+    }
+  }
+}
+
+/// The menus as `mosaic_shell` reads them. Each command has its place among all of them as its number, and the settings come last.
+func for_system(menus: List<BarMenu>, settings: Command?) -> string {
+  var text = ""
+  var number = 0
+  for menu in menus {
+    text += said_of(menu, number)
+    number += menu.all().count
+  }
+  if let last = settings { text += "settings\t${entry_of(last, number)}" }
+  return text
+}
+
+func said_of(menu: BarMenu, from: int) -> string {
+  var text = "menu\t${in_a_line(menu.title)}\n"
+  for (i, command) in menu.commands.enumerated() {
+    if i > 0 && menu.commands[i - 1].group != command.group { text += "line\n" }
+    text += "item\t${entry_of(command, from + i)}"
+  }
+  if !menu.commands.is_empty && !menu.menus.is_empty { text += "line\n" }
+  var number = from + menu.commands.count
+  for inner in menu.menus {
+    text += said_of(inner, number)
+    number += inner.all().count
+  }
+  return text + "end\n"
+}
+
+func entry_of(command: Command, number: int) -> string {
+  let keys = if let one = command.keys { written(one) } else { "" }
+  let on = if command.disabled { "off" } else { "on" }
+  return "$number\t$on\t$keys\t${in_a_line(command.title)}\n"
+}
+
+func written(keys: Shortcut) -> string {
+  let held = [(keys.command, "c"), (keys.shift, "s"), (keys.alt, "a")]
+  let key = if keys.named == .character { keys.text } else { keys.named.name }
+  return "${held.filter(h => h.0).map(h => h.1).join("")} $key"
+}
+
+func in_a_line(text: string) -> string = text.replace("\n", " ").replace("\t", " ")
+
+test "the bar of the system gets all menus as text" {
+  let does = () => {}
+  let menus = [
+    BarMenu(
+      "File",
+      [
+        Command("New", group: "a", keys: Shortcut("n"), run: does),
+        Command("Again", keys: Shortcut.key(.f5), run: does),
+      ],
+      menus: [BarMenu("Share", [Command("Mail", disabled: true, run: does)])],
+    ),
+    BarMenu("Edit", [Command("Undo", keys: Shortcut("z", shift: true), run: does)]),
+  ]
+  let settings = Command("Settings…", keys: Shortcut(","), run: does)
+  expect for_system(menus, settings).trim().lines()
+    == [
+      "menu\tFile", "item\t0\ton\tc n\tNew", "line", "item\t1\ton\t f5\tAgain", "line", "menu\tShare",
+      "item\t2\toff\t\tMail", "end", "end", "menu\tEdit", "item\t3\ton\tcs z\tUndo", "end",
+      "settings\t4\ton\tc ,\tSettings…",
+    ]
+}
+
+/// The menus with the settings at the end of the first one, in a group of its own.
+func with_settings(menus: List<BarMenu>, settings: Command?) -> List<BarMenu> {
+  let last = settings else { return menus }
+  var alone = last
+  alone.group = "settings"
+  if menus.is_empty { return [BarMenu(last.title, [alone])] }
+  var all = menus
+  all[0].commands.push(alone)
+  return all
+}
+
+/// A word of a `MenuBar`, and its menu while it is open.
+component BarTitle {
+  property menu: BarMenu
+  property is_open: bool
+  event open()
+  event close()
+  event pointed()
+  event along(by: int)
+  Box(
+    role: .menu_item,
+    label: menu.title,
+    expanded: is_open,
+    pad_x: space.sm,
+    height: control.small,
+    align: .center,
+    radius: radius.md,
+    font: font.small,
+    cursor: .pointer,
+    color: color.text,
+    when hovered || is_open { set background = color.hover },
+    when pressed { set background = color.press },
+    on hover(inside) => if inside { pointed() },
+    on click => if is_open { close() } else { open() },
+    on key(k) {
+      if is_open || !k.is(.down) { return false }
+      open()
+      return true
+    },
+  ) {
+    Text(menu.title, max_lines: 1)
+    if is_open {
+      MenuPanel(
+        label: menu.title,
+        anchor: .below,
+        along: by => along(by),
+        on leave => close(),
+        on choose => close(),
+      ) { BarEntries(menu) }
+    }
+  }
+}
+
+/// What a menu of a `MenuBar` shows.
+component BarEntries {
+  property menu: BarMenu
+  Column {
+    for (i, command) in menu.commands.enumerated() {
+      if i > 0 && menu.commands[i - 1].group != command.group { MenuLine() }
+      MenuItem(command: command)
+    }
+    if !menu.commands.is_empty && !menu.menus.is_empty { MenuLine() }
+    for (i, inner) in menu.menus.enumerated() key i {
+      Submenu(inner.title) { BarEntries(inner) }
+    }
+  }
+}
+
+component Notes {
+  state log = ""
+  func does(what: string) -> () -> void = () => log = what
+  let create = Command("New note", group: "one", keys: Shortcut("n"), run: does("new"))
+  let clear = Command("Delete all", group: "two", disabled: log == "", run: does("deleted"))
+  let choose = Command("Settings…", keys: Shortcut(","), run: does("settings"))
+  let undo = Command("Undo", keys: Shortcut("z"), run: does("undone"))
+  let mail = Command("Mail", run: does("mailed"))
+  Column(align: .start) {
+    MenuBar(
+      menus: [BarMenu("File", [create, clear], menus: [BarMenu("Share", [mail])]), BarMenu("Edit", [undo])],
+      settings: choose,
+    )
+    Text(log)
+  }
+}
+
+test "a menu bar opens one menu at a time" {
+  let view = render Notes()
+  view.find(.menu_item, "File").click()
+  expect view.has(.menu_item, "New note") && view.has(.menu_item, "Settings…")
+  view.find(.menu_item, "Edit").hover()
+  expect view.has(.menu_item, "Undo") && !view.has(.menu_item, "New note")
+  view.find(.menu_item, "Undo").click()
+  expect view.has(.text, "undone") && !view.has(.menu)
+  // The pointer alone opens none.
+  view.find(.menu_item, "File").hover()
+  expect !view.has(.menu)
+  view.find(.menu_item, "File").click()
+  view.find(.menu_item, "File").click()
+  expect !view.has(.menu)
+}
+
+test "the arrow keys go through a menu bar" {
+  let view = render Notes()
+  view.press(.tab)
+  expect view.find(.menu_item, "File").focused
+  view.press(.right)
+  expect view.find(.menu_item, "Edit").focused && !view.has(.menu)
+  view.press(.down)
+  expect view.has(.menu_item, "Undo")
+  view.press(.right)
+  expect view.has(.menu_item, "New note") && !view.has(.menu_item, "Undo")
+  view.press(.up)
+  view.press(.right)
+  expect view.has(.menu_item, "Mail")
+  view.press(.enter)
+  expect view.has(.text, "mailed") && !view.has(.menu)
+}
+
+test "the commands of a menu bar hear their keys while it is closed" {
+  let view = render Notes()
+  view.shortcut("n")
+  expect view.has(.text, "new")
+  view.shortcut(",")
+  expect view.has(.text, "settings")
 }
 
 component LongMenuButton {
