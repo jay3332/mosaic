@@ -61,7 +61,7 @@
     [`gap`], [`px`], [`0px`], [`Flow`], [layout, moves (size)], [Space between the children and between the lines. There is none at the outside: that is `pad`.],
     [`gap`], [`px`], [`0px`], [`Grid`], [layout, moves (size)], [Space between columns and rows. There is none at the outside: that is `pad`.],
     [`gap`], [`px`], [`0px`], [`Layer`], [layout, moves (size)], [Space to the view it is next to, or to the edges of the window. It isn't space between the children.],
-    [`gap`], [`px`], [`0px`], [`Row`, `Column`], [layout, moves (size)], [Space between the children. There is none before the first and after the last: that is `pad`.],
+    [`gap`], [`px`], [`0px`], [`Row`, `Column`], [layout, moves (size)], [Space between the children, never below `0px`. There is none before the first and after the last: that is `pad`.],
     [`grip`], [`bool`], [`false`], [every view], [meaning], [A press on it picks up the view around it that has a `carry`, also at once with a finger. `Grip` is an icon for that.],
     [`height`], [`Extent`], [`.auto`], [every view], [layout, moves (size)], [How high it is: `320px`, `50%`, `.fill`, `.hug` or `.auto`, as for `width`. Where the height of the `Row`, `Column` or `Flow` around follows from its content, `50%` can count as `.auto`: give that one a height.],
     [`hidden`], [`bool`], [`false`], [every view], [meaning], [Skipped by screen readers, with everything inside. It can still be seen: use `if` to take something away.],

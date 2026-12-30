@@ -26,6 +26,10 @@ For a view $v$:
 
 In words: a minimum beats a maximum, and no box is smaller than its border and padding.
 Every length, weight and percentage that a program gives counts as 0 if it is NaN or below 0, and as $10^9$ if it is above that. No $w$ or $h$ in the table is above $10^9$ either.
+So children can't overlap because of a `gap`. It is pointed out where one is written that is below 0 whatever happens. They do overlap where each stands in a `Box` that is smaller than the child.
+
+#error-rule("style.gap", severity: "warning")[A `gap` or `line_gap` between children is a constant below 0, or a token with `-` in front.]
+
 `min_width`, `max_width`, `min_height`, `max_height`, `aspect` and `align_self` are unset unless the program sets them; a limit that is NaN is unset too. Setting `min_width: 0px` isn't the same as leaving it out.
 
 A limit is written like an extent (below), but it can't be a share of the free space:

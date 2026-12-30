@@ -18,6 +18,7 @@ mod command;
 mod conditions;
 mod dead;
 mod fit;
+mod gap;
 mod gesture;
 mod guard;
 mod handler;

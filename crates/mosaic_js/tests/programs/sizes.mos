@@ -328,3 +328,30 @@ test "views that fill share by weight, and equal parts have room" {
   expect view.by_id("narrow").bounds.width == 70px
   expect view.by_id("wide").bounds.width == 70px
 }
+
+/// Faces that overlap, and cards that do so below each other.
+component Overlaps {
+  Row(align: .start) {
+    Row(id: "faces", pad_end: 12px) {
+      for i in 0..<3 key i {
+        Box(width: 28px) { Box(id: "face $i", size: 40px) }
+      }
+    }
+    Column(id: "cards") {
+      for i in 0..<3 key i {
+        Box(height: 15px) { Box(id: "card $i", width: 50px, height: 60px) }
+      }
+    }
+  }
+}
+
+test "views overlap in boxes that are smaller than they are" {
+  let view = render Overlaps()
+  expect view.by_id("faces").bounds.width == 96px
+  for i in 0..<3 {
+    let face = view.by_id("face $i").bounds
+    expect (face.x, face.width) == (28px * i, 40px)
+    let card = view.by_id("card $i").bounds
+    expect (card.y, card.height) == (15px * i, 60px)
+  }
+}

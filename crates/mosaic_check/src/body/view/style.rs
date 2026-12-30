@@ -475,6 +475,7 @@ impl<'a> Body<'_, 'a> {
             if is_node && ViewKind::of(ty).is_some() {
                 self.not_in_rule(name, "is a view, which can't depend on a condition here");
             } else if is_node {
+                self.gap_below_zero(&of.sig.target, name.name, &value.expr);
                 self.attrs(name.name, value, ranked);
             } else if is_live {
                 self.not_in_rule(

@@ -115,6 +115,32 @@ component A {
 >>   fix (likely): use `space.xxs`: 11:25 `3px` -> `space.xxs`
 >>   fix (likely): say that it is meant to be the same in every theme: 11:14 `` -> `raw `
 
+## a gap below 0
+component A {
+  property dense: bool
+  Column(gap: -4px) {
+    Row(gap: raw -12px) { "a" }
+    Row(gap: -space.sm) { "a" }
+    Row(gap: if dense { -space.xs } else { space.sm }) { "a" }
+    Grid(columns: 2, gap: space.sm, line_gap: raw -2px) { "a" }
+    Row(gap: space.sm, when dense { set gap = raw -1px }) { "a" }
+    Row(gap: 0px) { "a" }
+    Box { Layer(gap: raw -8px) { "a" } }
+  }
+}
+>> warning style.gap 3:15 `-4px`: `gap` counts as 0 where it is below 0, so nothing overlaps
+>>   note: children overlap if they stand in boxes that are smaller than they are: in a `Box(height: 28px) { … }`, one of 40px sticks out by 12px, below the next one
+>> warning style.gap 4:18 `-12px`: `gap` counts as 0 where it is below 0, so nothing overlaps
+>>   note: children overlap if they stand in boxes that are smaller than they are: in a `Box(width: 28px) { … }`, one of 40px sticks out by 12px, below the next one
+>> warning style.gap 5:14 `-space.sm`: `gap` counts as 0 where it is below 0, so nothing overlaps
+>>   note: children overlap if they stand in boxes that are smaller than they are: in a `Box(width: 28px) { … }`, one of 40px sticks out by 12px, below the next one
+>> warning style.gap 6:25 `-space.xs`: `gap` counts as 0 where it is below 0, so nothing overlaps
+>>   note: children overlap if they stand in boxes that are smaller than they are: in a `Box(width: 28px) { … }`, one of 40px sticks out by 12px, below the next one
+>> warning style.gap 7:51 `-2px`: `line_gap` counts as 0 where it is below 0, so nothing overlaps
+>>   note: children overlap if they stand in boxes that are smaller than they are: in a `Box(width: 28px) { … }`, one of 40px sticks out by 12px, below the next one
+>> warning style.gap 8:51 `-1px`: `gap` counts as 0 where it is below 0, so nothing overlaps
+>>   note: children overlap if they stand in boxes that are smaller than they are: in a `Box(width: 28px) { … }`, one of 40px sticks out by 12px, below the next one
+
 ## tokens for values that the theme has
 theme Shop: Base { color { brand: Color = #7a2048; paper = #ffffff } }
 component A {

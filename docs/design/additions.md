@@ -777,7 +777,7 @@ Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`lo
 
 ## 19 What the web site and a second look at the library asked for
 
-*Missing* of the rules: `drag_axis` (35), `#part` in a scene (39), `min_height` in a `Scroll` (60), and `gap` below 0 (44). Of the language: `system.platform()` in a constant (69). Of the designs: 12 and 13. Not shown by a program: 37, 38, 58, 21, L 2, L 6, L 17, L 20, 15, 40, 41 and 46.
+*Missing* of the rules: `drag_axis` (35), `#part` in a scene (39), and `min_height` in a `Scroll` (60). Of the language: `system.platform()` in a constant (69). Of the designs: 12 and 13. Not shown by a program: 37, 38, 58, 21, L 2, L 6, L 17, L 20, 15, 40, 41 and 46.
 
 One program is now the web site of Mosaic itself, with 77 previews and five tutorials ([`local/site.md`](../work/local/site.md), entries 1 to 79, here with their number alone). And all 75 components were redrawn by somebody who looked at each of them as a designer ([`local/look.md`](../work/local/look.md), entries L 1 to L 27). What is a plain mistake is on the board. Entries that 17 and 18 have decided aren't repeated.
 
@@ -799,7 +799,7 @@ One program is now the web site of Mosaic itself, with 77 previews and five tuto
 | Weights in a row as wide as its content (L 12) | No rule. The `Row` is as wide as all children together, as in CSS, and the shares can be too narrow for one of them. Equal parts that all have room are a `Grid(columns: 2, width: .hug)`, which is as wide as twice the widest | There is a way already, and a `Row` that follows CSS costs a page nothing |
 | Limits (72, L 14) | `min_width` and the others also take percentages. Where the two contradict each other, the minimum wins, as in chapter 11: `min_width: 256px, max_width: 100%` is never narrower than 256px | It is what CSS does, and one rule for all sizes |
 | Children that stay whole (L 13) | `min_width: .hug` in a row means what chapter 11 says | A button never breaks because the sentence beside it is long |
-| `gap` below 0 (44) | Works in a `Row` and a `Column` if it is a constant or a token, as faces that overlap need it. Everything else counts as 0 | |
+| `gap` below 0 (44) | Counts as 0 everywhere but in a `Layer`, as [21](#21-what-the-third-round-of-the-look-asked-for) says, and a constant one gets a warning, `style.gap`. Faces that overlap stand in boxes that are narrower than they are: `Box(width: 28px) { Avatar(name, diameter: 40px) }` | There is a way already. CSS has no `gap` below 0, so it would be margins on every child there, and another way to share space in the scene |
 | Size of an `Icon` (L 17) | Without a `size`, it is as high as a line of the text around it: 24px as today, 20px beside a label | An icon in a small button was much too large in nearly every program |
 | Links in a text (15, L 15) | A `Span` with an `href` has `color.text_accent` and a line below it, unless it says something else | |
 | Signs and numbers (L 2) | A text without any letter runs from left to right, wherever it stands: "+12%" and "-10°" stay as they are. `.start` always follows the direction of the layout. `text_direction` says it for a text by hand | HTML does the same with `dir="auto"` |
