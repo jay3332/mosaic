@@ -1,7 +1,7 @@
 # The editor server tells mistakes sooner
 
 Status: working
-Updated: 2026-12-30 06:25 UTC
+Updated: 2026-12-30 06:29 UTC
 Paths: crates/mosaic_check, crates/mosaic_lsp, crates/mosaic_base/src/index.rs
 
 What was worth taking from `race-editor`, `race-editor-2` and their branches, which stopped on 25 December, written anew on `both-next` where that has changed too much.
@@ -34,15 +34,23 @@ A part of that is the pause that the server made before each check, which is gon
 - `a_file_is_part_of_the_program_as_it_is` took a constant of the library for its own, by the end of the name. It looks for the whole name now, and passes in *Try* 52689726340 of `local/services`.
 - `golden` (a list of targets in `apps`) and `examples_are_right` (an example in chapter 17) fail in the same way on `local/size-limits`, without this change. `local/four-together` corrects both (`2f8b75fb6`).
 
-Since then `kept` makes 500 changes, for the time that it takes, and passes in the same run.
+**What `kept` finds, and how fast.** On `local/editor-fast-mistake` (*Try* 52686076602 of `e862413f6`, never to be joined) seven mistakes were made on purpose, one after the other. Without one, 15 minutes of random changes found nothing.
 
-**Mistakes made on purpose** (*Try* 52686076602 of `e862413f6`, never to be joined). Without one, 15 minutes of random changes found nothing. Four of seven mistakes were found, each within seconds: a changed library that isn't noticed, a text kept by the id of a type, and a library without its notes for languages or with the other prelude. Three were not found in two minutes each, so `kept` doesn't guard against them:
+| Mistake | Found |
+| --- | --- |
+| A changed library isn't noticed | after 3.5 s, at the fifth change of a package |
+| The library is kept without its notes for languages | after 0.4 s, before any change |
+| A text is kept by the id of a type | after 3.3 s, at the fourth change |
+| The library is kept with the other prelude | after 0.5 s, before any change |
+| A place in the library isn't noticed | not in two minutes: `a_place_in_the_library` |
+| The first look leaves out files with a name that is written there | not in two minutes: `early_errors_about_names_of_other_files` |
+| The first look tells an error whose reason is in another file | not in two minutes: `early_errors_with_a_reason_in_another_file` |
 
-- An editor asks about a place in the library, and gets the kept one all the same.
-- The first look at a file leaves out other files with a name that is written there.
-- The first look tells a mistake whose reason is in another file.
+The last three have a small test of their own now, in `tests/look.rs`. No run has seen them yet. That each would fail with its mistake is known from reading. For the two about the first look, `mosaic check` also says what the tests expect of a check of everything, with and without the other file.
 
-Nobody has seen one of these go wrong. Each needs a small test of its own, with two files or a place in the library.
+What the random changes found, they found in the first five changes of a package. So `kept` now makes 10 changes to each of 20 packages by chance instead of 50 to each of 10: 200 and not 500. 500 took 83 seconds in *Try* 52689726340, and passed. 200 should take less than half of that, which isn't measured. `STEPS=50 ROUNDS=10000` makes more by hand.
+
+The expected texts of `mosaic_c`, `mosaic_js` and the other crates are tested on `local/services`.
 
 ## Questions
 
