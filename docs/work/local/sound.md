@@ -38,6 +38,12 @@ Sections 15 and 22 of [additions](../../design/additions.md), on `local/sound`.
 - `examples/memos.mos` needs a `microphone_reason` only if it gets an `app`. It is a component now.
 - `Services.java` can ask for any permission with `ask(permission)`. If `location` has its own, one of them is enough.
 
+## Found after the first run on a Mac
+
+- `a_long_one_plays_to_its_end` failed there within 19 ms, so nothing had waited. The test compared the sound with `sin` bit for bit, and for the last 12 frames the compiler had worked out the sine itself, which the program for a Mac shows. Four of these lie almost in the middle between two numbers, where Apple's `sinf` may round in the other way. Its own values can't be seen here. The compiler doesn't know the place any more, and the comparison stays exact.
+- **A real gap, found while reading:** if the device ran dry at the very moment when the last frames came, the end of a recording could stay silent for ever. Two threads could each miss what the other had just written. `what_is_complete_stays_ready` lost 4,818 of 200,000 ends before, and none now.
+- `a_slow_disk_leaves_nothing_out` reads from a disk that takes up to 20 ms each time, and every frame arrives.
+
 ## Found in the work of others
 
 - Models above 1 MB were refused where the bytes of a file are read (`crates/mosaic_check/src/assets/reading.rs`). Repaired.
