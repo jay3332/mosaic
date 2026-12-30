@@ -621,7 +621,7 @@ service Pretend for system {
 ";
         let asked = [("http", "send"), ("http", "get")];
         assert_eq!(are_functions(source, &asked), [true, true]);
-        let own = "app Example {\n  provide system = Pretend()\n  window Main { Page() }\n}\nimport std.ui.{Page}\n";
+        let own = "app Example {\n  provide system = Pretend()\n  window Main { Page() }\n}\n";
         assert_eq!(
             are_functions(&format!("{source}{own}"), &asked),
             [false, false]

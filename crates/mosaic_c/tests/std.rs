@@ -325,7 +325,7 @@ fn compare(project: &Project, which: Which, many: usize) -> Result<usize, String
 }
 
 /// Another module with types that are called like those of `of_std.mos`, but are something else.
-const SAME_NAMES: &str = r#"
+const SAME_NAMES: &str = r#"import std.json
 type Row = int where self >= -4 && self <= 92
 struct Even { row: Row, more: List<Row>, name: string }
 func other_row(n: int) -> string = match json.decode<Row>("$n") { case ok(x) => "${x + 1}", case error(e) => e.message }

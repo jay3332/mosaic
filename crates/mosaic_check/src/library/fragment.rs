@@ -153,9 +153,10 @@ fn words(code: &str) -> Vec<Word<'_>> {
         };
         in_params = match kind(i) {
             T::Lt if in_params > 0 => in_params + 1,
-            T::Lt if words.last().is_some_and(|word: &Word<'_>| {
-                word.is_declared && !in_import && tokens[i].span.start == word.end
-            }) =>
+            T::Lt
+                if words.last().is_some_and(|word: &Word<'_>| {
+                    word.is_declared && !in_import && tokens[i].span.start == word.end
+                }) =>
             {
                 1
             }
