@@ -17,7 +17,7 @@ enum Show {
   case open
   case done
 
-  computed title: string = match self { case all => "All"  case open => "Open"  case done => "Done" }
+  computed title: string = match self { case all => "All", case open => "Open", case done => "Done" }
   func accepts(item: Item) -> bool = match self {
     case all => true
     case open => !item.done

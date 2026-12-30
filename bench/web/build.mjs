@@ -1,7 +1,10 @@
 // Builds every variant of every program into dist/<variant>/<program>/{index.html, app.js, app.css}.
 //
 //   node build.mjs [--variants solid,react] [--programs rows]
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+//
+// With the variable MOSAIC, which names the command `mosaic`, also those of Mosaic, into apps/mosaic/<program>/.
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -110,9 +113,19 @@ async function build(variant, program) {
     `<link rel=stylesheet href=app.css>${hasScript ? '<script type=module src=app.js></script>' : ''}<body><div id=main>${content}</div>`);
 }
 
+/** Counter and to-do list are the same source as the native programs. */
+function buildMosaic(program) {
+  const own = join(here, 'apps/mosaic'), to = join(own, program), selectors = `${to}.json`;
+  const source = [own, join(here, '../native/apps/mosaic')].map(folder => join(folder, `${program}.mos`)).find(existsSync);
+  rmSync(to, { recursive: true, force: true });
+  execFileSync(process.env.MOSAIC, ['build', source, '--target', 'web', '--offline', '--quiet', '--out', to], { stdio: 'inherit' });
+  if (existsSync(selectors)) copyFileSync(selectors, join(to, 'bench.json'));
+}
+if (process.env.MOSAIC) variants.mosaic = {};
+
 const list = (text, all) => text ? text.split(',') : all;
 for (const variant of list(options.variants, Object.keys(variants))) {
   if (!variants[variant]) throw new Error(`There is no variant "${variant}". There are ${Object.keys(variants).join(', ')}.`);
-  for (const program of list(options.programs, Object.keys(titles))) await build(variant, program);
+  for (const program of list(options.programs, Object.keys(titles))) await (variant === 'mosaic' ? buildMosaic(program) : build(variant, program));
   console.log(`Built ${variant}`);
 }

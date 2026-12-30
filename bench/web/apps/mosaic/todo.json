@@ -1,7 +1,6 @@
 {
   "selectors": {
-    "draft": "input", "add": "button", "all": "[role=radio]", "open": "[role=radio]:nth-child(2)", "done": "[role=radio]:nth-child(3)", "left": "h1 + p", "empty": "h3",
-    "clear": "[role=radiogroup] + * + * > button", "item": "li:not([inert])", "toggle": "[role=checkbox]", "text": "[role=checkbox] > :last-child", "edit": "[role=checkbox] + button",
-    "remove": "[role=checkbox] + button + button", "editor": "li input"
+    "draft": "input", "add": "button", "all": "[role=radio]", "open": "[role=radio]:nth-child(2)", "done": "[role=radio]:nth-child(3)", "left": "[aria-live]", "empty": "[aria-live] + p",
+    "clear": "[aria-live] ~ div > button", "item": "[role=list] > li", "toggle": "[role=checkbox]", "text": "p", "edit": ":scope > button", "remove": ":scope > button + button", "editor": "input"
   }
 }

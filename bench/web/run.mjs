@@ -58,7 +58,7 @@ const wanted = choose('variants', known);
 for (const name of ['control', 'vanilla']) if (!wanted.includes(name)) wanted.unshift(name);
 
 if (!options['no-build']) {
-  const { status } = spawnSync(process.execPath, [join(here, 'build.mjs'), '--variants', wanted.filter(name => name !== 'mosaic' && name !== 'control').join(',')], { stdio: 'inherit' });
+  const { status } = spawnSync(process.execPath, [join(here, 'build.mjs'), '--variants', wanted.filter(name => name !== 'control' && (name !== 'mosaic' || process.env.MOSAIC)).join(',')], { stdio: 'inherit' });
   if (status) process.exit(status);
 }
 
@@ -280,6 +280,7 @@ const memory = variant => withPage(variant, 'rows', async ({ open, page }) => {
   result.cycles5 = await heap();
   await cycles(10);
   result.cycles15 = await heap();
+  result.kept = Object.fromEntries(['bytes', 'nodes'].map(what => [what, (result.cycles15[what] - result.cycles5[what]) / 10]));
   return result;
 });
 

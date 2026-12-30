@@ -1,7 +1,7 @@
 // Writes what run.mjs measured as Markdown.
 import { operations } from './programs.mjs';
 
-const titles = {
+export const titles = {
   vanilla: 'Hand-written', control: 'Hand-written again', mosaic: 'Mosaic', solid: 'Solid 1', solid2: 'Solid 2', svelte: 'Svelte 5', 'vue-vapor': 'Vue Vapor', preact: 'Preact', react: 'React 19',
 };
 
@@ -28,7 +28,7 @@ export function report({ date, clock, samples, repeats, note, machine, programs,
   const time = clock === 'cpu' ? 'CPU time of the page\'s main thread' : 'wall time';
 
   add('# Results');
-  add(`Written by \`run.mjs\` on ${date}, with Chromium ${machine.chromium} (headless), Node ${machine.node}, on ${machine.cores} cores of ${machine.cpu}.`);
+  add(`Written by \`run.mjs\` on ${date}, with Chromium ${machine.chromium} (headless), Node ${machine.node}, on ${machine.cores} cores${machine.cpu ? ` of ${machine.cpu}` : ''}.`);
   if (load.start > machine.cores / 4) {
     add(`**Taken on a busy machine**: other programs were running, with a load average of ${load.start.toFixed(1)} at the start and between ${load.min.toFixed(1)} and ${load.max.toFixed(1)} (median ${load.median.toFixed(1)}, with the benchmark itself) later, on ${machine.cores} cores. ` +
       `Compare the ratios, not the milliseconds, and take differences smaller than the spread for noise.`);
@@ -73,12 +73,17 @@ export function report({ date, clock, samples, repeats, note, machine, programs,
     const list = operations[name].filter(operation => of.vanilla.speed[operation.name]);
     const section = (title, part) => {
       const ratios = shown.map(() => []);
+      const overall = each => [mean(each.map(stats => stats.ratio)), ...['ratioQ1', 'ratioQ3'].map(q => mean(each.map(stats => stats[q])))].map(value => `${value.toFixed(2)}×`);
       const rows = list.map(operation => [operation.title, ...shown.map((variant, i) => {
         const stats = of[variant].speed[operation.name][clock][part];
-        if (stats.ratio) ratios[i].push(stats.ratio);
+        if (stats.ratio) ratios[i].push(stats);
         return cell(stats, variant === 'vanilla');
       })]);
-      if (list.length > 1) rows.push(['**geometric mean of the ratios**', ...ratios.map(each => each.length ? `**${mean(each).toFixed(2)}×**` : '–')]);
+      if (list.length > 1) rows.push(['**geometric mean of the ratios**', ...ratios.map(each => {
+        if (!each.length) return '–';
+        const [middle, low, high] = overall(each);
+        return `**${middle}** (${low} – ${high})`;
+      })]);
       add(title, '', table(['', ...shown.map(show)], rows));
     };
     add(`## Operations of \`${name}\``);
@@ -89,13 +94,14 @@ export function report({ date, clock, samples, repeats, note, machine, programs,
 
   const memory = programs.rows && variants.filter(variant => programs.rows[variant]?.memory);
   if (memory?.length) {
-    const MB = stats => (stats.bytes.median / 1e6).toFixed(2), base = programs.rows.vanilla.memory;
+    const MB = ({ bytes }) => `${(bytes.median / 1e6).toFixed(2)}${bytes.ratio === undefined ? '' : times(bytes.ratio)} ${bytes.ratio === undefined ? spread(bytes.q1, bytes.median, bytes.q3) : spread(bytes.ratioQ1, bytes.ratio, bytes.ratioQ3)}`;
+    // Around zero, a percentage says nothing. So this has the quartiles.
+    const kept = ({ median, q1, q3 }, unit = 1) => `${(median / unit).toFixed(1)} (${(q1 / unit).toFixed(1)} – ${(q3 / unit).toFixed(1)})`;
     add('## Memory');
-    add('JavaScript heap of `rows` in MB after collecting garbage, and what stays per cycle of creating 1,000 rows and clearing them, from the 5th to the 15th.');
+    add('JavaScript heap of `rows` in MB after collecting garbage, and what stays per cycle of creating 1,000 rows and clearing them, from the 5th to the 15th, with its quartiles.');
     add(table(['', 'at the start', 'with 1,000 rows', 'after 5 cycles', 'kB kept per cycle', 'DOM nodes kept per cycle'], memory.map(variant => {
-      const { ready, rows1k, cycles5, cycles15 } = programs.rows[variant].memory;
-      return [show(variant), MB(ready) + times(ready.bytes.median / base.ready.bytes.median), MB(rows1k) + times(rows1k.bytes.median / base.rows1k.bytes.median), MB(cycles5) + times(cycles5.bytes.median / base.cycles5.bytes.median),
-        ((cycles15.bytes.median - cycles5.bytes.median) / 10000).toFixed(1), ((cycles15.nodes.median - cycles5.nodes.median) / 10).toFixed(1)];
+      const { ready, rows1k, cycles5, kept: stays } = programs.rows[variant].memory;
+      return [show(variant), ...[ready, rows1k, cycles5].map(MB), ...stays ? [kept(stays.bytes, 1000), kept(stays.nodes)] : ['–', '–']];
     })));
   }
 
