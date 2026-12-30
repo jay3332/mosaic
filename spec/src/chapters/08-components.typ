@@ -329,6 +329,8 @@ A provided value changes only when the views of its provider are updated (#sec("
 
 #example[A click prints "outside 1" and then "inside 0". After it, `level` is 1.
 ```mosaic
+import std.ui.{Button}
+
 context level: int = 0
 
 component Steps {

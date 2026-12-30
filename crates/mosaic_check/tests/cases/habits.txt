@@ -69,6 +69,7 @@ component More { Text("a", text_align: .left, overflow: .hidden, weight: .bold, 
 
 ## where the lines of a text stand, and buttons of gamepads
 import std.gamepad.{PadButton}
+import std.ui.{Heading}
 component Page { Column { Text("a", align: .center); Heading("b", align: .end) } }
 func a() -> List<PadButton> = [.start, .cross, .l1, .dpad_up]
 >> component.unknown_argument 2:37 `align`: `Text` has no property `align`
@@ -676,6 +677,8 @@ import std.ui.{Base}
 struct Edge { é: (px, px) }
 component Card { property around: Insets; "a" }
 component Page { state edge = Edge(é: (space.md, space.md)); Card(around: (edge).é) }
+import std.style.{Insets}
+import std.ui.{Base}
 >> type.mismatch 3:76 `(edge).é`: this is a `(px, px)`, and an `Insets` is expected
 
 ## the pointer comes and leaves

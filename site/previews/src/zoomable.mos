@@ -1,6 +1,8 @@
 //! paint 354 300
 //! wide 612 300
 
+import std.ui.{Zoomable}
+
 export component Preview {
   Column(height: .fill, pad: space.lg) {
     Zoomable(label: "Seats", height: 220px) {

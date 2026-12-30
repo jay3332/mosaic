@@ -1,5 +1,5 @@
 import std.test.{TestClock}
-import std.ui.{Button, TextField}
+import std.ui.{Button, Segments, TextField}
 
 component Sender {
   property id: string

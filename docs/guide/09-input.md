@@ -549,6 +549,8 @@ This shows how a gesture is made. For the rows of a list there is `SwipeRow`, wh
 A picture, a plan or a wide table that people want to see more closely goes into a `Zoomable`:
 
 ```mosaic
+import std.ui.{Zoomable}
+
 export component App {
   Column(pad: space.xl, max_width: 600px) {
     Zoomable(label: "Seats in the hall", height: 260px) {
@@ -569,6 +571,9 @@ Two fingers enlarge it, on a screen or a trackpad, and so do the wheel with Cont
 A map or a canvas that draws for itself takes the gesture behind it, `Pinch`, and keeps a `Zoom`:
 
 ```mosaic
+import std.drawing.{Canvas, Point, Size}
+import std.ui.{Button, Pinch, Zoom}
+
 const stars = [Point(80px, 60px), Point(130px, 90px), Point(190px, 70px), Point(230px, 120px)]
 
 draw Sky(zoom: Zoom, tint: Color) {

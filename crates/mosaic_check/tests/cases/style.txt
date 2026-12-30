@@ -134,6 +134,7 @@ component A {
     Box { Layer(gap: raw -8px) { "a" } }
   }
 }
+import std.ui.{Base}
 >> warning style.gap 3:15 `-4px`: `gap` counts as 0 where it is below 0, so nothing overlaps
 >>   note: children overlap if they stand in boxes that are smaller than they are: in a `Box(height: 28px) { … }`, one of 40px sticks out by 12px, below the next one
 >> warning style.gap 4:18 `-12px`: `gap` counts as 0 where it is below 0, so nothing overlaps

@@ -89,6 +89,8 @@ The `Box` is as high as the window, and higher if its content needs more. With t
 The same way, a footer lies at the bottom of the window while a page is short, and below everything when it is long:
 
 ```mosaic
+import std.ui.{Heading}
+
 export component App {
   Scroll(height: .fill) {
     Column(fill: true) {
@@ -305,6 +307,8 @@ export component App {
 Things in a row overlap when each stands in a `Box` that is narrower than itself. What is too wide sticks out at the end, and the next one covers that. A `gap` can't be below `0px`.
 
 ```mosaic
+import std.ui.{Avatar}
+
 export component App {
   Row(pad: space.xl) {
     for name in ["Ana Ruiz", "Ben Okoro", "Mei Lin"] {

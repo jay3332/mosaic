@@ -416,7 +416,7 @@ test \"counts\" {
   let view = render Page()
   view.find(.button, \"More\").click()
   expect view.text.contains(\"1\")
-}
+}\nimport std.ui.{Button}
 ",
     );
     let audit = audit(&workspace, "", false).unwrap();
@@ -453,7 +453,7 @@ test \"counts\" {
   let view = render Page()
   view.find(.button, \"More\").click()
   expect view.text.contains(\"1\")
-}
+}\nimport std.ui.{Button}
 ",
     );
     let audit = audit(&workspace, "", false).unwrap();

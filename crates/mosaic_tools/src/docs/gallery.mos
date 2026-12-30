@@ -14,7 +14,7 @@ import std.ui.{
   MenuBar, MenuButton, MenuItem, MenuLine, NavItem, NumberField, Page, PageScroll, Pagination, Photo,
   PhotoViewer, Popover, Progress, PullToRefresh, Rating, Redirect, RowList, SelectionBar, Series,
   SidebarLayout, SplitPane, Steps, Submenu, SwipeAction, SwipeRow, Table, TableColumn, Tabs, TextField,
-  TileList, TimeField, Tree, TreeItem, UnsavedChanges,
+  TileList, TimeField, Tree, TreeItem, UnsavedChanges, Zoomable,
 }
 
 struct Person {

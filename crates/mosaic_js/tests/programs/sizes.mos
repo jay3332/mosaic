@@ -2,6 +2,7 @@
 
 import std.test.{TestView}
 import std.ui.{Button}
+import std.style.{Extent}
 
 component Lines {
   property name: string

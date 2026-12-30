@@ -1,9 +1,9 @@
 //! `command` and `commands` of views: who hears the keys, in which order, and what a press does with the focus.
 
-import std.input.{Command, Shortcut}
+import std.input.{Command, NamedKey, Shortcut}
 import std.test.{TestClock}
 import std.time.{Time}
-import std.ui.{Button, ChipField, Combobox, Dialog, IconButton, Menu, MenuItem, Select, TimeField}
+import std.ui.{Button, ChipField, CodeField, Combobox, Dialog, IconButton, Menu, MenuItem, Select, TimeField}
 
 component Editor {
   state text = ""

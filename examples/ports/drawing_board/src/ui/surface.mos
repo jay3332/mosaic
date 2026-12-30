@@ -5,6 +5,7 @@ import editor.fingers.{Fingers, Meaning}
 import elements.colors.{ink}
 import std.drawing.{Point}
 import std.input.{Pointer}
+import std.ui.{FocusInside}
 import ui.desk.{desk}
 import ui.picture.{Picture, Sight}
 import ui.signs.{GridLines, Signs}

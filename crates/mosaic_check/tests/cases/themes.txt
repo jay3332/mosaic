@@ -335,10 +335,11 @@ test "in another theme" {
 import std.ui.{Base}
 
 ## a drawing and a layout without their functions beside a theme
-theme Sea { color { text_muted = #404040 } }
+theme Sea: Base { color { text_muted = #404040 } }
 draw Dot(size: px) {}
 layout Around(gap: px) {}
 component Shown { Column(theme: Sea) { "Hi" } }
+import std.ui.{Base}
 >> layout.function 2:6 `Dot`: `Dot` has no `func paint(canvas: Canvas, size: Size)`, so nothing says what it paints
 >>   fix (likely): add it: 2:21 `` -> ` func paint(canvas: Canvas, size: Size) { … } `
 >> layout.function 3:8 `Around`: `Around` has no `func arrange(children: Children, limits: Limits) -> Size`, so nothing says where its children are

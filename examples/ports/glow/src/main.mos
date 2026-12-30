@@ -13,6 +13,7 @@ import session.{Draft, Session}
 import stash_view.{StashView}
 import std.drawing.{Size}
 import std.input.{DropItem, Wheel}
+import std.ui.{FocusInside}
 
 app GlowApp {
   id = "com.example.glow"

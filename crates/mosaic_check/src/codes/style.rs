@@ -69,6 +69,8 @@ component Save {
         "A `gap` can't be below 0",
         "The space between children counts as 0 where it is below 0, so they don't overlap. Those that should, such as faces, stand in boxes that are narrower than they are: a face of 40px in a `Box` with a `width` of 28px sticks out by 12px, below the next one. For the last one, `pad_end` makes room. In a `Column`, the same goes for the `height`. Only a `Layer` can have a `gap` below 0, and lies over its view then.",
         r#"
+import std.ui.{Avatar}
+
 component Faces {
   property names: List<string>
   Row(gap: -12px) {
@@ -77,6 +79,8 @@ component Faces {
 }
 "#,
         r#"
+import std.ui.{Avatar}
+
 component Faces {
   property names: List<string>
   Row(pad_end: space.md) {

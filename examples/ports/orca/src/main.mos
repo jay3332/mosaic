@@ -10,7 +10,7 @@ import std.drawing.{Size}
 import std.input.{Drag, DropItem, Key}
 import std.json
 import std.test.{TestClock}
-import std.ui.{Base}
+import std.ui.{Base, FocusInside}
 import view.{Device, Guide, Program, Status, letters}
 
 /// For the frame that the system draws. All that is in the window has the colors of a `Palette`.
