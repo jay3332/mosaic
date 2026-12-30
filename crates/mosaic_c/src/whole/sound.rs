@@ -1,4 +1,4 @@
-//! What a program needs to be heard.
+//! What a program needs to be heard, and for videos and the camera.
 
 use mosaic_ir::visit::read::{Visitor, walk_expr, walk_program, walk_provided};
 use mosaic_ir::{Const, Expr, ExprKind, FuncBody, FuncId, Program, Provided, StructId, Ty};
@@ -146,17 +146,18 @@ impl Visitor for Recordings<'_> {
 
 /// The features for this C, which has `decoders` if it plays something at all.
 pub(super) fn features(files: &[File], decoders: Vec<&'static str>) -> Vec<&'static str> {
-    let plays = |file: &File| {
-        ["mos_tape_load(", "mos_tape_begin("]
-            .iter()
-            .any(|call| file.text.contains(call))
-    };
-    let records = |file: &File| file.text.contains("mos_microphone_open(");
+    let calls = |call: &str| files.iter().any(|file| file.text.contains(call));
     let mut all = Vec::new();
-    if files.iter().any(records) {
+    if calls("mos_camera_start(") {
+        all.push("camera");
+    }
+    if calls("mos_microphone_open(") {
         all.push("microphone");
     }
-    if files.iter().any(plays) {
+    if ["mos_tape_load(", "mos_tape_begin("].into_iter().any(calls) {
+        if calls("mos_tape_films") {
+            all.push("picture");
+        }
         all.push("sound");
         all.extend(decoders);
     }

@@ -9,6 +9,7 @@
 //! }
 //! ```
 
+import core.services.{system}
 import core.tasks.{until}
 import core.media.{still_picture}
 
@@ -79,6 +80,7 @@ export struct Snapshot {
 ///
 /// A program for iPhone, Mac or Android says why it asks with `camera_reason` in its `app`.
 export service camera {
+  consume system, camera_reason
   /// Whether the system asks the person, or the device begins.
   state waiting = false
   /// Whether it sees something now.
@@ -141,7 +143,9 @@ export service camera {
     waiting = wanted != none
     if let side = wanted {
       self.side = side
-      start(number, side == .front)
+      // Only Android leaves it to the program to show the reason.
+      let reason = if system.platform() == "android" { camera_reason } else { "" }
+      start(number, side == .front, reason)
       spawn hear(number)
     }
   }
@@ -184,13 +188,16 @@ export service camera {
     }
   }
 
-  private intrinsic func start(number: int, front: bool)
+  private intrinsic func start(number: int, front: bool, reason: string)
   private intrinsic func stop(number: int)
   /// What happens next. After `stop` it is `.closed`.
   private async intrinsic func news(number: int) -> Sight
   private intrinsic func sight() -> image
   private async intrinsic func shoot(number: int) -> Shot
 }
+
+/// The `camera_reason` of the `app`.
+context camera_reason: Words = ""
 
 /// The camera in a test. Nothing is opened: it sees gray, or what `sees` says. Every `camera` in a test is like that. This one can also fail.
 ///

@@ -1,5 +1,8 @@
 //! Media Foundation. Some editions of Windows come without it, so it is loaded when it is needed.
 
+#[cfg(any(feature = "picture", feature = "camera"))]
+pub(crate) mod pictures;
+
 use std::ffi::{CStr, c_void};
 use std::io;
 use std::ptr::{null, null_mut};
@@ -23,14 +26,14 @@ type MakeType = unsafe extern "system" fn(*mut *mut c_void) -> HRESULT;
 type MakeReader = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut *mut c_void) -> HRESULT;
 
 /// The functions that are needed.
-struct Library {
+pub(crate) struct Library {
     make_bytes: MakeBytes,
     make_type: MakeType,
     make_reader: MakeReader,
 }
 
 impl Library {
-    fn get() -> Option<&'static Self> {
+    pub(crate) fn get() -> Option<&'static Self> {
         static LIBRARY: OnceLock<Option<Library>> = OnceLock::new();
         LIBRARY.get_or_init(Self::load).as_ref()
     }
@@ -73,14 +76,21 @@ type Give = unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT;
 /// `IMFAttributes`, and with it the beginning of `IMFMediaType` and `IMFSample`.
 #[repr(C)]
 #[allow(non_snake_case)]
-struct IAttributes {
+pub(crate) struct IAttributes {
     base: IUnknown_Vtbl,
     before: [Unused; 4],
     GetUINT32: unsafe extern "system" fn(*mut c_void, *const GUID, *mut u32) -> HRESULT,
-    between: [Unused; 13],
-    SetUINT32: Unused,
-    more: [Unused; 2],
-    SetGUID: unsafe extern "system" fn(*mut c_void, *const GUID, *const GUID) -> HRESULT,
+    GetUINT64: unsafe extern "system" fn(*mut c_void, *const GUID, *mut u64) -> HRESULT,
+    numbers: [Unused; 3],
+    pub(crate) GetString:
+        unsafe extern "system" fn(*mut c_void, *const GUID, *mut u16, u32, *mut u32) -> HRESULT,
+    texts: [Unused; 2],
+    GetBlob: unsafe extern "system" fn(*mut c_void, *const GUID, *mut u8, u32, *mut u32) -> HRESULT,
+    between: [Unused; 5],
+    pub(crate) SetUINT32: unsafe extern "system" fn(*mut c_void, *const GUID, u32) -> HRESULT,
+    SetUINT64: unsafe extern "system" fn(*mut c_void, *const GUID, u64) -> HRESULT,
+    more: Unused,
+    pub(crate) SetGUID: unsafe extern "system" fn(*mut c_void, *const GUID, *const GUID) -> HRESULT,
     SetString: unsafe extern "system" fn(*mut c_void, *const GUID, *const u16) -> HRESULT,
     after: [Unused; 7],
 }
@@ -106,11 +116,12 @@ struct IBuffer {
 /// `IMFSourceReader`.
 #[repr(C)]
 #[allow(non_snake_case)]
-struct IReader {
+pub(crate) struct IReader {
     base: IUnknown_Vtbl,
     GetStreamSelection: Unused,
     SetStreamSelection: unsafe extern "system" fn(*mut c_void, u32, i32) -> HRESULT,
-    GetNativeMediaType: Unused,
+    GetNativeMediaType:
+        unsafe extern "system" fn(*mut c_void, u32, u32, *mut *mut c_void) -> HRESULT,
     GetCurrentMediaType: unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> HRESULT,
     SetCurrentMediaType:
         unsafe extern "system" fn(*mut c_void, u32, *const u32, *mut c_void) -> HRESULT,
@@ -347,35 +358,47 @@ pub(super) fn open(input: Box<dyn Input>) -> Result<Stream, Error> {
     stream(media, rate, channels, frames)
 }
 
+/// Opens a file, and says what it is, if that was found out here.
+fn open_file(
+    library: &Library,
+    input: Box<dyn Input>,
+) -> Result<(Com<IReader>, File, Option<&'static str>), Error> {
+    com::enter();
+    let mut input = with_length(input)?;
+    let mut start = [0; 16];
+    let count = input.read_at(0, &mut start).map_err(Error::Input)?;
+    let kind = kind(&start[..count.min(start.len())]);
+    let file = Arc::new(Mutex::new(Place {
+        input,
+        at: 0,
+        problem: None,
+    }));
+    // SAFETY: each table belongs to its interface, and all pointers are valid.
+    unsafe {
+        let bytes = Bytes::object(&BYTES, &[SEQUENTIAL_ID, STREAM_ID], Arc::clone(&file));
+        let mut stream = null_mut();
+        let result = (library.make_bytes)(bytes.this(), &mut stream);
+        let stream: Com<IUnknown_Vtbl> = Com::from(result, stream).ok_or(Error::Unknown)?;
+        // Otherwise it goes by the end of a name, and there is none.
+        if let (Some(kind), Some(facts)) = (kind, cast(&stream, &ATTRIBUTES_ID)) {
+            let facts: Com<IAttributes> = facts;
+            (facts.SetString)(facts.this(), &CONTENT_TYPE, wide(kind).as_ptr());
+        }
+        let mut reader = null_mut();
+        let result = (library.make_reader)(stream.this(), null_mut(), &mut reader);
+        let Some(reader): Option<Com<IReader>> = Com::from(result, reader) else {
+            return Err(problem(&file).unwrap_or(Error::Unsupported));
+        };
+        Ok((reader, file, kind))
+    }
+}
+
 impl Media {
     fn new(input: Box<dyn Input>) -> Result<Self, Error> {
-        com::enter();
         let library = Library::get().ok_or(Error::Unknown)?;
-        let mut input = with_length(input)?;
-        let mut start = [0; 16];
-        let count = input.read_at(0, &mut start).map_err(Error::Input)?;
-        let kind = kind(&start[..count.min(start.len())]);
-        let file = Arc::new(Mutex::new(Place {
-            input,
-            at: 0,
-            problem: None,
-        }));
+        let (reader, file, kind) = open_file(library, input)?;
         // SAFETY: each table belongs to its interface, and all pointers are valid.
         unsafe {
-            let bytes = Bytes::object(&BYTES, &[SEQUENTIAL_ID, STREAM_ID], Arc::clone(&file));
-            let mut stream = null_mut();
-            let result = (library.make_bytes)(bytes.this(), &mut stream);
-            let stream: Com<IUnknown_Vtbl> = Com::from(result, stream).ok_or(Error::Unknown)?;
-            // Otherwise it goes by the end of a name, and there is none.
-            if let (Some(kind), Some(facts)) = (kind, cast(&stream, &ATTRIBUTES_ID)) {
-                let facts: Com<IAttributes> = facts;
-                (facts.SetString)(facts.this(), &CONTENT_TYPE, wide(kind).as_ptr());
-            }
-            let mut reader = null_mut();
-            let result = (library.make_reader)(stream.this(), null_mut(), &mut reader);
-            let Some(reader): Option<Com<IReader>> = Com::from(result, reader) else {
-                return Err(problem(&file).unwrap_or(Error::Unsupported));
-            };
             // Films in the file aren't decoded.
             (reader.SetStreamSelection)(reader.this(), ALL, 0);
             (reader.SetStreamSelection)(reader.this(), FIRST_AUDIO, 1);

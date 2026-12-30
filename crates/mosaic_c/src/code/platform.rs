@@ -26,6 +26,9 @@ pub(crate) const SEES: Fx = Fx {
 
 /// Functions that give their result at once.
 const NOW: &[(&str, &str, Fx)] = &[
+    ("camera.sight", "mos_camera_sight", SEES),
+    ("camera.start", "mos_camera_start", ACTS),
+    ("camera.stop", "mos_camera_stop", ACTS),
     ("cli.fact", "mos_cli_fact", Fx::NONE),
     ("cli.finish", "mos_cli_finish", ACTS),
     ("cli.given", "mos_cli_given", Fx::NONE),
@@ -61,6 +64,7 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("tape.load", "mos_tape_load", ACTS),
     ("tape.loudness", "mos_tape_loudness", ACTS),
     ("tape.move", "mos_tape_move", ACTS),
+    ("tape.picture", "mos_tape_picture", SEES),
     ("tape.run", "mos_tape_run", ACTS),
     ("tape.show", "mos_tape_show", ACTS),
     ("tape.show_nothing", "mos_tape_show_nothing", ACTS),
@@ -108,6 +112,8 @@ const LATER: &[(&str, &str, &str)] = &[
         "mos_files_write_bytes",
         "mos_file_done",
     ),
+    ("camera.news", "mos_camera_news", "mos_sight"),
+    ("camera.shoot", "mos_camera_shoot", "mos_shot"),
     ("http.exchange", "mos_http_send", "mos_http_result"),
     ("http.hear", "mos_http_hear", "mos_http_part"),
     ("http.open", "mos_http_open", "mos_http_result"),

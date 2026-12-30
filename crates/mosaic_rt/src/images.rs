@@ -3,6 +3,8 @@
 //! Only `mos_image_url` and `mos_image_bytes` know the decoder, so that a program without files of pictures doesn't contain it. A picture
 //! from numbers is there at once: a program can show another one in every frame, with no moment without a picture in between.
 
+#[cfg(any(feature = "picture", feature = "camera"))]
+use std::collections::VecDeque;
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::rc::Rc;
@@ -45,8 +47,29 @@ enum State {
     New(Source),
     Coming,
     There(Picture),
+    /// It moves.
+    #[cfg(any(feature = "picture", feature = "camera"))]
+    Live(Live),
     /// It can't be shown.
     Broken,
+}
+
+/// Where pictures that move come from: a player or the camera, whose number both functions get.
+#[cfg(any(feature = "picture", feature = "camera"))]
+pub(crate) struct Film {
+    /// Hears whether somebody sees it. Only then there are new ones, and [`frame_is_there`] is called for each.
+    pub see: fn(i32, bool),
+    /// Gives the newest one, and takes the memory of an older one.
+    pub next: fn(i32, Option<Vec<u32>>) -> Option<mosaic_media::Picture>,
+}
+
+/// A picture that moves.
+#[cfg(any(feature = "picture", feature = "camera"))]
+struct Live {
+    film: &'static Film,
+    is_seen: bool,
+    /// The last two: once there is another one, the memory of the older one can be used again.
+    shown: VecDeque<Picture>,
 }
 
 /// The same picture has the same number.
@@ -57,6 +80,9 @@ enum Name {
     Static(Kind, usize, usize),
     /// Two hashes of data with keys that nobody knows, and its length.
     Content(Kind, u64, u64, usize),
+    /// What this player shows, or for 0 the camera.
+    #[cfg(any(feature = "picture", feature = "camera"))]
+    Live(i32),
 }
 
 /// What data means.
@@ -239,7 +265,6 @@ impl Images {
         }
     }
 
-    /// Whether it is known that it can't be shown.
     /// The file of a picture, if it is here and nothing has to be waited for.
     #[cfg(feature = "sound")]
     pub fn file_of(&self, image: ImageRef) -> Option<Vec<u8>> {
@@ -260,6 +285,7 @@ impl Images {
         })
     }
 
+    /// Whether it is known that it can't be shown.
     pub fn is_broken(&self, image: ImageRef) -> bool {
         let entry = self.all.get(&image.0);
         entry.is_none_or(|entry| matches!(entry.state, State::Broken))
@@ -269,8 +295,25 @@ impl Images {
     pub fn picture(&self, image: ImageRef) -> Option<Picture> {
         match &self.all.get(&image.0)?.state {
             State::There(picture) => Some(picture.clone()),
+            #[cfg(any(feature = "picture", feature = "camera"))]
+            State::Live(live) => live.shown.back().cloned(),
             _ => None,
         }
+    }
+
+    /// Notes that a scene shows a picture that moves. If nobody did before, whoever makes it has to hear that.
+    #[cfg(any(feature = "picture", feature = "camera"))]
+    pub fn see(&mut self, image: ImageRef) -> Option<(&'static Film, i32)> {
+        let entry = self.all.get_mut(&image.0)?;
+        let State::Live(live) = &mut entry.state else {
+            return None;
+        };
+        let line = match entry.names[..] {
+            [Name::Live(line)] if !live.is_seen => line,
+            _ => return None,
+        };
+        live.is_seen = true;
+        Some((live.film, line))
     }
 
     #[cfg(feature = "test-host")]
@@ -282,7 +325,14 @@ impl Images {
     #[cfg(feature = "headless")]
     pub fn are_coming(&self) -> bool {
         let mut all = self.all.values();
-        all.any(|entry| entry.is_growing || matches!(entry.state, State::Coming))
+        all.any(|entry| {
+            // A player or camera that is asked for its pictures has one soon.
+            #[cfg(any(feature = "picture", feature = "camera"))]
+            if let State::Live(live) = &entry.state {
+                return live.is_seen && live.shown.is_empty();
+            }
+            entry.is_growing || matches!(entry.state, State::Coming)
+        })
     }
 }
 
@@ -424,6 +474,80 @@ pub(crate) fn came(number: u32, made: Made) {
             }
         }
     });
+}
+
+/// A new picture of this player or camera can be fetched. This can be called on any thread.
+#[cfg(any(feature = "picture", feature = "camera"))]
+pub(crate) fn frame_is_there(line: i32, film: &'static Film) {
+    arrive(Arrival::Frame(line, film));
+}
+
+/// A picture that stays the same for the program while what it shows changes. The camera has the number 0.
+#[cfg(any(feature = "picture", feature = "camera"))]
+pub(crate) fn live(line: i32, film: &'static Film) -> *mut Image {
+    give(with(|rt| {
+        let new = || {
+            State::Live(Live {
+                film,
+                is_seen: false,
+                shown: VecDeque::new(),
+            })
+        };
+        rt.images.add(Name::Live(line), new)
+    }))
+}
+
+/// Fetches the newest picture of a player or camera, and gives it to all windows.
+#[cfg(any(feature = "picture", feature = "camera"))]
+pub(crate) fn next_frame(line: i32, film: &Film) {
+    let found = with(|rt| {
+        let number = *rt.images.names.get(&Name::Live(line))?;
+        let entry = rt.images.all.get_mut(&number)?;
+        let State::Live(live) = &mut entry.state else {
+            return None;
+        };
+        let old = (live.shown.len() > 1).then(|| live.shown.pop_front());
+        Some((number, old.flatten()))
+    });
+    // The program may have forgotten it, and nobody shows it.
+    let Some((number, old)) = found else {
+        return (film.see)(line, false);
+    };
+    let Some(next) = (film.next)(line, old.and_then(Picture::into_pixels)) else {
+        return;
+    };
+    let size = (next.width, next.height);
+    let Some(next) = Picture::live(line.unsigned_abs().into(), size, next.pixels) else {
+        return;
+    };
+    let is_shown = with(|rt| {
+        let mut is_shown = false;
+        for window in rt.windows.iter_mut().filter(|window| !window.is_free()) {
+            // One that is at work may show it.
+            is_shown |= (window.scene())
+                .is_none_or(|scene| scene.set_image(ImageRef(number), Some(next.clone())));
+        }
+        let Some(entry) = rt.images.all.get_mut(&number) else {
+            return is_shown;
+        };
+        let State::Live(live) = &mut entry.state else {
+            return is_shown;
+        };
+        live.is_seen = is_shown;
+        if is_shown {
+            live.shown.push_back(next);
+            return true;
+        }
+        // Whoever shows it again asks for it again.
+        live.shown.clear();
+        for scene in rt.windows.iter_mut().filter_map(|window| window.scene()) {
+            scene.set_image(ImageRef(number), None);
+        }
+        false
+    });
+    if !is_shown {
+        (film.see)(line, false);
+    }
 }
 
 fn load(number: u32, source: Source) {

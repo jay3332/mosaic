@@ -2,6 +2,10 @@
 //!
 //! A system gives brightness and color, and [`convert`] makes the pixels of them. A [`reel::Reel`] shows the pictures of a video in time.
 
+#[cfg(target_os = "android")]
+pub(crate) mod android;
+#[cfg(target_vendor = "apple")]
+pub(crate) mod apple;
 pub(crate) mod convert;
 #[cfg(feature = "picture")]
 pub(crate) mod reel;
@@ -48,6 +52,12 @@ pub(crate) trait Frames: Send {
 pub(crate) fn open(input: Box<dyn crate::Input>) -> Result<Box<dyn Frames>, Error> {
     #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
     return crate::decode::system::gstreamer::pictures::open(input);
+    #[cfg(windows)]
+    return crate::decode::system::windows::pictures::open(input);
+    #[cfg(target_vendor = "apple")]
+    return apple::open(input);
+    #[cfg(target_os = "android")]
+    return crate::decode::system::android::pictures::open(input);
     #[allow(unreachable_code)]
     {
         drop(input);

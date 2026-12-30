@@ -39,7 +39,25 @@ pub(crate) fn open(mut input: Box<dyn Input>) -> Result<Box<dyn Frames>, Error> 
     }))
 }
 
+/// Shows what a camera gives, until `see` says that it is enough or the camera is gone.
+#[cfg(feature = "camera")]
+pub(crate) fn watch(source: &str, see: &mut dyn FnMut(&Planes<'_>) -> bool) -> Result<(), Error> {
+    let parts = format!("{source} ! {FORM} max-buffers=1 drop=true\0");
+    let mut film = Film {
+        pipe: Pipe::new(&parts, None)?,
+        is_known: false,
+    };
+    let mut goes_on = true;
+    while goes_on {
+        if !film.next(&mut |_, planes| goes_on = see(planes))? {
+            break;
+        }
+    }
+    Ok(())
+}
+
 /// Whether a part is installed.
+#[cfg_attr(not(feature = "picture"), allow(dead_code))]
 fn has(core: &'static Core, name: &CStr) -> bool {
     // SAFETY: GStreamer may be begun as often as one likes, the name is a C string, and what is found belongs to this function.
     unsafe {

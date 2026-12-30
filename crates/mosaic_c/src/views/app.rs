@@ -4,7 +4,7 @@ use std::fmt::Write;
 
 use mosaic_base::Idx;
 use mosaic_ir::locale::Directions;
-use mosaic_ir::outside::has_messages_with_places;
+use mosaic_ir::outside::{has_messages_with_places, shows_films};
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
     App, CompId, CompKind, Const, Expr, ExprKind, Fidelity, FuncId, Optimize, Program, ServiceId,
@@ -279,6 +279,9 @@ impl<'c, 'p> Views<'c, 'p> {
             .map(|(name, value)| format!(".{name} = {value}"))
             .collect();
         let mut calls = self.define_library_calls(out) + &self.define_direction(out);
+        if shows_films(program) {
+            calls.push_str(", .films = mos_tape_films");
+        }
         if let Some(app) = app {
             if !app.schemes.is_empty() {
                 let schemes: String = (app.schemes.iter())

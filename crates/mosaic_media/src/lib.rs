@@ -8,6 +8,8 @@ mod left_out;
 
 #[cfg(feature = "about")]
 mod about;
+#[cfg(feature = "camera")]
+mod camera;
 mod control;
 mod deck;
 mod decode;
@@ -26,6 +28,10 @@ mod windows;
 
 #[cfg(feature = "about")]
 pub use about::About;
+#[cfg(all(feature = "camera", target_os = "android"))]
+pub use camera::ask_for_camera_with;
+#[cfg(feature = "camera")]
+pub use camera::{Blind, Camera, Lens, Seen, Shot, Sight, View};
 pub use control::{Controls, Program, Shown, Wish};
 pub use deck::{Deck, News, Ticket, Told};
 pub use decode::{Decoder, Error, Format, Info, Input};

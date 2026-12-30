@@ -8,11 +8,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use mosaic_interp::platform::{
-    Cover, Heard, HttpFailure, OperationId, Sense, Shown, TapeCall, TapeNews, TapeWhat,
+    Cover, Heard, HttpFailure, OperationId, Seen, Sense, Shot, Shown, Sight, TapeCall, TapeNews,
+    TapeWhat,
 };
+use mosaic_interp::value::Image;
 use mosaic_media::{
-    Captured, Controls, Deck, How, Microphone, News, Output, Problem, Program, Recordings, Refusal,
-    Source, Told, Wish,
+    Blind, Camera, Captured, Controls, Deck, How, Lens, Microphone, News, Output, Problem, Program,
+    Recordings, Refusal, Source, Told, Wish,
 };
 use mosaic_scene::Picture;
 
@@ -24,10 +26,11 @@ pub(super) struct Tapes {
     name: String,
     deck: Deck,
     recordings: Recordings,
+    camera: Camera,
     /// What the system shows of a player, with its number.
     controls: Option<(i32, Controls)>,
     assets: Arc<Mutex<HashMap<String, PathBuf>>>,
-    /// The last two that each player has shown: the memory of the older one can be used again.
+    /// The last two that each player and the camera have shown: the memory of the older one can be used again.
     pictures: HashMap<i32, VecDeque<Picture>>,
 }
 
@@ -90,6 +93,7 @@ impl Tapes {
         let send = Arc::clone(&see);
         let arrive = Arc::new(move |ticket, found| send(Some(OperationId(ticket)), found));
         let heard = Arc::clone(&arrive);
+        let (looked, sees) = (Arc::clone(&arrive), Arc::clone(&see));
         let tell = move |ticket, news| arrive(ticket, Found::Tape(news));
         let assets: Arc<Mutex<HashMap<String, PathBuf>>> = Arc::default();
         let known = Arc::clone(&assets);
@@ -109,20 +113,28 @@ impl Tapes {
             recordings: Recordings::new(name, move |ticket, news| {
                 heard(ticket, Found::Captured(news));
             }),
+            camera: Camera::new(
+                move |ticket, news| looked(ticket, seen(news)),
+                move || sees(None, Found::Frame(Image::CAMERA)),
+            ),
             controls: None,
             assets,
         }
     }
 
-    /// Whether a view shows what a player has.
+    /// Whether a view shows what a player or the camera has.
     pub fn see(&mut self, line: i32, is_seen: bool) {
-        self.deck.show(line, is_seen);
+        if line == Image::CAMERA {
+            self.camera.show(is_seen);
+        } else {
+            self.deck.show(line, is_seen);
+        }
         if !is_seen {
             self.pictures.remove(&line);
         }
     }
 
-    /// The newest picture of a player. The memory of the one before goes back, if it isn't shown any more.
+    /// The newest picture of a player or the camera. The memory of the one before goes back, if it isn't shown any more.
     pub fn frame(&mut self, line: i32) -> Option<Picture> {
         let kept = self.pictures.entry(line).or_default();
         let old = if kept.len() > 1 {
@@ -130,11 +142,17 @@ impl Tapes {
         } else {
             None
         };
+        let spare = old.and_then(Picture::into_pixels);
+        let next = if line == Image::CAMERA {
+            self.camera.frame(spare)
+        } else {
+            self.deck.frame(line, spare)
+        };
         let mosaic_media::Picture {
             width,
             height,
             pixels,
-        } = self.deck.frame(line, old.and_then(Picture::into_pixels))?;
+        } = next?;
         let picture = Picture::live(live_number(line), (width, height), pixels)?;
         kept.push_back(picture.clone());
         Some(picture)
@@ -201,7 +219,10 @@ impl Tapes {
                 (self.recordings).open(number, Microphone::System, time(at_most));
             }
             TapeCall::EndRecording(number, keep) => self.recordings.close(number, keep),
-            TapeCall::Watch(..) | TapeCall::EndWatching(_) => {}
+            TapeCall::Watch(number, is_front) => {
+                self.camera.start(number, Lens::System, is_front);
+            }
+            TapeCall::EndWatching(number) => self.camera.stop(number),
             // Whoever has this drops it.
             TapeCall::EndAll => {}
         }
@@ -247,6 +268,14 @@ impl Tapes {
         self.recordings.news(number, ticket);
     }
 
+    pub fn news_of_camera(&self, OperationId(ticket): OperationId, number: i32) {
+        self.camera.news(number, ticket);
+    }
+
+    pub fn shoot(&self, OperationId(ticket): OperationId, number: i32) {
+        self.camera.shoot(number, ticket);
+    }
+
     pub fn news(&mut self, OperationId(ticket): OperationId, line: i32) {
         self.deck.news(line, ticket);
     }
@@ -254,6 +283,44 @@ impl Tapes {
     pub fn place(&self, line: i32) -> f64 {
         ms(self.deck.place(line))
     }
+}
+
+/// What the camera says, as the program gets it.
+fn seen(news: mosaic_media::Seen) -> Found {
+    let sight = match news {
+        mosaic_media::Seen::Shot(shot) => {
+            return Found::Shot(shot.map_or_else(Shot::default, |shot| Shot {
+                data: shot.data,
+                width: shot.size.0.into(),
+                height: shot.size.1.into(),
+                text: String::new(),
+            }));
+        }
+        mosaic_media::Seen::Sight(sight) => sight,
+    };
+    let what = match sight {
+        mosaic_media::Sight::Opened(view) => {
+            return Found::Seen(Sight {
+                width: view.size.0.into(),
+                height: view.size.1.into(),
+                is_front: view.is_front,
+                has: [view.has_back, view.has_front],
+                ..Sight::new(Seen::Opened)
+            });
+        }
+        mosaic_media::Sight::Failed(Blind::Failed(text)) => {
+            return Found::Seen(Sight {
+                text,
+                ..Sight::new(Seen::Failed)
+            });
+        }
+        mosaic_media::Sight::Failed(Blind::Refused) => Seen::Refused,
+        mosaic_media::Sight::Failed(Blind::Unsupported) => Seen::Unsupported,
+        mosaic_media::Sight::Failed(Blind::NotFound) => Seen::NotFound,
+        mosaic_media::Sight::Failed(Blind::Busy) => Seen::Busy,
+        mosaic_media::Sight::Closed => Seen::Closed,
+    };
+    Found::Seen(Sight::new(what))
 }
 
 /// Texts of the program stay on its thread, so this happens there.

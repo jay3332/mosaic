@@ -1,0 +1,31 @@
+// What `films.rs` sees: a video whose pictures are each brighter than the one before, and a camera that sees a bar.
+import std.media.{CameraView, Snapshot, camera, player}
+
+app Films {
+  window Main(title: "Films") { Page() }
+}
+
+component Page {
+  consume player
+  consume camera
+  state shows_film = true
+  state shows_camera = false
+  state photo: Snapshot? = none
+  Column(align: .start) {
+    Row(height: 100px) {
+      if shows_film { Image(player.picture, label: "Steps", width: 160px, height: 90px) }
+      if shows_camera {
+        Box(width: 160px) { CameraView(label: "Camera") }
+      }
+    }
+    if let size = player.size { Text("film of ${size.width} by ${size.height}") }
+    if let size = camera.size { Text("camera of ${size.width} by ${size.height}, ${if camera.is_open { "open" } else { "closed" }}") }
+    if let photo = photo { Text("photo of ${photo.size.width}, ${photo.data.count > 500}, ${photo.data.slice(0, 2)}") }
+    if let why = camera.problem { Text(why.message) }
+    Button("Prepare", on click => player.prepare(asset("steps.webm")))
+    Button("Go on", on click => player.resume())
+    Button("Film", on click => shows_film = !shows_film)
+    Button("Camera", on click => shows_camera = !shows_camera)
+    Button("Shoot", on click { photo = (await camera.photo()).ok })
+  }
+}

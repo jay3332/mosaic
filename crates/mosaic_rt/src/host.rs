@@ -292,7 +292,13 @@ impl Host for Program {
     }
 
     fn image_wanted(&mut self, scene: &mut Scene, image: ImageRef) {
-        lent(self.window, scene, || with(|rt| rt.images.want(image)));
+        lent(self.window, scene, || {
+            with(|rt| rt.images.want(image));
+            #[cfg(any(feature = "picture", feature = "camera"))]
+            if let Some((film, line)) = with(|rt| rt.images.see(image)) {
+                (film.see)(line, true);
+            }
+        });
         // It may be there already, because another window shows it.
         if let Some(picture) = with(|rt| rt.images.picture(image)) {
             scene.set_image(image, Some(picture));

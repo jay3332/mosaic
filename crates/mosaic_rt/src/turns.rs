@@ -671,6 +671,8 @@ pub(crate) fn arrivals() {
             Arrival::Answer(ticket, answer) => ops::finish(ticket, answer),
             Arrival::Called(ticket, block) => crate::foreign::finish(ticket, block),
             Arrival::Picture(number, made) => crate::images::came(number, made),
+            #[cfg(any(feature = "picture", feature = "camera"))]
+            Arrival::Frame(line, film) => crate::images::next_frame(line, film),
             Arrival::StorageProblem => storage_problem(),
             #[cfg(any(feature = "desktop", target_family = "wasm"))]
             Arrival::Drop(window, position, files, text) => {

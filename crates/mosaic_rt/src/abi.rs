@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 57;
+pub const INTERFACE: u32 = 59;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -932,6 +932,38 @@ pub struct Heard {
     pub text: TextRef,
 }
 
+/// `mos_sight`
+#[repr(C)]
+pub struct Sight {
+    /// A case of `Seen` of the library.
+    pub what: u8,
+    /// The size of what it sees.
+    pub width: f64,
+    /// See `width`.
+    pub height: f64,
+    /// Whether it looks at the person.
+    pub is_front: bool,
+    /// Whether there is one that looks away from the person.
+    pub has_back: bool,
+    /// See `has_back`.
+    pub has_front: bool,
+    /// In words of the system.
+    pub text: TextRef,
+}
+
+/// `mos_shot`
+#[repr(C)]
+pub struct Shot {
+    /// A JPEG file, or nothing.
+    pub data: *mut List<u8>,
+    /// The size of the photo.
+    pub width: f64,
+    /// See `width`.
+    pub height: f64,
+    /// Why there is none, in words of the system.
+    pub text: TextRef,
+}
+
 /// `mos_located`
 #[repr(C)]
 pub struct Located {
@@ -1219,6 +1251,7 @@ pub struct App {
     pub schemes: *const *const c_char,
     pub once: bool,
     pub size_themes: u8,
+    pub films: Option<unsafe extern "C" fn()>,
 }
 
 impl App {

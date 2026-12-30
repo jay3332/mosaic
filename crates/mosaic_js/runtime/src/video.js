@@ -113,8 +113,8 @@ export const paintLive = (el, p) => {
 /** The frame of now for what is drawn on `el`, which is drawn again for the next one. With `isRead`, only one that a page may look into. */
 export const frameIn = (el, p, isRead) => {
   const address = p._e.srcObject ? '' : p._e.currentSrc;
-  p._copies.has(el) || queueMicrotask(() => eachFrame(p, el, () => {}));
   p._copies.set(el, () => el._again?.());
+  waitForFrame(p);
   if (isRead && address && new URL(address).origin !== location.origin) return;
   paintFrame(p._frame ||= Object.assign(document.createElement('canvas'), { width: 0, height: 0 }), p);
   return p._frame.width ? p._frame : undefined;

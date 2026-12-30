@@ -195,17 +195,19 @@ mod tests {
         assert!(!asks(PAGE));
     }
 
+    /// What a program doesn't say.
+    fn unsaid(text: &str, target: &str) -> Vec<String> {
+        let project = Project::single("main.mos", text);
+        let checked = check(&project);
+        let wrong: Vec<_> = checked.diagnostics.iter().map(|d| &d.message).collect();
+        assert!(wrong.is_empty(), "{wrong:?}");
+        let asks = Uses::of(&checked, target, false).asks;
+        let found = reasons(&project, &checked.program, target, &asks);
+        found.into_iter().map(|d| d.message).collect()
+    }
+
     #[test]
     fn only_who_asks_needs_a_reason() {
-        let unsaid = |text: &str, target| {
-            let project = Project::single("main.mos", text);
-            let checked = check(&project);
-            let wrong: Vec<_> = checked.diagnostics.iter().map(|d| &d.message).collect();
-            assert!(wrong.is_empty(), "{wrong:?}");
-            let asks = Uses::of(&checked, target, false).asks;
-            let found = reasons(&project, &checked.program, target, &asks);
-            found.into_iter().map(|d| d.message).collect::<Vec<_>>()
-        };
         let message = ["`Around` uses `location`, and doesn't say why"];
         assert_eq!(unsaid(WHERE, "ios"), message);
         assert_eq!(unsaid(WHERE, "macos"), message);
@@ -216,6 +218,27 @@ mod tests {
             "app Around {\n  location_reason = \"To show how exact it is.\"",
         );
         assert!(unsaid(&said, "ios").is_empty());
+    }
+
+    #[test]
+    fn who_sees_needs_a_reason() {
+        for target in ["ios", "macos", "android"] {
+            let message = ["`Around` uses `camera`, and doesn't say why"];
+            assert_eq!(unsaid(SEES, target), message, "{target}");
+        }
+        assert!(unsaid(SEES, "linux").is_empty());
+        let said = SEES.replace(
+            "app Around {",
+            "app Around {\n  camera_reason = \"To read the code on a ticket.\"",
+        );
+        assert!(unsaid(&said, "ios").is_empty());
+        // A video is no camera.
+        let video = SEES.replace(
+            "CameraView(",
+            "Video(Media.url(\"https://example.com/a.mp4\"), ",
+        );
+        let video = video.replace("CameraView", "Media, Video");
+        assert!(unsaid(&video, "ios").is_empty());
     }
 
     #[test]
@@ -239,6 +262,13 @@ export component Here {
 
 app Around {
   window Main { Here() }
+}
+"#;
+
+    const SEES: &str = r#"import std.media.{CameraView}
+
+app Around {
+  window Main { CameraView(label: "What the camera sees") }
 }
 "#;
 

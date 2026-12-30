@@ -2,13 +2,13 @@
 //! nothing, and whoever made the system has paid for its patents.
 
 #[cfg(target_os = "android")]
-mod android;
+pub(crate) mod android;
 #[cfg(target_vendor = "apple")]
 mod apple;
 #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
 pub(crate) mod gstreamer;
 #[cfg(windows)]
-mod windows;
+pub(crate) mod windows;
 
 use super::input::Reader;
 use super::{Decode, Error, Format, Info, Input, Stream};

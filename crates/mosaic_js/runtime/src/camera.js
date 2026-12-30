@@ -9,7 +9,7 @@ import { movingOf, turnHome } from './video.js';
  * frames of whichever is open.
  */
 export const seeing = { _id: 0, _stream: undefined, _picture: undefined, _news: [], _told: undefined };
-const seen = (what, text = '', width = 0, height = 0, front = false, sides = [false, false]) =>
+const sightOf = (what, text = '', width = 0, height = 0, front = false, sides = [false, false]) =>
   ({ $what: what, $width: width, $height: height, $is_front: front, $has_back: sides[0], $has_front: sides[1], $text: text });
 const tellSight = news => {
   const told = seeing._told;
@@ -36,7 +36,7 @@ export const openCamera = async (id, front) => {
   hushAtStop(hushCamera);
   const { mediaDevices } = navigator;
   // They aren't there without HTTPS.
-  if (!mediaDevices?.getUserMedia) return tellSight(seen(2));
+  if (!mediaDevices?.getUserMedia) return tellSight(sightOf(2));
   let stream;
   try {
     stream = await mediaDevices.getUserMedia({ video: { facingMode: { ideal: front ? 'user' : 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } });
@@ -46,18 +46,18 @@ export const openCamera = async (id, front) => {
     const [track] = stream.getVideoTracks(), way = track.getSettings().facingMode, isFront = way !== 'environment' && !(/back|rear|environment/i.test(track.label) && !way);
     const sides = await sidesOf(track, isFront);
     if (seeing._id !== id) return;
-    track.onended = () => tellSight(seen(3));
+    track.onended = () => tellSight(sightOf(3));
     p._isTurned = isFront;
     turnHome(p);
     // Also when a phone is turned.
-    e.onresize = () => e.videoWidth && tellSight(seen(0, '', e.videoWidth, e.videoHeight, isFront, sides));
+    e.onresize = () => e.videoWidth && tellSight(sightOf(0, '', e.videoWidth, e.videoHeight, isFront, sides));
     e.srcObject = stream;
     e.play().catch(() => {});
   } catch (error) {
     freeCamera(stream);
     if (seeing._id !== id) return;
     const what = { NotAllowedError: 1, SecurityError: 1, NotFoundError: 3, OverconstrainedError: 3, NotReadableError: 4, NotSupportedError: 2 }[error.name] ?? 6;
-    tellSight(seen(what, error.message));
+    tellSight(sightOf(what, error.message));
   }
 };
 export const closeCamera = id => {
@@ -67,12 +67,12 @@ export const closeCamera = id => {
   seeing._stream = undefined;
   freeCamera(stream);
   if (p) p._e.onresize = null, p._e.srcObject = null;
-  tellSight(seen(5));
+  tellSight(sightOf(5));
 };
 const hushCamera = () => { stopped._by && closeCamera(seeing._id) };
 /** What happens next. One that was closed says so. */
 export function* newsOfCamera(id) {
-  return seeing._id !== id ? seen(5) : seeing._news.shift() ?? (yield wait(done => {
+  return seeing._id !== id ? sightOf(5) : seeing._news.shift() ?? (yield wait(done => {
     seeing._told = done;
     return () => { seeing._told = undefined };
   }));

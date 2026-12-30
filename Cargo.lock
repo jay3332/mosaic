@@ -1011,6 +1011,7 @@ dependencies = [
  "block2",
  "jni",
  "libc",
+ "mosaic_image",
  "objc2",
  "objc2-foundation",
  "windows-link 0.2.1",

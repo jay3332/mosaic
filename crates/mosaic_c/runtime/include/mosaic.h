@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 57 // changes whenever something here changes
+#define MOS_INTERFACE 59 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -560,6 +560,8 @@ void mos_tape_loudness(double volume);
 void mos_tape_hold(mos_str address, mos_bytes data); // what the next call with this address means
 void mos_tape_show(int32_t line, mos_str title, mos_str by, mos_str album, mos_image cover, double length, double place, double speed, bool runs, bool has_next); // `cover` can be null
 void mos_tape_show_nothing(int32_t line);
+void mos_tape_films(void);                // before the first call: players get pictures too
+mos_image mos_tape_picture(int32_t line); // stays the same while what it shows changes
 
 // Recordings with the microphone. The program gives a number to each.
 typedef struct MOS_ALIASES mos_heard {
@@ -571,6 +573,24 @@ typedef struct MOS_ALIASES mos_heard {
 void mos_microphone_open(int32_t number, double at_most, mos_str reason); // `reason` is empty where the system shows it
 void mos_microphone_close(int32_t number, bool keep);
 void mos_microphone_news(mos_op *op, int32_t number); // mos_heard
+
+// The camera. The program gives a number to each time that it is open, and one is open at most.
+typedef struct MOS_ALIASES mos_sight {
+  uint8_t what; // `Seen` of the library
+  double width, height;
+  bool is_front, has_back, has_front;
+  mos_str text;
+} mos_sight;
+typedef struct MOS_ALIASES mos_shot {
+  mos_bytes data; // empty if there is no photo
+  double width, height;
+  mos_str text;
+} mos_shot;
+void mos_camera_start(int32_t number, bool front, mos_str reason); // `reason` is empty where the system shows it
+void mos_camera_stop(int32_t number);
+void mos_camera_news(mos_op *op, int32_t number);  // mos_sight
+mos_image mos_camera_sight(void);                  // like `mos_tape_picture`
+void mos_camera_shoot(mos_op *op, int32_t number); // mos_shot
 
 // Gamepads, each with a number that stays the same while it is connected.
 typedef struct MOS_ALIASES mos_pad_news {
@@ -730,6 +750,7 @@ typedef struct mos_app {
   // For a program that follows the size of text of the system: how many of `themes` there are for one size. Behind them they come again in the same
   // order for each larger one, in the steps of `TEXT_SIZES` in mosaic_abi. Everywhere else a theme is one of the first ones. Otherwise 0.
   uint8_t size_themes;
+  void (*films)(void); // `mos_tape_films` in a program that shows what its players play. Null if they are only heard, and then it has no code for more
 } mos_app;
 
 // `main` of a program is `return mos_main(&app, argc, argv);`.

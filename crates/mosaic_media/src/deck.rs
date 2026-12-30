@@ -9,7 +9,10 @@ use std::time::Duration;
 use crate::control::Wish;
 use crate::output::Output;
 #[cfg(feature = "picture")]
-use crate::picture::{Picture, reel::Reel, reel::Said};
+use crate::picture::{
+    Picture,
+    reel::{Place, Reel, Said},
+};
 use crate::play::{How, Player, Playing, Problem, Sound, State, Track};
 use crate::source::Source;
 
@@ -61,7 +64,15 @@ pub struct Deck {
     /// Data that the next call with its address means.
     held: Option<(String, Arc<[u8]>)>,
     #[cfg(feature = "picture")]
-    see: Option<Arc<See>>,
+    see: Option<Watch>,
+}
+
+/// Who sees the pictures, and what makes them. Nothing else may name that, so that a program that is only heard doesn't contain it.
+#[cfg(feature = "picture")]
+#[derive(Clone)]
+struct Watch {
+    see: Arc<See>,
+    begin: fn(Source, Place, Box<dyn Fn(Said) + Send>) -> Reel,
 }
 
 impl fmt::Debug for Deck {
@@ -207,7 +218,10 @@ impl Deck {
     #[cfg(feature = "picture")]
     #[must_use]
     pub fn with_pictures(mut self, see: impl Fn(i32) + Send + Sync + 'static) -> Self {
-        self.see = Some(Arc::new(see));
+        self.see = Some(Watch {
+            see: Arc::new(see),
+            begin: Reel::new,
+        });
         self
     }
 
@@ -317,7 +331,7 @@ impl Deck {
 
     #[cfg(feature = "picture")]
     fn pictures(&self, own: i32, line: &Weak<Mutex<Line>>) -> Pictures {
-        let Some(see) = self.see.clone() else {
+        let Some(Watch { see, begin }) = self.see.clone() else {
             return Pictures::default();
         };
         let (line, tell) = (line.clone(), Arc::clone(&self.tell));
@@ -338,7 +352,7 @@ impl Deck {
                     }
                 }
             };
-            Reel::new(source.clone(), place, Box::new(told))
+            begin(source.clone(), place, Box::new(told))
         };
         Pictures {
             open: Some(Box::new(open)),

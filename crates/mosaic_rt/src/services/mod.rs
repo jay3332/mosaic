@@ -3,6 +3,7 @@
 //! What needs a window or a terminal is a [`Wish`], which the front carries out after the turn. What takes time runs on another thread. The
 //! rest is done at once.
 
+pub(crate) mod camera;
 pub(crate) mod clock;
 pub(crate) mod disk;
 #[cfg(test)]

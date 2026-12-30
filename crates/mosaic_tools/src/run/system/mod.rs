@@ -221,9 +221,9 @@ pub struct System {
     answers: HashMap<i32, Arc<Flow>>,
     /// None until the program has one.
     sockets: Option<Sockets>,
-    /// None until something sounds.
     /// Which pictures of players and of the camera are shown: the run of the program, and the number they have there.
     live: HashMap<i32, (u32, ImageRef)>,
+    /// None until something sounds or is seen.
     tapes: Option<Tapes>,
     /// In place of them if nobody shall hear anything.
     silence: Option<Silence>,
@@ -712,16 +712,23 @@ impl Platform for System {
                 Some(silence) => silence.wait(id, line),
                 None => self.tapes().news(id, line),
             },
-            Request::NewsOfCamera(_) => {
-                let what = if self.silence.is_none() {
-                    Seen::Unsupported
+            Request::NewsOfCamera(number) => {
+                if self.silence.is_none() {
+                    self.tapes().news_of_camera(id, number);
                 } else {
-                    Seen::Silent
-                };
-                let _ = self.to_here.send((Some(id), Found::Seen(Sight::new(what))));
+                    // Like a place, below.
+                    let silent = Found::Seen(Sight::new(Seen::Silent));
+                    let _ = self.to_here.send((Some(id), silent));
+                    (self.wake)();
+                }
             }
-            Request::Photo(_) => {
-                let _ = self.to_here.send((Some(id), Found::Shot(Shot::default())));
+            Request::Photo(number) => {
+                if self.silence.is_none() {
+                    self.tapes().shoot(id, number);
+                } else {
+                    let _ = self.to_here.send((Some(id), Found::Shot(Shot::default())));
+                    (self.wake)();
+                }
             }
             Request::NewsOfMicrophone(number) => {
                 if self.silence.is_none() {

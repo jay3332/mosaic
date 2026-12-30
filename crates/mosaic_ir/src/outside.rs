@@ -4,7 +4,7 @@
 //! service hears nothing.
 
 use crate::visit::{Visitor, read as walk};
-use crate::{Const, Expr, ExprKind, Program, ServiceId};
+use crate::{Const, Expr, ExprKind, FuncBody, Program, ServiceId};
 
 /// A function that is called from outside.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -70,6 +70,26 @@ pub fn has_messages_with_places(program: &Program) -> bool {
     impl Visitor for Search<'_> {
         fn expr(&mut self, e: &Expr) {
             self.1 |= place_of_message(self.0, e).is_some();
+            if !self.1 {
+                walk::walk_expr(self, e);
+            }
+        }
+    }
+    let mut search = Search(program, false);
+    walk::walk_program(&mut search, program);
+    search.1
+}
+
+/// Whether the program shows what players play, and not only what is heard of it.
+pub fn shows_films(program: &Program) -> bool {
+    struct Search<'p>(&'p Program, bool);
+    impl Visitor for Search<'_> {
+        fn expr(&mut self, e: &Expr) {
+            if let ExprKind::Call(func, ..) = &e.kind {
+                let body = &self.0.funcs[*func].body;
+                self.1 |=
+                    matches!(body, FuncBody::Intrinsic(name) if name.as_str() == "tape.picture");
+            }
             if !self.1 {
                 walk::walk_expr(self, e);
             }
