@@ -11,7 +11,7 @@ Paths: packages/sign-in, std/core/services.mos, crates/mosaic_socket/src/door.rs
 3. **`random.secret(bytes: 32)`**: a text for addresses from the random numbers of the system. If the system gives none, the program stops. In tests it is made up from the seed, like all of `random`.
 4. **`arrivals.listen(path, work)`**: a port on 127.0.0.1 as long as `work` runs, for `mosaic run`, the command line, and services that take no scheme. `none` on pages and phones. The browser shows one sentence that says that people can go back; the program doesn't come to the front by itself.
 
-`MOS_INTERFACE` is 66 for both additions. Programs that exist have nothing to change.
+`MOS_INTERFACE` is 67 for both additions. Programs that exist have nothing to change.
 
 ## Read as somebody who wants to break in
 
