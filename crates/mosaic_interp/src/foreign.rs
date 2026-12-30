@@ -251,6 +251,8 @@ pub fn admits(cx: &mut Cx<'_>, ty: TyId, value: &Value) -> Result<bool, Trap> {
         (Ty::Optional(inner), Value::Some(value)) => admits(cx, inner, value)?,
         (Ty::Optional(inner), value) => admits(cx, inner, value)?,
         (Ty::Opaque(_), Value::Handle(handle)) => matches!(&**handle, Handle::Extern { .. }),
+        // One from the world of the prover, which gives the cells of services like this.
+        (Ty::Opaque(id), Value::Image(_)) => cx.program().opaques[id].name.as_str() == "image",
         (Ty::Tuple(types), Value::Struct(parts)) => all(cx, &types, parts)?,
         (Ty::Struct(id, _), Value::Struct(parts)) => {
             let types: Vec<TyId> = cx.program().structs[id]
