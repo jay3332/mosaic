@@ -149,7 +149,11 @@ app Small {{
         let project = Project::single("app.mos", source(setting));
         let checked = mosaic_check::check(&project);
         assert!(!checked.diagnostics.iter().any(|d| d.is_error()));
-        let program = mono_with(checked.program, &MonoOptions::app()).expect("a program that ends");
+        let options = MonoOptions {
+            specs: true,
+            ..MonoOptions::app()
+        };
+        let program = mono_with(checked.program, &options).expect("a program that ends");
         let prover = Prover::new(&program);
         let mut comps = program.comps.iter_enumerated();
         let (bar, _) = comps
