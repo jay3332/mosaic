@@ -14,46 +14,57 @@ export func bar_pad() -> px = (bar_height() - cell_height()) / 2
 /// All colors, on a dark or a light background.
 export struct Palette {
   is_dark: bool
+  /// What is behind the texts. Nobody knows that of a terminal, and then the colors are just those of the original.
+  ground: Color? = none
 
   func pick(light: Color, dark: Color) -> Color = if is_dark { dark } else { light }
+  /// The nearest color of the same hue that has enough contrast to all of these.
+  func seen(color: Color, behind: List<Color>) -> Color =
+    if ground == none { color } else { color.readable_on(behind) }
+  /// The same for a text on the ground.
+  func text(light: Color, dark: Color) -> Color =
+    if let ground = ground { pick(light, dark).readable_on([ground]) } else { pick(light, dark) }
 
   // The list.
   computed normal: Color = pick(#1a1a1a, #dddddd)
-  computed normal_dim: Color = pick(#a49fa5, #777777)
-  computed gray: Color = pick(#909090, #626262)
-  computed mid_gray: Color = pick(#b2b2b2, #4a4a4a)
-  computed dark_gray: Color = pick(#dddada, #3c3c3c)
-  computed bright_gray: Color = pick(#847a85, #979797)
-  computed dim_bright_gray: Color = pick(#c2b8c2, #4d4d4d)
-  computed fuchsia: Color = #ee6ff8
-  computed dim_fuchsia: Color = pick(#f1a8ff, #99519e)
-  computed dull_fuchsia: Color = pick(#f793ff, #ad58b4)
-  computed selected_tab: Color = pick(#333333, #979797)
-  computed prompt: Color = pick(#04b575, #ecfd65)
-  computed subtle: Color = pick(#9b9b9b, #5c5c5c)
+  computed normal_dim: Color = text(#a49fa5, #777777)
+  computed gray: Color = text(#909090, #626262)
+  computed mid_gray: Color = text(#b2b2b2, #4a4a4a)
+  computed dark_gray: Color = text(#dddada, #3c3c3c)
+  computed bright_gray: Color = text(#847a85, #979797)
+  computed dim_bright_gray: Color = text(#c2b8c2, #4d4d4d)
+  computed fuchsia: Color = text(#ee6ff8, #ee6ff8)
+  computed dim_fuchsia: Color = text(#f1a8ff, #99519e)
+  computed dull_fuchsia: Color = text(#f793ff, #ad58b4)
+  computed selected_tab: Color = text(#333333, #979797)
+  computed prompt: Color = text(#04b575, #ecfd65)
+  computed subtle: Color = text(#9b9b9b, #5c5c5c)
   computed cream: Color = #fffdf5
-  computed red: Color = pick(#ff4672, #ed567a)
+  computed red_background: Color = seen(pick(#ff4672, #ed567a), behind: [cream])
+  computed red: Color = text(#ff4672, #ed567a)
   computed logo: Color = #ecfd65
-  computed logo_background: Color = #ee6ff8
+  computed logo_background: Color = seen(#ee6ff8, behind: [logo])
 
   // The pager.
   computed bar: Color = pick(#e6e6e6, #242424)
-  computed bar_text: Color = pick(#656565, #7d7d7d)
-  computed place: Color = pick(#949494, #5a5a5a)
+  computed bar_text: Color = seen(pick(#656565, #7d7d7d), behind: [bar, help_button, help])
+  computed place: Color = seen(pick(#949494, #5a5a5a), behind: [bar])
   computed help_button: Color = pick(#dcdcdc, #323232)
   computed help: Color = pick(#f2f2f2, #1b1b1b)
   computed message: Color = #89f0cb
-  computed message_background: Color = #1c8760
+  computed message_background: Color = seen(#1c8760, behind: [message])
   computed message_help: Color = #b6ffe4
-  computed message_help_background: Color = #04b575
-
-  /// Behind a document whose style is not that of everything around it.
-  computed paper: Color = pick(#ffffff, #161616)
+  computed message_help_background: Color = seen(#04b575, behind: [message_help])
 
   computed body: Color = pick(#1c1c1c, #d0d0d0)
 
   /// The color of the letters of a document.
-  func ink(ink: Ink) -> Color = match ink {
+  func ink(ink: Ink) -> Color {
+    let own = background(ink)
+    return seen(original(ink), behind: [if own == .clear { ground ?? own } else { own }])
+  }
+
+  func original(ink: Ink) -> Color = match ink {
     case body => body
     case title => #ffff87
     case heading => pick(#005fff, #00afff)
@@ -89,7 +100,7 @@ export struct Palette {
 
   /// Behind the letters. Only the first heading and short pieces of code have something there.
   func background(ink: Ink) -> Color = match ink {
-    case title => #5f5fff
+    case title => seen(#5f5fff, behind: [original(.title)])
     case code => pick(#e4e4e4, #303030)
     case _ => .clear
   }
@@ -101,7 +112,7 @@ func in_cells(family: string) -> Font = Font(family, size: 40px / 3, line: 16px)
 /// For windows.
 export theme Glow {
   look { hue = 320.0, accent_hue = 320.0, tint = 0.2, roundness = 0.6 }
-  color { glow: Palette = Palette(is_dark: look.dark) }
+  color { glow: Palette = Palette(is_dark: look.dark, ground: color.surface) }
   font { code = in_cells(look.code_font) }
 }
 

@@ -102,7 +102,8 @@ Counted the same way on both sides: no blank lines and no comments. So the progr
 **What to know when using it**
 
 - In a window, the font for code joins some signs: `!=` looks like `≠`, and `--` like one line. The text is right, and `c` copies it as it is. In a terminal nothing is joined.
-- The colors are those of the original. Some of its gray texts are faint, above all the help in a light window.
+- The colors are those of the original. In a window, texts whose contrast was below 4.5:1 have the nearest color of the same hue that has enough: most of the gray ones, the pink ones in a light window, and many in Markdown and code. Behind "Glow", "ERROR" and messages the ground is darker instead. The dot of the current page has the color of the texts, because the others aren't as pale as they were. In a terminal, whose background nobody knows, all colors are the original's.
+- While the keyboard is used, a thin ring inside the edge shows that the list or the document has the focus. The original has none.
 - A letter from another font can be a bit wider or narrower than its cells in a window. The next piece of text is in the right place again.
 - An app has one theme for all terminals today, whether they are dark or light. The one of this app is light, so a dark terminal would get the light colors, too. The painter can choose, and that is how the dark ones were seen.
 - The sign `🠶` in front of the meaning of a word is the original's. Most fonts don't have it, and then the place is empty.
