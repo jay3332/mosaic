@@ -60,9 +60,11 @@ function admit(blocks, commands) {
 export async function content({ root, command, cache }) {
   const read = path => readFileSync(join(root, path), 'utf8');
   const ask = await mosaic(command, cache);
-  const site = { pages: new Map(), sections: [], reference: new Map(), version: (await ask.text('--version')).trim() };
+  // `reference` has what a name is without an import, and `modules` what modules of the library call the same.
+  const site = { pages: new Map(), sections: [], reference: new Map(), modules: new Map(), version: (await ask.text('--version')).trim() };
   const add = page => {
-    if (site.pages.has(page.path)) throw new Error(`Two pages want to be at ${page.path}: ${site.pages.get(page.path).source} and ${page.source}`);
+    const other = site.pages.get(page.path);
+    if (other) throw new Error(`Two pages want to be at ${page.path}: ${other.source ?? other.declared} and ${page.source ?? page.declared}`);
     page.description ??= describe(page.blocks);
     // The first words of a chapter are larger.
     if (/^(guide|tutorials|agents|examples|reference|spec)\//.test(page.path) && page.blocks[0]?.type === 'paragraph' && !page.kind && plain(page.blocks[0].inline).length < 360) page.blocks[0].lead = true;
@@ -189,8 +191,8 @@ export async function content({ root, command, cache }) {
     // The words of the language, all on one page, and the library, in the order of its files. What the language itself has of a type,
     // such as `int`, stands on the page of what the library adds to it.
     const { found } = await ask.ask('docs');
-    const answers = await parallel(found, async ({ name, kind, signature }) => {
-      const shown = (await ask.ask('docs', name)).shown.find(s => s.name === name && s.kind === kind && !s.declarations === !signature);
+    const answers = await parallel(found, async ({ name, kind, signature, import: module }) => {
+      const shown = (await ask.ask('docs', name)).shown.find(s => s.name === name && s.kind === kind && !s.declarations === !signature && s.import === module);
       if (!shown) throw new Error(`mosaic docs knows ${kind} ${name}, but doesn't show it`);
       return shown;
     });
@@ -198,17 +200,23 @@ export async function content({ root, command, cache }) {
     const inside = new Map(answers.filter(s => !s.declarations).map(s => [s.name, s]));
     const components = new Set(library.filter(s => s.kind === 'component').map(s => s.name.toLowerCase()));
     const areas = new Map();
+    // Of two with one name, the one that is known without an import has the name as its address, and the other one has its module in front.
+    const known = new Set(library.filter(s => !s.import).map(s => s.name));
     for (const shown of library) {
       // Some systems take `Image` and `image` for the same file.
       let name = shown.name === 'T?' ? 'optional' : shown.name;
       if (shown.kind !== 'component' && components.has(name.toLowerCase())) name += `-${shown.kind}`;
       const { file } = shown.declarations[0];
       if (!areas.has(file)) areas.set(file, []);
-      const own = shown.kind === 'type' ? inside.get(name) : undefined;
+      const own = shown.kind === 'type' && !shown.import ? inside.get(name) : undefined;
       if (own) inside.delete(name);
-      const page = add(entry(shown, `reference/${name}`, own));
+      const isSecond = shown.import && (known.has(shown.name) || site.reference.has(shown.name));
+      const page = add(entry(shown, `reference/${isSecond ? `${shown.import}.` : ''}${name}`, own));
       areas.get(file).push(page);
-      if (!site.reference.has(shown.name)) site.reference.set(shown.name, { page, hash: '' });
+      if (isSecond) {
+        page.title = `${shown.import}.${shown.name}`;
+        site.modules.set(shown.name, [...(site.modules.get(shown.name) ?? []), { page, hash: '' }]);
+      } else site.reference.set(shown.name, { page, hash: '' });
     }
     const words = document('site/pages/words.md', { path: 'reference/words' });
     for (const [title, kinds] of [['Words', ['word']], ['Types that are always there', ['type', 'trait']], ['On every enum and struct', ['member']]]) {
@@ -318,7 +326,7 @@ export async function content({ root, command, cache }) {
       }
     });
     const summary = docs[0] ? plain(parse(docs[0]).blocks[0].inline) : '';
-    return { path, title: shown.name, code: true, kind: shown.kind, blocks, description: summary ? shorten(summary, 170) : `${first.signature.replace(/^extend(<[^>]*>)? /, `${shown.kind} `)} of Mosaic's library${first.parts ? `, with ${shorten(first.parts.map(p => p.name).join(', '), 120)}` : ''}.`, summary: shorten(summary, 90), declared: `${first.file}#L${first.line}` };
+    return { path, title: shown.name, module: shown.import, code: true, kind: shown.kind, blocks, description: summary ? shorten(summary, 170) : `${first.signature.replace(/^extend(<[^>]*>)? /, `${shown.kind} `)} of Mosaic's library${first.parts ? `, with ${shorten(first.parts.map(p => p.name).join(', '), 120)}` : ''}.`, summary: shorten(summary, 90), declared: `${first.file}#L${first.line}` };
   }
 
   /** The small program in `site/previews` that shows a component. Its first lines say how it is painted. */
@@ -427,6 +435,34 @@ function frontMatter(source) {
   const match = /^---\n([^]*?)\n---\n/.exec(source);
   if (!match) return { matter: {}, body: source };
   return { matter: Object.fromEntries([...match[1].matchAll(/^(\w+):\s*(.*)$/gm)].map(m => [m[1], m[2].replace(/^"(.*)"$/, '$1')])), body: source.slice(match[0].length) };
+}
+
+/** The module that a program imports a name from: `std.binary` in `import std.binary.{Reader}`. */
+const importOf = (source, name) => [...source.matchAll(/^import ([\w.]+)\.\{([^}]*)\}/gm)].find(([, , names]) => names.split(',').some(n => n.trim() === name))?.[1];
+
+/**
+ * The page of a type in a program, which a module of the library can call the same as another one that is known without an import. What says
+ * which of them it is, the first of these counts: the module in front of the name, the import in the program, an import in another program on
+ * the page, the module that the page itself is from. Nothing if the program has a type of its own with this name.
+ * @param before What stands in front of the name in `source`.
+ */
+export function named(site, page, name, source, before) {
+  const known = site.reference.get(name);
+  const others = site.modules.get(name);
+  if (!others) return known;
+  const bare = module => module.replace(/^std\./, '');
+  const of = module => others.find(one => bare(one.page.module) === bare(module)) ?? (module.startsWith('std.') ? known : undefined);
+  const programs = [];
+  if (!page.path.startsWith('reference/')) walk(page.blocks, b => b.type === 'code' && programs.push(b.text));
+  const declares = new RegExp(`^\\s*(?:export )?(?:struct|enum|component|trait|type|service|theme) ${name}\\b`, 'm');
+  const front = /([\w.]+)\.$/.exec(before)?.[1];
+  const module = front ?? importOf(source, name);
+  if (module) return of(module);
+  if (programs.length && declares.test(source)) return;
+  const elsewhere = programs.map(text => importOf(text, name)).find(Boolean);
+  if (elsewhere) return of(elsewhere);
+  if (programs.some(text => declares.test(text))) return;
+  return page.module ? (of(page.module) ?? known) : known;
 }
 
 /**
