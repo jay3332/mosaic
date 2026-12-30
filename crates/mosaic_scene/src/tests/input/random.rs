@@ -436,7 +436,13 @@ impl Story {
                     }
                     EventId::PointerMove => {
                         let rests = !self.down.contains(&(p.kind, p.id));
-                        (hears || rests).then_some(()).ok_or("moved after the end")
+                        // Where nobody hears of a press any more, the mouse is on what is under it, also with its button down.
+                        let is_heard = self.presses.iter().any(|((_, kind, id), told)| {
+                            (*kind, *id) == (p.kind, p.id) && *told == Told::Down
+                        });
+                        (hears || rests || told.is_none() && !is_heard)
+                            .then_some(())
+                            .ok_or("moved after the end")
                     }
                     EventId::PointerUp => {
                         self.presses.insert(key, Told::Lifted);
