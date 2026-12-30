@@ -5,6 +5,7 @@ use std::path::Path;
 
 use mosaic_base::json::Json;
 use mosaic_base::{base64, obj};
+use mosaic_check::Project;
 
 use crate::answer::{Answer, Failure};
 use crate::files::{describe, shown};
@@ -20,7 +21,7 @@ const MOST_TEXT: usize = 300_000;
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Link(pub String);
 
-/// Makes a link of a file. Nothing is sent anywhere.
+/// Makes a link of a file, if the playground can open it. Nothing is sent anywhere.
 pub fn share(file: &Path) -> Result<Link, Failure> {
     let place = shown(file);
     if file.is_dir() {
@@ -29,7 +30,25 @@ pub fn share(file: &Path) -> Result<Link, Failure> {
     }
     let text = fs::read_to_string(file)
         .map_err(|error| Failure::tool(format!("`{place}` can't be read: {}", describe(&error))))?;
-    link(&text).ok_or_else(|| Failure::tool(format!("`{place}` is too long for a link")))
+    if let Some(module) = needed(&text) {
+        let message = format!("`{place}` imports `{module}`, and a link holds one file");
+        return Err(Failure::tool(message).hint("Put what it needs from there into the file"));
+    }
+    link(&text).ok_or_else(|| {
+        let message = format!("`{place}` is too long for a link");
+        Failure::tool(message)
+            .hint("There is room for 300,000 characters, and for 64,000 when they are compressed")
+    })
+}
+
+/// The first module that a program imports and that the library doesn't have. A wrong name behind `std` is a mistake like any other.
+fn needed(text: &str) -> Option<String> {
+    let project = Project::single("main.mos", text);
+    let found = mosaic_check::check(&project).diagnostics.into_iter();
+    let mut modules = found
+        .filter(|problem| problem.code == "import.unknown_module")
+        .map(|problem| project.sources().slice(problem.span).to_owned());
+    modules.find(|module| module != "std" && !module.starts_with("std."))
 }
 
 fn link(text: &str) -> Option<Link> {
@@ -54,6 +73,22 @@ impl Answer for Link {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_program_needs() {
+        for (text, module) in [
+            ("import cards\n", Some("cards")),
+            (
+                "import markdown.{Markdown}\nimport std.ui.{Row}\nimport cards.row.{Row as R}\n",
+                Some("cards.row"),
+            ),
+            // Somebody wants to ask about the mistakes.
+            ("import std.uii.{Row}\nconst a: int = \"b\"\n", None),
+            ("component A { Text(\"import cards\" }\n", None),
+        ] {
+            assert_eq!(needed(text).as_deref(), module, "{text}");
+        }
+    }
 
     #[test]
     fn what_fits_in_a_link() {

@@ -8,7 +8,7 @@ Paths: `crates/mosaic_tools/src/{share.rs,lib.rs}`, `crates/mosaic_cli/src/comma
 
 - **The page had all of it already**, since `local/playground`: *Copy link* puts the program after the `#`, packed with `CompressionStream` and with a version in front, `#1.…`. A link that is cut off, changed, too long or too new gets a sentence that says so. The program of the visitor stays. Only a test with 100 kB was missing.
 - **`mosaic share a.mos` prints the same link**, and `--json` gives `{ "link": … }`. Nothing is sent. It has the limits of the page: 64,000 characters packed, 300,000 unpacked.
-- The playground has one file, so a link has one, too. `mosaic share` says so for a folder. A file that imports others of its package gets a link, and the page then shows the mistake.
+- The playground has one file, so a link has one, too. `mosaic share` prints no link for a folder, for a file that imports others, whose first one it names, and for a program that is longer than what the page takes.
 - The guide has no examples that open in the playground, so there was nothing to change.
 
 ## How long the links are

@@ -75,6 +75,13 @@ fn links_to_the_playground() {
     assert_eq!(json.at("link").and_then(Json::as_str), Some(link.trim()));
     let text = folder.run(&["share", "."]).ended(2);
     assert!(text.contains("is a folder"), "{text}");
+    folder.write("c.mos", "import cards.row.{Row}\ncomponent C { Row() }\n");
+    let text = folder.run(&["share", "c.mos"]).ended(3);
+    let message = "`c.mos` imports `cards.row`, and a link holds one file";
+    assert!(text.contains(message), "{text}");
+    folder.write("d.mos", format!("// {}\n", "a".repeat(300_000)));
+    let text = folder.run(&["share", "d.mos"]).ended(3);
+    assert!(text.contains("`d.mos` is too long for a link"), "{text}");
     let text = folder.run(&["share", "b.mos"]).ended(3);
     assert!(
         text.contains("`b.mos` can't be read: it isn't there"),
