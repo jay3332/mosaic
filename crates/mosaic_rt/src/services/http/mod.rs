@@ -288,27 +288,48 @@ pub extern "C" fn mos_http_close(line: i32) {
 /// What is at an address, for pictures.
 #[cfg(not(target_family = "wasm"))]
 pub(crate) fn fetch(address: &str) -> Result<Vec<u8>, String> {
-    let call = Call {
-        url: address.to_owned(),
-        method: "GET",
-        headers: Vec::new(),
-        body: Vec::new(),
-        timeout: 60_000.0,
-        redirects: true,
-        // As for a request of a program that says nothing else.
-        most: 100_000_000,
-        in_parts: false,
-    };
-    if let Some(problem) = call.problem() {
-        return Err(problem.to_owned());
-    }
-    match send(&call, &Dropped::default()) {
+    // As much as for a request of a program that says nothing else.
+    match reply(address, 60_000.0, 100_000_000)? {
         Ok(reply) if (200..300).contains(&reply.status) => Ok(reply.body),
         Ok(reply) => Err(format!("the server answered with {}", reply.status)),
         Err(HttpProblem::Offline) => Err("no connection".to_owned()),
         Err(HttpProblem::Timeout) => Err("the server took too long to answer".to_owned()),
         Err(HttpProblem::Failed(why)) => Err(why),
     }
+}
+
+/// What is at an address, for sounds, which can be long.
+#[cfg(all(feature = "sound", not(target_family = "wasm")))]
+pub(crate) fn load(address: &str) -> std::io::Result<Vec<u8>> {
+    use std::io::{Error, ErrorKind};
+    match reply(address, 600_000.0, 1_000_000_000).map_err(Error::other)? {
+        Ok(reply) if (200..300).contains(&reply.status) => Ok(reply.body),
+        Ok(reply) if matches!(reply.status, 404 | 410) => Err(ErrorKind::NotFound.into()),
+        Ok(reply) => Err(Error::other(format!(
+            "the server answered with {}",
+            reply.status
+        ))),
+        Err(HttpProblem::Offline | HttpProblem::Timeout) => Err(ErrorKind::NotConnected.into()),
+        Err(HttpProblem::Failed(why)) => Err(Error::other(why)),
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn reply(address: &str, timeout: f64, most: usize) -> Result<Result<Reply, HttpProblem>, String> {
+    let call = Call {
+        url: address.to_owned(),
+        method: "GET",
+        headers: Vec::new(),
+        body: Vec::new(),
+        timeout,
+        redirects: true,
+        most,
+        in_parts: false,
+    };
+    if let Some(problem) = call.problem() {
+        return Err(problem.to_owned());
+    }
+    Ok(send(&call, &Dropped::default()))
 }
 
 #[cfg(test)]

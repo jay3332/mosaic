@@ -24,7 +24,7 @@ People can ask their system for more contrast: Increase Contrast on macOS and iO
 - **`Base` with more contrast:** words have at least 7 against their ground, and edges and marks 4.5 on everything that they can stand on. `accent` and `danger` are darker in the light and lighter in the dark, so what is on them can be read too. Hairlines are as strong as outlines, and what is chosen has the color of the accent. A test in `std/ui/theme.mos` calculates it for five themes, each in light and dark. It failed when one color was made weaker.
 - Edges of `Button` and `Card` were calculated in the component. They follow now too.
 - **Windows:** a contrast theme says itself whether it is dark. The setting for light and dark apps doesn't count while one is on.
-- The number of the C interface is 65.
+- The number of the C interface is 66.
 
 ## Forced colors on pages
 

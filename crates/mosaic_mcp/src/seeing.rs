@@ -218,7 +218,7 @@ fn pictures(
             Some(play) => play.with(workspace, around)?,
             None => Play::new(workspace, subject, around)?,
         };
-        let mut stage = Stage::of(play.clone())?;
+        let mut stage = Stage::to_look_at(play.clone())?;
         last = Some(play);
         // The end of a test can have others than were asked for.
         let around = &stage.play().around.clone();

@@ -150,6 +150,7 @@ impl Terminal {
                 name: "terminal",
                 language,
                 files_in: None,
+                is_silent: false,
                 shows_messages: false,
                 bell: self.bell.clone(),
             },
@@ -219,6 +220,7 @@ impl Terminal {
             Wish::Close(0) => self.close(cx),
             // There is one window.
             Wish::Title(..)
+            | Wish::Window(_)
             | Wish::Close(_)
             | Wish::Sleep(_)
             | Wish::Message(_)

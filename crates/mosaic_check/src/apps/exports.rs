@@ -1,5 +1,6 @@
 //! What a package offers to programs in other languages.
 
+use mosaic_base::Symbol;
 use mosaic_ir::{CompId, CompKind, FuncId, ViewKind};
 use mosaic_syntax::ast::ItemKind;
 
@@ -13,6 +14,8 @@ pub struct Exports {
     pub components: Vec<CompId>,
     /// Functions outside of types, without type parameters and services, that don't wait.
     pub functions: Vec<FuncId>,
+    /// The names of all others: with type parameters, `async`, with services, and components that aren't views.
+    pub others: Vec<Symbol>,
 }
 
 /// Finds what the package that is built exports.
@@ -44,7 +47,10 @@ pub fn exports(project: &Project, checked: &Checked) -> Exports {
                             && matches!(comp.kind, CompKind::View)
                             && comp.shows == ViewKind::Flat
                     });
-                    found.components.extend(comp.map(|(id, _)| id));
+                    match comp {
+                        Some((id, _)) => found.components.push(id),
+                        None => found.others.push(ast.name.name),
+                    }
                 }
                 ItemKind::Func(ast)
                     if ast.generics.is_empty() && !ast.is_async && ast.needs.is_empty() =>
@@ -53,8 +59,13 @@ pub fn exports(project: &Project, checked: &Checked) -> Exports {
                     let func = funcs.find(|(_, func)| {
                         func.span == ast.name.span && func.owner.is_none() && func.needs.is_empty()
                     });
-                    found.functions.extend(func.map(|(id, _)| id));
+                    match func {
+                        Some((id, _)) => found.functions.push(id),
+                        None => found.others.push(ast.name.name),
+                    }
                 }
+                ItemKind::Component(ast) => found.others.push(ast.name.name),
+                ItemKind::Func(ast) => found.others.push(ast.name.name),
                 _ => {}
             }
         }

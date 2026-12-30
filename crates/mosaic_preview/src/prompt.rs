@@ -127,6 +127,7 @@ impl Prompt<'_> {
     fn fulfill(&mut self, cx: &mut Shell, wish: Wish) {
         match wish {
             Wish::Title(..)
+            | Wish::Window(_)
             | Wish::Close(_)
             | Wish::Sleep(_)
             | Wish::Message(_)

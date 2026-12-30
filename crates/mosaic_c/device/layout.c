@@ -439,7 +439,7 @@ void mcu_place_layer(uint32_t number, box parent) {
   fx w = l->width_is == MOS_EXTENT_LENGTH ? l->width : l->width_is == MOS_EXTENT_PART ? part(FX(width), l->width)
        : share_x(n, n) ? widest : n->natural;
   widen(number, least(limit_x(l, w), widest));
-  n->h = least(n->high, highest);
+  n->h = least(l->height_is == MOS_EXTENT_PART ? limit_y(l, part(FX(height), l->height)) : n->high, highest);
   int wide = FX_ROUND(n->w), high = FX_ROUND(n->h), x = (width - wide) / 2, y = (height - high) / 2;
   switch (l->anchor) {
     case MOS_ANCHOR_WINDOW_TOP: y = gap; break;

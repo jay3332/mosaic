@@ -84,7 +84,7 @@ Hover, definitions, completion and signatures are answers of the language server
 
 ### Programs in the address
 
-`#1.` and then the program, packed with zlib and written in the letters of base64url. `#0.` is the same without packing, for browsers that can't. `#todo` opens the example with this name. The number is the version, and a page that doesn't know it says so. Addresses are only made when somebody presses *Copy link*. Browsers don't send what is after `#`, so no server ever sees a program.
+`#1.` and then the program, packed with zlib and written in the letters of base64url. `#0.` is the same without packing, for browsers that can't. `#todo` opens the example with this name. The number is the version, and a page that doesn't know it says so. Addresses are only made when somebody presses *Copy link*, or with `mosaic share a.mos`, which has the same form and the same limits (`crates/mosaic_tools/src/share.rs`). Browsers don't send what is after `#`, so no server ever sees a program.
 
 Packed programs can have 64,000 characters, and unpacked ones 300,000. Unpacking stops there, so a small address can't fill the memory. zlib has a checksum, so an address that lost its end is noticed.
 

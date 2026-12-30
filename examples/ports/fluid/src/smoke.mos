@@ -193,7 +193,8 @@ export component Smoke {
       if is_open ?? !is_narrow {
         Box(
           align_self: if is_narrow { .bottom } else { .top_end },
-          width: if is_narrow { .fill } else { 340px },
+          // It grows with the text.
+          width: if is_narrow { .fill } else { min(font.body.size * 21.25, self.width * 0.6) },
           max_height: if is_narrow { self.height / 2 } else { self.height },
           pad: space.md,
         ) { panel() }

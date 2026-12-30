@@ -3,6 +3,7 @@
 use mosaic_ir::style::Constant;
 use mosaic_ir::{Expr, Program, ThemeId, TokenId};
 
+use super::Options;
 use super::value::boolean;
 use super::when::{Fact, When};
 
@@ -33,11 +34,13 @@ pub(crate) struct Themes<'p> {
     pub modes: Vec<Mode>,
     /// The program can choose between light and dark.
     sets_dark: bool,
+    /// Something always says whether the page is dark, and it needn't be what the device says.
+    is_part: bool,
 }
 
 impl<'p> Themes<'p> {
-    /// `parts` are the themes that the program sets for a view, or by itself for the page.
-    pub fn new(program: &'p Program, parts: &[ThemeId], sets_dark: bool) -> Self {
+    /// The themes of the options are those that the program sets for a view, or by itself for the page.
+    pub fn new(program: &'p Program, options: &Options<'_>) -> Self {
         let dark_token = named_token(program, "look.dark");
         let is_dark = |id: ThemeId| {
             let value = dark_token.and_then(|token| program.themes[id].values.get(token));
@@ -59,7 +62,7 @@ impl<'p> Themes<'p> {
             dark.filter(|id| light != Some(*id))
                 .map(|id| mode(id, Place::Dark)),
         );
-        for &id in parts {
+        for &id in &options.themes {
             if !modes
                 .iter()
                 .any(|m| m.place == Place::Part && m.theme == id)
@@ -80,7 +83,8 @@ impl<'p> Themes<'p> {
         Self {
             program,
             modes,
-            sets_dark,
+            sets_dark: options.sets_dark,
+            is_part: options.is_part,
         }
     }
 
@@ -161,10 +165,13 @@ impl<'p> Themes<'p> {
 
     fn dark_page(&self) -> When {
         let device = When::fact(Fact::DarkDevice);
+        let says = |dark: &str| When::fact(Fact::Page(format!("[data-dark=\"{dark}\"]")));
+        if self.is_part {
+            return says("1");
+        }
         if !self.sets_dark {
             return device;
         }
-        let says = |dark: &str| When::fact(Fact::Page(format!("[data-dark=\"{dark}\"]")));
         device.and(&says("0").not()).or(says("1"))
     }
 

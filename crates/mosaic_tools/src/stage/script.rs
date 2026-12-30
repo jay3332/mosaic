@@ -379,7 +379,13 @@ impl Play {
         if self.is_in_cells() {
             return Extent::TERMINAL;
         }
-        let window = self.program.app.iter().flat_map(|app| &app.windows).next();
+        self.size_of_window(0)
+    }
+
+    /// The size that a window of the app has on a desk.
+    pub(super) fn size_of_window(&self, number: usize) -> Extent {
+        let mut windows = self.program.app.iter().flat_map(|app| &app.windows);
+        let window = windows.nth(number);
         let side = |name: &str| {
             let (_, value) = window?.args.iter().find(|(arg, _)| *arg == name)?;
             match value.kind {

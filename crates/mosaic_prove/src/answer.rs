@@ -3,7 +3,7 @@
 use std::fmt::{self, Write as _};
 use std::rc::Rc;
 
-use mosaic_abi::NodeKind;
+use mosaic_abi::{NodeKind, TEXT_SIZES};
 use mosaic_base::json::Json;
 use mosaic_base::{Span, obj};
 use mosaic_ir::{BinaryOp, CompId, Dim};
@@ -88,6 +88,16 @@ pub struct Input {
     pub path: String,
     /// Its value.
     pub value: Shown,
+}
+
+impl Input {
+    /// Says that the person wants larger text, a step of [`TEXT_SIZES`]. Nothing for the usual size.
+    pub(crate) fn text_size(step: u8) -> Option<Self> {
+        (step > 0).then(|| Self {
+            path: "system.text_scale".into(),
+            value: Shown::Number(TEXT_SIZES[usize::from(step)], None),
+        })
+    }
 }
 
 /// A view in an example.

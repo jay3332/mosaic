@@ -553,17 +553,8 @@ impl Shown {
                 &self.orders,
                 now,
             );
-            // What they did can have closed a window, and they can have asked about another one.
-            let open = self.program.as_ref().map(Preview::windows);
-            if let Some(open) = open.filter(|open| open.len() < self.panes.len()) {
-                let number = self.pane().number;
-                self.panes.retain(|pane| {
-                    pane.number == 0 || open.iter().any(|(number, _)| *number == pane.number)
-                });
-                let at = self.panes.iter().position(|pane| pane.number == number);
-                self.at = at.unwrap_or(0);
-                self.has_other_windows = true;
-            }
+            // What they did can have opened or closed a window, and they can have asked about another one.
+            self.follow_windows();
             self.turn_to(self.at);
             self.look_for_stop(now);
         }
@@ -600,10 +591,40 @@ impl Shown {
 
     /// What the program wants from the window since the last call.
     pub fn wishes(&mut self) -> Vec<Wish> {
-        self.program
-            .as_mut()
-            .map(Preview::wishes)
-            .unwrap_or_default()
+        let wishes = self.program.as_mut().map(Preview::wishes);
+        self.follow_windows();
+        wishes.unwrap_or_default()
+    }
+
+    /// Has a place here for each window that the program has opened by itself, and none for those that it or a tool has closed.
+    fn follow_windows(&mut self) {
+        let Some(open) = self.program.as_ref().map(Preview::windows) else {
+            return;
+        };
+        let number = self.pane().number;
+        let count = self.panes.len();
+        self.panes.retain(|pane| {
+            pane.number == 0 || open.iter().any(|(number, _)| *number == pane.number)
+        });
+        let mut has_changed = self.panes.len() != count;
+        for (number, name) in open {
+            if !self.panes.iter().any(|pane| pane.number == number) {
+                self.panes.push(Pane {
+                    number,
+                    name,
+                    is_new: true,
+                    has_turned: true,
+                    is_another: true,
+                    ..Pane::default()
+                });
+                has_changed = true;
+            }
+        }
+        if has_changed {
+            let at = self.panes.iter().position(|pane| pane.number == number);
+            self.at = at.unwrap_or(0);
+            self.has_other_windows = true;
+        }
     }
 
     /// What the scenes want from the window since the last call.

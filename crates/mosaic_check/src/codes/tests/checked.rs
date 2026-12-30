@@ -25,6 +25,7 @@ const ELSEWHERE: &[(&str, &str)] = &[
     ("asset.outside", "the loader"),
     ("space.name", "`asset`, as it needs a model"),
     ("export.name", "building a library"),
+    ("export.service", "building a library"),
     ("export.type", "building a library"),
     ("extern.context", "building for a target"),
     ("extern.library", "building for a target"),

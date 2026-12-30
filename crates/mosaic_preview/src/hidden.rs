@@ -77,6 +77,7 @@ fn run_here(show: Show, source: Source) -> Result<Exit, Failure> {
             name: std::env::consts::OS,
             language,
             files_in: None,
+            is_silent: true,
             shows_messages: false,
             bell,
         },
@@ -239,6 +240,7 @@ impl Hidden {
                     }
                     // Tools hear of them.
                     Wish::Title(..)
+                    | Wish::Window(_)
                     | Wish::Open(_)
                     | Wish::Sleep(_)
                     | Wish::Message(_)

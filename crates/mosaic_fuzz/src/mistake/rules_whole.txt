@@ -241,6 +241,12 @@ app Alpha { location_reason = «"‹alpha¦ ›"»; window Main() { "alpha" } }
 === app.files_unasked warning
 component Bravo { consume arrivals; ‹mount { while true { let _ = await arrivals.opened() } }; ¦›"bravo" }
 app Alpha { file_types = «[FileType("Alpha", endings: ["alpha"], mime: "text/alpha")]»; window Main() { Bravo() } }
+=== window.unknown
+component Alpha { consume window; Button("a", on click => window.open(.«bravo‹¦s›»)) }
+app Delta { window Main() { Alpha() }; window Bravo() { "bravo" } }
+=== window.unopened warning
+component Alpha { consume window; Button("a", on click {‹ window.open(.bravo) ¦›}) }
+app Delta { window Main() { Alpha() }; window «Bravo»() { "bravo" } }
 === notification.request
 component Alpha { consume notifications; state a = false; Button("$a", on click => a = await «notifications.‹request¦ask›()») }
 === notification.buttons

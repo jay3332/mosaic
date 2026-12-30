@@ -162,6 +162,32 @@ fn links_in_a_text() {
     }
 }
 
+/// The place of a link is that of its letters, also far from the start of the text and on two lines.
+#[test]
+fn a_link_is_where_its_letters_are() {
+    let words = |width: f32| {
+        let span = |text: &str| view(NodeKind::Span).p(PropId::Text, string(text));
+        let link = span("a b").on(EventId::Click);
+        let words = text("").with([span(&"mmmm ".repeat(5)), link]);
+        let width = super::super::px(width);
+        Stage::new(column().p(PropId::Width, width).with([words]))
+    };
+    let mut stage = words(400.0);
+    let link = stage.node("d");
+    let (at, size) = stage.scene.rect_of_letters(link).expect("a link");
+    assert!(at.x > 9.0 * size.width, "{at:?} {size:?}");
+    let y = at.y + size.height / 2.0;
+    assert_eq!(hovered(&mut stage, at.x + 1.0, y), "abd");
+    assert_eq!(hovered(&mut stage, at.x + size.width - 1.0, y), "abd");
+    assert!(stage.scene.is_hit(link) && !stage.scene.is_covered(link));
+    // The second word doesn't fit any more. Between the two there is nothing of the link.
+    let stage = words(at.x + size.width - 2.0);
+    let link = stage.node("d");
+    let (_, both) = stage.scene.rect_of_letters(link).expect("a link");
+    assert!(both.height > 1.5 * size.height, "{both:?} {size:?}");
+    assert!(stage.scene.is_hit(link) && !stage.scene.is_covered(link));
+}
+
 /// What is dragged by the `offset` stays under the pointer, however the views around it are turned and scaled.
 #[test]
 fn what_is_dragged_stays_under_the_pointer() {

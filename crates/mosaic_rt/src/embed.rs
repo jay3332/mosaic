@@ -415,6 +415,8 @@ fn fulfill(wish: Wish) {
     let answer = |ticket, answer| ops::arrive(Arrival::Answer(ticket, answer));
     match wish {
         Wish::Title(_, title) => tell("title", &title),
+        // It is a part of another program, which has its own windows.
+        Wish::Window(_) => {}
         Wish::Close(_) => tell("close", ""),
         Wish::OpenUrl(url) => tell("open", &url),
         Wish::Tap(tap) => tell("tap", tap.name()),

@@ -1,6 +1,6 @@
 # Loose ends
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Paths: crates/mosaic_solver, crates/mosaic_package, crates/mosaic_fuzz, crates/mosaic_interp, crates/mosaic_rt, spec
 
 | Point | State |

@@ -38,7 +38,7 @@ pub(super) fn readable(program: &Program, of: &NodePlan<'_>) -> String {
 }
 
 /// The components that nothing is around.
-pub(in crate::code) fn outermost(program: &Program, entry: &Entry) -> Vec<CompId> {
+pub(crate) fn outermost(program: &Program, entry: &Entry) -> Vec<CompId> {
     let mut out = Vec::new();
     match entry {
         Entry::App => {
@@ -67,6 +67,13 @@ pub(in crate::code) fn outermost(program: &Program, entry: &Entry) -> Vec<CompId
             out.extend(renders.0.into_iter().filter(|comp| seen.insert(*comp)));
         }
         Entry::Functions(_) => {}
+        Entry::Parts(parts) => {
+            let find = |path| {
+                let mut comps = program.comps.iter_enumerated();
+                comps.find(|(_, comp)| comp.path == path).map(|(id, _)| id)
+            };
+            out.extend(parts.all.iter().filter_map(|part| find(part.path)));
+        }
     }
     out
 }

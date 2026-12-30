@@ -1,6 +1,6 @@
 # Whatever somebody types, an answer
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 09:25 UTC
 Paths: crates/mosaic_fuzz, crates/mosaic_check/src/body/looks.rs
 

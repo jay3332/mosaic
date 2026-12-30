@@ -577,7 +577,11 @@ impl Words<'_, '_> {
                 continue;
             }
             if reason.span != span && !self.sources.slice(reason.span).is_empty() {
-                diagnostic = diagnostic.label(reason.span, why.clone());
+                let label = match reason.why {
+                    Why::TooHard => "this is what takes too long to decide".to_owned(),
+                    _ => why.clone(),
+                };
+                diagnostic = diagnostic.label(reason.span, label);
             } else if first.as_ref() != Some(&why) && !diagnostic.notes.contains(&why) {
                 diagnostic = diagnostic.note(why.clone());
             }

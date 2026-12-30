@@ -3,9 +3,11 @@
 //! A font can make a letter as wide as it wants, and then nothing could be said about `"99+"` in a badge. So the model takes for granted that
 //! the usual characters of European languages have a limit, see [`widest`]. `tests/fonts.rs` asks the fonts that come with Mosaic.
 
-use mosaic_solver::{Rational, Term};
+use std::rc::Rc;
 
-use super::{Key, Shown, Texts, is_break};
+use mosaic_solver::{Model, Rational, Term};
+
+use super::{Key, Shown, Texts, is_break, unknown_parts};
 use crate::math::{Cx, Range};
 
 /// How wide a character is at most, in sizes of the font. `None` if there is no limit: one character of some scripts is as wide as a word.
@@ -166,6 +168,65 @@ impl Texts {
                 Some(all)
             }
             _ => None,
+        }
+    }
+
+    /// How wide a string and the widest of its words are at most in an example, if the example leaves no choice what the string is. An example that
+    /// needs more isn't one: with no font, `"Play"` is as wide as a sentence.
+    pub(crate) fn most_in(
+        &self,
+        model: &Model,
+        key: &Key,
+        font: &Rc<str>,
+        visible: &str,
+    ) -> Option<[Rational; 2]> {
+        let left_out: Vec<Key> = unknown_parts(key)
+            .into_iter()
+            .filter(|id| model.eval(&self.unknown[*id as usize].count).is_zero())
+            .map(Key::Unknown)
+            .collect();
+        let is_known = match key {
+            Key::Joined(parts) => {
+                let mut rest = parts.iter().filter(|part| !left_out.contains(part));
+                rest.all(|part| self.is_known_in(model, part))
+            }
+            key => self.is_known_in(model, key),
+        };
+        if !is_known {
+            return None;
+        }
+        let parts = &self.fonts.get(font)?.parts;
+        let (size, tracking) = (model.eval(&parts[0]), model.eval(&parts[2]));
+        let more = tracking.max(Rational::ZERO);
+        let one = |sizes: Rational| (&size * &sizes).max(8.into()) + &more;
+        let (narrow, wide) = (one(Rational::ONE), one(Rational::new(3, 2)));
+        let cut = i64::from(!visible.is_empty());
+        let widest = |parts: &mut dyn Iterator<Item = &str>| {
+            let mut most = Rational::ZERO;
+            for part in parts {
+                let (n, w) = Letters::of(part)?;
+                let width = &narrow * &Rational::from(n) + &wide * &Rational::from(w + cut);
+                most = most.max(width);
+            }
+            Some(most)
+        };
+        let text = self.example_of(model, key);
+        let line = widest(&mut text.split(is_break))?;
+        let word = widest(&mut unbroken(&text).into_iter())?;
+        Some([line, word])
+    }
+
+    /// Whether every part of a string is one that the program or a condition says.
+    fn is_known_in(&self, model: &Model, key: &Key) -> bool {
+        match key {
+            Key::Const(_) | Key::Number(_, Shown::Int) => true,
+            Key::Unknown(_) => self.equal.iter().any(|((a, b), equal)| {
+                let is_constant = |x: &Key, y: &Key| x == key && matches!(y, Key::Const(_));
+                (is_constant(a, b) || is_constant(b, a))
+                    && model.knows_all_of(equal)
+                    && model.holds(equal)
+            }),
+            Key::Joined(_) | Key::Number(..) => false,
         }
     }
 }
