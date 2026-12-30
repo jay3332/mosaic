@@ -1,7 +1,7 @@
 # After the windows
 
 Status: working
-Updated: 2026-12-30 17:03 UTC
+Updated: 2026-12-30 17:06 UTC
 Paths: `crates/mosaic_shell/src/apple/macos/`, `crates/mosaic_media/src/apple.rs`, `crates/mosaic_bundle/src/macos/ios.rs`, `crates/mosaic_tools/src/stage/`, `crates/mosaic_rt/android/java/dev/mosaic/`
 
 `local/seven-together` (`d8521546c`) with `local/all-next` (`9064f38a6`), and three small things on top. Then `local/six-together` (`48714cafe`) and `local/video` (`27ff85cfd`).
@@ -12,7 +12,7 @@ Eight files were in conflict:
 
 | File | Solved |
 |---|---|
-| `mosaic_rt/android/java/dev/mosaic/Services.java` | The version of all-next. What sound and video had added there, `askToRecord`, `askToSee`, `turned` and the reason that somebody reads who has said no, is in the new `Devices.java`. `Services.ask(permission)` waits for the answer, for it and for `Messages` |
+| `mosaic_rt/android/java/dev/mosaic/Services.java` | The version of all-next. What sound and video had added there, `askToRecord`, `askToSee`, `turned` and the reason that somebody reads who has said no, is in a class of its own, `Devices.java`, which is `Asking.java` now |
 | `mosaic_rt/src/front/desktop.rs` | all-next: `MENUS` is a `Hook` |
 | `mosaic_tools/src/build/uses.rs` | Both. Requests are added to `java` after a player has been found that needs the network |
 | `mosaic_tools/src/build/library.rs` | `Uses::of` as in seven-together, `options.develop` from all-next |
@@ -23,11 +23,21 @@ Eight files were in conflict:
 
 Git didn't see these:
 
-- `Devices.java` has to be known in `dex.rs` (`JavaPart::Devices`), in `library.rs`, in `uses.rs` (`camera.` and `microphone.`), in `services/android.rs` (`DEVICES`) and among the taken names in `mosaic_c/src/views/java.rs`.
+- Such a class has to be known in `dex.rs`, in `library.rs`, in `uses.rs` (`camera.` and `microphone.`), in `services/android.rs` and among the taken names in `mosaic_c/src/views/java.rs`.
 - A program with the microphone has `Media.java` too, although it doesn't need it: the service pauses what is played, with a service that also plays. It needs no permission.
 - A test of all-next calls `Uses::of` with `false`, which is `None` now.
 
 `local/six-together` and `local/video` had no conflicts. Video changed no file here: seven-together had all of it already, also `e9d835362`, which repairs the line in `mosaic_rt` for Rust 1.100.1.
+
+Then came the newest of both, `local/seven-together` (`cc449f64d`) and `local/all-next` (`8f77217f7`):
+
+| File | Solved |
+|---|---|
+| `Services.java`, `services/android.rs`, `dex.rs`, `app.rs` | The other machine had made the same class for the microphone and the camera, `Asking.java`. It stays, and `Devices.java` is gone |
+| `mosaic_bundle/src/android/library.rs`, `mosaic_c/src/views/java.rs` | No conflict, but `Asking` was missing in both: a library for Android would never have got the microphone or the camera |
+| `mosaic_tools/src/build/uses.rs` | The tests of the other machine |
+| `mosaic_tools/src/stage/trying/tests.rs` | Both tests, with one program |
+| `mosaic_tools/src/docs/mod.rs` | `is_inside` from seven-together and `bare` from all-next. `sound_in` stays away, because there are sounds now |
 
 ## Done
 
