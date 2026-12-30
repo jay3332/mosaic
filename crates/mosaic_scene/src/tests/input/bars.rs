@@ -234,7 +234,9 @@ fn a_bar_that_stays_while_all_around_it_moves() {
     let list = column().with([inner, block(200.0, 800.0, 0x8080_ffff)]);
     let mut stage = Stage::new(scroll(Axis::Vertical, list).size(220.0, 250.0));
     let outer = stage.node("a");
-    let inner = stage.scene.children(stage.scene.children(outer).next().unwrap());
+    let inner = stage
+        .scene
+        .children(stage.scene.children(outer).next().unwrap());
     let inner = inner.into_iter().next().unwrap();
     for step in 1..100 {
         let y = step as f32;
