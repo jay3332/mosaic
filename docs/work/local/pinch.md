@@ -14,7 +14,7 @@ What a program writes and why is in [pinch.md](../../design/pinch.md).
 - **Trackpads**: two fingers are a wheel with Control, as browsers and Windows send it. The shell for macOS makes that of `magnifyWithEvent:`, and pages of Safari's `gesturechange`. Nothing scrolls with Control any more, so a list stays when two fingers move apart over it.
 - **The page stays zoomable.** Two fingers beside such a view, and the keys with Control or Command, are the browser's. `PhotoViewer` took Control and `+` from it, and doesn't now.
 - **Tests**: `found.pinch(2)`, `found.scroll(by, modifiers: …)`, and `pinch "Plan" 2` in `mosaic try`, in the interpreter, natively and on pages.
-- **A tap when a carried thing comes loose** after a finger has rested on it: `.impact`, from the scene, in programs for iOS and Android. A grip, a mouse, a pen and keys don't tap, and neither do pages.
+- **A tap when a carried thing comes loose** after a finger has rested on it: `.impact`, from the scene, in programs for iOS and Android. A grip, a mouse, a pen and keys don't tap, and neither do pages. `control_taps` doesn't reach it, which guide and design say: a hidden property for that would have taken more than fifty lines.
 - Specification, guide, skills, gallery, a preview for the site.
 
 ## How it was tested
@@ -32,9 +32,9 @@ Nothing here was compiled yet. With the finished command of `local/six` and a co
 
 ## Questions
 
-- **`control_taps` doesn't reach the tap of a carried thing**, because the scene knows no contexts. I propose that the checker gives a view with `carry` a property `carry_taps` with the value of `control_taps` at that place, only in programs that `provide` it. It is written down in [haptics.md](../../design/haptics.md#controls-that-tap-by-themselves).
+None.
 
 ## For others
 
-- `MOS_INTERFACE` is 57. `SceneView` has lost `wheel_zooms` and `wheel_zoom`.
+- `MOS_INTERFACE` is 63. `SceneView` has lost `wheel_zooms` and `wheel_zoom`.
 - X11, Wayland and an iPad with a trackpad tell of two fingers in ways of their own (XInput 2.4, `zwp_pointer_gestures_v1`, `UIPinchGestureRecognizer`). The shells don't ask for them.

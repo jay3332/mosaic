@@ -155,6 +155,8 @@ test "each star is felt" {
 
 Four controls of the library do it by themselves, as those of the phones do: a `Switch` that is turned, a `Slider` that is brought to one of its ends, and a `PullToRefresh` or a `SwipeRow` that is so far from its place that letting go does something. Only a finger feels it, never somebody with a mouse or a keyboard, and only in programs for phones, not on pages. `provide control_taps = false` in the `app` leaves them all out, or around some views only for these. With `import std.ui.{control_taps}`, that is all.
 
+A thing with `carry` taps as well when a finger has rested on it until it comes loose. There it is as in the rest of the phone, and `control_taps` doesn't change it.
+
 ## Carrying things
 
 Cards go to another column, songs into a list, rows up and down. For this you need no `drag`. One view says what it carries, another says what it takes, and Mosaic does what is between:

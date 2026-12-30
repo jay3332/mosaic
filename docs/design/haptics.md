@@ -83,7 +83,7 @@ A finger covers what it does, and people know from the phones' own controls that
 
 **Carrying things.** Both systems tap when something comes loose, and there it helps most: the finger covers it, and nothing else says that it has rested long enough. `carry` belongs to every view and no control hears when it begins, so here the scene does it, with `.impact`, in iOS and Android programs. A grip, a mouse and keys pick a thing up at once and don't tap.
 
-`control_taps` doesn't reach this one yet, because the scene knows no contexts. The way there: the checker gives a view with `carry` one more property, `carry_taps`, whose value is `control_taps` at that place, as `key_edge` is given to a component with a field. Only a program that says `provide control_taps` anywhere would have it, so for all others nothing changes.
+`control_taps` doesn't reach this one: carrying taps as the system does, and people can switch that off in the settings of the phone. The scene knows no contexts. A hidden property on each view with `carry`, with the value that the context has there, would need a pass over the program, both generators and the scene, and care for a `provide` in the same component. That is much for one tap.
 
 **Only a finger.** The kind of the pointer decides: a mouse, a pen, keys, a screen reader and code never do it.
 
