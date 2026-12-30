@@ -400,6 +400,31 @@ cover: ric.jpg
 >>   3:24 `files<Post>("posts")`: read as a `Post` here
 >>   fix (likely): write `rice.jpg`: b.md:2:8 `ric.jpg` -> `"rice.jpg"`
 
+## links to texts that aren't there
+// file: main.mos
+import markdown
+struct Post {}
+const posts = markdown.files<Post>("posts", at: name => "/$name")
+// file: posts/a.md
+[a](b.md#salt), [b](bens.md#salt "Beans"), [c](more/c.MD), [d][d] and `[e](none.md)`
+[web](https://example.com/a.md) [root](/a.md) [out](../../a.md) [up](../Read%20me.md) [other](none.txt)
+
+[d]: ../posts/salt%20and%20pepper.md?e
+// file: posts/b.md
+// file: posts/beans.md
+// file: posts/more/c.md
+[a](../a.md)
+// file: Read me.md
+>> warning asset.missing a.md:1:21 `bens.md`: the package has no file `posts/bens.md`
+>>   3:24 `files<Post>("posts", at: name => "/$name")`: this text is read here
+>>   fix (likely): write `beans.md`: a.md:1:21 `bens.md` -> `beans.md`
+>> warning asset.missing a.md:1:48 `more/c.MD`: the package has no file `posts/more/c.MD`
+>>   3:24 `files<Post>("posts", at: name => "/$name")`: this text is read here
+>>   fix (likely): write `more/c.md`: a.md:1:48 `more/c.MD` -> `more/c.md`
+>> warning asset.missing a.md:4:6 `../posts/salt%20and%20pepper.md`: the package has no file `posts/salt and pepper.md`
+>>   3:24 `files<Post>("posts", at: name => "/$name")`: this text is read here
+>>   note: the path is seen from this file; one that begins with `/` is an address of the web, and stays as it is
+
 ## a folder whose path is computed
 // file: main.mos
 import markdown.{File, Markdown}

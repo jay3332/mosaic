@@ -46,6 +46,9 @@ pub mod report;
 #[cfg(not(target_family = "wasm"))]
 pub mod run;
 mod search;
+// Compression comes with `mosaic_bundle`. In the browser, the playground has its own.
+#[cfg(not(target_family = "wasm"))]
+pub mod share;
 pub mod stage;
 pub mod states;
 pub mod style;

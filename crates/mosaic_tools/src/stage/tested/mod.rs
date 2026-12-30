@@ -182,7 +182,7 @@ pub(super) fn fits(around: &Surroundings) -> Result<(), Failure> {
     Err(failure.hint(hint))
 }
 
-/// Runs the test of a program that has only this one, with the limits of `mosaic test`.
+/// Runs a test of a program, with the limits of `mosaic test`.
 pub(super) fn run(play: &Play, options: Options) -> Result<Session, Failure> {
     // Without optimizations, as in our own tests, so many take a minute.
     let steps = if cfg!(test) { 2_000_000 } else { test::STEPS };
@@ -195,9 +195,23 @@ pub(super) fn run(play: &Play, options: Options) -> Result<Session, Failure> {
         outside.assets = play.places.clone();
         Box::new(outside) as Box<dyn Platform>
     };
-    let session = Session::after_test(
+    let Subject::Test { file, name, .. } = &play.subject else {
+        return Err(Failure::usage("this is no test"));
+    };
+    let mut tests = play.program.tests.iter();
+    let is_it = |test: &mosaic_ir::Test| {
+        test.name == name.as_str() && play.sources.file(test.span.file).path == *file
+    };
+    let Some(test) = tests.position(is_it) else {
+        return Err(Failure::usage(format!("the test `{name}` is gone")));
+    };
+    let run = match play.passes {
+        true => Session::after_passing_test,
+        false => Session::after_test,
+    };
+    let session = run(
         play.program.clone(),
-        0,
+        test,
         &platform,
         play.setup.clone(),
         options,

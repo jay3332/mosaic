@@ -56,6 +56,8 @@ export component Blocks {
   property depth: int = 0
   /// Whether it is in a list without empty lines, whose items stand close to each other.
   property tight: bool = false
+  /// The words of the heading above it, which name a table.
+  property part: string = ""
   consume note_ink
   /// What stands in a note is as small as other texts in a `Callout`.
   computed worn = if let ink = note_ink {
@@ -67,13 +69,25 @@ export component Blocks {
   } else {
     style
   }
+  computed parts = parts_of(blocks, before: part)
   Column {
     for (i, block) in blocks.enumerated() key i {
       Column(pad_top: if let before = blocks.get(i - 1) { room(before, block, tight, depth) } else { 0px }) {
-        worn.show(block, One(block, style: worn, depth: depth))
+        worn.show(block, One(block, style: worn, depth: depth, part: parts[i]))
       }
     }
   }
+}
+
+/// The words of the nearest heading above each block, or `before` where there is none.
+func parts_of(blocks: List<Block>, before: string) -> List<string> {
+  var part = before
+  var all: List<string> = []
+  for block in blocks {
+    if let .heading(_, _, text) = block { part = text.map(piece => piece.text).join("") }
+    all.push(part)
+  }
+  return all
 }
 
 /// A heading belongs to what follows it, so there is more room in front of it than behind.
@@ -103,14 +117,16 @@ component One {
   property block: Block
   property style: MarkdownStyle
   property depth: int
+  property part: string
   match block {
     case heading(level, id, text) =>
       Sentence(text, face: style.of_heading(level), style: style, id: id, role: .heading, level: level)
     case paragraph(text) => Sentence(text, face: style.face, style: style)
-    case list(items, first) => Items(items, first: first, style: style, depth: depth)
+    case list(items, first) => Items(items, first: first, style: style, depth: depth, part: part)
     case quote(blocks) => Blocks(
       blocks,
       style: style,
+      part: part,
       pad_start: space.lg,
       border_start: Border(style.line(color.line_strong.faded(50%)), 3px),
       when style.ink == none { set color = color.text_muted },
@@ -118,7 +134,7 @@ component One {
     // On a ground with a color, those of the code couldn't be read.
     case code(language, text) =>
       Code(text, block: true, language: if style.ink == none { language } else { "" })
-    case table(columns, head, rows) => Cells(columns, head: head, rows: rows, style: style)
+    case table(columns, head, rows) => Cells(columns, head: head, rows: rows, style: style, part: part)
     case picture(picture, label) => Image(
       picture,
       label: if label == "" { .decorative } else { .text(label) },
@@ -128,7 +144,7 @@ component One {
       align_self: .start,
     )
     case line => Box(height: 1px, background: style.line(color.line), role: .separator)
-    case tag(_, _, blocks) => Blocks(blocks, style: style)
+    case tag(_, _, blocks) => Blocks(blocks, style: style, part: part)
   }
 }
 
@@ -177,6 +193,7 @@ component Items {
   property first: int?
   property style: MarkdownStyle
   property depth: int
+  property part: string
   computed loose = items.any(item => item.loose || !item.blocks.all(is_flat))
   computed digits = if let first = first { "${first + items.count - 1}".count } else { 0 }
   /// As wide as the longest number needs it, so that all points behind numbers stand below each other.
@@ -195,7 +212,7 @@ component Items {
           }
         }
         // Lines of words are only as wide as they are, so that a bubble around them is. Code and tables take all the room.
-        Blocks(item.blocks, style: style, depth: depth + 1, tight: !loose, fill: !is_words(item))
+        Blocks(item.blocks, style: style, depth: depth + 1, tight: !loose, part: part, fill: !is_words(item))
       }
     }
   }
@@ -244,6 +261,7 @@ component Cells {
   property head: List<List<Piece>>
   property rows: List<List<List<Piece>>>
   property style: MarkdownStyle
+  property part: string
 
   /// How wide each column would like to be, guessed from its longest text. Rows can't share the widths of what is really in them, and a wrong guess only
   /// means that a text has two lines.
@@ -290,7 +308,8 @@ component Cells {
     border: style.line(color.line),
     radius: radius.md,
   ) {
-    Column(role: .table, min_width: least, width: .fill) {
+    // On a page, the stop that a `Scroll` is while there is more to see takes this name.
+    Column(role: .table, label: if part == "" { "Table" } else { part }, min_width: least, width: .fill) {
       Row(role: .table_row, gap: space.lg, pad_x: space.md, pad_y: raw 7px, background: color.fill) {
         line(head, is_head: true)
       }

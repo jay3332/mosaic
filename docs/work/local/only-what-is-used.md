@@ -1,7 +1,7 @@
 # Packages have only what the program uses
 
-Status: working
-Updated: 2026-12-30 14:57 UTC
+Status: ready
+Updated: 2026-12-30 17:43 UTC
 Paths: `crates/mosaic_rt/src/{runtime.rs,front,services}`, `crates/mosaic_rt/android`, `crates/mosaic_shell/android`, `crates/mosaic_shell/src/{android,apple}`, `crates/mosaic_bundle/src/android`, `crates/mosaic_tools/src/build`, `crates/mosaic_secrets/src/system/apple.rs`, `crates/mosaic_c/src/whole/library.rs`, `crates/mosaic_cli/tests/examples/only_used.py`, `.github/workflows/shell.yml`
 
 ## What reached a package without being used
@@ -27,7 +27,7 @@ Paths: `crates/mosaic_rt/src/{runtime.rs,front,services}`, `crates/mosaic_rt/and
 - What a finger feels is in every program since the zoomable views have come in: something that comes loose does it by itself. No store asks about it.
 - Apple's store looks for `CLLocationManager` and wants a reason for it, so this may have concerned each app for iPhones.
 - **Linux:** `libcurl` is only a name there. It is opened when it is needed, and each program with pictures may need it, whose addresses nobody knows before. So it stays.
-- **Windows, made on another system with MinGW:** the code of all services is in each program, not only the names. The compiler doesn't keep the functions of the library apart for this linker (`"function-sections": false` for `x86_64-pc-windows-gnu`), so the linker can't leave any out, and `Hook` changes nothing there. Counted from what each service adds on Linux and doesn't add here, that is at most about 330 kB of 3.9 MB. It costs nobody a permission or an entry in a store, so nothing is changed. Programs made on Windows with the linker of Microsoft haven't been looked at; for them the compiler does keep functions apart.
+- **Windows, made on another system with MinGW:** the code of all services is in each program, not only the names. The compiler doesn't keep the functions of the library apart for this linker (`"function-sections": false` for `x86_64-pc-windows-gnu`), so the linker can't leave any out, and `Hook` changes nothing there. Counted from what each service adds on Linux and doesn't add here, that is at most about 330 kB of 3.9 MB. `-Zfunction-sections=yes` was tried: the program with a text went from 3,879,936 to 3,865,600 bytes and still had all names, so the flag isn't used. Why this linker still keeps the functions wasn't looked into. It costs nobody a permission or an entry in a store, so nothing is changed. Programs made on Windows with the linker of Microsoft haven't been looked at; for them the compiler does keep functions apart.
 - **Keys of `Info.plist` and permissions are right already.** `uses.rs` finds what is used. A reason in the `app` counts without the service, too, on purpose: for a function in Swift or Java (`docs/design/asks-the-system.md`).
 - **`PrivacyInfo.xcprivacy`** is in every project for iOS, always with one entry: times of files, reasons `C617.1` and `3B52.1`. Seen: the program calls `stat`, `lstat`, `fstat` and `fstatat`, and nothing else of Apple's list.
 
@@ -63,6 +63,8 @@ The program with a text, in bytes, optimized as `mosaic build` does it.
 - *Shell* 52741998209 (`apple`), of `8c0062b23`, has passed: no names in the program with a text, on macOS and iOS.
 - *Shell* 52771263863 (`phones`), of `local/all-next` with this branch in it, has passed on Android 24, 35 and 36.
 - *Shell* 52768812120 (`linux`), of `local/all-next` (`1c04ca9e6`), has failed at one name, `org.freedesktop.GeoClue2`. The code for the location is gone (the name of the portal is), but `org.freedesktop.GeoClue2.Manager` has 32 bytes, and such constants are most likely kept together. The test looks for `GeoClue2.Client` now, which is only there with the code.
+- *Shell* 52788684980 (`linux`), of `9064f38a6`, has passed: no names in the program with a text, and each other one has its own.
+- *Shell* 52803666415 (`linux`), of `618e001c1`, has passed with that flag. Two programs that were made on Linux with MinGW start on Windows: one with a text, and one that stores something, keeps a secret and gets an answer from a server (`made_elsewhere.py`). The job stays. It hasn't run without the flag.
 - *Shell* 52719754137 (`phones`, Android 36), of `2acca0afa`, has passed. The program with a text has none of the names, neither in the classes nor in the manifest nor in the library, and each other one has its own. The emulator shows, clicks and withdraws notifications through the new way. The unit tests for packages of Android and for what a program uses have passed, too.
 
 ## Not confirmed
@@ -77,4 +79,4 @@ None.
 
 ## For others
 
-- `local/sound`: `mosaic_media/src/output/apple.rs` calls `mach_absolute_time`. Apple wants a reason for it in `PrivacyInfo.xcprivacy` (system boot time), and `privacy()` in `mosaic_bundle/src/macos/ios.rs` has only the times of files. I add that here once the sound output is in `six-together`, only for programs that have it.
+- The entry for `mach_absolute_time` in `PrivacyInfo.xcprivacy` is on `local/after-windows`.

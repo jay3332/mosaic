@@ -121,7 +121,34 @@ int main(void) {
 }
 ```
 
-Instead of opening a window, a program can send input itself and take the picture as pixels. `mosaic/view.h` says how, and what else such a program needs: the tree for screen readers, the form of the pointer, the caret for input methods, the size that the content would like, and Tab, which goes on in the program behind the last view. For Qt, [a class that does all of this](into-qt.md) is ready to copy. For **Android**, `mosaic build --lib --target android` makes an `.aar` with a finished `View` for each component: see [into Android](into-android.md). For **iOS**, `--target ios` makes a library for Xcode with a `UIView`: see [into SwiftUI](into-swiftui.md#without-a-page). **Web components** and components for **React** will come later. Until then a component gets into a page as a small page of its own.
+Instead of opening a window, a program can send input itself and take the picture as pixels. `mosaic/view.h` says how, and what else such a program needs: the tree for screen readers, the form of the pointer, the caret for input methods, the size that the content would like, and Tab, which goes on in the program behind the last view. For Qt, [a class that does all of this](into-qt.md) is ready to copy. For **Android**, `mosaic build --lib --target android` makes an `.aar` with a finished `View` for each component: see [into Android](into-android.md). For **iOS**, `--target ios` makes a library for Xcode with a `UIView`: see [into SwiftUI](into-swiftui.md#without-a-page).
+
+### Into a page of somebody else
+
+`mosaic build --lib --target web` makes **web components**: each component that you `export` is an element that works in any page, with React, Vue, Svelte or nothing at all. With a package `books` that exports `Review`, the folder `dist/lib-web` has `index.js` for browsers, `index.d.ts` with the types, and a `package.json`, so npm can take it:
+
+```html
+<script type="module" src="/books/index.js"></script>
+<books-review title="Emma" stars="4"></books-review>
+
+<script type="module">
+  const review = document.querySelector("books-review");
+  review.addEventListener("rate", e => { review.stars = e.detail; });
+</script>
+```
+
+- **Names.** `TrackRow` is `<track-row>`. A name with one word gets that of the package in front, because elements need a `-`. The property `is_new` is the field `isNew` and the attribute `is-new`, and the event `play_all` is `play-all`.
+- **Values.** Attributes say texts, numbers, `bool` and names of cases. Lists, structs and everything else go into the fields: `review.books = [{ name: "Emma" }]`. A wrong value in a field is a `TypeError`, and the old value stays; one in an attribute is an error in the console. The element is empty until each property without a default has a value.
+- **Events.** `e.detail` is the value of the event, `null` if it has none, and an object with the names if it has several. They don't bubble.
+- **Look.** Styles of the page don't get in, and yours don't get out. The page says where the element is and how wide, as for a `<div>`. It is dark if the page is, by `color-scheme` of `<html>` or by `<meta name="color-scheme">`.
+- **`title`** as an attribute also makes the small text of the browser under the pointer. Set the field if you don't want it: `review.title = "Emma"`.
+- **Taken out** of the page, the component ends, and its tasks with it. Put in again, it begins anew with the same values. Moved to another place, it goes on.
+- **Keys**, also those of a `command`, are heard while the focus is in the element, and what is pasted too. The page keeps its own shortcuts.
+- **If the program stops**, every element of the package gets an event `error` with `code` and `message` in its `detail`. The rest of the page goes on.
+
+Elements can't have everything yet: layers such as `Dialog`, `Popover`, `Menu` and `Tooltip`, pictures and fonts of the package, a `router`, `files`, `window.announce` and `live` in a view that comes later, full screen, `shared`, lazy lists, scenes in space, gamepads, `notifications.ask` and properties that are views. The build says so, with the place in your program and what to take instead. `IconButton` has a tooltip inside, so take `Button` for now, and a `TextField` can't show an `error`. For the rest, a page in a frame is still the way: [into React](into-react.md) shows it.
+
+### Into other programs
 
 So one part of an existing program can be the first one in Mosaic. There is a page for each, with everything that you need to copy: [into React](into-react.md), [into SwiftUI](into-swiftui.md), [into Android](into-android.md) and [into Qt](into-qt.md).
 

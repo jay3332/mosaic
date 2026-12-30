@@ -1,6 +1,6 @@
 # Gamepads
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 05:55 UTC
 Paths: `docs/design/gamepad.md`, `std/core/gamepad.mos`, `crates/mosaic_gamepad`, and the places of a service in `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_js`, `mosaic_c`, `mosaic_rt`, `mosaic_shell` and `mosaic_tools`
 

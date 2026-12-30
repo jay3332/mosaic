@@ -10,6 +10,7 @@ import { thingUnder } from './scene.js';
 import { sizeOf } from './scroll.js';
 import { droppedItems } from './files.js';
 import { asking, lookForStates } from './state.js';
+import { isOutside } from './part.js';
 
 export const on = (type, f) => document.addEventListener(type, f);
 /** Whether what is in an element goes from right to left: on such a page, or in a view with that `direction`. */
@@ -123,6 +124,8 @@ export const onPointerDown = e => {
   const p = {
     // `_from`: how it began.
     _nodes: reached(e.target), _from: e,
+    // When an event is over, its target is the element that the root belongs to.
+    _target: e.target,                                          //?GUEST
     // The node or gesture that has claimed it, and the last event.
     _owner: undefined, _event: e,                               //?PRESS
     // `pointer_down` hasn't reached all yet.
@@ -311,6 +314,13 @@ export const noteMouse = e => {
   new MutationObserver(askMouse).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
   ['transitionend', 'animationend', 'load'].forEach(type => document.addEventListener(type, askMouse, true));
   addEventListener('resize', askMouse);
+  // The browser doesn't say that the mouse leaves what only `lookUnder` has found, and the page out there isn't heard.     //?GUEST
+  addEventListener('pointermove', e => {                                                                                    //?GUEST
+    const { _last: last, _el: el } = mouseNow;                                                                              //?GUEST
+    if (!last || !isOutside(e)) return;                                                                                     //?GUEST
+    mouseNow._last = mouseNow._el = undefined;                                                                              //?GUEST
+    el.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, pointerId: e.pointerId, pointerType: e.pointerType }));//?GUEST
+  }, true);                                                                                                                 //?GUEST
 };
 export const askMouse = () => {
   if (mouseNow._last && !mouseNow._asked) mouseNow._asked = true, requestAnimationFrame(lookUnder);

@@ -98,8 +98,17 @@ impl Runtime {
             pictures: pictures.into(),
             is_effect: func.behind,
         };
-        let reference = move |at: Point, behind: &Backdrop| {
-            drawn.color(at, || painter.borrow_mut().color(&drawn, at, behind))
+        let takes_too_long = |most: u64| {
+            painter
+                .borrow_mut()
+                .steps_for(&drawn, size)
+                .is_none_or(|steps| steps > most)
+        };
+        let reference = match self.pixel_limit.is_some_and(takes_too_long) {
+            true => PixelFunction::Unseen,
+            false => PixelFunction::Own(Rc::new(move |at: Point, behind: &Backdrop| {
+                drawn.color(at, || painter.borrow_mut().color(&drawn, at, behind))
+            })),
         };
         Ok(Some(Pixels {
             key: match values {
@@ -110,7 +119,7 @@ impl Runtime {
             shader: shader.texts.clone().filter(|_| values.is_some()),
             values: values.unwrap_or_default().into(),
             pictures: shown,
-            reference: PixelFunction::Own(Rc::new(reference)),
+            reference,
             is_effect: func.behind,
         }))
     }
@@ -166,6 +175,7 @@ impl Runtime {
             let options = Options {
                 fonts: self.fonts.clone(),
                 step_limit: None,
+                pixel_limit: None,
                 counts: None,
                 traces: false,
                 cancel: self.cancel.clone(),
@@ -242,7 +252,26 @@ impl Drawn {
     }
 }
 
+/// So many places in each direction say how much work a drawing is.
+const PROBES: u16 = 5;
+
 impl Painter {
+    /// About how many steps all pixels of a drawing take, with one pixel for each px. Nothing if that is no number.
+    fn steps_for(&mut self, drawn: &Drawn, size: Size) -> Option<u64> {
+        let before = self.runtime.steps();
+        let place = |n: u16, side: f32| side * (f32::from(n) + 0.5) / f32::from(PROBES);
+        for y in 0..PROBES {
+            for x in 0..PROBES {
+                let at = Point::new(place(x, size.width), place(y, size.height));
+                self.color(drawn, at, &Backdrop::NONE);
+            }
+        }
+        let steps = (self.runtime.steps() - before) as f64;
+        let all =
+            steps / f64::from(PROBES * PROBES) * f64::from(size.width) * f64::from(size.height);
+        all.is_finite().then_some(all as u64)
+    }
+
     fn color(&mut self, drawn: &Drawn, at: Point, behind: &Backdrop) -> Color {
         let runtime = &mut self.runtime;
         runtime.enter();

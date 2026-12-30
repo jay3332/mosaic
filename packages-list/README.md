@@ -26,6 +26,8 @@ words = ["graph", "plot"]
 | `words` | Other words that somebody may look for. Can be left out |
 | `[withdrawn]` | Versions that nobody should choose any more, each with the reason: `"2.0.1" = "loses data"`. Can be left out |
 
+Beside it, `packages/charts.license` can have the [short name](https://spdx.org/licenses/) of its license, such as `MIT` or `MIT OR Apache-2.0`, and nothing else. The site shows it. It has a file of its own because older versions of `mosaic` skip that, but refuse a package with a key that they don't know.
+
 One pull request for each package, please. To change or remove your entry, open another one.
 
 ## What is looked at

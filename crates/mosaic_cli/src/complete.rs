@@ -243,12 +243,13 @@ pub fn all_languages() -> Vec<(String, String)> {
 /// All names in the documentation.
 pub fn names() -> Vec<(String, String)> {
     let of = |library: Library| {
-        let pages = library.pages.iter().map(|page| {
+        let pages = library.pages.iter().flat_map(|page| {
             let docs = &page.declarations[0].docs;
-            (
-                page.name.clone(),
-                mosaic_tools::declarations::first_sentence(docs),
-            )
+            let docs = mosaic_tools::declarations::first_sentence(docs);
+            // `File`, and `markdown.File` because another one has the same name.
+            let mut names = vec![page.name.clone(), library.question(page)];
+            names.dedup();
+            names.into_iter().map(move |name| (name, docs.clone()))
         });
         pages.collect()
     };

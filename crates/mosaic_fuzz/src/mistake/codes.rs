@@ -47,6 +47,7 @@ pub const NOT_COVERED: &[(&str, &str)] = &[
         "the right program needs a file in its package",
     ),
     ("export.name", "only building a library says it"),
+    ("export.service", "only building a library says it"),
     ("export.type", "only building a library says it"),
     (
         "extern.context",

@@ -1,6 +1,6 @@
 # Pages that can be installed
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 04:11 UTC
 Paths: `crates/mosaic_tools/src/build/web.rs`, `docs/guide/19-shipping.md`
 

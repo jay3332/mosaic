@@ -153,8 +153,10 @@ MOS_PER_THREAD jmp_buf *mos_trying;
 MOS_PER_THREAD const char *mos_stack_end;
 #if defined(MOS_THREADS)
 void mos_stack_ends(const char *end) { __atomic_store_n(&mos_stack_end, end, __ATOMIC_RELAXED); }
+void mos_thread_begins(const char *stack_end) { mos_stack_ends(stack_end); }
 #else
 void mos_stack_ends(const char *end) { mos_stack_end = end; }
+void mos_thread_begins(const char *stack_end) { MOS_UNUSED(stack_end); }
 #endif
 
 #if defined(MOS_THREADS)

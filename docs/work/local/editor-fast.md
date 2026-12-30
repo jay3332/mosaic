@@ -1,6 +1,6 @@
 # The editor server tells mistakes sooner
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 06:29 UTC
 Paths: crates/mosaic_check, crates/mosaic_lsp, crates/mosaic_base/src/index.rs
 

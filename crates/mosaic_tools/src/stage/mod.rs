@@ -102,8 +102,8 @@ pub use notes::Notes;
 pub(crate) use notes::stop_text;
 pub use offstage::Offstage;
 pub use render::{File, Film, Picture, Place, Rendered, SIDE, Shot, Shots};
-pub(crate) use script::Script;
 pub use script::{Play, is_only_in_cells};
+pub(crate) use script::{Ready, Script};
 pub use seen::{Seen, Sight};
 pub use states::States;
 pub use subject::{Subject, components, open, stand_ins, themes};
@@ -835,6 +835,7 @@ fn start(play: &Play) -> Result<Session, Failure> {
     let in_cells = play.is_in_cells();
     let mut platform = Box::new(Offstage::new(&play.around, in_cells));
     platform.assets = play.places.clone();
+    platform.is_alone = play.setup.component.is_some();
     let usual = Options::default();
     let counts = play.counts.then(|| -> IsOwn {
         let sources = play.sources.clone();
@@ -842,6 +843,7 @@ fn start(play: &Play) -> Result<Session, Failure> {
     });
     let options = Options {
         step_limit: Some(STEPS),
+        pixel_limit: play.pixel_limit,
         counts,
         traces: play.traces,
         stack_limit: STACK_LIMIT,

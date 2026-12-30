@@ -1,0 +1,35 @@
+{
+  "about": "What a search among packages finds, the best ones first. `mosaic search` and the page of the site are both tested with it.",
+  "packages": [
+    { "name": "art", "about": "Pictures drawn by rules", "words": [] },
+    { "name": "bar_charts", "about": "Only bars", "words": [] },
+    { "name": "charts", "about": "Line, bar and pie charts", "words": ["graph", "Plot"] },
+    { "name": "chartsman", "about": "For the captain", "words": [] },
+    { "name": "graphs", "about": "Nodes and edges", "words": ["charts", "network"] },
+    { "name": "maps", "about": "Maps with streets, and charts of the sea", "words": ["straße", "İstanbul"] },
+    { "name": "odos", "about": "Ο ΔΡΌΜΟΣ: e-mail/post, v2", "words": ["two words", "chartreuse"] }
+  ],
+  "searches": [
+    { "words": "", "found": ["art", "bar_charts", "charts", "chartsman", "graphs", "maps", "odos"] },
+    { "words": " \u0085\u2003\t ", "found": ["art", "bar_charts", "charts", "chartsman", "graphs", "maps", "odos"] },
+    { "words": "charts", "found": ["charts", "graphs", "chartsman", "bar_charts", "maps"] },
+    { "words": "CHART", "found": ["charts", "chartsman", "bar_charts", "graphs", "odos", "maps"] },
+    { "words": "graph", "found": ["charts", "graphs"] },
+    { "words": "plot", "found": ["charts"] },
+    { "words": "art", "found": ["art", "bar_charts", "charts", "chartsman"] },
+    { "words": "charts bar", "found": ["bar_charts", "charts"] },
+    { "words": "bar\u2003charts", "found": ["bar_charts", "charts"] },
+    { "words": "streets charts", "found": ["maps"] },
+    { "words": "treets", "found": [] },
+    { "words": "charts nothing", "found": [] },
+    { "words": "STRASSE", "found": [] },
+    { "words": "Straße", "found": ["maps"] },
+    { "words": "İstan", "found": ["maps"] },
+    { "words": "ΔΡΌΜΟΣ", "found": ["odos"] },
+    { "words": "mail v2", "found": ["odos"] },
+    { "words": "e-mail", "found": [] },
+    { "words": "words", "found": [] },
+    { "words": "_", "found": ["bar_charts"] },
+    { "words": "<b>", "found": [] }
+  ]
+}

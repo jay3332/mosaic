@@ -237,9 +237,9 @@ struct Program {
     filling: Vec<Filling>,
     /// The screen stays on.
     is_awake: bool,
-    /// The menus in the bar of the system, and whether something is in front of what they belong to.
+    /// The menus in the bar of the system, whether something is in front of what they belong to, and the place of their window.
     #[cfg(any(target_os = "macos", target_os = "ios"))]
-    menus: (String, bool),
+    menus: (String, bool, usize),
     /// Messages for later that the system doesn't show by itself.
     plans: Plans<RequestId>,
     /// Those that somebody can click or answer.
@@ -579,21 +579,24 @@ impl Program {
         let menus = with(|rt| {
             let place = rt.windows.iter().position(|window| window.around.active)?;
             let of = |place: usize| rt.ops.menus.iter().find(|(_, window, _)| *window == place);
-            Some(of(place).or_else(|| of(0)).map(|(.., menus)| menus.clone()))
+            Some(of(place).or_else(|| of(0)).cloned())
         });
         let Some(menus) = menus else {
             return;
         };
-        let menus = menus.map(|menus| {
+        let menus = menus.map(|(_, place, menus)| {
             let behind = with(|rt| {
                 let found = rt.at(menus.view);
                 found.is_some_and(|(scene, view)| !scene.hears_keys_at(view))
             });
-            (menus.text, behind)
+            (menus.text, behind, place)
         });
         let menus = menus.unwrap_or_default();
         if self.menus != menus {
-            cx.set_menus(&mosaic_shell::MenuEntry::read(&menus.0, menus.1));
+            let mut views = self.views.iter();
+            let view = views.find(|view| view.place == Some(menus.2));
+            let entries = mosaic_shell::MenuEntry::read(&menus.0, menus.1);
+            cx.set_menus(&entries, view.map(|view| view.window));
             self.menus = menus;
         }
     }
