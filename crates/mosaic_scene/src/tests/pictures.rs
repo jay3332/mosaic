@@ -511,6 +511,25 @@ fn effects() {
     }
 }
 
+/// It covers everything, also after a view that has it is turned or gets another size.
+#[test]
+fn a_shadow_without_an_end() {
+    let shadow = ShadowLayer {
+        x: 0.0,
+        y: 0.0,
+        blur: f32::MAX,
+        spread: 0.0,
+        color: 0x0000_00ff,
+        inset: false,
+    };
+    let mut world = World::new(100.0, 100.0);
+    world.add(block(100.0, 40.0, WHITE));
+    world.check();
+    let turned = block(20.0, 20.0, INK).f(PropId::Scale, 1.25);
+    world.add(turned.p(PropId::Shadow, Value::Shadow([shadow].into())));
+    world.check();
+}
+
 /// The ring of a link goes around its letters, on each line that they are on, and nowhere else.
 #[test]
 fn rings_around_letters() {

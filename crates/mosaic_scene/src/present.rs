@@ -368,7 +368,8 @@ impl Scene {
         let mut all = own;
         if let Some(layers) = &look.shadow {
             for s in layers.iter().filter(|s| !s.inset && s.color & 0xff != 0) {
-                let by = s.spread + s.blur.max(0.0) * 1.5 + 3.0 * edge;
+                // Infinity would be no number after a turn.
+                let by = (s.spread + s.blur.max(0.0) * 1.5 + 3.0 * edge).min(1e9);
                 let area = own
                     .inset(-by, -by, -by, -by)
                     .translate(PxPoint::new(s.x, s.y));
