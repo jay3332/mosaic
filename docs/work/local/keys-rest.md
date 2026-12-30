@@ -1,7 +1,7 @@
 # The rest of the keyboard
 
-Status: working: written, the command isn't built yet and nothing in Rust is compiled
-Updated: 2026-12-30 09:31 UTC
+Status: working: the command is built and tried, the tests in Rust haven't run yet
+Updated: 2026-12-30 09:50 UTC
 Paths: crates/mosaic_scene/src/input, crates/mosaic_scene/src/access/walk.rs, crates/mosaic_js/runtime/src/focus.js, crates/mosaic_interp/src/tools, crates/mosaic_interp/src/runtime/drive.rs, crates/mosaic_live/src/words, crates/mosaic_tools/src/stage/trying, std/ui/theme.mos, std/ui/fields.mos
 
 What was left after [keys in tables](keys-in-tables.md), [menu-keys](menu-keys.md) and [controls-together](controls-together.md).
@@ -11,6 +11,7 @@ What was left after [keys in tables](keys-in-tables.md), [menu-keys](menu-keys.m
 - **Tab goes on where the focus was last**, also after a program has cleared the focus, or a dialog has deleted what opened it. `focus.back()` and Tab use the same place.
 - **Rows and cells are one stop for Tab**, the same in tables and lists. The arrows go from row to row and from cell to cell. F2, or Enter where the row itself does nothing with it, goes to the first control in it, and F2 again to the next one. Escape goes back to the row. A `Switch`, `Slider` or `Segments` in a cell has its own arrows then. The rules are in [additions](../../design/additions.md), point 22, in chapter 13 of the specification and in the guide under *Lists*.
 - A button or switch that is on isn't where Tab begins in a group any more. That is only for what is chosen among several, such as a `Radio`.
+- **`focus.to` a view with a group in it** goes to the item that Tab would go to, in the interpreter too. It took the first one, so Enter in a cell led to `Small` although `Large` was chosen. Pages and native programs were right.
 - **`CodeField`** keeps the keys that type and edit, and Enter. All others reach the commands. The guide lists them for all fields, under *Input*.
 - **Contrast:** `line_strong` has at least 3 on every surface, on `accent_soft` and on `fill`, in light and dark. `accent_soft` is darker in dark themes until `accent` has 3 on it: 3.1 in place of 2.9. A test in `std/ui/theme.mos` looks at all pairs in five themes, with 3 for the parts of controls and 4.5 for words.
 - **How full a `Slider` or a `Progress` is** could hardly be seen: `accent` had 1.9 to 2.2 against the rest of the track in the dark, and 2.7 to 2.9 in the light. The filled part has a color of its own now, `color.track_filled`: the nearest to `accent` with 3 against the track, on every surface and on `accent_soft`. The dots of a `Carousel` and the bars of `Steps` use it too. With the blue of `Base`, calculated:
@@ -26,6 +27,8 @@ What was left after [keys in tables](keys-in-tables.md), [menu-keys](menu-keys.m
 
 ## How it was tested
 
+- [Run 52722621301](https://github.com/jay3332/mosaic/actions/runs/52722621301) built the command for Linux at f574955ba. With it, in `mosaic try`: Tab, the arrows, Enter and Escape through a table with a `Switch`, `Segments` and a `Slider` in each row, and held keys and buttons of a gamepad. The tests of `focus.mos`, `shortcuts.mos` and `gamepad.mos` pass. In `table_keys.mos`, 18 of 19 do, and the last one led to the repair of `focus.to`, which came after this build.
+- Pictures of a `Slider`, `Progress` and `Steps`, and of the table, in light and dark.
 - The contrasts were calculated outside of Mosaic, for 60 to 120 hues.
 
 ## Not confirmed
