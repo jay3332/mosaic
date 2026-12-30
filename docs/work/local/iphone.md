@@ -1,7 +1,7 @@
 # What a test on iPhone and iPad found
 
-Status: ready
-Updated: 2026-12-30 04:44 UTC
+Status: working
+Updated: 2026-12-30 05:15 UTC
 Paths: crates/mosaic_shell/src/apple, crates/mosaic_scene/src/access, the setting `text_scale` of an `app` in all crates that know settings, std/ui/fields.mos, std/ui/pickers.mos, examples
 
 The report of the test is [ios-simulator-2026-12-29.md](../findings/ios-simulator-2026-12-29.md). Each finding was looked up in the code before anything was changed. There was no Mac for this work: what is said about UIKit comes from the source of `accesskit_ios` 0.3.0 and our shell, which compiles for `aarch64-apple-ios` with and without `accessibility`. Nothing of it has run on an iPhone or in a simulator yet.
