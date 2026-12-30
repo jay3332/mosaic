@@ -1,7 +1,7 @@
 # What a table costs a page
 
-Status: ready
-Updated: 2026-12-30 07:23 UTC
+Status: working
+Updated: 2026-12-30 07:59 UTC
 Paths: `std/ui/lists.mos`, `std/core/collections.mos`, `crates/mosaic_ir/src/opt*`, `crates/mosaic_js/src/code/in_step.rs`, `crates/mosaic_js/src/first/`, `crates/mosaic_js/runtime/src/scroll.js`, `crates/mosaic_tools/src/build/spare.rs`, `crates/mosaic_tools/src/audit/sideways.rs`, `crates/mosaic_interp/src/runtime.rs`, `docs/design/cores.md` (section 12)
 
 A page pays only for what its tables use. **Nothing here was compiled.** The sizes marked "by hand" come from an older command with this `lists.mos`, in which the constants that the compiler should find were written by hand. They show what is possible, not what was built.
@@ -68,6 +68,8 @@ So a table that sorts and shows 10,000 rows starts at about 98.6 kB there, befor
 - `lists.mos` and the tests of the keys in tables, as modules of a package, in the interpreter of an older command: 69 tests passed. Three of them are new: a table without anything to do, a long one of that kind, and one with `lazy: false`. In that copy, `advise` was an ordinary function.
 - The site with its new names: its 13 tests pass, and `mosaic audit` finds nothing with a command that doesn't have the new check yet.
 - `mosaic fmt` on `lists.mos`, `rustfmt`, and the checks for names and interface numbers.
+
+- Try 52702118941 (fa612098e) ran these tests for the first time. Four in `mosaic_ir/tests/opt.rs` were programs that aren't valid, and are repaired as on `local/gate`. The one in `mosaic_cli/tests/program/build.rs` had found a mistake: "What could be left out" was only there for a `Table` with `lazy: true` written out, and not where nothing is said, which is the usual case. The repair hasn't run yet.
 
 Untested, because it needs a run:
 
