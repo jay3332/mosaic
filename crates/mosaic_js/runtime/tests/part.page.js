@@ -162,6 +162,19 @@ test('presses and the pointer, in and out of parts', async () => {
   el.remove(), await pause(0), taken();
 });
 
+test('a view that moves under the mouse', async () => {
+  const el = stage('<books-review title="a"></books-review>'), a = el.firstChild, more = inside(a, '#more'), other = inside(a, '#other'), heard = [], hear = e => { if (!e.isTrusted) heard.push(e.type) };
+  for (const type of ['pointerover', 'pointerout']) document.addEventListener(type, hear);
+  const [x, y] = middle(more);
+  await input('move', 1, 599), taken(), await input('move', x, y), await input('move', x + 1, y), await frames(3), same(taken(), ['hover more true']);
+  // Not every browser says it by itself.
+  more.before(other), other.style.width = '200px', await until(() => log.length > 1), same(taken(), ['hover more false', 'hover other true']);
+  // The page has no events that are made up, also when the part has gone from under the mouse.
+  el.style.paddingTop = '300px', other.style.width = '', await frames(3), el.remove(), dispatchEvent(new Event('resize')), await frames(3), same(heard, []);
+  for (const type of ['pointerover', 'pointerout']) document.removeEventListener(type, hear);
+  await pause(0), taken();
+});
+
 test('what is hovered and pressed, for `self.hovered` and `self.pressed`', async () => {
   let states;
   define('books-state', up => {

@@ -196,7 +196,9 @@ The state of the runtime is in objects of its modules: `top`, `now`, `focusing`,
 | `e.relatedTarget` | `goesTo(e)`: nothing, if the pointer or the focus leaves the root |
 | `p._from.target` | `p._target` |
 | `document.dir ===`, `_dark: isDark()` | what the bundle knows about its language and the page |
-| `document.elementFromPoint`, `document.body.append(` | `atPoint`, `append(homeOf(el), `, with step 3 |
+| `document.elementFromPoint(` | `atPoint(`: nothing, if it isn't in a root |
+| `document.addEventListener('pointer`, `new MutationObserver(ask).observe(document, ` | `hear('pointer`, `watchRoots(ask, `, for a mouse under which views move |
+| `document.body.append(` | `append(homeOf(el), `, with step 3 |
 
 `names.js` and `build.mjs` need the same table for the tests of the runtime, as they have the same list of parts today.
 

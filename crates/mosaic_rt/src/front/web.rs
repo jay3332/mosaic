@@ -838,7 +838,7 @@ extern "C" fn mos_page_clipboard(request: u32, text: *mut u8, length: usize) {
 
 /// The picture on the clipboard: null if there is none, or if the page may not read it.
 #[unsafe(no_mangle)]
-extern "C" fn mos_page_picture(request: u32, data: *mut u8, length: usize) {
+extern "C" fn mos_page_clipboard_picture(request: u32, data: *mut u8, length: usize) {
     let data = (!data.is_null()).then(|| taken(data, length));
     event(|| {
         match (answered(request), data) {

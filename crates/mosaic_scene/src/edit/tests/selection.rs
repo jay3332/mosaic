@@ -4,7 +4,7 @@ use mosaic_abi::Anchor;
 
 use super::*;
 use crate::tests::{block, column, px};
-use crate::{Input, PointerAction, TextRange};
+use crate::{DropItem, Input, PointerAction, TextRange};
 
 /// What the program has.
 #[derive(Clone, Debug)]
@@ -172,6 +172,30 @@ fn a_program_hears_what_is_selected() {
 }
 
 #[test]
+fn pasting_tells_the_text_and_the_place_together() {
+    let mut seat = Seat::new("a^bc|d", seat(), takes);
+    seat.world.input(Input::Paste("xyz".into()));
+    assert_eq!(
+        (seat.told(), seat.state()),
+        (vec!["\"axyzd\" 4..4".into()], "axyz|d".into())
+    );
+    let items = ["1", "2"].map(|text| DropItem::Text(text.into()));
+    seat.world.input(Input::PasteItems(items.into()));
+    assert_eq!(
+        (seat.told(), seat.state()),
+        (vec!["\"axyz12d\" 6..6".into()], "axyz12|d".into())
+    );
+    // What stands there already only moves the caret.
+    seat.world.input(Input::Select(1, 4));
+    seat.told();
+    seat.world.input(Input::Paste("xyz".into()));
+    assert_eq!(
+        (seat.told(), seat.state()),
+        (vec!["4..4".into()], "axyz|12d".into())
+    );
+}
+
+#[test]
 fn what_a_program_does_not_take_stays() {
     let mut seat = Seat::new("a|bc", seat(), |_, _, _| {});
     seat.key("Right");
@@ -246,7 +270,8 @@ fn places_are_between_characters_and_in_the_text() {
 fn places_count_the_dots_of_a_secret() {
     let mut seat = Seat::new("|", seat().p(PropId::Secure, Value::Bool(true)), takes);
     seat.world.input(Input::Text("e\u{301}x".into()));
-    assert_eq!(seat.told(), ["\"e\u{301}x\" 2..2"]);
+    // As `{:?}` writes a character that stands on the one before.
+    assert_eq!(seat.told(), ["\"e\\u{301}x\" 2..2"]);
     seat.key("Left");
     assert_eq!(seat.told(), ["1..1"]);
 }

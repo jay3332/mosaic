@@ -28,6 +28,8 @@ pub(super) enum Outside {
     Copied(bool),
     Arguments(Vec<Str>),
     IsSo(bool),
+    /// How many bytes of a body have left.
+    Left(i32),
     Name(String),
     Language(String),
     Matches(Result<bool, Trap>),
@@ -143,7 +145,9 @@ impl Platform for Recorder {
     }
 
     fn http_left(&mut self, line: i32) -> i32 {
-        self.inner.http_left(line)
+        let left = self.inner.http_left(line);
+        self.note(Outside::Left(left));
+        left
     }
 
     fn stored(&mut self, key: &str) -> Option<Str> {
@@ -383,6 +387,10 @@ impl Platform for Player {
 
     fn is_so(&self, _: u32) -> bool {
         answer!(self, "the command line", IsSo).unwrap_or_default()
+    }
+
+    fn http_left(&mut self, _: i32) -> i32 {
+        answer!(self, "how much has left", Left).unwrap_or_default()
     }
 
     fn name(&self) -> &str {

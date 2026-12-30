@@ -106,6 +106,37 @@ fn takes_files_along() {
     );
 }
 
+/// With an icon, browsers can install a page as an app.
+#[test]
+fn can_be_installed_with_an_icon() {
+    let main = |icon: &str| {
+        format!("app Tea {{\n  title = \"Tea time\"\n{icon}  window Main {{ \"Tea\" }}\n}}\n")
+    };
+    let with = main("  icon = \"icon.svg\"\n");
+    let picture = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'/>";
+    let folder = Folder::new(&[
+        ("mosaic.toml", MANIFEST),
+        ("src/main.mos", &with),
+        ("icon.svg", picture),
+    ]);
+    folder.run(&["build", "-t", "web"]).ended(0);
+    let page = folder.read("dist/web/index.html");
+    assert!(
+        page.contains("<link rel=manifest href=manifest.json>"),
+        "{page}"
+    );
+    let manifest = folder.read("dist/web/manifest.json");
+    assert!(manifest.contains("\"name\":\"Tea time\""), "{manifest}");
+    assert!(
+        manifest.contains("\"src\":\"assets/icon.svg\""),
+        "{manifest}"
+    );
+    // Without one there is nothing to install, and no file that is loaded for nothing.
+    let folder = Folder::new(&[("mosaic.toml", MANIFEST), ("src/main.mos", &main(""))]);
+    folder.run(&["build", "-t", "web"]).ended(0);
+    assert!(!folder.read("dist/web/index.html").contains("manifest"));
+}
+
 /// A feed is worked out while building, with the days of its entries.
 #[test]
 fn writes_a_feed() {
@@ -665,23 +696,53 @@ fn says_what_cant_show_things_in_space() {
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
 }
 
+/// So does a program that only looks into the file of a model.
 #[test]
-fn libraries_have_nothing_in_space() {
-    let ball = "export component Ball {\n  Mesh(.sphere(1))\n}\n";
-    let folder = Folder::package(&format!("import scene3d.{{Mesh}}\n\n{ball}"));
+fn says_what_cant_read_models() {
+    let read = "import scene3d.{ModelData}\n\ncomponent App {\n  async func open() {\n    let _ = await ModelData.read([1, 2])\n  }\n  Button(on click => open()) { \"Open\" }\n}\n";
+    let folder = Folder::new(&[("open.mos", read)]);
+    let ran = folder.run(&["build", "open.mos", "-t", "web"]);
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+    assert!(
+        ran.out.contains("can't show things in space yet"),
+        "{}",
+        ran.out
+    );
+    assert!(ran.out.contains("open.mos:5:"), "{}", ran.out);
+}
+
+const BALL: &str = "\
+import scene3d.{Mesh, Scene3D}
+
+export component Ball {
+  Mesh(.sphere(1))
+}
+";
+const SHOWN: &str = "\
+export component Shown {
+  Scene3D(\"A ball\") { Ball() }
+}
+";
+
+/// A thing alone is nowhere. A component that shows it is a view like any other.
+#[test]
+fn libraries_have_no_things_alone() {
+    let folder = Folder::package(BALL);
     let ran = folder.run(&["build", "--lib"]);
     assert_eq!(ran.code, Some(2), "{}{}", ran.out, ran.err);
     assert!(ran.err.contains("exports nothing"), "{}", ran.err);
-    let shown = "export component Shown {\n  Scene3D(\"A ball\") { Ball() }\n}\n";
-    folder.write(
-        "src/main.mos",
-        format!("import scene3d.{{Mesh, Scene3D}}\n\n{ball}{shown}"),
-    );
-    let ran = folder.run(&["build", "--lib"]);
-    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
-    let message = "error[program.unsupported]: libraries can't show things in space yet";
-    assert!(ran.out.contains(message), "{}", ran.out);
-    assert!(ran.out.contains("src/main.mos:7:3"), "{}", ran.out);
+}
+
+/// With what paints them, which other programs don't have.
+#[test]
+#[ignore = "takes some minutes the first time, and needs a C compiler"]
+fn makes_programs_and_libraries_with_scenes() {
+    let folder = Folder::new(&[("ball.mos", &format!("{BALL}{SHOWN}"))]);
+    for how in [&["-o", "ball"][..], &["--lib", "-o", "lib"]] {
+        let ran = folder.run(&[&["build", "ball.mos"], how].concat());
+        assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    }
+    assert!(folder.read("lib/ball.h").contains("shown_new("));
 }
 
 const LIBRARY: &str = "\

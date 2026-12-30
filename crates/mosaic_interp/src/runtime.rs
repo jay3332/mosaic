@@ -131,6 +131,8 @@ pub struct Runtime {
     spirv: Option<Translate>,
     /// The answers that come in parts.
     pub(crate) http_lines: HttpLines,
+    /// The connections of `std/core/sockets.mos` that nobody has closed.
+    pub(crate) sockets: Vec<i32>,
     /// What tokens are for the drawing whose pixels are being computed.
     given_tokens: Rc<[(TokenId, Value)]>,
 
@@ -155,6 +157,8 @@ pub struct Runtime {
     removed_before: usize,
     /// What was removed and whose code still has to run, in this order.
     ending: VecDeque<remove::Removed>,
+    /// What has stopped so far, while [all code ends](Self::end_all_code).
+    stops: Option<Vec<Trap>>,
     /// Scopes and nodes that are about to go, for each removal that has begun behind those of the one around it.
     going: (Vec<Rc<Scope>>, Vec<Rc<NodeView>>),
     routes: Vec<Option<Rc<routes::Route>>>,
@@ -429,6 +433,7 @@ impl Runtime {
             titled: Vec::new(),
             removed_before: 0,
             ending: VecDeque::new(),
+            stops: None,
             going: Default::default(),
             routes: Vec::new(),
             theme_now: InForce::default(),
@@ -489,6 +494,7 @@ impl Runtime {
             keeping: None,
             recorder: None,
             http_lines: HttpLines::default(),
+            sockets: Vec::new(),
             watch: Default::default(),
             secrets: Default::default(),
             platform,

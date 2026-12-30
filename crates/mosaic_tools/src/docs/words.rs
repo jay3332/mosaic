@@ -74,6 +74,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Countdown", "timer clock deadline time left"),
     ("Date.at", "today current now"),
     ("Date.days_since", "difference between"),
+    (
+        "Date.start",
+        "midnight moment instant timestamp from day time",
+    ),
     ("Date.text", "format"),
     ("DateField", "datepicker date picker input"),
     ("DateRange", "period span days between"),
@@ -145,6 +149,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Markdown", "commonmark md richtext formatted chat html"),
     ("Material", "meshstandardmaterial pbr shiny glossy"),
     ("Menu", "dropdown context right click actions"),
+    ("MenuBar", "menubar file edit settings preferences desktop"),
     ("MenuButton", "dropdown kebab more"),
     ("Mesh", "cube ball geometry boxgeometry solid"),
     ("Model", "3d gltf glb mesh object import usdz obj"),
@@ -196,6 +201,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("RowList", "listbox items listview selectable multiselect"),
     ("Scene3D", "3d threejs webgl scenekit realitykit"),
     ("Scroll", "scrollable scrollview overflow infinite"),
+    (
+        "Scroll.stick_to_end",
+        "chat messages log newest bottom follow autoscroll stay",
+    ),
     ("SearchField", "search input filter"),
     ("Segments", "segmented control toggle button group"),
     ("Select", "dropdown picker choice option"),
@@ -222,7 +231,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "Spinner",
         "loading loader busy wait progress indicator progressview circularprogressindicator",
     ),
-    ("SplitPane", "resizable splitter divider panels"),
+    (
+        "SplitPane",
+        "resizable splitter divider panels split view splitview",
+    ),
     ("Stat", "metric kpi number figure"),
     ("Steps", "stepper wizard progress"),
     (
@@ -318,13 +330,16 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("ago", "relative time date"),
     (
         "app",
-        "materialapp navhost navigationstack routerview gorouter param params parameters",
+        "materialapp navhost navigationstack routerview gorouter param params parameters icon favicon manifest",
     ),
     ("asset.bytes", "read file binary include embed pdf download"),
     ("asset.names", "list folder directory files readdir glob"),
     ("asset.text", "read file include embed raw content"),
     ("asset.value", "read file json toml data parse load import"),
-    ("async", "promise future concurrent"),
+    (
+        "async",
+        "promise future concurrent cancel abort abortcontroller stop",
+    ),
     (
         "async computed",
         "await suspense futurebuilder streambuilder useeffect usequery producestate swr task",
@@ -345,7 +360,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     (
         "clock.sleep",
-        "wait delay timeout pause debounce throttle settimeout",
+        "wait delay second timeout pause debounce throttle settimeout",
     ),
     ("clock.utc_offset", "timezone zone"),
     (
@@ -382,7 +397,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("files.move", "rename mv"),
     ("files.read", "read file text"),
     ("files.read_part", "chunk stream seek range"),
-    ("float.money", "currency price"),
+    ("float.money", "currency price write format"),
     (
         "focus",
         "keyboard bindthis focusnode focusrequester focusstate useref usetemplateref input field",
@@ -407,7 +422,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "getimagedata bitmap exif thumbnail width height dimensions",
     ),
     ("import", "module include require"),
-    ("int.money", "currency price"),
+    ("int.money", "currency price write format"),
     ("json.decode", "parse deserialize read fetchjson"),
     ("json.encode", "stringify serialize write"),
     ("lambda", "closure arrow anonymous function"),
@@ -494,6 +509,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "interface protocol typeclass generic generics constraint inheritance abstract",
     ),
     ("tuple", "pair"),
+    ("type", "alias typedef newtype refinement constraint valid"),
     (
         "watch",
         "effect useeffect observe onchange launchedeffect watcheffect debounce",

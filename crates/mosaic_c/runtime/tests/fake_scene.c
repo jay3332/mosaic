@@ -866,6 +866,7 @@ bool mos_window_announce(mos_node inside, mos_str text, bool urgent) {
 void mos_window_close(mos_node inside) { MOS_UNUSED(inside), printf("  the window closes\n"); }
 void mos_window_closing(mos_op *op, mos_node inside) { MOS_UNUSED(op), MOS_UNUSED(inside); } // nobody wants to close it
 void mos_window_keep_awake(mos_op *op, mos_node inside) { MOS_UNUSED(op), MOS_UNUSED(inside); } // it stays on
+void mos_window_menu_choice(mos_op *op, mos_str menus, mos_node inside) { MOS_UNUSED(op), MOS_UNUSED(menus), MOS_UNUSED(inside); } // nobody chooses
 void mos_window_set_full_screen(mos_op *op, bool on, mos_node inside) {
   MOS_UNUSED(inside), printf("  full screen: %s\n", on ? "on" : "off"), later(op, YES, NULL, NULL);
 }
@@ -1059,7 +1060,10 @@ double mos_color_contrast(mos_color c, mos_color o) { return fabs(part(c, 24) - 
 void mos_warned(const char *code, const char *message, const char *file, uint32_t line) { printf("%s: %s, at %s:%u\n", code, message, file ? file : "?", line); }
 
 void (*fake_stopping)(const char *code);
+// A stop frees nothing, and `exit` looks for leaks: what it says must not look like one, whatever the compiler still keeps of it.
+static const char *volatile last_message;
 void mos_stopped(const char *code, const char *message, size_t bytes, const char *file, uint32_t line, uint32_t turn) {
+  last_message = message;
   if (fake_stopping) fake_stopping(code);
   printf("stopped: %s: %.*s", code, (int)bytes, message);
   if (file) printf(", at %s:%u", file, line);

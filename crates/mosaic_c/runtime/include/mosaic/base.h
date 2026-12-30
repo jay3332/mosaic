@@ -261,6 +261,8 @@ void mos_free_deep(void *block, const void *how, mos_freeing *free);
 // jump to them, so a check costs one compare, one branch and a call that never returns.
 
 MOS_NORETURN MOS_COLD void mos_stop(const char *code, const char *message, size_t bytes, mos_at at);
+// The same for a message in a block of its own, whose owner this ends. It makes a difference where a stop is caught, and the program goes on.
+MOS_NORETURN MOS_COLD void mos_stop_giving(const char *code, const char *message, size_t bytes, void *block, size_t size, mos_at at);
 MOS_NORETURN MOS_COLD void mos_stop_text(const char *code, const char *message, mos_at at); // for messages known when compiling
 MOS_NORETURN MOS_COLD void mos_stop_memory(void);
 MOS_NORETURN MOS_COLD void mos_stop_overflow(mos_at at);

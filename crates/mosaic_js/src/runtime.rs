@@ -86,7 +86,10 @@ const FOLLOW: &[(Part, &[Part])] = {
 const WORDS: &[(&str, &str)] = &[
     ("document.activeElement", "activeHere()"),
     ("document.querySelectorAll(", "everywhere("),
+    ("document.elementFromPoint(", "atPoint("),
     ("document.addEventListener(type, ", "hear(type, "),
+    ("document.addEventListener('pointer", "hear('pointer"),
+    ("new MutationObserver(ask).observe(document, ", "watchRoots(ask, "),
     ("e.relatedTarget", "goesTo(e)"),
     ("p._from.target", "p._target"),
     ("document.dir ===", "guests._way ==="),
@@ -469,9 +472,9 @@ mod tests {
         assert_eq!(there, here);
         let (_, words) = names.split_once("export const words = [").expect("words");
         let (words, _) = words.split_once("];").expect("their end");
-        let there: Vec<&str> = words.split('\'').skip(1).step_by(2).collect();
-        let here: Vec<&str> = WORDS.iter().flat_map(|(from, to)| [*from, *to]).collect();
-        assert_eq!(there, here);
+        let here = WORDS.iter().map(|(from, to)| format!("[{from:?}, {to:?}],"));
+        let there = words.lines().map(str::trim).filter(|line| !line.is_empty());
+        assert_eq!(there.collect::<Vec<_>>(), here.collect::<Vec<_>>());
     }
 
     /// A part that nothing asks for is missing in every program, although the tests of the runtime itself are right.

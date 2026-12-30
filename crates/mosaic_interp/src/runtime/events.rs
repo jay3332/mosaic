@@ -189,7 +189,7 @@ impl Runtime {
             _ => None,
         };
         let mut is_used = false;
-        if let EventData::Text(text) = data {
+        if let EventData::Text(text) | EventData::Edited { text, .. } = data {
             self.typed(view.scope.inst().window, view.id, text);
         }
         self.turn(event.name(), |rt| {

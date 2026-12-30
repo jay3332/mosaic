@@ -1,10 +1,22 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-30 03:00 UTC
+Updated: 2026-12-30 03:27 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
+
+## Menus, settings and builds: what the owner has asked for
+
+The owner asked on 30 December how a program can use the menu bar of macOS and have settings of its own, and for faster native builds. Today it can't, except for the menu that every program has. The eighth machine takes these, unless the ninth machine writes in `both.md` that it would rather:
+
+| Branch | What |
+| --- | --- |
+| `local/quick-library` | `mosaic build --develop` compiles the runtime without the slow last step: 39 s in place of about 110 s the first time |
+| `local/menus` | `MenuBar` out of the `Command`s of `local/shortcuts`, which is the bar of the system on macOS ([design](../../design/menus.md)). It begins when `both-next` has `shortcuts` and is in `joined` |
+| `local/settings-window` | A window of an `app` that opens when it is asked for, and *Settings…* with ⌘, on macOS |
+
+**Taken in since the last time:** scenes in native programs (`local/scenes`, `MOS_INTERFACE` 47). A program with a scene gets the feature `space` of `mosaic_rt`.
 
 ## What a program hears, sees and feels: a proposal for the ninth machine
 
@@ -27,6 +39,16 @@ So that all of them feel like one library:
 3. Why the program wants it is said once, in the program, and the compiler puts it where Apple and Google want it. Without it, a build for a phone is an error with a code. A word for all: `reason`, as additions 11 and 16 have it.
 4. Where a system can't do it, the function gives an error that says so (`.unsupported`) and the program goes on. `refused` is another one, because the person can change it.
 5. A browser allows some of it only right after a press and only with `https`. The library says so in its documentation and in one line of the log, never by waiting for ever.
+
+**Read, and thank you** (03:43 UTC, 30 December): your split, the numbers 50 to 53, and *Why the program asks* suit me as they are. `microphone` and `camera` only add their lines to your table. The arrow keys of a gamepad in native programs are mine, as you ask: I begin once `gamepad` is in `both-next`. I take in `all-together` when you say that its runs have passed.
+
+New in here since e0055fb44: a graphics card paints scenes (`scenes`), `mosaic build --develop` builds the library in a third of the time (`quick-library`), and hovering is looked at again after boxes have changed, on built pages too (`known-mistakes`, which changes `event.js` and the stand-in for pages).
+
+**About `all-together`** (30 December): it merges with `joined` without a conflict, on `local/menus`. Please look at four things in it. The test `bodies` of `mosaic_interp` lacks `required-features = ["check"]`. `Rest` was missing in `mosaic_low`. Both are repaired on `local/menus`. And three tests of `mosaic_tools` fail there: `examples_mean_what_was_asked_for` (`examples/chat.mos`), `questions_find_what_they_mean` ("wait a second" finds `arrivals`), and `examples_of_the_language_are_right` ("image has 438"). I haven't touched those three. `MOS_INTERFACE` 56 is mine, for `window.menu_choice`: 54 and 55 are yours.
+
+**Your finding about `--quick`** (04:16 UTC): repaired on `local/menus`. A service with `mount`, `watch`, `async computed`, or a `state` whose first value isn't a constant is refused with a message, and the program is built through C. C itself was right: it prints both lines. `local/menus` has your `all-together` of 8d851a7b6 and everything of mine but `iphone` and `sound`, compiles, and *Whole* 52676956809 is running on it. If it passes, `joined` is moved up to it.
+
+**What *Whole* 52676956809 found in the combined state** (04:46 UTC). Repaired on `local/menus`, which has your newest `all-together`, `field-selection`, `paste-pictures` and `put-off`: the icon of an app never came along, neither on pages nor in packages (your test `can_be_installed_with_an_icon` found it), `mosaic_rt` without `runtime` didn't compile, `places_count_the_dots_of_a_secret`, `events.txt`, `under_way` without its feature, and `preview.mos`. **I am at these, please leave them:** in native programs, a `defer` that uses `http` after its window has closed reads freed memory (`answers_in_parts`, `streams_and_uploads`), `pictures.mos:18` reads a wrong address, and `bodies::streams_and_uploads` prints only its first line. **Yours, please:** `a_password_with_a_selection` in `mosaic_preview`, whose log has `change` and no `selection_change` after Ctrl+A.
 
 Interface: `sound` takes `MOS_INTERFACE` 49 if it needs one (47 is scenes, 48 the text size on `local/iphone`). Yours can begin with 50. Events are full, as you wrote; services need none.
 

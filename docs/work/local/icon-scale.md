@@ -1,7 +1,7 @@
 # Icons and marks grow with the text
 
-Status: working
-Updated: 2026-12-29 22:16 UTC
+Status: ready
+Updated: 2026-12-30 03:10 UTC
 Paths: std/ui, crates/mosaic_tools/src/stage/tests.rs
 
 On top of `local/both-next`. It answers the first point under *The library* in `examples-audit.md`.
@@ -55,6 +55,7 @@ There are no numbers of weeks in the library.
 - `mosaic audit` on those files, before and after: the number below a `Chart` is gone from the list, and nothing is new. At 200 % it can't try one more test, "a press opens a tile, and one on its box chooses it": its tiles are 100px, and the larger `Checkbox` in the corner reaches their middle, where the test presses. That is right for tiles of a size in px.
 - **`Calendar`:** no command that was built knows `max_width: 100%`, so a copy with the length that it stands for was tried: 100 and 200 % at 320px, open in both fields, dark from right to left in German, and 168 and 208px wide. With 280px and more, the pictures before and after are the same byte for byte: alone at 322, 400 and 960px, at 200 % in 700px, with the theme of the terminal, dark from right to left, and open in both fields. The model of chapter 11 on `local/four-together` says that 100% is 278px in the panel of a window of 320px. The 190 tests of the copied files pass, the new one too.
 - `icons_and_marks_grow_with_the_text` in `mosaic_tools` compares each icon of 18 components at 100 and 200 %.
+- **Together with the other branches** (`local/four-together`, which is in `local/both-next`): *Try* 52651994405 (native programs), 52661025780 (checker, interpreter, scene, prover, tools), 52636806158 (command line), 52665472331 (all Rust tests of pages) and 52663698040 (random programs) passed for this part.
 
 ## Questions
 

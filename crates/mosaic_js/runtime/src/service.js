@@ -66,11 +66,12 @@ export function* send(request) {
     const answer = await askServer(request, AbortSignal.any([abort.signal, AbortSignal.timeout(Math.min(Math.max(request.$timeout, 0), 4294967295))]));
     return received(answer, await firstBytes(answer, request.$most));
   };
-  const { _tag, _0: value } = yield wait(done => {
+  const result = yield wait(done => {
     read().then(value => done({ _tag: 0, _0: value }), error => done({ _tag: 1, _0: error }));
     return () => abort.abort();
   });
-  return { _tag, _0: _tag ? whyNoAnswer(value) : value };
+  if (result._tag) result._0 = whyNoAnswer(result._0);
+  return result;
 }
 
 // `storage`. What is written goes to the browser once for many changes in a row: after the event, when something is read, or when the page is left. Nobody can
@@ -432,6 +433,8 @@ export function* keepAwake() {
     return stop;
   });
 }
+/** `window.menu_choice`: the bar of the system belongs to the browser. */
+export function* noMenus() {}
 /** `window.set_full_screen`. Browsers only do it right after a press. */
 export function* fillScreen(on) {
   const pressed = navigator.userActivation?.isActive !== false, is = () => !!document.fullscreenElement;

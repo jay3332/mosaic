@@ -57,7 +57,7 @@ pub enum Wish {
     Paste(OperationId),
     /// Something that the front end shows, or answers with "no".
     Ask(OperationId, Request),
-    /// The screen needn't stay on any more for this [`Request::KeepAwake`].
+    /// Nobody waits any more for this [`Request::KeepAwake`] or [`Request::MenuChoice`].
     Sleep(OperationId),
 }
 
@@ -180,6 +180,8 @@ pub struct System {
     files: Option<Sender<Job>>,
     watch: Watch<OperationId>,
     requests: HashMap<OperationId, UnderWay>,
+    /// Pictures that are on their way, with the run that asked for them.
+    pictures: HashMap<(u32, ImageRef), UnderWay>,
     /// Answers that come in parts, by the numbers that the program has for them.
     answers: HashMap<i32, Arc<Flow>>,
     /// None until the program has one.
@@ -283,6 +285,7 @@ impl System {
             files: None,
             watch: Watch::new(),
             requests: HashMap::new(),
+            pictures: HashMap::new(),
             answers: HashMap::new(),
             sockets: None,
             plans: HashMap::new(),
@@ -395,7 +398,7 @@ impl System {
         let _ = files.send(job);
     }
 
-    fn fetch(&self, image: ImageRef, url: &str) {
+    fn fetch(&mut self, image: ImageRef, url: &str) {
         let call = Call {
             method: "GET",
             url: url.to_owned(),
@@ -408,8 +411,10 @@ impl System {
             counts: false,
         };
         let run = self.desk.0.borrow().run;
+        let under_way = UnderWay::default();
+        self.pictures.insert((run, image), under_way.clone());
         self.on_thread(None, move || {
-            let file = match http::send(&call, &UnderWay::default()) {
+            let file = match http::send(&call, &under_way) {
                 Ok(reply) if (200..300).contains(&reply.status) => Ok(reply.body),
                 Ok(reply) => Err(format!("the server answered with {}", reply.status)),
                 Err(HttpFailure::Offline) => Err("no connection".to_owned()),
@@ -425,7 +430,7 @@ impl System {
     }
 }
 
-/// Another run of the program plans its own messages.
+/// Another run of the program plans its own messages, and nobody waits for answers any more.
 impl Drop for System {
     fn drop(&mut self) {
         for plan in self.plans.values() {
@@ -433,6 +438,9 @@ impl Drop for System {
         }
         for answer in self.answers.values() {
             answer.close();
+        }
+        for call in self.requests.values().chain(self.pictures.values()) {
+            call.give_up();
         }
     }
 }
@@ -562,7 +570,7 @@ impl Platform for System {
             Request::Picture(call) => {
                 self.on_thread(Some(id), move || Found::Converted(call.work()));
             }
-            Request::KeepAwake { .. } => {
+            Request::KeepAwake { .. } | Request::MenuChoice { .. } => {
                 self.awake.insert(id);
                 self.desk.wish(Wish::Ask(id, request));
             }
@@ -599,6 +607,7 @@ impl Platform for System {
         while let Ok((id, found)) = self.arrivals.try_recv() {
             let answer = match found {
                 Found::Picture(run, image, file) => {
+                    self.pictures.remove(&(run, image));
                     self.desk.take(run, image, file);
                     continue;
                 }
@@ -827,6 +836,36 @@ mod tests {
             .unwrap();
         let missing = Answer::Bytes(Err(FileFailure::NotFound));
         assert_eq!(wait(&mut system), (OperationId(200), missing));
+    }
+
+    /// Somebody else could read what the program has sent, and who it said that it is.
+    #[test]
+    fn nothing_is_left_of_what_is_under_way() {
+        let folder = TestFolder::new(&[]);
+        let mut system = system(&folder);
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = Str::new(&format!("http://{}", server.local_addr().unwrap()));
+        let sends = Request::Http {
+            method: "POST",
+            url: url.clone(),
+            headers: Vec::new(),
+            body: b"password".to_vec(),
+            timeout: 20_000.0,
+            redirects: true,
+            most: 1000,
+            line: 0,
+        };
+        system.start(OperationId(1), sends).unwrap();
+        assert!(system.picture(ImageRef(1), &Image::Url(url)).is_none());
+        // It answers neither of them.
+        let _asked = [server.accept().unwrap(), server.accept().unwrap()];
+        let calls = system.requests.values().chain(system.pictures.values());
+        let files: Vec<_> = calls.flat_map(UnderWay::files).collect();
+        // The heads of both answers, and what is sent.
+        assert_eq!(files.len(), 3);
+        assert!(files.iter().all(|file| file.exists()));
+        drop(system);
+        assert!(!files.iter().any(|file| file.exists()));
     }
 
     #[test]

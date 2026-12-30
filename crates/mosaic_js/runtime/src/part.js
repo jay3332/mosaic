@@ -14,10 +14,10 @@ import { kill, now, top, turn } from './tree.js';
 /**
  * What the elements have together. `_all`: those that are shown now, as `partBy` has them. `_hears`: what every root listens to, `[type, f, whether before others]`. `_page`:
  * what the window listens to, as long as there is one. `_about`: the package with its version. `_css` becomes `_sheet`, and `_begin` is what the program does before its first
- * component is made. `_end` is its `on stop`, and `_failed` what has stopped it. `_language` and `_way` are those of its texts. `_dark`: whether the page is. `_looks` and `_system` are what tells of another `color-scheme`.
+ * component is made. `_end` is its `on stop`, and `_failed` what has stopped it. `_language` and `_way` are those of its texts. `_dark`: whether the page is. `_looks` and `_system` are what tells of another `color-scheme`. `_watch` is given each root, if somebody wants to know what changes there.
  */
 export const guests = {
-  _all: new Set, _hears: [], _page: [], _about: '', _css: '', _sheet: undefined, _begin: undefined, _end: undefined, _failed: undefined, _language: 'en', _way: 'ltr', _dark: false, _looks: undefined, _system: undefined,
+  _all: new Set, _hears: [], _page: [], _about: '', _css: '', _sheet: undefined, _begin: undefined, _end: undefined, _failed: undefined, _language: 'en', _way: 'ltr', _dark: false, _looks: undefined, _system: undefined, _watch: undefined,
 };
 /**
  * What an element is, by the element, because a page sees every property of it. `_of`: what `define` was given. `_values`: what the page has given, by number of the property.
@@ -33,6 +33,19 @@ export const activeHere = () => {
 };
 /** `document.querySelectorAll` */
 export const everywhere = selector => [...guests._all].flatMap(({ _root: root }) => [...root.querySelectorAll(selector)]);
+/** `document.elementFromPoint`: nothing if it isn't in a part. The page has its own views, which nobody here tells anything. */
+export const atPoint = (x, y) => {
+  for (const { _root: root } of guests._all) {
+    const el = root.elementFromPoint(x, y);
+    if (el && root.contains(el)) return el;
+  }
+};
+/** A `MutationObserver` for all of the document, which sees nothing in roots. */
+export const watchRoots = (f, how) => {
+  const seen = new MutationObserver(f);
+  guests._watch = root => seen.observe(root, how);
+  guests._all.forEach(p => guests._watch(p._root));
+};
 /** `e.relatedTarget`: nothing if the pointer or the focus goes out of the root, or comes from there. */
 export const goesTo = e => {
   const { relatedTarget: to } = e;
@@ -113,6 +126,7 @@ export const appear = p => {
   }
   p._body.dataset.dark = +guests._dark;
   guests._all.add(p);
+  guests._watch?.(p._root);
   for (const [type, f, isFirst] of guests._hears) p._root.addEventListener(type, f, isFirst);
   freshNodes().add(p._body);                                   //?ENTER
   placeNodes(p._o = p._of._make(top, argsOf(p), (name, detail) => p._el.dispatchEvent(new CustomEvent(name, { detail }))), p._body, null);

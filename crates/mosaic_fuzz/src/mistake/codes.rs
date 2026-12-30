@@ -38,6 +38,10 @@ pub const NOT_COVERED: &[(&str, &str)] = &[
         "the right program needs a file in its package",
     ),
     (
+        "asset.model",
+        "the right program needs the file of a model in its package",
+    ),
+    (
         "asset.missing",
         "the right program needs a file in its package",
     ),

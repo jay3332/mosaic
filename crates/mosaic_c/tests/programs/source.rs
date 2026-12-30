@@ -25,6 +25,8 @@ pub struct Case {
     pub modules: Vec<(&'static str, PathBuf)>,
     /// A text of its files, and what stands there instead.
     pub instead: Option<(&'static str, &'static str)>,
+    /// The files that it shows: the name of each, and the folder that has it.
+    pub assets: Vec<(&'static str, PathBuf)>,
 }
 
 /// A program that is checked.
@@ -34,6 +36,8 @@ pub struct Source {
     pub sources: SourceMap,
     /// The C libraries that its packages name.
     pub links: Links,
+    /// Files that belong beside the program, by the names that it has for them.
+    pub assets: Vec<(&'static str, PathBuf)>,
 }
 
 impl Case {
@@ -61,6 +65,7 @@ impl Case {
             shows: None,
             modules: Vec::new(),
             instead: None,
+            assets: Vec::new(),
         }
     }
 
@@ -88,6 +93,10 @@ impl Case {
             };
             let (id, text) = changed.ok_or_else(|| format!("no file has `{old}`"))?;
             loaded.project.set_file(id, text);
+        }
+        if let Some((_, folder)) = self.assets.first() {
+            let package = loaded.packages[0].id;
+            loaded.project.set_place(package, folder, "");
         }
         let checked = mosaic_check::check(&loaded.project);
         // Some scenarios of the model have sizes that depend on themselves, to say what happens then.
@@ -135,6 +144,9 @@ impl Case {
             links,
             program,
             sources: loaded.project.sources().clone(),
+            assets: (self.assets.iter())
+                .map(|(name, folder)| (*name, folder.join(name)))
+                .collect(),
         })
     }
 }
@@ -154,7 +166,7 @@ impl Source {
     /// Everything that the interpreter shows while somebody plays with the program, and the script for the other one.
     pub fn play(&self, seed: u64, steps: usize) -> Result<Vec<Step>, String> {
         let program = mono::mono(self.program.clone()).map_err(|e| e.message.clone())?;
-        let mut person = Person::new(&Rc::new(program), Size::new(800.0, 600.0));
+        let mut person = Person::new(&Rc::new(program), Size::new(800.0, 600.0), &self.assets);
         let mut monkey = Monkey::new(seed);
         // To look into something: these lines of a file in place of what is random.
         // Some programs have lines of their own, for what nobody does by chance.

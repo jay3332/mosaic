@@ -3,17 +3,20 @@
 
 use std::collections::VecDeque;
 use std::io::ErrorKind;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::UNIX_EPOCH;
 
 use mosaic_interp::platform::{
     Answer, FileEntry, FileFailure, HttpFailure, Memory, OperationId, Platform, Request, Sharing,
 };
+use mosaic_interp::value::Image;
 use mosaic_interp::{Look, Options, Runtime, Str, Trap};
 use mosaic_ir::Program;
 use mosaic_paint::{Pixmap, Renderer};
 use mosaic_scene::{
-    Button, Input, Key, Modifiers, NamedKey, Point, PointerAction, PointerKind, Scene, Size,
+    Button, ImageRef, Input, Key, Modifiers, NamedKey, Picture, Point, PointerAction, PointerKind,
+    Scene, Size,
 };
 
 /// Milliseconds from one frame to the next.
@@ -110,6 +113,9 @@ impl Platform for World {
         }
         self.memory.start(id, request)
     }
+    fn picture(&mut self, image: ImageRef, source: &Image) -> Option<Picture> {
+        self.memory.picture(image, source)
+    }
     fn finished(&mut self) -> Option<(OperationId, Answer)> {
         if let Some(id) = self.offline.pop() {
             return Some((id, Answer::Http(Err(HttpFailure::Offline))));
@@ -159,15 +165,20 @@ pub struct Person {
 }
 
 impl Person {
-    /// Opens the program.
-    pub fn new(program: &Rc<Program>, size: Size) -> Self {
+    /// Opens the program, which has these files.
+    pub fn new(program: &Rc<Program>, size: Size, assets: &[(&'static str, PathBuf)]) -> Self {
+        let mut world = World::new();
+        let assets = assets.iter();
+        world.memory.assets = assets
+            .map(|(name, file)| ((*name).to_owned(), file.clone()))
+            .collect();
         let look = Look::default();
         let options = Options {
             look,
             step_limit: Some(100_000_000),
             ..Options::default()
         };
-        let mut rt = Runtime::new(Rc::clone(program), Box::new(World::new()), options);
+        let mut rt = Runtime::new(Rc::clone(program), Box::new(world), options);
         rt.start(None, 0.0);
         let mut this = Self {
             rt,

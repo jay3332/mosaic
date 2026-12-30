@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """Random programs, and what the specification's model says that they do: `python3 order.py [number] [seed] [size]` writes them to standard output. order.json is what it
 writes without arguments; with a size of 20000 the programs are larger. It writes one after the other, so look whether the last line ends in `]]`
-before you keep the file: on a slow computer, a hundred take a quarter of an hour.
+before you keep the file: on a slow computer, a hundred take four minutes. Before that, the scenarios of the specification run on the model that is here.
 
 A program is a list of components, of which one can use those behind it. Everything in it is a number. `order.page.js` runs the same programs on the runtime, and
 compares every effect: what is made, removed, watched, mounted, awaited, dropped, and which values are seen on the way.
+
+Most programs have a list in a service, which all components see. Some of these stand for one item each, whose position is `p0`, and are only shown while there is one.
+What they watch and load has no value when the item has gone: that is put off until the views are updated.
 """
 
 import json
+import math
 import random
 import sys
 from itertools import count
@@ -16,7 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "spec" / "model"))
 sys.dont_write_bytecode = True
 
-from turns import All, Call, Cell, Comp, For, If, Instance, Join, Load, Machine, Node, Provide, SceneNode, Slot, Use, identical  # noqa: E402
+from turns import All, Call, Cell, Comp, For, If, Instance, Join, Load, Machine, Node, Provide, SceneNode, Slot, Stop, Use, identical  # noqa: E402
 
 # --------------------------------------------------------------------------------------------------------------------
 # Making programs
@@ -39,11 +43,23 @@ class Maker:
         names = self.r.sample(self.cells, min(len(self.cells), self.r.choice([1, 1, 1, 2, 2, 3])))
         return [self.r.randint(2, most), self.r.randint(0, 3), *(x for n in names for x in (n, self.r.randint(1, 3)))]
 
+    def item(self, at):
+        """A value that is only there while the shared list has an item at this position: the item, or a division by the number of items."""
+        return ["at", at, self.shared] if self.chance(0.7) else ["/", self.expression(9), self.shared[0]]
+
+    def is_there(self, at):
+        return ["has", at, self.shared]
+
+    def shorten(self):
+        """Something to click that takes one from the shared number, from which the list is made. After 0 it is the largest."""
+        m = self.shared[0][0]
+        return ["node", self.name("n"), {"click": [["set", "g", [m, m - 1, "g", 1]], *self.action()]}, []]
+
     def action(self, waits=False, depth=0):
         out = [["log", self.name("e"), self.expression(9)]] if self.chance(0.8) else []
         for _ in range(self.r.choice([0, 1, 1, 2])):
             out.append(self.r.choices([
-                lambda: ["set", self.r.choice(self.comp["own"]), self.expression()],
+                lambda: ["set", self.r.choice([*self.comp["own"], *["g"] * self.comp["shared"]]), self.expression()],
                 lambda: ["emit", self.r.randrange(2)],
                 lambda: ["count", self.r.choice(self.comp["own"]), self.r.randint(2, 6)],
                 lambda: ["start", self.action(True, 1)] if depth == 0 else ["log", self.name("e"), self.expression(9)],
@@ -96,26 +112,70 @@ class Maker:
             return ["text", self.expression(9)]
         self.uses += 1
         which = self.r.randrange(self.index + 1, self.count)
-        return ["use", which, [self.expression(), self.expression()], [self.action(), self.action()], self.views(depth + 1, slot) if self.chance(0.6) else None]
+        inside = [[self.action(), self.action()], self.views(depth + 1, slot) if self.chance(0.6) else None]
+        if which not in self.items:
+            return ["use", which, [self.expression(), self.expression()], *inside]
+        if self.chance(0.6):
+            name = self.name("i")
+            return ["for", [self.shared[0], 1, 0], name, self.chance(0.7), [["use", which, [[9, 0, name, 1], self.expression()], *inside]]]
+        at = [9, self.r.randrange(2)]
+        return ["if", self.is_there(at), [["use", which, [at, self.expression()], *inside]], []]
+
+    def looks_at_item(self, c):
+        """What a component does with its item."""
+        at = [9, 0, "p0", 1]
+        if self.chance(0.6):
+            c["computed"] = self.item(at)
+        for _ in range(self.r.choice([0, 1, 1])):
+            value = [9, 0, "d0", 1] if c["computed"] and self.chance(0.5) else self.item(at)
+            c["watches"].insert(self.r.randint(0, len(c["watches"])), [value, self.action()])
+        if c["load"] and self.chance(0.8):
+            if c["computed"] and self.chance(0.7):
+                # An input without a value, which the function may not need.
+                value = ["if", self.is_there(at), [5, 1, "d0", 2], [4, 1, "p1", 1]]
+                c["load"] = [["d0", *self.r.choice([[], ["p1"]])], c["load"][1], value, False]
+            else:
+                c["load"] = [["p0", "g"], c["load"][1], self.item(at), True]
+        if self.chance(0.6):
+            c["view"].insert(self.r.randint(0, len(c["view"])), ["text", [9, 0, "d0", 1] if c["computed"] and self.chance(0.5) else self.item(at)])
+
+    def chooses(self, c):
+        """The program remembers a position. One `watch` looks at the item there, and another one mends the position while there are items."""
+        at = [9, 0, "s0", 1]
+        c["state"][0] = 0
+        watches = [[self.item(at), self.action()], [self.is_there(at), [["set", "s0", [2, 0]], *self.action()]]]
+        c["watches"] += watches if self.chance(0.7) else watches[::-1]
 
     def program(self):
         self.count, comps = self.r.randint(2, 4), []
+        # The shared list, whose length depends on the shared number, and the components that stand for one of its items.
+        self.shared = self.chance(0.75) and [[self.r.randint(3, 5), 0, "g", 1], self.r.randint(1, 3), self.r.randint(4, 7)]
+        self.items = {k for k in range(1, self.count) if self.shared and self.chance(0.6)}
         for self.index in range(self.count):
             self.uses = 0
             own = [f"s{k}" for k in range(self.r.randint(1, 3))]
             loads = self.r.choice([0, 0, 1])
-            self.cells = ["p0", "p1", *own, *(["l0"] if loads else []), *(["c"] if self.chance(0.4) else [])]
-            self.comp = c = {"own": own, "context": "c" in self.cells}
+            if self.index in self.items:
+                loads = self.r.choice([0, 1, 1])
+            given = ["p0", "p1", *own, *(["g"] if self.shared else [])]
+            self.cells = [*given, *(["l0"] if loads else []), *(["c"] if self.chance(0.4) else [])]
+            self.comp = c = {"own": own, "context": "c" in self.cells, "shared": bool(self.shared), "computed": None}
             c["state"] = [self.r.randint(0, 3) for _ in own]
             c["watches"] = [[self.expression(), self.action()] for _ in range(self.r.choice([0, 0, 1, 1, 2]))]
             c["mounts"] = [self.action(self.chance(0.4)) for _ in range(self.r.choice([0, 0, 1]))]
             c["load"] = None
             if loads:
-                every, self.cells = self.cells, ["p0", "p1", *own]
+                every, self.cells = self.cells, given
                 value = self.expression(4)
                 self.cells = every
-                c["load"] = [value[2::2], self.r.choice([None, 5, 15]), value]
+                c["load"] = [value[2::2], self.r.choice([None, 5, 15]), value, False]
             c["view"] = self.views(0, self.index > 0)
+            if self.index in self.items:
+                self.looks_at_item(c)
+            elif self.shared and not self.index and self.chance(0.4):
+                self.chooses(c)
+            if self.shared and not self.index:
+                c["view"].insert(self.r.randint(0, len(c["view"])), self.shorten())
             comps.append(c)
         return comps
 
@@ -152,16 +212,17 @@ class Model(Machine):
     """
 
     made = turns = 0
+    limits = 400, 1000
 
     def make(self, decl, frame, scope):
         self.made += 1
-        if self.made > 400:
+        if self.made > self.limits[0]:
             raise TooMuch
         return super().make(decl, frame, scope)
 
     def turn(self, cause):
         self.turns += 1
-        if self.turns > 1000:
+        if self.turns > self.limits[1]:
             raise TooMuch
         super().turn(cause)
 
@@ -175,7 +236,12 @@ class Model(Machine):
 
     def out_of_date(self, i):
         noted = getattr(i, "noted", 0)
-        return [r for r in self.view_code(i) if any(getattr(c, "changed", 0) > noted for c in r.reads)]
+
+        def is_newer(cell):
+            self.version(cell)  # computes it anew if it has to be
+            return getattr(cell, "changed", 0) > noted
+
+        return [r for r in self.view_code(i) if (r.waits.known if r.waits else any(map(is_newer, r.reads)))]
 
     def update(self, x):
         for r in getattr(x, "reactions", []):
@@ -209,8 +275,43 @@ def number(value):
 
 def of(e):
     """An expression as code."""
+    if e[0] == "at":
+        at, items = of(e[1]), listed(e[2])
+        return lambda x: item(items(x), at(x))
+    if e[0] == "has":
+        at, items = of(e[1]), listed(e[2])
+        return lambda x: int(at(x) < len(items(x)))
+    if e[0] == "/":
+        a, b = of(e[1]), of(e[2])
+        return lambda x: divide(a(x), b(x))
+    if e[0] == "if":
+        test, a, b = map(of, e[1:])
+        return lambda x: a(x) if test(x) else b(x)
     m, k, *rest = e
-    return lambda x: (k + sum(number(getattr(x, n)) * f for n, f in zip(rest[::2], rest[1::2]))) % m
+    return lambda x: (k + sum(number(cell(x, n)) * f for n, f in zip(rest[::2], rest[1::2]))) % m
+
+
+def cell(x, name):
+    return x.use("store").g if name == "g" else getattr(x, name)
+
+
+def put(x, name, value):
+    if name == "g":
+        x.use("store").put(value)
+    else:
+        x.set(**{name: value})
+
+
+def item(items, at):
+    if at >= len(items):
+        raise Stop("list.index")
+    return items[at]
+
+
+def divide(a, b):
+    if not b:
+        raise Stop("int.divide_by_zero")
+    return a // b
 
 
 def waits(action):
@@ -221,7 +322,7 @@ def step(x, op):
     if op[0] == "log":
         x.log(f"{op[1]}={of(op[2])(x)}")
     elif op[0] == "set":
-        x.set(**{op[1]: of(op[2])(x)})
+        put(x, op[1], of(op[2])(x))
     elif op[0] == "count":
         if getattr(x, op[1]) < op[2]:
             x.set(**{op[1]: getattr(x, op[1]) + 1})
@@ -279,9 +380,10 @@ def mounted(action):
 
 
 def listed(e):
+    """A list, and only its positions if the last number is 0."""
     n, by, m = e
     n = of(n)
-    return lambda x: (lambda k: [(k + i * by) % m for i in range(k)])(n(x))
+    return lambda x: (lambda k: [(k + i * by) % m if m else i for i in range(k)])(n(x))
 
 
 def build(comps):
@@ -311,18 +413,19 @@ def build(comps):
         c = comps[index]
         load = {}
         if c["load"]:
-            inputs, ms, e = c["load"]
+            inputs, ms, e, is_argument = c["load"]
 
-            def call(x, ms=ms, e=e, index=index):
+            def call(x, ms=ms, e=e, index=index, is_argument=is_argument):
+                value = is_argument and of(e)(x)
                 x.log(f"load{index}")
-                value = of(e)(x)
+                value = value if is_argument else of(e)(x)
                 return value if ms is None else later(x, ms, value, index)
 
-            load = {"l0": Load(tuple(inputs), call)}
+            load = {"l0": Load(tuple("store.g" if name == "g" else name for name in inputs), call, of(e) if is_argument else None)}
         made[index] = Comp(
             f"C{index}", props={"p0": 0, "p1": 0, "children": None}, state=dict(zip(c["own"], c["state"])), loads=load,
-            watches=[(of(e), code(a)) for e, a in c["watches"]], mounts=[mounted(a) for a in c["mounts"]],
-            view=[Node("node", {"name": f"C{index}"}, [view(v) for v in c["view"]])], uses=("c",) if c["context"] else (),
+            computed={"d0": of(c["computed"])} if c["computed"] else {}, watches=[(of(e), code(a)) for e, a in c["watches"]], mounts=[mounted(a) for a in c["mounts"]],
+            view=[Node("node", {"name": f"C{index}"}, [view(v) for v in c["view"]])], uses=(*["c"] * c["context"], *["store"] * c["shared"]),
         )
     return made
 
@@ -346,9 +449,11 @@ def picture(m):
     return " ".join(p for w in m.windows for p in of_node(w))
 
 
-def run(seed):
+def run(seed, size=math.inf):
     r, comps = random.Random(seed * 7 + 1), Maker(seed).program()
-    m = Model({"c": 0})
+    if len(json.dumps(comps, separators=(",", ":"))) > size:
+        raise TooMuch
+    m = Model({"c": 0, "store": Comp("store", state={"g": 2}, funcs={"put": lambda x, value: x.set(g=value)})})
     m.clock.impl()
     m.open(build(comps)[0], {"p0": 1, "p1": 2})
     m.run()
@@ -379,12 +484,28 @@ def run(seed):
     return comps, script, expected
 
 
+def check():
+    """Runs the scenarios of the specification on the model that is here."""
+    import check_turns
+
+    class Unlimited(Model):
+        limits = math.inf, math.inf
+
+    check_turns.Machine = Unlimited
+    for name, scenario in check_turns.SCENARIOS.items():
+        m = scenario()
+        m.end()
+        if m.trace != check_turns.expected(name):
+            sys.exit(f"{name}: the model isn't that of the specification")
+
+
 if __name__ == "__main__":
+    check()
     left, seed, size = map(int, [*sys.argv[1:], *["100", "1", "2500"][len(sys.argv) - 1:]])
     end = "["
     while left:
         try:
-            case = json.dumps([seed, *run(seed)], separators=(",", ":"))
+            case = json.dumps([seed, *run(seed, size)], separators=(",", ":"))
             # One in which something happens, and that isn't too long to keep.
             if case.count("=") > 8 and len(case) < size:
                 print(end + case, end="", flush=True)

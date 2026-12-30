@@ -80,6 +80,8 @@ pub struct Restored {
     pub kept: usize,
     /// Those that start again.
     pub lost: Vec<Lost>,
+    /// Why code of the old program has stopped when it was ended. The new one goes on all the same.
+    pub stops: Vec<Trap>,
 }
 
 /// Something of a [`Snapshot`] that has no place any more.
@@ -189,7 +191,7 @@ impl Runtime {
             name: cell.name,
             kind,
             ty: mosaic_ir::print::ty(&self.program, cell.ty),
-            shown: crate::value::show(&self.program, cell.ty, &value),
+            shown: crate::value::show(&self.program, cell.ty, &self.told(scope, id, &value)),
             data: Data::of(&self.program, cell.ty, &value),
             inputs: (kind == CellRole::Load)
                 .then(|| self.load_inputs(scope, id))

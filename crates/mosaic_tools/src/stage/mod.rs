@@ -88,7 +88,9 @@ use std::rc::Rc;
 use mosaic_base::Span;
 use mosaic_interp::data::Data;
 use mosaic_interp::platform::OperationId;
-use mosaic_interp::tools::{Action, Beside, Goes, IsOwn, Restored, Session, sample};
+use mosaic_interp::tools::{
+    Action, Beside, Goes, IsOwn, Restored, Session, sample, without_secrets,
+};
 use mosaic_interp::{Code, Look, Options};
 use mosaic_live::{Act, Lost, Moment, Pixels, Program, Question, Refused, Stop, Wait, Waited};
 use mosaic_paint::Pixmap;
@@ -338,7 +340,9 @@ impl Stage {
                     break;
                 }
                 // The first line says what is wrong, and the others what is on the screen.
-                let mut lines = trap.message().lines();
+                let secrets = self.session.secrets();
+                let message = without_secrets(&secrets, trap.message());
+                let mut lines = message.lines();
                 let why = lines.next().unwrap_or_default();
                 let is_one_of_several = why.contains(" views where one ");
                 let failure =

@@ -300,6 +300,7 @@ mod tests {
             "again", "apart", "carry", "effect", "hands", "layer", "part", "router",
         ];
         const WORDS: &[&str] = &[
+            "document.addEventListener('",
             "document.body",
             "document.dir",
             "document.documentElement",
@@ -312,6 +313,7 @@ mod tests {
             "document.title",
             "history.",
             "location.",
+            "observe(document,",
         ];
         let mut found: Vec<&str> = Vec::new();
         for (module, text) in MODULES {
@@ -337,10 +339,13 @@ mod tests {
             "freshNodes",
             "heardNow",
             "isDark",
+            "keepAwake",
             "keyPlace",
             "layText",
             "lookAround",
             "lookOut",
+            "lookUnder",
+            "noteMouse",
             "offsetFor",
             "onKeyDown",
             "playNow",

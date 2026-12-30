@@ -281,10 +281,58 @@ export const setHovered = nodes => {
   tell(nodes.filter(n => !old.includes(n)).reverse(), n => n._hover, true);
 };
 export const onPointerOver = e => {
+  noteMouse(e);
   if (press._of.get(e.pointerId)?._owner) return;               //?PRESS
   if (e.pointerType !== 'touch') setHovered(chain(e.target));
 };
 export const onPointerOut = e => { e.relatedTarget || setHovered([]) };
+
+// Browsers say what a mouse is on when it moves or something scrolls. When views move under one that stays, Chrome says nothing until it moves again. So after a
+// frame in which something may have moved, this looks, and sends the events that a browser would. `_looks`: how many frames one after the other found something else.
+export const mouseNow = { _on: false, _last: undefined, _el: undefined, _asked: false, _looks: 0, _left: undefined };
+/** Whether what is under the mouse now is worth telling. A view that moves away when it is hovered would come and go forever, so after three times it is left as it is. */
+export const isNews = (now, el, old) => {
+  if (el === old) now._looks = 0;
+  else if (el !== now._left) now._left = now._looks === 3 ? el : undefined, now._looks = now._left ? 0 : now._looks + 1;
+  return el !== old && el !== now._left;
+};
+/** For each `pointerover`. The first one of a mouse begins it. The events that tests make up don't, because `lookUnderMouse` looks for them. */
+export const noteMouse = e => {
+  if (e.pointerType === 'touch' || !e.isTrusted) return;
+  mouseNow._last = e, mouseNow._el = e.target;
+  if (mouseNow._on) return;
+  mouseNow._on = true;
+  const ask = () => {
+    if (mouseNow._last && !mouseNow._asked) mouseNow._asked = true, requestAnimationFrame(lookUnder);
+  };
+  document.addEventListener('pointermove', e => {
+    if (!e.isTrusted || mouseNow._last?.pointerId !== e.pointerId) return;
+    mouseNow._last = e, mouseNow._looks = 0, mouseNow._left = undefined;
+    // The browser doesn't know what it was told here, so it is silent about a mouse that comes back to where the browser saw it last.
+    changeTo(e.target);
+  }, true);
+  document.addEventListener('pointerout', e => { if (e.isTrusted && !e.relatedTarget && e.pointerType !== 'touch') mouseNow._last = mouseNow._el = undefined }, true);
+  new MutationObserver(ask).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  ['transitionend', 'animationend', 'load'].forEach(type => document.addEventListener(type, ask, true));
+  addEventListener('resize', ask);
+};
+export const lookUnder = () => {
+  mouseNow._asked = false;
+  const { _last: last, _el: old } = mouseNow;
+  // A claimed press keeps what is hovered.
+  if (!last || press._of.get(last.pointerId)?._owner) return;
+  const el = document.elementFromPoint(last.clientX, last.clientY);
+  if (el && isNews(mouseNow, el, old)) changeTo(el);
+};
+/** Says that the mouse is on something else now, if it is. */
+export const changeTo = el => {
+  const { _last: { clientX, clientY, pointerId, pointerType, isPrimary }, _el: old } = mouseNow;
+  if (el === old || press._of.get(pointerId)?._owner) return;
+  mouseNow._el = el;
+  const send = (to, type, relatedTarget) => to.dispatchEvent(new PointerEvent(type, { bubbles: true, composed: true, clientX, clientY, pointerId, pointerType, isPrimary, relatedTarget }));
+  if (old.isConnected) send(old, 'pointerout', el);
+  send(el, 'pointerover', old.isConnected ? old : null);
+};
 
 /** Where the pointer is in a view, from its top start corner, as if nothing were turned or scaled. */
 export const placeOf = (e, el) => {

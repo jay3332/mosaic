@@ -49,6 +49,7 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
         Request::ChoosePlace(name) => (asked, format!("a place for {name:?}")),
         Request::SaveAs(..) => (asked, "a place to save a file".to_owned()),
         Request::AskToNotify => (asked, "the permission to show messages".to_owned()),
+        Request::MenuChoice { .. } => ("shows", "menus in the bar of the system".to_owned()),
         Request::KeepAwake { .. } => ("keeps", "the screen on".to_owned()),
         Request::FullScreen { on: true, .. } => (asked, "the full screen".to_owned()),
         Request::FullScreen { on: false, .. } => (asked, "the end of the full screen".to_owned()),

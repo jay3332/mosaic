@@ -380,11 +380,7 @@ pub fn no_scene(program: &Program, what: &str) -> Option<Diagnostic> {
     let at = first_scene(program)?;
     let message = format!("{what} can't show things in space yet");
     let found = Diagnostic::error("program.unsupported", at, message);
-    Some(
-        found.note(
-            "`mosaic run` shows them in a window, and `mosaic render` makes pictures of them",
-        ),
-    )
+    Some(found.note("programs with windows can, and `mosaic render` makes pictures of them"))
 }
 
 /// The mistakes in a package.

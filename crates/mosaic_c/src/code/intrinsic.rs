@@ -14,6 +14,7 @@ use crate::types::owners::address;
 
 /// Functions of C that get the arguments as they are, borrowed.
 const SAME: &[(&str, &str)] = &[
+    ("about_model", "mos_about_model"),
     // The program finds pictures without `https:` among its own files.
     ("asset", "mos_image_url"),
     ("char.from_code", "mos_char_from_code"),
@@ -291,10 +292,7 @@ impl<'p> Fun<'_, 'p> {
             }
             "decode" | "json.decode" => self.decode(&args[0], Some(&args[1]), e.ty),
             "panic" => {
-                let val = self.wanted(&args[0], Want::Lent);
-                if !self.is_dead {
-                    self.panic(&val, e);
-                }
+                self.panic(&args[0], e);
                 Val::constant("0", Own::Plain)
             }
             "print" => {

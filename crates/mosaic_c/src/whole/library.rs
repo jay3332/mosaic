@@ -43,27 +43,31 @@ pub enum Library<'a> {
 
 /// The crates that the library is made of.
 const CRATES: &[&str] = &[
-    "abi", "base", "compute", "gpu", "image", "ir", "layout", "locale", "paint", "rt", "scene",
-    "shell", "text", "tui", "vulkan",
+    "3d", "abi", "base", "compute", "gpu", "image", "ir", "layout", "locale", "paint", "rt",
+    "scene", "shell", "space", "text", "tui", "vulkan",
 ];
 
+/// The large parts of the library that only some programs need.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Has {
+    /// The renderer for graphics cards.
+    pub card: bool,
+    /// What computes kernels on them.
+    pub kernels: bool,
+    /// Scenes in space.
+    pub space: bool,
+}
+
 /// What the library is made with. Everything else that it can do isn't in it.
-fn features(
-    system: System,
-    fronts: &[Front],
-    has_card: bool,
-    has_kernels: bool,
-    tests: bool,
-    is_library: bool,
-) -> String {
+fn features(system: System, fronts: &[Front], has: Has, tests: bool, is_library: bool) -> String {
     if tests {
-        return "test,shaping,images".to_owned();
+        return ["test,shaping,images", ",space"][..1 + usize::from(has.space)].concat();
     }
     if system == System::Wasm {
         return "runtime,bundled-fonts".to_owned();
     }
     if fronts == [Front::Line] && !is_library {
-        return ["command-line", ",kernels"][..1 + usize::from(has_kernels)].concat();
+        return ["command-line", ",kernels"][..1 + usize::from(has.kernels)].concat();
     }
     let mut all = vec!["images"];
     // A terminal has fonts and shapes text itself, and nothing else has any use for them.
@@ -95,11 +99,14 @@ fn features(
             Front::Hidden => all.extend(["headless", "bundled-fonts"]),
         }
     }
-    if has_card {
+    if has.card {
         all.push("gpu");
     }
-    if has_kernels {
+    if has.kernels {
         all.push("kernels");
+    }
+    if has.space {
+        all.push("space");
     }
     all.join(",")
 }
@@ -117,17 +124,27 @@ fn installed_libraries_have_what_programs_need() {
         ("ASKS", System::Linux { musl: false }, Front::Asks),
     ] {
         // They are there for every program, and only in those that use them.
-        let has_kernels = matches!(
+        let kernels = matches!(
             system,
             System::MacOs | System::Windows { .. } | System::Linux { .. }
         );
-        let plain = features(system, &[front], false, has_kernels, false, false);
+        let has = Has {
+            kernels,
+            space: front == Front::Window,
+            card: false,
+        };
+        let plain = features(system, &[front], has, false, false);
         if front == Front::Window {
-            let with_card = features(system, &[front], true, false, false, false);
-            let without = plain.trim_end_matches(",kernels");
+            let has = Has {
+                kernels: false,
+                card: true,
+                ..has
+            };
+            let with_card = features(system, &[front], has, false, false);
+            let without = plain.replace(",kernels,space", "");
             assert_eq!(
                 with_card,
-                format!("{without},gpu"),
+                format!("{without},gpu,space"),
                 "as the script writes it"
             );
         }
@@ -194,20 +211,22 @@ impl Library<'_> {
         target: Target,
         level: Optimize,
         fronts: &[Front],
-        (has_card, has_kernels): (bool, bool),
+        has: Has,
         options: &Options,
         cache: &Path,
     ) -> Result<PathBuf, Error> {
         let root = match self {
             Self::File(path) => return Ok(path.to_owned()),
-            Self::Ready(_, None) if has_card => return Err(Error::NoRenderer),
+            Self::Ready(_, None) if has.card => return Err(Error::NoRenderer),
             Self::Ready(plain, card) => {
-                let path = card.filter(|_| has_card).unwrap_or(plain);
+                let path = card.filter(|_| has.card).unwrap_or(plain);
                 return Ok(path.to_owned());
             }
             Self::Source(root) => root,
         };
+        let is_page = target.system == System::Wasm;
         let level = match level {
+            _ if options.develop && !options.tests && !is_page => "develop",
             Optimize::Balanced => "balanced",
             Optimize::Speed => "speed",
             Optimize::Size => "size",
@@ -215,14 +234,7 @@ impl Library<'_> {
         };
         let tests = options.tests;
         let is_library = options.library.is_some();
-        let features = features(
-            target.system,
-            fronts,
-            has_card,
-            has_kernels,
-            tests,
-            is_library,
-        );
+        let features = features(target.system, fronts, has, tests, is_library);
         let mut parts = vec![
             target.rust_name().to_owned(),
             level.to_owned(),

@@ -7,10 +7,19 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+# Painting with a graphics card where there is one.
+gpu = ["mosaic_3d/gpu", "dep:mosaic_gpu"]
+
 [dependencies]
+mosaic_gpu = { path = "../mosaic_gpu", optional = true }
 mosaic_abi.workspace = true
 mosaic_base.workspace = true
 mosaic_3d = { path = "../mosaic_3d", default-features = false, features = ["gltf"] }
 
 [lints]
 workspace = true
+
+[[example]]
+name = "speed"
+required-features = ["gpu"]

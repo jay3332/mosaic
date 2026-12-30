@@ -90,6 +90,16 @@ pub(crate) fn may_keep_awake() {
     KEEPER.set(Some(Shell::keep_awake));
 }
 
+/// Shows the menus of the window with the keyboard in the bar of the system. Only programs that have some have the code.
+#[cfg(target_os = "macos")]
+static MENUS: Main<Cell<Option<fn(&mut Program, &mut Shell)>>> = Main::new(Cell::new(None));
+
+/// The program has `window.menu_choice`.
+#[cfg(target_os = "macos")]
+pub(crate) fn may_have_menus() {
+    MENUS.set(Some(Program::show_menus));
+}
+
 /// What shows messages at a time.
 struct Planner {
     plan: fn(&mut Program, &mut Shell, Ticket, Planned),
@@ -146,6 +156,9 @@ struct Program {
     filling: Vec<Filling>,
     /// The screen stays on.
     is_awake: bool,
+    /// The menus in the bar of the system.
+    #[cfg(target_os = "macos")]
+    menus: String,
     /// Messages for later that the system doesn't show by itself.
     plans: Plans<RequestId>,
     /// End after the first picture, to measure how long it takes.
@@ -294,6 +307,10 @@ impl Program {
                 break;
             }
         }
+        #[cfg(target_os = "macos")]
+        if let Some(show_menus) = MENUS.get() {
+            show_menus(self, cx);
+        }
         if let Some(keep_awake) = KEEPER.get() {
             let wanted = services::wants_awake();
             if std::mem::replace(&mut self.is_awake, wanted) != wanted {
@@ -369,6 +386,26 @@ impl Program {
             self.plans.was_shown(planned.id, request);
         }
         self.plans.wait(now).map(|ms| cx.now() + ms)
+    }
+
+    /// If no window has the keyboard, the bar isn't seen, and stays as it is.
+    #[cfg(target_os = "macos")]
+    fn show_menus(&mut self, cx: &mut Shell) {
+        let menus = with(|rt| {
+            let place = rt.windows.iter().position(|window| window.around.active)?;
+            let mut all = rt.ops.menus.iter();
+            Some(
+                all.find(|(_, window, _)| *window == place)
+                    .map(|(.., menus)| menus.clone()),
+            )
+        });
+        let Some(menus) = menus.map(Option::unwrap_or_default) else {
+            return;
+        };
+        if self.menus != menus {
+            cx.set_menus(&mosaic_shell::MenuEntry::read(&menus));
+            self.menus = menus;
+        }
     }
 
     /// Answers the wishes for a full screen for which `answer` knows something.
@@ -1033,6 +1070,19 @@ impl App for Program {
                     mosaic_shell::NotAwake::Refused => NotAwake::Refused,
                 });
             }
+            #[cfg(target_os = "macos")]
+            Notice::Menu(number) => {
+                let ticket = with(|rt| {
+                    let mut all = rt.ops.menus.iter();
+                    let at = all.position(|(.., menus)| *menus == self.menus)?;
+                    Some(rt.ops.menus.remove(at).0)
+                });
+                if let Some(ticket) = ticket {
+                    finish(ticket, Answer::Text(Some(number.to_string())));
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            Notice::Menu(_) => {}
             Notice::Open(_) => {
                 if let Some(view) = self.views.first() {
                     cx.focus_window(view.window);
@@ -1178,6 +1228,8 @@ fn run_with(
         waiting: Vec::new(),
         filling: Vec::new(),
         is_awake: false,
+        #[cfg(target_os = "macos")]
+        menus: String::new(),
         plans: Plans::new(),
         once: super::var("MOSAIC_ONCE").is_some(),
         failed: std::rc::Rc::clone(&failed),

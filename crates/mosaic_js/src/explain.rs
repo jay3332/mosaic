@@ -147,7 +147,14 @@ const USES: &[Use] = {
         Use {
             name: "hovering",
             word: "`hover`",
-            functions: &["onPointerOver", "onPointerOut"],
+            functions: &[
+                "onPointerOver",
+                "onPointerOut",
+                "noteMouse",
+                "isNews",
+                "lookUnder",
+                "changeTo",
+            ],
             ..NO_USE
         },
         Use {
@@ -303,7 +310,7 @@ const USES: &[Use] = {
         Use {
             name: "what browsers offer",
             parts: &[TITLE],
-            modules: &["service", "files", "socket", "pixels", "outside"],
+            modules: &["service", "answers", "files", "socket", "pixels", "outside"],
             ..NO_USE
         },
         Use {

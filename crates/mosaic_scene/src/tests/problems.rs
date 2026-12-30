@@ -655,7 +655,7 @@ fn touch_needs_more_space() {
     expect("touch", &mut world, &[]);
     let found = world.scene.problems(Checks {
         touch: true,
-        each: false,
+        ..Checks::default()
     });
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!((found[0].kind, found[0].needed), (Kind::Small, 44.0));
@@ -948,6 +948,20 @@ fn reached_by_keyboard() {
         &mut world,
         &[(Kind::Keyboard, "Twice"), (Kind::Keyboard, "Skipped")],
     );
+}
+
+#[test]
+fn what_is_dropped_can_be_pasted() {
+    let place = || {
+        block(60.0, 30.0, LIGHT.soft)
+            .on(EventId::Drop)
+            .called("Files")
+    };
+    let found = [(Kind::Keyboard, "Files")];
+    expect("dropped", &mut plain([place()]), &found);
+    expect("pasted", &mut plain([place().on(EventId::Paste)]), &[]);
+    let around = column().on(EventId::Paste).with([place()]);
+    expect("pasted around it", &mut plain([around]), &[]);
 }
 
 /// Whether a button does the same as a drag can't be seen. Without any, nothing does.
