@@ -310,7 +310,12 @@ impl Stage {
             let frame = self.frame()?;
             // A finger that will be there for long enough in some billion years isn't worth waiting for.
             if frame.next.is_none_or(|next| next >= 1e300) {
-                break;
+                if frame.next.is_none() || reduced {
+                    break;
+                }
+                // Neither is something that began then.
+                reduced = true;
+                self.scene.set_still(true);
             }
             frames += 1;
             if self.scene.focused().is_some_and(|n| self.is_field(n)) {
@@ -342,6 +347,8 @@ impl Stage {
         self.scene.set_reduced_motion(true);
         for _ in 0..4 {
             self.now += 3000.0;
+            // A layer that goes gives it back.
+            self.scene.focus(None, false);
             self.frame()?;
         }
         self.looks_right()?;
