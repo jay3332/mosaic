@@ -41,7 +41,8 @@ component Measured {
     Flow(width: .fill, pad_x: side, gap: space.lg, line_gap: space.lg, justify: .between, align: .start) {
       Box(fill: true, max_width: self.width - 2 * side, align: .top_start) {
         Box(width: max(120px, font.title.longest_word(title)))
-        Column(width: .fill, gap: space.xs) {
+        // Beside buttons, which are higher, `Page` puts the title 1px lower.
+        Column(width: .fill, gap: space.xs, pad_top: 1px) {
           Heading(title, level: 1)
           Text("More about it", color: color.text_muted)
         }

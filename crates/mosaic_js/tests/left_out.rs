@@ -414,7 +414,7 @@ fn layers_with_an_order() {
     }
 }
 
-/// A layer that goes away is above everything else, so nobody has to know where it was beside others.
+/// A layer that goes away is above everything else, so nobody has to know where it was beside others. The button has an `animate` and isn't beside it.
 #[test]
 fn layers_that_go_away() {
     for (view, looks) in [
@@ -431,7 +431,7 @@ fn layers_that_go_away() {
         ),
     ] {
         let source = format!(
-            "component Main {{ state n = 0\n Column {{\n Button(\"a\", on click => n += 1)\n {view}\n }} }}
+            "component Main {{ state n = 0\n Column {{\n Row {{ Button(\"a\", on click => n += 1) }}\n {view}\n }} }}
 component Popup {{ Layer(anchor: .below) {{ Text(\"b\") }} }}"
         );
         let output = build(&source);

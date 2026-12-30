@@ -264,7 +264,7 @@ const USES: &[Use] = {
         Use {
             name: "views as values",
             word: "`View`",
-            parts: &[SLOT],
+            parts: &[SLOT, FRESH],
             functions: &["view", "viewWith"],
             ..NO_USE
         },
@@ -498,7 +498,7 @@ mod tests {
         assert_eq!(
             without,
             [
-                SETTLE, LOOP, UNDO, ENDS, ORDER, AFTER, STAGE, SHOW, CUT, CARD, LATE, OFF
+                SETTLE, LOOP, UNDO, ENDS, ORDER, AFTER, SHOW, CUT, CARD, LATE, OFF
             ]
         );
         for (module, _) in MODULES {

@@ -44,7 +44,7 @@ for (const [name, options] of Object.entries(windows)) {
     });
     await page.mouse.move(...middle(box));
     await until(label, `${label}: no tooltip with the pointer`);
-    const waited = await page.evaluate(() => window.came);
+    const waited = await page.waitForFunction(() => window.came, null, { timeout: 5000 }).then(came => came.jsonValue(), () => undefined);
     check(waited >= 390, `${label}: it comes after ${waited} ms`);
     // On a side that has room for it, and all of it in the window.
     await page.waitForTimeout(300);
