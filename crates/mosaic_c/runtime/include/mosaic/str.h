@@ -133,6 +133,9 @@ void mos_str_extend(mos_str *slot, const mos_part *parts, uint32_t count);
 void mos_str_append(mos_str *slot, mos_str part); // the same with one string: `slot += part`
 mos_str mos_str_of_i64(int64_t x); // `"$x"`
 
+// Stops the program with a message that this gets the owner of: `panic(message)`.
+MOS_NORETURN MOS_COLD void mos_stop_str(const char *code, mos_str message, mos_at at);
+
 // std/core/text.mos and the text functions of std/core/numbers.mos ----------------------------------------------------
 
 MOS_INLINE int32_t mos_str_count(mos_str s) { return (int32_t)s->chars; }

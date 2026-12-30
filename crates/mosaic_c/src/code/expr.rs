@@ -80,8 +80,7 @@ impl<'p> Fun<'_, 'p> {
             ExprKind::Await(of) => self.await_(of, e),
             ExprKind::Spawn(of) => self.spawn(of, e),
             ExprKind::Panic(message) => {
-                let val = self.wanted(message, Want::Lent);
-                self.panic(&val, e);
+                self.panic(message, e);
                 Val::constant("0", Own::Plain)
             }
             ExprKind::CheckRefined(id, of) => self.check_refined(*id, of, e),
@@ -131,19 +130,18 @@ impl<'p> Fun<'_, 'p> {
         }
     }
 
-    /// Stops the program with a message.
-    pub(crate) fn panic(&mut self, message: &Val, e: &Expr) {
-        let text = if message.is_place {
-            message.clone()
-        } else {
-            self.spill(message.clone(), mosaic_ir::TypeTable::STR)
-        };
+    /// Stops the program with a message. That gets an owner, because the stop can be caught, and nobody else would end it then.
+    pub(crate) fn panic(&mut self, message: &'p Expr, e: &Expr) {
+        self.enter();
+        let text = self.expr(message);
+        let text = self.settle(text, message.ty);
+        if self.is_dead {
+            return;
+        }
+        let text = self.owned(text, message.ty);
         let line = self.cx.at(e.span);
         self.stmt(
-            &format!(
-                "mos_stop(\"program.panic\", {0}->text, {0}->bytes, {line})",
-                text.text
-            ),
+            &format!("mos_stop_str(\"program.panic\", {}, {line})", text.text),
             text.fx.and(Fx {
                 stops: Stops::Any,
                 ..Fx::NONE
