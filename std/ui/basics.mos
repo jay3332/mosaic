@@ -338,8 +338,10 @@ export component Badge {
 
 component BadgeInRoom {
   property room: px
-  // Its longest word needs as much in any font.
-  Column(width: max(room, 90px), align: .start) { Badge("Sent but not paid", id: "badge") }
+  // Its longest word needs as much in any font, and more with larger text.
+  Column(width: max(room, font.caption.size * 15 / 2), align: .start) {
+    Badge("Sent but not paid", id: "badge")
+  }
 }
 
 test "a badge that has too little room gets another line" {

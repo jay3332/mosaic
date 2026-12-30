@@ -148,7 +148,12 @@ const STICKS_OUT: &[&str] = &[
     // In a `Card`, it reaches out by the padding of that, as `RowGroup` does.
     "ListRow",
     "RowList",
-    // It has `Steps`, which begin a bit further left for the same reason.
+    "Table",
+    // In a `RowGroup`, it is a `ListRow`.
+    "Switch",
+    // A test of `Table`.
+    "Steps",
+    // It has the `Steps` of a form, which begin a bit further left for the same reason.
     "Booking",
 ];
 
@@ -320,11 +325,12 @@ fn everything_in_the_library_fits() {
         .filter(|name| !MISTAKES.contains(&short(name).as_str()))
         .collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
+    let exceptions = STICKS_OUT.iter().chain(&MISTAKES);
+    let not_seen = exceptions.filter(|name| !refuted.iter().any(|r| short(r) == **name));
     // What isn't known may still stick out.
-    let open = |name: &str| refuted.iter().chain(&unknown).any(|o| short(o) == name);
-    let fits: Vec<_> = (STICKS_OUT.iter().chain(&MISTAKES))
-        .filter(|name| !open(name))
-        .collect();
+    let (open, fits): (Vec<_>, Vec<_>) =
+        not_seen.partition(|name| unknown.iter().any(|u| short(u) == **name));
+    println!("Exceptions for which there is no example any more: {open:?}");
     assert!(
         fits.is_empty(),
         "{fits:?} fit now, so they need no exception"

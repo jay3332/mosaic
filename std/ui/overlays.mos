@@ -32,7 +32,8 @@ export component Tooltip {
       text_align: .start,
       shadow: shadow.md,
     ) {
-      Text(text, max_lines: 8, overflow: .ellipsis)
+      // As many as fit into the lowest window with the largest text.
+      Text(text, max_lines: 7, overflow: .ellipsis)
       if let shown = keys {
         Text(shown.label(), overflow: .ellipsis, color: color.surface.faded(70%))
       }
