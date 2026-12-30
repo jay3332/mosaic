@@ -364,7 +364,7 @@ const USES: &[Use] = {
         },
         Use {
             name: "tests",
-            parts: &[HOME, LOOKED, RESTART, WINDOWS],
+            parts: &[HOME, LOOKED, RESTART, WINDOWS, TESTED],
             modules: &["test", "hands"],
             ..NO_USE
         },

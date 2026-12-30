@@ -14,7 +14,7 @@ import { child, endRemoved, kill, now, top, turn } from './tree.js';
  */
 export const runTest = async (test, given) => {
   emptyInside();
-  now._isTest = true;                                                        //?UNTIL
+  now._isTest = true;
   // Only the test says what there is to see, and not the browser.
   Object.assign(sight, { _on: true, _visible: true, _active: true, _full: false, _all: [] });
   const scope = top._scope;                                                  //?SCOPE
