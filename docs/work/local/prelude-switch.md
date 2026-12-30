@@ -1,7 +1,7 @@
 # The switch to the small prelude
 
-Status: has `six-together` at `66f6d1965` with all imports, compiles (Tool 52709794125, `390982413`), and all programs pass with its command. Next the tests, when the main agent says so
-Updated: 2026-12-30 17:45 UTC
+Status: has `all-next` at `17b856c1d` with all imports. The last Tool that passed is 52783182077 on `56e351962`, before that merge. Next a Tool of this state, and then the tests
+Updated: 2026-12-30 18:01 UTC
 Paths: `crates/mosaic_check/src/{names,imports,private,tokens,candidates}.rs`, `crates/mosaic_check/src/{library,themes,codes}`, `crates/mosaic_package`, `crates/mosaic_bind/src/write.rs`, `std`, `spec/src/chapters/{07,08,10,20}-*.typ`, `docs/guide`, `docs/design`, `site`, `skills`, `editors/agents`, and the programs of all tests
 
 By the ninth machine. Step 3 of `docs/work/small-prelude.md`: a file without imports knows the 59 names of the prelude (58 of the plan and `TextPart`) and nothing else, for everybody and without a variable.
@@ -134,7 +134,18 @@ None that stops the work.
 4. It ends with a list of what a person has to look at, each kind with a line that says what to do. The list is also in the file that it names. Read the second commit too: a name that two modules have can get the wrong one.
 5. Then a Tool, and the tests of the branch with `update=true`.
 
-It asks a command for what is missing, and that is the one that the file `command` beside it names, with its commit. A newer one can be given with `MOSAIC=<command> BUILT_FROM=<commit>`. If the command is older than the library of the branch, the list has "OTHER MISTAKES", which aren't about imports. On another machine the folder `sweep` has to be copied, and it needs `small.sh`, `dup-methods.py` and `dup-known.txt` from `~/mosaic-work/bin`, and `env.sh`.
+It asks a command for what is missing, and that is the one that the file `command` beside it names, with its commit. A newer one can be given with `MOSAIC=<command> BUILT_FROM=<commit>`. If the command is older than the library of the branch, the list has "OTHER MISTAKES", which aren't about imports. Tried in a copy, without pushing and without a build, on the state with `all-next`:
+
+| Branch | What was left for a person |
+|---|---|
+| `site-packages` | Nothing |
+| `sign-in` | Nothing; three programs use what only the branch's own command knows |
+| `bench-once` | Nothing; 20 files of `bench/large/shared` are checked without the ones beside them, so their own imports are listed |
+| `web-parts-1`, `database` (on the state before) | Nothing but places to look at |
+| `large-text`, `seven-together` (on the state before) | Conflicts in 2 and 5 files, and then nothing but places to look at |
+| `small-tooltips` | Conflicts in 3 files, not settled |
+
+`git merge-tree` also finds conflicts in `first-screen`, `high-contrast`, `forced-colors`, `fast-audit` and `page-scenes`. In `high-contrast` one is a decision: `look.high_contrast` stands in `Base` there, while `look.dark` is in `Plain` now. On another machine the folder `sweep` has to be copied, and it needs `small.sh`, `dup-methods.py` and `dup-known.txt` from `~/mosaic-work/bin`, and `env.sh`.
 
 - A test that makes a program from pieces can ask `mosaic_check::imports_for(code)` for the imports.
 - In a package with a token of its own beside one of `Base`, code of a theme that extends `Base` gets the own one too.
