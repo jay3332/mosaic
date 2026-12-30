@@ -807,3 +807,18 @@ fn text_that_nobody_sees_is_not_copied() {
         );
     }
 }
+
+/// Colors of the theme are known for a light device and for a dark one, and so is what is mixed from them.
+#[test]
+fn mixed_colors_need_no_script() {
+    for view in [
+        "Row(background: (if on { color.accent_soft } else { color.fill }).covered(color.hover), on click => on = !on) { \"Photos\" }",
+        "Tree(label: \"Folders\", items: [TreeItem(\"photos\", \"Photos\")], on select(id) => on = !on)",
+    ] {
+        let output = build(&format!(
+            "component Main {{\n state on = false\n Column {{ {view} }}\n}}\n{APP}\n"
+        ));
+        assert!(output.empty.is_empty(), "{view}: {:?}", output.empty);
+        assert!(page(&output, "index.html").contains("Photos"), "{view}");
+    }
+}
