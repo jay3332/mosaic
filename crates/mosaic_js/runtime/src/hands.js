@@ -15,7 +15,7 @@ import { focusables, giveFocus, stopsIn } from './focus.js';
 import { selectIn } from './field.js';
 import { pressForPad } from './gamepad.js';
 import { placeOfAddress } from './launch.js';
-import { frontLayers, placeLayers, placing } from './layer.js';
+import { frontLayers, hints, placeLayers, placing } from './layer.js';
 import { lookOver, setFull, setSight, sight, surroundings } from './env.js';
 import { freshNodes, onTransition, playNow } from './motion.js';
 import { checkSizes, observed, scrollFor } from './scroll.js';
@@ -305,6 +305,7 @@ export const bringUp = view => {
   view._el.style.cssText = 'position:fixed;inset:0';
   setSize(...view._size);
   top._root = view._root;
+  hints._left = view._focus;
   view._focus?.focus();
 };
 /** Before something is done with a window. */

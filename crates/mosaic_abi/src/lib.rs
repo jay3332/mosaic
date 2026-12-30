@@ -438,7 +438,7 @@ props! {
     // Added later
     /// Color of the ring around what has keyboard focus; transparent is none.
     FocusRing = "focus_ring": Color, Paint, inherited;
-    /// A layer shown only while the pointer rests on its anchor or the anchor has keyboard focus.
+    /// A layer shown only while the pointer rests on its anchor, or after a key has brought the focus there.
     HoverOnly = "hover_only": Bool, Meaning;
     /// A scroll that follows new content while it is at the end.
     StickToEnd = "stick_to_end": Bool, Meaning;
