@@ -185,21 +185,17 @@ impl Facts {
                 }
             }
         }
+        // Routes are shown with new parameters as long as they are the same, and so is what they give these to.
+        let routes = program.app.iter().flat_map(|app| &app.routes);
+        for comp in routes.map(|route| &route.comp) {
+            let props = &program.comps[*comp].props;
+            next.extend(props.iter().map(|prop| (*comp, prop.cell)));
+        }
         let mut moving = Moving::new();
         while let Some(prop) = next.pop() {
             if moving.insert(prop) {
                 next.extend(follow.get(&prop).into_iter().flatten());
             }
-        }
-        // Routes are shown with new parameters as long as they are the same.
-        let routes = program.app.iter().flat_map(|app| &app.routes);
-        for comp in routes.map(|route| &route.comp) {
-            moving.extend(
-                program.comps[*comp]
-                    .props
-                    .iter()
-                    .map(|prop| (*comp, prop.cell)),
-            );
         }
         Self {
             moving,
