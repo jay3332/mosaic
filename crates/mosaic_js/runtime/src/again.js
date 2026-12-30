@@ -102,17 +102,24 @@ export const hasPassword = (value, text) => {
 
 /**
  * Ends all code, as if everything was removed: tasks are cancelled, `disappear` is told, and `defer`s run. So the state has nothing of what was under way. The
- * instances stay, because the state is theirs. Gives why something has stopped here, which keeps nothing else from ending.
+ * instances stay, because the state is theirs. Gives why something has stopped here, which keeps no other `defer` from running.
  */
 export const endCode = () => {
-  const stops = [];
-  const attempt = f => {
-    // After a stop, no `defer` would do anything.
-    stopped._by = undefined;
-    try { f() } catch (error) { stops.push(error.message) }
+  const stops = [], note = error => { stops.includes(error) || stops.push(error) };
+  let last;
+  // A stop is noted where it happens. No code hears of it, so the `defer`s further out run all the same.
+  const hears = error => {
+    // Something was only tried, and has stopped.
+    if (!error && last) stops.splice(stops.indexOf(last), 1);
+    last = error;
+    if (error) note(error);
   };
-  // What a task waits for ends first. If that stops, its own `defer`s run all the same.
-  const end = t => { attempt(() => cancel(t)), attempt(() => t._steps.return()) };   //?TASKS
+  Object.defineProperties(stopped, { _by: { get: () => undefined, set: hears } });
+  const attempt = f => {
+    last = undefined;
+    try { f() } catch (error) { note(error) }
+  };
+  now._ends = attempt;
   // There are no turns any more.
   now._busy = 1;
   now._clock = undefined;                                                   //?TASKS
@@ -122,12 +129,12 @@ export const endCode = () => {
     const all = [], look = o => { o._path = -1, o._in?.slice().reverse().forEach(look), all.push(o) };
     look(one);
     for (const o of all) {
-      while (o._tasks?.length) end(o._tasks.at(-1));                        //?TASKS
+      while (o._tasks?.length) cancel(o._tasks.at(-1));                     //?TASKS
       if (o._gone) for (let i = o._gone.length; i--;) attempt(o._gone[i]);  //?GONE
-      while (o._parked?.length) end(o._parked.pop());                       //?PARK
+      while (o._parked?.length) cancel(o._parked.pop());                    //?PARK
     }
   }
-  return stops;
+  return stops.map(error => error.message);
 };
 
 /** Writes down what there is, but no passwords: their states start again. The messages say why code has stopped when it was ended, for the next page. */

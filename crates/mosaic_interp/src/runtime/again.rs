@@ -27,6 +27,7 @@ impl Runtime {
         self.stops = Some(Vec::new());
         let ended = self.end_scopes();
         let mut stops = self.stops.take().unwrap_or_default();
+        self.stopped_in = None;
         self.now.end_code();
         self.is_in_turn = false;
         if self.is_traced() {

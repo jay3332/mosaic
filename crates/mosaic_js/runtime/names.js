@@ -87,4 +87,5 @@ export const parts = {
   CARRY: '`carry`, `grip`, or a `drop` of what is carried',
   OFF: '`watch` or `async computed` of which a value, an input or an argument could stop the program (`tried`)',
   DEV: 'development builds',
+  AGAIN: 'pages of `mosaic run`, whose state goes on when the program was changed (`runAgain`)',
 };

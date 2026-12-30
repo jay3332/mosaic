@@ -162,8 +162,31 @@ impl Runtime {
             && let Some(cleanup) = saved.chunk.cleanup(saved.pc)
         {
             saved.pc = cleanup;
+            self.run_defers(task, saved)?;
+        }
+        Ok(())
+    }
+
+    /// Runs the `defer`s of a call that is over, from the one at which `saved` goes on. While all code ends, one that stops keeps no other from running.
+    pub(super) fn run_defers(&mut self, task: &Rc<Task>, saved: Saved) -> Result<(), Trap> {
+        let mut next = Some(saved);
+        while let Some(saved) = next {
+            let after = match self.stops {
+                Some(_) => saved.after_next(),
+                None => None,
+            };
+            self.stopped_in = None;
             self.stack.restore(saved, Some(task.clone()));
-            self.run(&mut Outside::Nothing)?;
+            let ended = self.run(&mut Outside::Nothing);
+            next = match (&ended, task.body.take()) {
+                (Ok(()), Body::Defers(saved)) => Some(saved),
+                (Ok(()), _) => None,
+                (Err(_), _) => after.map(|after| match self.stopped_in.take() {
+                    Some(stopped) => after.with_variables(stopped),
+                    None => after,
+                }),
+            };
+            self.has_ended(ended)?;
         }
         Ok(())
     }

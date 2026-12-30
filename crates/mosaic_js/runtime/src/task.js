@@ -58,6 +58,7 @@ export const cancel = t => {
   if (t._over) return;
   t._over = 2;
   leaveOwner(t);
+  if (now._ends) return now._ends(() => t._drop?.()), now._ends(() => t._steps.return());   //?AGAIN
   t._drop?.();
   t._steps.return();
 };

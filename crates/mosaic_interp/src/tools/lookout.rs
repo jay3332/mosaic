@@ -10,7 +10,7 @@
 //! - what moves for ever, like a spinner,
 //! - a timer or a frame in code that never comes to its end, like a clock: `while true { await clock.sleep(1s) }`,
 //! - a timer that is due after the time is over, unless its code has come back to it while somebody waited,
-//! - `http.subscribe`, with its requests and its pauses, and a socket: they are there as long as the program wants. `http.events` isn't one of them,
+//! - `http.subscribe`, with its requests and its pauses, `location.follow`, and a socket: they are there as long as the program wants. `http.events` isn't one of them,
 //!   because it asks once and the answer has an end.
 //!
 //! Code that can end is waited for, also if it goes on for long, like `while is_running { … }`. Scroll bars that are about to go away

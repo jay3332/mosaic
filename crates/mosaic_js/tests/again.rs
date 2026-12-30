@@ -188,11 +188,25 @@ component Main {
   state name = ""
   state word = ""
   state copy = ""
+  state ends: List<string> = []
+  async func part(name: string) {
+    var n = 0
+    defer { ends.push("$name $n") }
+    defer {
+      n += 1
+      panic("$name stops")
+    }
+    await clock.sleep(1h)
+  }
   mount {
     defer {
       if !copy.is_empty { panic("no user has $word") }
     }
     await clock.sleep(1h)
+  }
+  mount {
+    defer { ends.push("around") }
+    await (part("one"), part("two"))
   }
   Column {
     TextField(label: "Name", value: bind name)

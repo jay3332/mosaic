@@ -370,7 +370,7 @@ const USES: &[Use] = {
         },
         Use {
             name: "development",
-            parts: &[DEV],
+            parts: &[DEV, AGAIN],
             modules: &["again"],
             ..NO_USE
         },

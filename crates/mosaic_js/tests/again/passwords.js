@@ -32,7 +32,11 @@ const server = http.createServer((request, response) => {
     // A short one may still stand inside of another text.
     if (isHidden) assert.ok(!kept.includes(word.length < 4 ? `"${inside}"` : inside), kept);
     // Each page has a `defer` that stops with the password in its message.
-    assert.strictEqual(JSON.parse(kept).stops.length, 1, kept);
+    const { stops } = JSON.parse(kept);
+    assert.strictEqual(stops.length, 3, kept);
+    // Every other `defer` runs all the same: further out in the same call, in the call beside it, and around both.
+    assert.ok(/two 1\b.*one 1\b.*around/.test(kept), kept);
+    assert.deepStrictEqual(stops.slice(0, 2), ['program.panic: two stops', 'program.panic: one stops'], kept);
     await page.waitForFunction(() => !window.isOld && document.querySelector('input'));
     assert.strictEqual(await field('Name').inputValue(), 'Ada');
     assert.strictEqual(await field('Password').inputValue(), '', 'the password starts again');

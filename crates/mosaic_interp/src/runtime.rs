@@ -55,7 +55,7 @@ use crate::exec::TICKS;
 use crate::instance::{Level, Scope};
 use crate::plan::{Plans, ProvidePlan};
 use crate::platform::{OperationId, Platform};
-use crate::stack::Stack;
+use crate::stack::{Saved, Stack};
 use crate::task::Task;
 use crate::views::NodeView;
 use crate::{Trap, Value};
@@ -159,6 +159,8 @@ pub struct Runtime {
     ending: VecDeque<remove::Removed>,
     /// What has stopped so far, while [all code ends](Self::end_all_code).
     stops: Option<Vec<Trap>>,
+    /// The call that stopped last meanwhile, as it was then.
+    stopped_in: Option<Saved>,
     /// Scopes and nodes that are about to go, for each removal that has begun behind those of the one around it.
     going: (Vec<Rc<Scope>>, Vec<Rc<NodeView>>),
     routes: Vec<Option<Rc<routes::Route>>>,
@@ -436,6 +438,7 @@ impl Runtime {
             removed_before: 0,
             ending: VecDeque::new(),
             stops: None,
+            stopped_in: None,
             going: Default::default(),
             routes: Vec::new(),
             theme_now: InForce::default(),

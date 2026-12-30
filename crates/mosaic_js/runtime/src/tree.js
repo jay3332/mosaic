@@ -229,6 +229,7 @@ export const now = {
   _freed: 0,            //?UNTIL
   _time: -Infinity,     //?TIME
   _timed: false,        //?TIME
+  _ends: undefined,     //?AGAIN
 };
 export const endless = () => stop('turn.endless', 'changes cause each other without an end');
 /** Section 3 of runtime.md. When nothing but events changes cells, one look at the views is enough. */
