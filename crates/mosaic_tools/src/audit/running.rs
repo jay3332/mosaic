@@ -479,7 +479,10 @@ fn is_lost(scene: &Scene, problem: &Problem) -> bool {
                     || scene.kind(node) == Some(NodeKind::Scroll)
                     || scene.prop(node, PropId::Clip) == Value::Bool(true)
             };
-            problem.other.is_none_or(cuts) || is_beyond(scene, problem.node)
+            // Only the background of a text: letters that are cut off are a `CutText`.
+            let is_whole = scene.kind(problem.node) == Some(NodeKind::Text)
+                && problem.other.is_some_and(|other| other != scene.root());
+            problem.other.is_none_or(cuts) && !is_whole || is_beyond(scene, problem.node)
         }
         _ => false,
     }
