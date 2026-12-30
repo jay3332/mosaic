@@ -1,7 +1,7 @@
 # Zooming with two fingers
 
 Status: working
-Updated: 2026-12-30 09:01 UTC
+Updated: 2026-12-30 09:04 UTC
 Paths: std/ui/zoom.mos, std/ui/scene3d.mos, std/ui/panes.mos, std/core/input.mos, std/core/test.mos, crates/mosaic_scene/src/input/wheel.rs, crates/mosaic_check/src/body/view/guard.rs, crates/mosaic_js/runtime/src/event.js, crates/mosaic_js/runtime/src/hands.js, docs/design/pinch.md
 
 What a program writes and why is in [pinch.md](../../design/pinch.md).
@@ -25,6 +25,8 @@ Tool run 52709340268 has passed for `9bfe29f0e`: the command for Linux compiles,
 - It found a mistake: a default value in `scene3d.mos` named a property, so no page could be built. `16bd0da7e` repairs that and changes only this file. No run has built it yet. It was tried in a copy of that command with the new text of the file put in: five programs with things in space pass their tests (`reach`, `rain`, `landing`, `chart`, `tower`), `zooming.mos` too, and 29 tests of a copy of `panes.mos`. `product` and `preview` need a model file, and `model` was refused as a single file, so those weren't tried.
 
 The warning about `focus.to("photo-0")` is older than this work: the `panes.mos` of before gives it too. A photo alone has no strip, and `PhotoViewer` asked for it all the same. `8e8523872` repairs that, and the 29 tests of a copy pass without a warning.
+
+A test in `mosaic_interp` still called `Hands::scroll` without the held keys (Try 52713601035), which is repaired in `local/six-together`. After that, every function, field and variant that this work changed was searched for in tests, examples, benches, `mosaic_fuzz`, C, Swift and Java, in the state of `bf28dc966`. Nothing else was left. That was reading, not compiling.
 
 ## Sizes
 
@@ -77,5 +79,7 @@ None.
 
 ## For others
 
+- `6b3e1d954` changes the generator for pages (`runtime.rs`, `motions.rs`, `css/motion.rs`). It needs a Tool, and `left_out.rs` and the unit tests of `mosaic_js` belong to it.
+- `Pinched` has no `let_go` and no `velocity` any more: `on let_go(velocity)` of `Pinch` has taken their place.
 - `MOS_INTERFACE` is 63. `SceneView` has lost `wheel_zooms` and `wheel_zoom`.
 - X11, Wayland and an iPad with a trackpad tell of two fingers in ways of their own (XInput 2.4, `zwp_pointer_gestures_v1`, `UIPinchGestureRecognizer`). The shells don't ask for them.
