@@ -879,7 +879,10 @@ impl Gen {
                 for on in &open {
                     reads.extend(self.consts_of(on, of, usize::MAX));
                 }
-                let value = if wanted.result.is_open() {
+                let value = if self.p.settled(&result) == INT && wanted.result.is_open() {
+                    // Others are worked out from it, which have to fit into an `int`.
+                    self.small_const(&INT, &[])
+                } else if wanted.result.is_open() {
                     let value = self.of_consts(&result, &reads);
                     value.unwrap_or_else(|| self.leaf(&result))
                 } else {
