@@ -1,7 +1,7 @@
 # Packages have only what the program uses
 
 Status: working
-Updated: 2026-12-30 08:51 UTC
+Updated: 2026-12-30 09:32 UTC
 Paths: `crates/mosaic_rt/src/{runtime.rs,front,services}`, `crates/mosaic_rt/android`, `crates/mosaic_shell/android`, `crates/mosaic_shell/src/{android,apple}`, `crates/mosaic_bundle/src/android`, `crates/mosaic_tools/src/build`, `crates/mosaic_secrets/src/system/apple.rs`, `crates/mosaic_c/src/whole/library.rs`, `crates/mosaic_cli/tests/examples/only_used.py`, `.github/workflows/shell.yml`
 
 ## What reached a package without being used
@@ -41,6 +41,9 @@ The program with a text, in bytes, optimized as `mosaic build` does it.
 | Linux, the program | 3,106,496 | |
 | Linux, AppImage | 2,603,512 | |
 | Windows, made on Linux | 3,865,088 | |
+| Android, `classes.dex` | 90,572 | |
+| Android, `.apk` with both processors | | 5,330,881 |
+| Android, `.aab` | | 2,852,412 |
 
 ## Done
 
@@ -54,10 +57,12 @@ The program with a text, in bytes, optimized as `mosaic build` does it.
 
 - *Shell* 52710176764 (`apple`, only looking) has passed. It is of a commit from before all changes.
 - *Shell* 52713854073 (`linux`, only looking), of `6d064a20b`, before `Hook`: the packages are made, and the command compiles. One test of `mosaic_shell` failed, because it couldn't read the new Java files. It is repaired.
+- *Shell* 52719754137 (`phones`, Android 36), of `2acca0afa`, has passed. The program with a text has none of the names, neither in the classes nor in the manifest nor in the library, and each other one has its own. The emulator shows, clicks and withdraws notifications through the new way. The unit tests for packages of Android and for what a program uses have passed, too.
 
 ## Not confirmed
 
-- `Hook`, and everything that only Apple systems or Android compile, hasn't been compiled yet.
+- What is new for Apple systems hasn't been compiled yet.
+- What `classes.dex` had before is the size of all classes, compiled in the same run. It isn't from a package of that time.
 - A finished `classes.dex` (`Options::android_dex`) is packed as it is, with everything. `mosaic build` doesn't use one today. If a release of Mosaic brings one along some day, it needs one for each part.
 
 ## Questions

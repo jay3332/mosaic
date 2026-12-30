@@ -195,6 +195,9 @@ def main():
         for path in sorted(out.rglob("*")):
             if path.is_file() and path.stat().st_size > 20_000:
                 print(f"  {path.stat().st_size:>10,}  {path.relative_to(out)}")
+        for one, data in files:
+            if one.endswith(".dex"):
+                print(f"  {len(data):>10,}  {one}")
         if options.look:
             for one, data in files:
                 if len(data) > 100_000 or one.endswith((".dex", ".plist", ".xcprivacy", ".xml")):
