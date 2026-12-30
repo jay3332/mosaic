@@ -15,6 +15,7 @@ const PLAIN: TextStyle = TextStyle {
     weight: 400,
     italic: false,
     tracking: 0.0,
+    words: 0.0,
     tabular: false,
     ligatures: true,
     kept: false,

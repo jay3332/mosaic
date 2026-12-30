@@ -15,7 +15,7 @@ use crate::workspace::Workspace;
 use mosaic_check::codes::wcag::CRITERIA;
 
 /// The criteria that trying decides, so that nobody has to be asked. Contrast and others are tried as well, but the compiler decides them.
-pub(super) const TRIED: [&str; 5] = ["1.4.4", "2.1.1", "2.1.2", "2.4.11", "3.2.1"];
+pub(super) const TRIED: [&str; 6] = ["1.4.4", "1.4.12", "2.1.1", "2.1.2", "2.4.11", "3.2.1"];
 
 /// What came of it.
 #[derive(Clone, Debug, Default)]

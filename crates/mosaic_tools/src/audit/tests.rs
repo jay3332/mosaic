@@ -492,6 +492,37 @@ fn more_space_between_letters_needs_room() {
     none(&findings("1.4.12", code));
 }
 
+/// The first needs 185px with more space between its letters, and 213px with more between its words. What comes after the second is further down
+/// after a paragraph, and not after a label.
+#[test]
+fn more_space_between_words_and_paragraphs_needs_room() {
+    let font = "font: font.body.with(size: 16px, line: 24px)";
+    let letters = |width: u32| {
+        let text = format!("Text(\"a b c d e f g h i j k l\", {font})");
+        let views = format!("  Box(width: {width}px, height: 24px, clip: true) {{ {text} }}");
+        findings("1.4.12", &views)
+    };
+    none(&letters(220));
+    assert_eq!(letters(200).len(), 1);
+    let after = |text: &str, height: &str| {
+        let views = format!(
+            "  Column(width: 300px, {height}, clip: true) {{
+    Text(\"{text}\", {font})
+    Text(\"Kept\", {font})
+  }}"
+        );
+        findings("1.4.12", &views)
+    };
+    let paragraph =
+        "Pears are ripe in the autumn, and they are kept in a cool room until the winter.";
+    assert_eq!(after(paragraph, "height: 110px").len(), 1);
+    none(&after(paragraph, "min_height: 110px"));
+    none(&after("Pears", "height: 60px"));
+    let workspace = open("export component Page { Text(\"Pears\") }\n");
+    let audit = audit(&workspace, "", false).unwrap();
+    assert_eq!(outcome(&audit, "1.4.12"), Outcome::Held);
+}
+
 #[test]
 fn what_appears_at_the_pointer_stays_until_escape() {
     let card = |out: &str, dismiss: &str, below: &str| {

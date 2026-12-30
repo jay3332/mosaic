@@ -50,6 +50,7 @@ fn any_font(random: &mut Random) -> Font {
         line: (size * [1.0_f32, 1.4, 1.5][random.below(3) as usize]).round(),
         weight: [400, 600, 700][random.below(3) as usize],
         tracking: [0.0, 0.0, -0.4, 1.5][random.below(4) as usize],
+        words: [0.0, 0.0, 2.5][random.below(3) as usize],
         italic: random.below(4) == 0,
         tabular: random.below(4) == 0,
         ligatures: random.below(4) != 0,

@@ -296,8 +296,8 @@ fn row(
     let was_tried = ran.states > 0 && running::TRIED.contains(&criterion.number);
     let given = given.iter().find(|one| one.number == criterion.number);
     let question = questions::about(criterion.number).filter(|_| !was_tried);
-    let asked = if ran.is_in_cells && criterion.number == "1.4.4" {
-        let why = "the terminal decides how large text is";
+    let asked = if ran.is_in_cells && matches!(criterion.number, "1.4.4" | "1.4.12") {
+        let why = "the terminal decides how large text is, and the space in it";
         Some(Wanted::Absent(why.to_owned()))
     } else if unsure.is_empty() {
         question.map(|question| asked(workspace, question, given))
