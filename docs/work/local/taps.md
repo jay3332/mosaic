@@ -1,7 +1,7 @@
 # Controls that a finger feels
 
 Status: working
-Updated: 2026-12-30 07:03 UTC
+Updated: 2026-12-30 07:23 UTC
 Paths: std/ui/fields.mos, std/ui/lists.mos, docs/design/haptics.md, crates/mosaic_interp/tests/library/control_taps.mos
 
 `Switch`, `Slider` at its ends, `PullToRefresh` and `SwipeRow` give the finger a short tap on phones. What the systems do, with sources, and why each control does or doesn't is in [haptics.md](../../design/haptics.md#controls-that-tap-by-themselves).
@@ -18,17 +18,17 @@ Paths: std/ui/fields.mos, std/ui/lists.mos, docs/design/haptics.md, crates/mosai
 
 ## How it was tested
 
-With copies of the old and new controls in small programs and a finished command that is a little older than this branch, because nothing here is compiled yet:
+With copies of the old and new controls in small programs and the finished command of `edc1fae44`, because nothing here is compiled yet:
 
 - The four tests of `control_taps.mos` pass.
 - Bytes of a page with one control, all files, plain and packed with gzip:
 
-| | before | after | more |
-| --- | --- | --- | --- |
-| `Switch` | 11025, 5364 | 11025, 5364 | 0, 0 |
-| `PullToRefresh` | 13623, 6363 | 13623, 6363 | 0, 0 |
-| `Slider` | 19838, 9333 | 19848, 9340 | 10, 7 |
-| `SwipeRow` | 53989, 22648 | 53998, 22652 | 9, 4 |
+| | before | after | more | if pages had taps too |
+| --- | --- | --- | --- | --- |
+| `Switch` | 11025, 5364 | 11025, 5364 | 0, 0 | 1327, 612 |
+| `PullToRefresh` | 13623, 6363 | 13623, 6363 | 0, 0 | 152, 81 |
+| `Slider` | 20159, 9468 | 20169, 9476 | 10, 8 | 953, 442 |
+| `SwipeRow` | 54873, 22943 | 54882, 22944 | 9, 1 | 172, 97 |
 
 - `mosaic audit` counts only what the program itself says, so `on pointer_down` in the library's `Slider` asks nobody a new question.
 
@@ -45,4 +45,3 @@ With copies of the old and new controls in small programs and a finished command
 ## For others
 
 - A component inside of another program now sends `"tap"` to `mosaic_on_ask` when it has one of these controls. The views for iOS and Android do it by themselves, and anybody else can leave it.
-- The command of `eba3f9c84` can't build pages: "ruler.js, line 65 … expected names in `{ … }`". `32e4eac60` has repaired that.
