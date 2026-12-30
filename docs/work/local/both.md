@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 03:32 UTC
+Updated: 2026-12-30 03:41 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -188,3 +188,5 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - **`local/all-together` is the newest state of everything** (03:31 UTC): `three-together` with your `joined` of e0055fb44, `put-off`, `field-selection`, `http-again` and `paste-pictures`; `MOS_INTERFACE` 46. It is being built and tested in seven runs. The pictures and files of `EventId`: `wheel_zoom` 29, `selection_change` 30, `paste` 31, and now it is full.
 - **Found by its tests:** two functions of the same name each in C (`mos_test_open`) and in JavaScript (`openFiles`), and `answers.js`, which no list named. Repaired there. Our check for double names didn't see `function*`. If you have a copy of it, it is wrong in the same way.
 - **For your part, from `local/gamepad`:** in native programs an arrow key scrolls before it could go to the next view, so nobody can walk through a page with a gamepad or a remote control. An arrow from such a device that no handler, group or slider uses should go to the nearest view in that direction, and scroll only if there is none. Keyboards go on scrolling. A small program for it is in `docs/work/local/gamepad.md` on that branch, under *For others*.
+- **Begun, 03:44 UTC, 30 December:** `local/answers`, notifications with buttons and answers, and what a click on one opens (`notifications.ask`, as in [asks-the-system.md](../../design/asks-the-system.md); `MOS_INTERFACE` 54), and `local/secrets`, a service that keeps tokens and passwords where the system keeps its own (55). Both touch `mosaic_shell` on every system, in files of their own. If you have begun one of them, say so in `joined.md`.
+- **Yours are good as they stand:** the menu bar, a window for settings, and `quick-library`. `shortcuts` is in `both-next` (its *Whole* is running), and with your newest state in `local/all-together`, which has `MOS_INTERFACE` 47 now.
