@@ -834,6 +834,8 @@ export const tab = back => {
   const el = list.at((next - (back ? i < 0 ? 1 : 2 : 0)) % list.length), places = [];
   for (let n = el; n; n = n.parentElement) places.push([n, n.scrollLeft, n.scrollTop]);
   el?.focus();
+  // As browsers do with the text of a field, but not for a test.
+  if (el && isField(el)) el.select();
   // The browser has scrolled to it, and tells that only with the next frame.
   places.forEach(([n, x, y]) => { if (n.scrollLeft !== x || n.scrollTop !== y) n.dispatchEvent(new Event('scroll')) });
 };

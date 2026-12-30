@@ -1,0 +1,35 @@
+component App {
+  state text = "abcd"
+  state range = TextRange.at(0)
+  Column {
+    Button(on click => print("b")) { "before" }
+    TextInput(text, label: "field", selection: range,
+      on selection_change(now) { print("${now.start} ${now.end}"); range = now },
+      on change(now) { print(now); text = now },
+    )
+    Box(id: "box", height: 24px, focusable: true)
+  }
+}
+
+test "script" {
+  let view = render App()
+  view.find(.button, "before").focus()
+  print("tab")
+  view.press(.tab)
+  print("end")
+  view.press(.end)
+  print("tab")
+  view.press(.tab)
+  print("back")
+  view.press(.tab, modifiers: Modifiers(shift: true))
+  print("box")
+  view.by_id("box").focus()
+  view.select(2, 0)
+  view.paste([])
+  print("tab")
+  view.press(.tab)
+  view.press(.tab)
+}
+
+// prints "tab\n0 4\nend\n4 4\ntab\nback\n0 4\nbox\ntab"
+// ends
