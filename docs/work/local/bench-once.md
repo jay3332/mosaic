@@ -1,7 +1,7 @@
 # Benchmarks that anyone can repeat
 
 Status: working
-Updated:
+Updated: 2026-12-30 16:27 UTC
 Paths: `bench/`, `.github/workflows/bench.yml`, `site/lib/content.mjs`, `site/src/site.mos`
 
 Row 4 of section 7 in [reach.md](../../design/reach.md): one command, and a page with date, machine and versions.
