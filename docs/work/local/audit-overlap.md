@@ -39,7 +39,7 @@ Paths: crates/mosaic_scene/src/dump, crates/mosaic_tools/src/audit, crates/mosai
 
 ## Looked at
 
-`mosaic audit` ran over `std/ui`, the examples and the site. The last of them, the previews of the site and `fluid`, are still running.
+`mosaic audit` ran over `std/ui`, the examples and the site. Only the start and the tests of a program are looked at, in light and dark, at 320px and 1280px, and at 200%.
 
 Texts that lie on something:
 
@@ -47,6 +47,7 @@ Texts that lie on something:
 |---|---|
 | `examples/darkroom.mos`, `examples/apps/commander` | Were real, and somebody else has repaired them already |
 | `examples/ports/compass/src/date_picker.mos:143` | Repaired: at 320px and 200% the number of a day broke into two lines, the second one on the next week |
+| `site/previews/src/zoomable.mos:12` | Repaired: at 200% the numbers of the seats broke into two lines and lay on the next row. The picture in the usual size is the same to the last pixel |
 | `examples/ports/kilo` | False alarm: a field that is meant to lie on the rows in one `Box`. What a `Box` lays on each other isn't reported any more |
 | `examples/ports/piano_roll/src/lane_pane.mos:24` and `:73` | **Open.** At 320px and 200% the lane below the roll has no room for its tabs and the numbers at its side. It needs a smallest height and something that scrolls |
 | `examples/ports/piano_roll/src/track_list.mos:190` | **Open.** "CH 1" is 9.8px too wide for its row at 320px and 200%, and its button lies on the roll. The rows have one height for dragging, so it can't just go below |
@@ -57,11 +58,18 @@ Other things that the audit found and that aren't part of this:
 - `examples/ports/compass/src/date_picker.mos`: "Mo" and "We" break at 200%, and "Next month" is 1.9px beyond its row.
 - `examples/ports/sonner`: the samples reach 445px below the window at 320px, and 13 of its views get the focus where nobody sees it.
 - `examples/ports/seven_guis/src/circle_drawer.mos:66` has the focus while a menu lies on it.
-- `glow`, `jless`, `orca` and `drawing_board` have too little contrast in places, mostly the colors of the program they were translated from.
+- `glow`, `jless`, `orca` and `drawing_board` had too little contrast in places. The branch chart-escape has repaired most of it since.
+- `examples/ports/fluid/src/smoke.mos:139`: "Transparent" breaks at 200%.
+- `site/previews`: `box` ("38 min" on the title at 320px and 200%), `grid` ("Sunrise" is 29.3px too wide), `avatar`, `command_palette`, `number_field` and `rating` (rows that are too wide at 320px and 200%), `selection_bar` (the outline of a checkbox in the dark has 2.9:1).
 - `std/ui/dates.mos:1294` and `std/ui/pickers.mos:1613`, `:1661` are components for tests with a width of 360px.
 - Files of `std/ui` that import others of the library (`basics`, `fields`, `lists`, `markdown*`, `scene3d`, `theme`, `views`) can't be audited alone. The examples show what is in them.
 
 ## How it was tested
+
+- `mosaic_scene`, `mosaic_text`, and the new tests of `mosaic_tools`: run 52724471947, on 249f8e4fc. One test of `mosaic_tools` failed there that isn't from this branch and has been repaired since.
+- Painted pages in a browser: run 52725208771, on 83d18a024. The native picture and the one of the page have no pixel that differs.
+- The site here, without the specification: 1535 pages, `check.mjs` has no problems, and it found 12 links that were made wrong on purpose.
+- TODO
 
 ## For others
 
