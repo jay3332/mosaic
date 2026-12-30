@@ -755,14 +755,14 @@ await http.subscribe(Request("https://news.example/live"), event: e => news.push
 let made = await http.upload(Request(url, method: .post, body: .form([("film", .bytes(film))])), sent: t => progress = t.share)
 ```
 
-*Why `subscribe` is in the library*, and not a recipe as other [retries](async.md#11-what-else-programs-need): `retry` of [async](async.md) is ten lines, because its program says what is worth another try. Here the HTML Standard and HTTP say it, and a correct recipe has about 40 lines. Most of them are easy to get wrong: an `id` counts only when its event is finished, and stays for the events after it; `retry` isn't in a `ServerEvent`; 204 and most statuses from 400 to 499 are the end; a server that closes at once needs growing pauses, though nothing has failed; `Retry-After` is a number or a date; all programs of a server that starts again come back at the same moment. `events` still asks once, because that is right for a bot that is asked with `.post`.
+*Why `subscribe` is in the library*, and not a recipe as other [retries](async.md#11-what-else-programs-need): `retry` of [async](async.md) is ten lines, because its program says what is worth another try. Here the HTML Standard and HTTP say it, and what they say is more than 100 lines in the library. Much of it is easy to get wrong: an `id` counts only when its event is finished, and stays for the events after it; `retry` isn't in a `ServerEvent`; 204 and most statuses from 400 to 499 are the end; a server that closes at once needs growing pauses, though nothing has failed; `Retry-After` is a number or a date; all programs of a server that starts again come back at the same moment. `events` still asks once, because that is right for a bot that is asked with `.post`.
 
 | | |
 | --- | --- |
 | Pauses | 1 s, 2, 4, 8, 16, always 30 s, and up to half as much by chance, always longer and never shorter. `retry` takes the place of the first one, from 100 ms, so also `retry: 0` is no hot loop |
 | The first pause again | After an event, or a connection of 10 s |
 | `Retry-After` with 429 and 503 | Counts if it is longer |
-| Whatever the server says | Never more than one hour, which is as long as the longest limits of known services last |
+| Whatever the server says | Never more than one hour. The number is chosen: a wrong one from a server doesn't keep a program away for a day, and one request in an hour is no load |
 | 204 | The end, `.ok` |
 | 400 to 499, but for 408 and 429 | The end, `.error`. `EventSource` also ends after 500 and 503, but these are what a server says that is just started again |
 | Something that isn't `text/event-stream` | The end, `.error`: mostly the page of a login. Without a `Content-Type`, it is taken for events |
@@ -775,7 +775,7 @@ let made = await http.upload(Request(url, method: .post, body: .form([("film", .
 - A request to another server gets a question in front of it (`OPTIONS`), because the page listens to what is sent. So it isn't what `send` does by itself.
 - It can't stay where an answer leads elsewhere. With `redirects: false`, the request goes through `fetch`, and only the start is told.
 - The answer comes in one piece. For an answer in parts there is no progress of what is sent.
-- About 40 lines of JavaScript, only in programs with `upload`.
+- About 20 lines of JavaScript, only in programs with `upload`. A program whose logic is WebAssembly always has them in `mosaic.js`.
 
 **Not built:** `.file(path)` in a `Body`, so that nothing is read into memory.
 

@@ -626,7 +626,7 @@ async func download(
 /// `problem` is called with the reason when the connection is lost or can't be made, each time, and with `none` when it is there again. For a person,
 /// `trouble.message` says it.
 ///
-/// It tries again after 1 s, then 2, 4, 8, 16 and always 30 s, or after the time that the server gives as `retry`, if that is longer. If the server
+/// It tries again after 1 s, then 2, 4, 8, 16 and always 30 s. If the server gives a `retry`, it begins with that, but with 100 ms at least. If the server
 /// answers with 429 or 503, and its `Retry-After` is longer, it waits for that. It waits for an hour at most, whatever the server says, and always up to half
 /// as much longer by chance, because other programs want to come back, too. After an event, or a connection of 10 s, it begins with 1 s again.
 ///
