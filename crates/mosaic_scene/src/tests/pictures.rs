@@ -10,8 +10,8 @@ use mosaic_paint::{IRect, Pixmap};
 
 use super::{Spec, World, block, column, row, text, view};
 use crate::{
-    Cond, FillRule, Icon, Input, Paint, Path, Picture, Point, Rect, ShadowLayer, Size, Stop, Str,
-    Stroke, Tracks, Value,
+    Cond, FillRule, Icon, ImageRef, Input, Paint, Path, Picture, Point, Rect, ShadowLayer, Size,
+    Stop, Str, Stroke, Tracks, Value,
 };
 
 const WHITE: u32 = 0xffff_ffff;
@@ -590,6 +590,13 @@ fn marks_behind_letters() {
     world.set(part, 0, Value::Unset);
     world.check();
     assert!(marked(&world, OTHER).is_empty());
+    // A picture is there when it has come.
+    world.set(part, 0, Value::Paint(Paint::Picture(ImageRef(7)).into()));
+    world.check();
+    let before = world.pixels.clone();
+    world.scene.set_image(ImageRef(7), Some(photo()));
+    world.check();
+    assert!(before != world.pixels);
 }
 
 fn texts() -> Spec {

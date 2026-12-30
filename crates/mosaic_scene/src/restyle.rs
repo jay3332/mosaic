@@ -320,7 +320,7 @@ impl Scene {
         crate::access::changed(self, ix);
         if self.in_cells() && matches!(self.nodes[ix].kind, NodeKind::Text | NodeKind::Span) {
             // Terminals open links themselves, so where one leads is a part of what is painted.
-            self.repaint_text(ix);
+            self.repaint_with_text(ix);
         }
         state
     }
@@ -569,7 +569,7 @@ impl Scene {
         self.mark_paint(ix, if moves { Flags::MOVED } else { Flags::REPAINT });
         if self.nodes[ix].kind == NodeKind::Span {
             // The text paints what is behind its letters.
-            self.repaint_text(ix);
+            self.repaint_with_text(ix);
         }
         // Something in it may have a layer attached.
         self.layers_stale |= moves && !self.layers.is_empty();
@@ -664,7 +664,7 @@ impl Scene {
                 if reshapes {
                     self.stale_text(ix);
                 } else if color {
-                    self.repaint_text(ix);
+                    self.repaint_with_text(ix);
                 }
             }
             NodeKind::Icon => {
@@ -735,7 +735,8 @@ impl Scene {
         node.set(Flags::STALE_TEXT);
     }
 
-    fn repaint_text(&mut self, ix: u32) {
+    /// Has a node painted again. A part of a text is painted with the text.
+    pub(crate) fn repaint_with_text(&mut self, ix: u32) {
         let ix = match self.nodes[ix].kind {
             NodeKind::Span => self.nodes.parent(ix).unwrap_or(ix),
             _ => ix,

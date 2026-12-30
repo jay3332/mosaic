@@ -1006,7 +1006,7 @@ impl Scene {
                 self.damage.all();
             }
             if own || drawn || fill::shows(&look.background, image) {
-                self.mark_paint(ix, Flags::REPAINT);
+                self.repaint_with_text(ix);
             }
         }
     }
