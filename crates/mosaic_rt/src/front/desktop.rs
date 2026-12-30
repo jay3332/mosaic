@@ -205,9 +205,9 @@ struct Program {
     filling: Vec<Filling>,
     /// The screen stays on.
     is_awake: bool,
-    /// The menus in the bar of the system.
+    /// The menus in the bar of the system, and whether something is in front of what they belong to.
     #[cfg(any(target_os = "macos", target_os = "ios"))]
-    menus: String,
+    menus: (String, bool),
     /// Messages for later that the system doesn't show by itself.
     plans: Plans<RequestId>,
     /// Those that somebody can click or answer.
@@ -519,11 +519,19 @@ impl Program {
                     .map(|(.., menus)| menus.clone()),
             )
         });
-        let Some(menus) = menus.map(Option::unwrap_or_default) else {
+        let Some(menus) = menus else {
             return;
         };
+        let menus = menus.map(|menus| {
+            let behind = with(|rt| {
+                let found = rt.at(menus.view);
+                found.is_some_and(|(scene, view)| !scene.hears_keys_at(view))
+            });
+            (menus.text, behind)
+        });
+        let menus = menus.unwrap_or_default();
         if self.menus != menus {
-            cx.set_menus(&mosaic_shell::MenuEntry::read(&menus));
+            cx.set_menus(&mosaic_shell::MenuEntry::read(&menus.0, menus.1));
             self.menus = menus;
         }
     }
@@ -1217,7 +1225,7 @@ impl App for Program {
             Notice::Menu(number) => {
                 let ticket = with(|rt| {
                     let mut all = rt.ops.menus.iter();
-                    let at = all.position(|(.., menus)| *menus == self.menus)?;
+                    let at = all.position(|(.., menus)| menus.text == self.menus.0)?;
                     Some(rt.ops.menus.remove(at).0)
                 });
                 if let Some(ticket) = ticket {
@@ -1372,7 +1380,7 @@ fn run_with(
         filling: Vec::new(),
         is_awake: false,
         #[cfg(any(target_os = "macos", target_os = "ios"))]
-        menus: String::new(),
+        menus: Default::default(),
         plans: Plans::new(),
         messages: Open::new(),
         once: super::var("MOSAIC_ONCE").is_some(),

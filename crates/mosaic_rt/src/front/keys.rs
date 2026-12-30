@@ -114,22 +114,38 @@ fn named(key: shell::NamedKey) -> Option<NamedKey> {
         From::F10 => NamedKey::F10,
         From::F11 => NamedKey::F11,
         From::F12 => NamedKey::F12,
-        From::Dead
-        | From::Process
-        | From::Shift
-        | From::Control
-        | From::Alt
-        | From::AltGraph
-        | From::Meta
-        | From::CapsLock
-        | From::NumLock
-        | From::ScrollLock => return None,
+        From::Dead | From::Process => return None,
+        key if is_held(key) => return None,
         _ => NamedKey::Other,
     })
 }
 
+/// Whether a key does nothing alone.
+fn is_held(key: shell::NamedKey) -> bool {
+    use shell::NamedKey as From;
+    matches!(
+        key,
+        From::Shift
+            | From::Control
+            | From::Alt
+            | From::AltGraph
+            | From::Meta
+            | From::CapsLock
+            | From::NumLock
+            | From::ScrollLock
+    )
+}
+
 /// What a key that goes down or up is for the scene, and what it types if nothing uses it.
 pub(super) fn key(k: &shell::Key) -> Option<(Input, Option<Input>)> {
+    if is_held(k.named) && !k.repeat {
+        let input = Input::HeldKey {
+            is_alt: k.named == shell::NamedKey::Alt,
+            pressed: k.pressed,
+            modifiers: modifiers(k.modifiers),
+        };
+        return Some((input, None));
+    }
     let named = named(k.named)?;
     let typed = k.text.chars().next().filter(|c| !c.is_control());
     let (text, base) = match named {
@@ -300,7 +316,6 @@ mod tests {
         // Enter is a line only for a field that wants lines: the scene knows.
         let enter = both(&press(shell::NamedKey::Enter, "", "\r", false)).unwrap();
         assert_eq!(enter, (NamedKey::Enter, String::new(), None));
-        assert!(both(&press(shell::NamedKey::Shift, "", "", false)).is_none());
     }
 
     #[test]
@@ -315,11 +330,34 @@ mod tests {
             panic!("a key that is let go, and types nothing")
         };
         assert_eq!((up.named, up.base.as_str()), (NamedKey::Character, "a"));
-        let shift = shell::Key {
-            named: shell::NamedKey::Shift,
-            ..shell::Key::default()
+    }
+
+    #[test]
+    fn keys_that_do_nothing_alone() {
+        let held = |named, repeat| {
+            let one = shell::Key {
+                named,
+                repeat,
+                pressed: true,
+                ..shell::Key::default()
+            };
+            match key(&one)? {
+                (
+                    Input::HeldKey {
+                        is_alt,
+                        pressed: true,
+                        ..
+                    },
+                    None,
+                ) => Some(is_alt),
+                other => panic!("{other:?}"),
+            }
         };
-        assert!(key(&shift).is_none());
+        assert_eq!(held(shell::NamedKey::Alt, false), Some(true));
+        assert_eq!(held(shell::NamedKey::AltGraph, false), Some(false));
+        assert_eq!(held(shell::NamedKey::Shift, false), Some(false));
+        assert_eq!(held(shell::NamedKey::Alt, true), None);
+        assert_eq!(held(shell::NamedKey::Dead, false), None);
     }
 
     #[test]

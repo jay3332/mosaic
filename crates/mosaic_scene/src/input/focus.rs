@@ -92,6 +92,18 @@ impl Scene {
         if !self.focused_ix().is_none_or(is_inside) {
             return;
         }
+        // Nothing had it when a key led to a bar of menus.
+        if let Some(around) = around.filter(|&around| self.came_from_nothing(around)) {
+            self.give_focus(None, false);
+            // Menus that close don't give it to their titles.
+            let mut entered = std::mem::take(&mut self.input.focus.entered);
+            entered.retain(|entered| {
+                let layer = self.nodes.find(entered.layer);
+                !layer.is_some_and(|layer| self.contains(around, layer))
+            });
+            self.input.focus.entered = entered;
+            return;
+        }
         let past = self.input.focus.past.iter().rev();
         let before = past
             .filter_map(|&id| self.there(id))
@@ -144,6 +156,7 @@ impl Scene {
         if to.is_none() && self.input.focus.chain.is_empty() {
             return;
         }
+        self.note_leaving_bar(to);
         let new: Vec<NodeId> = to
             .into_iter()
             .flat_map(|ix| self.chain(ix))

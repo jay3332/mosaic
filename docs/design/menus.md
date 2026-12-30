@@ -50,8 +50,9 @@ What others do, looked up in December 2026:
 | | F10 | Alt alone | Alt with a letter |
 | --- | --- | --- | --- |
 | Windows | To the first title, and back | The same | Opens the menu with that underlined letter |
-| GTK 4 | To the first title | Underlines the letters | Opens it |
-| Qt | As Windows, on Windows | To the first title and back, on Windows and Linux | Opens it. Escape leads to the title, and once more to where the keyboard was |
+| GTK 4 | To the first title | Underlines the letters, and nothing else | Opens it |
+| Qt | Nothing of its own | To the first title and back, on Windows only | Opens it. Escape leads to the title, and once more to where the keyboard was |
+| Firefox and VS Code, on Windows and Linux (known, not looked up) | To the first title | To the first title and back | Opens it |
 | [ARIA practices](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/) | Nothing | Nothing | Nothing. Down opens a menu with its first entry, Up with its last one, a letter goes to a title |
 
 So here, in windows on Windows and Linux and in terminals:
