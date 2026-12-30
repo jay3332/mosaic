@@ -400,6 +400,16 @@ impl Session {
         self.runtime.press_pad(button)
     }
 
+    /// The same without letting it go: see [`Runtime::hold_pad`].
+    pub(super) fn hold_pad(&mut self, button: i32) -> Result<(), Trap> {
+        self.runtime.hold_pad(button)
+    }
+
+    /// Lets go of a button that [`hold_pad`](Self::hold_pad) holds.
+    pub(super) fn release_pad(&mut self, button: i32) -> Result<(), Trap> {
+        self.runtime.release_pad(button)
+    }
+
     /// Changes what the person prefers.
     pub fn set_look(&mut self, look: Look) {
         self.setup.look = look;

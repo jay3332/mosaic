@@ -175,6 +175,8 @@ pub(crate) fn new_scene() -> Scene {
     };
     #[cfg(any(unix, windows))]
     fonts.set_loader(crate::fonts::load);
+    #[cfg(target_family = "wasm")]
+    fonts.set_painter(web::PAINTER);
     let (is_small, language) = with(|rt| (rt.app.optimize == MEMORY, rt.language.clone()));
     fonts.set_locale(&language);
     for font in own_fonts() {

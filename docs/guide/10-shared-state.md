@@ -386,10 +386,11 @@ export component App {
 
 `context` declares it with a value that holds when nobody says otherwise. `provide` gives another one to everything inside of its braces. `consume` reads it.
 
-Two things to know:
+Three things to know:
 
 - Often there is no value that is right when nobody says one. Then leave it out, `context currency: string`, and Mosaic reports every place where nothing provides it. For the whole app, one line in the `app` is enough: `provide currency = "EUR"`. A test gives it with `render Price(amount: 3) with { currency: "EUR" }`.
 - `provide` is for the components inside. The component that writes it still reads the value from around itself, also between the braces, and Mosaic warns there.
+- A context changes together with the views, as a property does. If `on click` changes the state behind `provide compact = is_small { … }`, `compact` still has the old value in that handler. Read the state itself, `is_small`, if you need the new one at once.
 
 ---
 

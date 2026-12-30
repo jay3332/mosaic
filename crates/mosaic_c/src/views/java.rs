@@ -31,6 +31,8 @@ const CLASSES: &[&str] = &[
     "Struct",
     "SuppressWarnings",
     "TextConnection",
+    "Voice",
+    "Web",
 ];
 
 /// Words of Java, and methods of every object that nobody can have again.

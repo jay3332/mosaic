@@ -126,7 +126,7 @@ impl Unfinished {
         let mut places: Vec<usize> = near
             .iter()
             .chain(&any)
-            .map(|at| letter_at(&self.text, *at))
+            .map(|at| letter_start(&self.text, *at))
             .collect();
         places.sort_unstable();
         places.dedup();
@@ -134,17 +134,15 @@ impl Unfinished {
     }
 }
 
-fn first_difference(old: &str, new: &str) -> usize {
-    let same = old.bytes().zip(new.bytes()).take_while(|(a, b)| a == b);
-    letter_at(new, same.count())
+/// The start of the letter at a byte, as `floor_char_boundary` of Rust 1.91.
+fn letter_start(text: &str, at: usize) -> usize {
+    let mut starts = (0..=at.min(text.len())).rev();
+    starts.find(|&i| text.is_char_boundary(i)).unwrap_or(0)
 }
 
-/// Where the letter begins that has this byte. The end of the text stays.
-fn letter_at(text: &str, mut at: usize) -> usize {
-    while !text.is_char_boundary(at) {
-        at -= 1;
-    }
-    at
+fn first_difference(old: &str, new: &str) -> usize {
+    let same = old.bytes().zip(new.bytes()).take_while(|(a, b)| a == b);
+    letter_start(new, same.count())
 }
 
 /// Words, spaces and signs. Together they are the text.
@@ -318,7 +316,7 @@ const WAYS: [(&str, u32, Change); 12] = [
     }),
     ("the end is missing", 3, |pieces, rng| {
         let mut text = pieces.concat();
-        let end = letter_at(&text, rng.below(text.len() + 1));
+        let end = letter_start(&text, rng.below(text.len() + 1));
         text.truncate(end);
         Some(text)
     }),

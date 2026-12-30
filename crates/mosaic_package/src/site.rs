@@ -27,7 +27,7 @@ use super::names::is_package_name;
 use super::sha256;
 use super::store::{Store, same_repository};
 use super::version::Version;
-use super::web::Host;
+use super::web::{Host, LATER};
 
 type Get<T> = Result<T, Problem>;
 
@@ -40,6 +40,7 @@ pub(crate) const VERSIONS: &str = "versions.json";
 const FORMAT: i64 = 1;
 /// The most bytes of a JSON file: enough for some fifty thousand packages.
 pub(crate) const MOST_JSON: u64 = 16 << 20;
+const NEWER: &str = "it is for a newer `mosaic`";
 /// More fields than any object here has. Finding one that is there twice takes long in an object with a million.
 const MOST_FIELDS: usize = 32;
 
@@ -135,7 +136,7 @@ impl State {
         let json = parse(bytes)?;
         let fields = Fields::of(&json)?;
         if fields.number("format")? > FORMAT {
-            return Err("it is for a newer `mosaic`".into());
+            return Err(NEWER.into());
         }
         let mut packages = BTreeMap::new();
         for item in fields.items("packages")? {
@@ -384,9 +385,14 @@ impl<'a> Fields<'a> {
     }
 }
 
-/// What is wrong with one of the files.
+/// What is wrong with one of the files, and what to do about it.
 pub(crate) fn wrong(file: &str, why: &str) -> Problem {
-    Problem::Files(format!("its `{file}` can't be used: {why}"))
+    let advice = if why == NEWER {
+        "Get the newest one"
+    } else {
+        LATER
+    };
+    Problem::Files(format!("its `{file}` can't be used: {why}. {advice}"))
 }
 
 /// `state.json` and `list.json`, which belong together.

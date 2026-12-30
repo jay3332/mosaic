@@ -56,6 +56,7 @@ mod fill;
 mod frame;
 mod geometry;
 mod glyphs;
+mod hold;
 mod host;
 mod input;
 mod layer;

@@ -9,7 +9,7 @@ pub(super) const TABLE: &Table = &[
     (
         "pad_port.axes",
         Now(|cx, a| {
-            let axes = cx.platform().pad_axes(a[0].as_int() as i32);
+            let axes = cx.runtime.pad_axes(a[0].as_int() as i32);
             let [left_x, left_y, right_x, right_y] = axes.sticks.map(Value::Float);
             let [left, right] = axes.triggers.map(Value::Float);
             let held = Value::Int(axes.held.into());

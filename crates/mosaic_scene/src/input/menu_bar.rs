@@ -4,6 +4,7 @@
 
 use mosaic_abi::{PropId, Role, Tristate};
 
+use super::order::Place;
 use crate::{
     Host, Key, Modifiers, NamedKey, NodeId, PointerKind, Scene, Str, System, Value, access,
 };
@@ -12,8 +13,9 @@ use crate::{
 pub(super) struct MenuBar {
     /// Alt went down, and nothing has happened since.
     alt_alone: bool,
-    /// The bar that a key has led to, and what had the focus before. It is forgotten when the focus leaves the bar.
-    from: Option<(NodeId, Option<NodeId>)>,
+    /// The bar that a key has led to. If nothing had the focus before, also where Tab would have gone on. It is forgotten when the focus leaves
+    /// the bar.
+    from: Option<(NodeId, Option<Option<Place>>)>,
 }
 
 impl Scene {
@@ -157,7 +159,11 @@ impl Scene {
 
     fn enter_bar(&mut self, bar: u32, title: u32) {
         if self.bar_with_focus() != Some(bar) {
-            self.input.menu_bar.from = Some((self.nodes.id(bar), self.focused()));
+            self.input.menu_bar.from = {
+                let nothing = self.focused_ix().is_none();
+                let place = nothing.then(|| self.input.focus.place.clone());
+                Some((self.nodes.id(bar), place))
+            };
         }
         self.bring_focus(title);
     }
@@ -199,18 +205,17 @@ impl Scene {
         self.bar_with_focus() != Some(bar)
     }
 
-    /// Whether a key has led to a bar in this view, or this one, when nothing had the focus.
-    pub(super) fn came_from_nothing(&self, around: u32) -> bool {
-        let Some((bar, None)) = self.input.menu_bar.from else {
-            return false;
-        };
-        let bar = self.there(bar);
-        bar.is_some_and(|bar| bar == around || self.contains(around, bar))
+    /// If a key has led to a bar in this view, or this one, when nothing had the focus: where Tab would have gone on.
+    pub(super) fn came_from_nothing(&self, around: u32) -> Option<Option<Place>> {
+        let (bar, place) = self.input.menu_bar.from.as_ref()?;
+        let bar = self.there(*bar)?;
+        let is_here = bar == around || self.contains(around, bar);
+        place.clone().filter(|_| is_here)
     }
 
     /// The focus goes somewhere.
     pub(super) fn note_leaving_bar(&mut self, to: Option<u32>) {
-        let Some((bar, _)) = self.input.menu_bar.from else {
+        let Some(&(bar, _)) = self.input.menu_bar.from.as_ref() else {
             return;
         };
         let is_in_bar = |to: u32| {

@@ -21,10 +21,6 @@ component Lines {
     Text(id: "many") {
       for word in words { Span(word) }
     }
-    Text(id: "large_part") {
-      "a"
-      Span(name, font: font.body.with(size: 30px, line: 41px))
-    }
     Text(id: "large_parts") {
       Span(name)
       Span(name, when words == [] { set font = font.body.with(size: 30px, line: 41px) })
@@ -39,6 +35,11 @@ component Lines {
         Text(name, id: "first")
         Text("second", id: "second")
       }
+    }
+    // The last one, because its height changes.
+    Text(id: "large_part") {
+      "a"
+      Span(name, font: font.body.with(size: 30px, line: 41px))
     }
   }
 }
@@ -56,7 +57,7 @@ component Asking {
   }
 }
 
-const lines = ["plain", "large", "most", "short", "some", "cut", "padded", "centered", "low", "parts", "many", "large_part", "large_parts", "field", "area"]
+const lines = ["plain", "large", "most", "short", "some", "cut", "padded", "centered", "low", "parts", "many", "large_parts", "field", "area"]
 /// Where these are depends on the font, too.
 const on_one_line = ["row", "before", "beside", "beside_short", "two", "first", "second"]
 
@@ -77,6 +78,17 @@ test "a text without letters is as high as one line" {
   expect everything(view) == empty
   view.find(.button, "None").click()
   expect everything(view) == empty
+}
+
+/// Its font counts only where there is a letter in it.
+test "a part without letters doesn't make its line higher" {
+  let view = render Asking()
+  let height = () => view.by_id("large_part").bounds.height
+  expect height() == 24px
+  view.find(.button, "Word").click()
+  expect height() == 41px
+  view.find(.button, "None").click()
+  expect height() == 24px
 }
 
 component Holder {
@@ -304,4 +316,90 @@ test "a rule in a view that is given to the same component" {
     view.resize(width: width, height: 300px)
     print("$width: ${view.by_id("given").bounds.width}, ${view.by_id("wrapped").bounds.width}")
   }
+}
+
+/// Two boxes that share a row by weight, and two parts that are as wide as the wider one needs.
+component Shares {
+  Column(align: .start) {
+    Row(width: 300px, height: 10px) {
+      Box(id: "one", fill: true)
+      Box(id: "two", fill: 2fr)
+    }
+    Grid(id: "halves", columns: 2, width: .hug) {
+      Box(id: "narrow") { Box(width: 30px, height: 10px) }
+      Box(id: "wide") { Box(width: 70px, height: 10px) }
+    }
+  }
+}
+
+test "views that fill share by weight, and equal parts have room" {
+  let view = render Shares()
+  expect view.by_id("one").bounds.width == 100px
+  expect view.by_id("two").bounds.width == 200px
+  expect view.by_id("halves").bounds.width == 140px
+  expect view.by_id("narrow").bounds.width == 70px
+  expect view.by_id("wide").bounds.width == 70px
+}
+
+/// Faces that overlap, and cards that do so below each other.
+component Overlaps {
+  Row(align: .start) {
+    Row(id: "faces", pad_end: 12px) {
+      for i in 0..<3 key i {
+        Box(width: 28px) { Box(id: "face $i", size: 40px) }
+      }
+    }
+    Column(id: "cards") {
+      for i in 0..<3 key i {
+        Box(height: 15px) { Box(id: "card $i", width: 50px, height: 60px) }
+      }
+    }
+  }
+}
+
+test "views overlap in boxes that are smaller than they are" {
+  let view = render Overlaps()
+  expect view.by_id("faces").bounds.width == 96px
+  for i in 0..<3 {
+    let face = view.by_id("face $i").bounds
+    expect (face.x, face.width) == (28px * i, 40px)
+    let card = view.by_id("card $i").bounds
+    expect (card.y, card.height) == (15px * i, 60px)
+  }
+}
+
+/// A page that says how high it is at least, with a footer at its end, and one that says how wide it is.
+component Pages {
+  property long: px
+  property least: Extent
+  Row {
+    Scroll(width: 100px, height: 200px) {
+      Column(id: "page", fill: true, min_height: least) {
+        Column(fill: true) { Box(width: 10px, height: long) }
+        Box(id: "footer", height: 20px)
+      }
+    }
+    Scroll(axis: .horizontal, width: 200px) {
+      Column(id: "wide page", fill: true, min_width: 300px) {
+        Text("one two three four five six seven eight nine ten eleven twelve thirteen fourteen")
+      }
+    }
+  }
+}
+
+test "a page in a scroll is as high as the window, or as its content" {
+  let limits: List<Extent> = [.auto, 0px, 100px, 100%, .hug]
+  for long in [50px, 400px] {
+    for least in limits {
+      let view = render Pages(long: long, least: least)
+      let whole = if long < 200px { 200px } else { long + 20px }
+      expect view.by_id("page").bounds.height == whole
+      expect view.by_id("footer").bounds.y == whole - 20px
+    }
+  }
+}
+
+test "lines break in what is at least so wide in a scroll" {
+  let view = render Pages(long: 50px, least: 0px)
+  expect view.by_id("wide page").bounds.width == 300px
 }
