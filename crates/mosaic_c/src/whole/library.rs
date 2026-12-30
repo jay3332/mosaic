@@ -224,7 +224,9 @@ impl Library<'_> {
             }
             Self::Source(root) => root,
         };
+        let is_page = target.system == System::Wasm;
         let level = match level {
+            _ if options.develop && !options.tests && !is_page => "develop",
             Optimize::Balanced => "balanced",
             Optimize::Speed => "speed",
             Optimize::Size => "size",
