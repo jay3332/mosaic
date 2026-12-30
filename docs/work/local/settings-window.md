@@ -1,7 +1,7 @@
 # A window for settings
 
 Status: working
-Updated: 2026-12-30 07:17 UTC
+Updated: 2026-12-30 07:41 UTC
 Paths: docs/design/menus.md (step 4), docs/guide/12-screens.md, spec/src/chapters/20-apps.typ, crates/mosaic_check, crates/mosaic_interp, crates/mosaic_preview, crates/mosaic_c, crates/mosaic_rt, crates/mosaic_tools, std/core/services.mos, std/ui/overlays.mos, examples/pomodoro.mos
 
 Step 4 of [menus](../../design/menus.md#windows-that-open-later): a window of an `app` that isn't there at the start, opens when it is asked for, and closes without ending the program. `local/six-together` is in here. `MOS_INTERFACE` is 58.
@@ -21,6 +21,9 @@ Step 4 of [menus](../../design/menus.md#windows-that-open-later): a window of an
 - On macOS a window without menus keeps those of the first window in the bar. Before, *File* and *Settings…* went away as soon as the settings were open.
 - The part of `WindowCover` that listened to Back on Android is gone. Back is Escape there, which closes a layer already.
 - `mosaic run file.mos:Component` says that a component alone has no other windows, when it asks for one.
+- `mosaic render`, `tree`, `why` and `audit` show each window in the size that the `app` gives it. Before, all had that of the first one.
+- `WindowCover` and `window_covers`, which only the library needs, have no page in `mosaic docs` any more.
+- The skill has the paragraph too. Only its copy in `editors/agents` had it, and a run of `make.py` took it away there.
 
 ## How it was tested
 
