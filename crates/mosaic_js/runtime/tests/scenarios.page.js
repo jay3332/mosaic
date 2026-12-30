@@ -30,7 +30,6 @@ Object.entries(globalThis.scenarios).forEach(([name, lines]) => notHere.includes
     const code = /^([a-z]+\.[a-z_]+): /.exec(e.message)?.[1];
     if (!code) throw e;
     print('stops: ' + code);
-    // The tests after it are for a program that goes on.
   }
   realClock(), same(log, lines);
 }));
