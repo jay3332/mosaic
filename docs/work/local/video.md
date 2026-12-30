@@ -25,7 +25,17 @@ The numbers are the steps of the design.
 
 ## How it was tested
 
+On Linux, x86-64, all on 2026-12-30.
+
+- Library: `mosaic test` for `camera.mos`, `video.mos`, `media.mos`, `microphone.mos`, `player_bar.mos` and `examples/receipts.mos`; the suites of `mosaic_check`, `mosaic_ir` and `mosaic_interp`.
+- `mosaic_media`: a webm of ten steps of gray is decoded by GStreamer, played, moved to a place, and compared picture by picture with the sound. One picture of 1920 by 1080 takes 3.0 to 3.3 ms on a machine that was busy; the design wants less than 3 ms.
+- Pages, in Chromium with its pretended camera: `video.js`, `sound.js` and `microphone.js` (`MOSAIC_BROWSER=1 cargo test -p mosaic_js --test runtime`), and a compiled page with a video twice, a camera and a photo, whose picture was looked at. `needed.rs` holds that pages without a video or a camera have no code of it.
+- Native programs without a window: `a_video_is_seen` and `a_camera_is_seen` in `mosaic_c/tests/programs`. `only_what_is_seen_has_pictures` holds that others have no code of it. The painter for cards: `a_video_keeps_its_place`.
+- Terminals: the suite of `mosaic_tui`, and no real Kitty.
+- Other systems: `mosaic_media` with clippy, and `mosaic_rt` with `cargo check`, for `aarch64-linux-android`, `x86_64-pc-windows-gnu`, `aarch64-apple-darwin` and `aarch64-apple-ios`. Nothing of it was linked or run.
+
 ## Open
 
+- GitHub has to run the suites on macOS, iOS, Windows and Android before anybody believes the code for them.
 - Nobody has run it on macOS, iOS, Windows or Android, nor with a real camera on Linux.
 - Step 8 of the design: the portal for cameras in a sandbox, photos in the full size of the sensor, recording, choosing one of several cameras, playing while loading, frames without a copy.

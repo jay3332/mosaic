@@ -294,7 +294,7 @@ fn a_video_keeps_its_place() {
     };
     let target = target(&gpu);
     let mut parts = vec![IRect::new(0, 0, WIDTH as i32, HEIGHT as i32)];
-    let color = |i: u32, number: u64| 0xff00_0000 | (i * 6) << 8 | number as u32 * 100;
+    let color = |i: u32, number: u64| 0xff00_0000 | ((i * 6) << 8) | (number as u32 * 100);
     let sizes = [(1, 200, 120), (2, 24, 24)];
     for i in 0..40 {
         let images = sizes.map(|(number, width, height)| {
