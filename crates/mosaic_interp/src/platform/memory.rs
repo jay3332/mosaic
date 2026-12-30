@@ -404,6 +404,8 @@ impl Platform for Memory {
             }
             // Nobody says no.
             Request::KeepAwake { .. } => return Ok(()),
+            // And nobody has a gamepad.
+            Request::Pad => return Ok(()),
             Request::Share { .. } => Answer::Shared(match self.decisions.pop_front() {
                 Some(true) => Sharing::Shared,
                 _ => Sharing::Cancelled,

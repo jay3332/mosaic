@@ -220,6 +220,12 @@ pub const MODULES: [Public; 31] = [
         main: "core.services",
     },
     Public {
+        name: "gamepad",
+        about: "Gamepads: sticks, buttons, and moving through a program with them",
+        files: &["core.gamepad"],
+        main: "core.gamepad",
+    },
+    Public {
         name: "hash",
         about: "Numbers and fingerprints that stand for values and bytes",
         files: &["core.hash", "core.keys"],
@@ -368,7 +374,7 @@ pub const MODULES: [Public; 31] = [
 ];
 
 /// The module of each name that isn't in the one of its file: the file, the name and the module. No file has what the checker makes.
-const ELSEWHERE: [(&str, &str, &str); 36] = [
+const ELSEWHERE: [(&str, &str, &str); 38] = [
     ("core.types", "Point", "drawing"),
     ("core.types", "Size", "drawing"),
     ("core.types", "Rect", "drawing"),
@@ -400,6 +406,8 @@ const ELSEWHERE: [(&str, &str, &str); 36] = [
     ("core.services", "FileType", "app"),
     ("core.services", "Problem", "app"),
     ("core.sockets", "TestSocket", "test"),
+    ("core.gamepad", "TestGamepad", "test"),
+    ("core.gamepad", "Rumble", "test"),
     ("ui.pickers", "search", "text"),
     ("ui.pickers", "match_score", "text"),
     ("", "Component", "test"),
@@ -421,7 +429,7 @@ const INSIDE: [&str; 5] = [
 ];
 
 /// Other words for the modules, as other languages have them. A word whose module comes to exist leaves the table.
-const OTHER_WORDS: [(&str, &str); 50] = [
+const OTHER_WORDS: [(&str, &str); 53] = [
     ("math", "num"),
     ("numbers", "num"),
     ("int", "num"),
@@ -453,6 +461,9 @@ const OTHER_WORDS: [(&str, &str); 50] = [
     ("socket", "sockets"),
     ("websocket", "sockets"),
     ("ws", "sockets"),
+    ("gamepads", "gamepad"),
+    ("controller", "gamepad"),
+    ("joystick", "gamepad"),
     ("canvas", "drawing"),
     ("graphics", "drawing"),
     ("geometry", "drawing"),

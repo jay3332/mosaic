@@ -7,8 +7,8 @@ use std::rc::Rc;
 use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
 use mosaic_interp::platform::{
-    Answer, Memory, OperationId, Platform, Request, SocketCall, StorageProblem, decode_picture,
-    has_same_picture,
+    Answer, Memory, OperationId, PadAxes, Platform, Request, SocketCall, StorageProblem,
+    decode_picture, has_same_picture,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Code, Trap, Value};
@@ -156,6 +156,14 @@ impl Platform for Offstage {
 
     fn close_http(&mut self, line: i32) {
         self.memory.close_http(line);
+    }
+
+    fn pad_axes(&mut self, pad: i32) -> PadAxes {
+        self.memory.pad_axes(pad)
+    }
+
+    fn rumble(&mut self, pad: i32, strong: f64, weak: f64, time: f64) {
+        self.memory.rumble(pad, strong, weak, time);
     }
 
     fn http_left(&mut self, line: i32) -> i32 {

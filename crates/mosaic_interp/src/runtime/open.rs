@@ -69,7 +69,9 @@ impl Runtime {
             Some((what, task))
         });
         // They go on at once.
-        let known = self.known.iter().map(|(number, task, _)| {
+        let known = self.known.iter().map(|(number, task, _)| (number, task));
+        let typed = self.typed.iter().map(|(number, task, ..)| (number, task));
+        let known = known.chain(typed).map(|(number, task)| {
             let what = Awaits::Time {
                 due: self.time,
                 since: self.time,

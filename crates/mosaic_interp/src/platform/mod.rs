@@ -4,6 +4,7 @@
 //! [`Runtime`](crate::Runtime).
 
 mod memory;
+mod pad;
 mod pictures;
 mod socket;
 
@@ -18,6 +19,7 @@ use mosaic_scene::{ImageRef, Picture, Str};
 pub use mosaic_scene::FileEntry;
 
 pub use memory::{Files, Memory};
+pub use pad::{PadAxes, PadNews};
 pub(crate) use pictures::enlarged;
 pub use pictures::{
     Converted, PictureCall, PictureFailure, compare_picture, decode_picture, has_same_picture,
@@ -82,6 +84,17 @@ pub trait Platform: Any {
     /// Closes a connection of a socket with the code 1000, or gives up connecting. Its number means nothing any more.
     fn close_socket(&mut self, line: i32) {
         let _ = line;
+    }
+
+    /// How a gamepad is held now.
+    fn pad_axes(&mut self, pad: i32) -> PadAxes {
+        let _ = pad;
+        PadAxes::default()
+    }
+
+    /// Shakes a gamepad for some time in ms, with its heavy and its light motor, each from 0 to 1.
+    fn rumble(&mut self, pad: i32, strong: f64, weak: f64, time: f64) {
+        let _ = (pad, strong, weak, time);
     }
 
     /// Closes the connection of a [`Request::Http`] with this number, which means nothing any more.
@@ -366,6 +379,8 @@ pub enum Request {
     ShowAtPrompt,
     /// Something with a connection of a socket. The answer is [`Answer::Socket`].
     Socket(SocketCall),
+    /// Waits for what happens next to a gamepad. The answer is [`Answer::Pad`].
+    Pad,
     /// Reads the pixels of a picture, or makes a file of them. The answer is [`Answer::Converted`], which [`PictureCall::work`] makes.
     Picture(PictureCall),
     /// Calls an `async` function of a foreign library. The answer is [`Answer::Foreign`].
@@ -408,6 +423,8 @@ pub enum Answer {
     Text(Option<Str>),
     /// What has happened to a connection.
     Socket(SocketNews),
+    /// What has happened to a gamepad.
+    Pad(PadNews),
     /// The pixels of a picture, or a file.
     Converted(Result<Converted, PictureFailure>),
     /// What a foreign function gave, as for [`Platform::foreign`].
