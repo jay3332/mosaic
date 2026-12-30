@@ -19,6 +19,8 @@ typedef int32_t fx; // 1/64 px. Weights and parts of something are in 1/65536
 #define FX(px) ((fx)(px) * 64)
 #define FX_ROUND(x) (((x) + 32) >> 6)
 enum { LIMITLESS = FX(100000) };
+// `min_width` and so on are one number too: a length, or one of these, or a part of the room that there is, as -1 - part.
+enum { NONE = INT32_MIN, HUG };
 
 enum { TOP, END, BOTTOM, START };
 enum { ANY = 255 }; // `align` that nobody has set
@@ -87,6 +89,7 @@ enum { // flags
   LOOK = 1, LOOK_BELOW = 2, SIZE = 4, SIZE_BELOW = 8, REPAINT = 16, FILLS_X = 32, FILLS_Y = 64, PRESSED = 128, PLACED = 256,
   GIVES = 512,   // a Scroll, or something that holds one: is less high where there is no room
   SHARED = 1024, // only in layout.c
+  GIVEN = 2048,  // its height doesn't come from what is in it, so percentages of it have a meaning
 };
 
 enum { UNSEEN = 0x100 }; // a color without any alpha that isn't 0

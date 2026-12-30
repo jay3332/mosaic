@@ -57,8 +57,24 @@ static uint8_t align_of(const node *c, const node *parent) {
   return is_line(parent) ? MOS_ALIGN_CENTER : MOS_ALIGN_STRETCH;
 }
 
-static fx limit_x(const look *l, fx w) { return between(w, l->min_width, l->max_width); }
-static fx limit_y(const look *l, fx h) { return between(h, l->min_height, l->max_height); }
+// What a limit comes to. `whole` is what it can be a part of: below 0 or LIMITLESS if that isn't known, and then such a limit is `none`.
+static fx length_of(fx limit, fx whole, fx content, fx none) {
+  if (limit >= 0) return limit;
+  if (limit == HUG) return content;
+  return limit == NONE || whole < 0 || whole >= LIMITLESS ? none : part(whole, -1 - limit);
+}
+static fx limit_x(const node *c, fx w, fx whole) {
+  const look *l = &c->look;
+  fx content = least(c->natural, most(whole, c->least));
+  // A word that is longer than its place breaks.
+  bool keeps = c->kind == MOS_NODE_TEXT && whole >= 0 && l->width_is != MOS_EXTENT_LENGTH && l->width_is != MOS_EXTENT_PART;
+  return between(w, length_of(l->min_width, whole, content, 0), length_of(l->max_width, whole, content, keeps ? whole : LIMITLESS));
+}
+// As narrow as it can get in a line. A least width takes the place of that of the content.
+static fx narrowest(const node *c, fx whole) { return limit_x(c, c->look.min_width == NONE ? c->least : 0, whole); }
+static fx limit_y(const node *c, fx h, fx whole) {
+  return between(h, length_of(c->look.min_height, whole, c->high, 0), length_of(c->look.max_height, whole, c->high, LIMITLESS));
+}
 
 static int count_columns(const look *l, fx inner) {
   if (!l->column_min) return l->columns > 0 ? l->columns : 1;
@@ -69,7 +85,10 @@ static int count_columns(const look *l, fx inner) {
 // A layout of the program -----------------------------------------------------------------------------------------------
 
 static fx widen(uint32_t number, fx w);
-static fx place_height(const node *c, const node *parent, fx room, bool stretches);
+static void give(node *n, bool given) {
+  given |= n->look.height_is == MOS_EXTENT_LENGTH;
+  n->flags = (uint16_t)((n->flags & ~GIVEN) | (given ? GIVEN : 0));
+}
 
 static const double UNLIMITED = 1e9; // the generated code compares with this number
 typedef struct { mos_list head; mos_child at[]; } child_list;
@@ -87,20 +106,20 @@ static fx from_program(double x) { return x > 100000 ? LIMITLESS : x < -100000 ?
 
 static fx wanted(const node *c, fx width) { // when the program says nothing
   const look *l = &c->look;
-  return limit_x(l, l->width_is == MOS_EXTENT_LENGTH ? l->width : least(c->natural, width));
+  return limit_x(c, l->width_is == MOS_EXTENT_LENGTH ? l->width : least(c->natural, width), LIMITLESS);
 }
 double mos_child_natural_width(mos_child c) { return wanted(mcu_node(c), LIMITLESS) / 64.0; }
 mos_size mos_child_measure(mos_child child, mos_opt_f64 width) {
   node *c = mcu_node(child);
-  fx w = width.has ? limit_x(&c->look, from_program(width.value)) : wanted(c, LIMITLESS);
+  fx w = width.has ? limit_x(c, from_program(width.value), LIMITLESS) : wanted(c, LIMITLESS);
   fx h = widen(child, w);
   return (mos_size){w / 64.0, h / 64.0};
 }
 void mos_child_place(mos_child child, double x, double y, mos_opt_f64 width, mos_opt_f64 height) {
   node *c = mcu_node(child), *p = mcu_node(c->parent);
-  fx h = widen(child, width.has ? limit_x(&c->look, from_program(width.value)) : wanted(c, LIMITLESS));
+  fx h = widen(child, width.has ? limit_x(c, from_program(width.value), LIMITLESS) : wanted(c, LIMITLESS));
   c->x = from_program(x) + p->look.pad[START] + p->look.border[START], c->y = from_program(y) + p->look.pad[TOP] + p->look.border[TOP];
-  c->h = height.has ? limit_y(&c->look, from_program(height.value)) : h;
+  c->h = height.has ? limit_y(c, from_program(height.value), -1) : h, give(c, height.has);
 }
 mos_size mos_child_size(mos_child child) { return (mos_size){mcu_node(child)->w / 64.0, mcu_node(child)->h / 64.0}; }
 
@@ -149,8 +168,8 @@ static void measure(uint32_t number) {
       fx wide = k->natural, thin = k->least;
       if (of->width_is == MOS_EXTENT_LENGTH) wide = thin = of->width;
       if (of->width_is == MOS_EXTENT_PART) thin = 0;
-      if (l->clip && n->kind == MOS_NODE_BOX) thin = 0;
-      wide = limit_x(of, wide), thin = limit_x(of, thin);
+      if (n->kind == MOS_NODE_BOX && (l->clip || (of->min_width != NONE && of->width_is != MOS_EXTENT_LENGTH))) thin = 0;
+      wide = limit_x(k, wide, LIMITLESS), thin = limit_x(k, thin, -1);
       bool fills = share_x(k, n) != 0;
       if (is_cell(n) && !fills) {
         if (!others_x) natural = narrow = 0; // what fills is as large as the others make the box
@@ -189,8 +208,8 @@ static void share_widths(node *n, uint32_t from, uint32_t to, fx inner) {
     if (mcu_is_apart(k)) continue;
     const look *l = &k->look;
     int32_t weight = share_x(k, n);
-    if (weight) k->x = most(k->least, l->min_width), weights += weight;
-    else k->x = limit_x(l, l->width_is == MOS_EXTENT_LENGTH ? l->width : l->width_is == MOS_EXTENT_PART ? part(inner, l->width) : k->natural);
+    if (weight) k->x = narrowest(k, inner), weights += weight;
+    else k->x = limit_x(k, l->width_is == MOS_EXTENT_LENGTH ? l->width : l->width_is == MOS_EXTENT_PART ? part(inner, l->width) : k->natural, inner);
     used += k->x + (is_first ? 0 : n->look.gap), is_first = false;
   }
   fx left = inner - used;
@@ -205,7 +224,7 @@ static void share_widths(node *n, uint32_t from, uint32_t to, fx inner) {
         node *k = mcu_node(c);
         int32_t weight = mcu_is_apart(k) || k->flags & SHARED ? 0 : share_x(k, n);
         if (!weight) continue;
-        fx gets = (fx)((int64_t)left * weight / weights), low = most(k->least, k->look.min_width), high = most(k->look.max_width, low);
+        fx gets = (fx)((int64_t)left * weight / weights), low = narrowest(k, inner), high = most(limit_x(k, LIMITLESS, inner), low);
         if (gets >= low && gets <= high) {
           k->x = gets;
           continue;
@@ -222,7 +241,7 @@ static void share_widths(node *n, uint32_t from, uint32_t to, fx inner) {
       for (uint32_t c = from; c != to; c = mcu_node(c)->next) {
         node *k = mcu_node(c);
         if (mcu_is_apart(k) || share_x(k, n) || k->look.width_is == MOS_EXTENT_LENGTH) continue;
-        fx gives = k->x - most(k->least, k->look.min_width);
+        fx gives = k->x - narrowest(k, inner);
         if (gives <= 0) continue;
         if (!pass) can += gives;
         else k->x -= least(gives, (fx)((int64_t)-left * gives / can));
@@ -238,7 +257,7 @@ static fx across(const node *c, const node *parent, fx inner) {
   fx w = l->width_is == MOS_EXTENT_LENGTH ? l->width : l->width_is == MOS_EXTENT_PART ? part(inner, l->width)
        : share_x(c, parent) || (l->width_is == MOS_EXTENT_AUTO && sideways(align_of(c, parent), parent) == MOS_ALIGN_STRETCH) ? inner
        : least(c->natural, most(inner, c->least));
-  return limit_x(l, w);
+  return limit_x(c, w, inner);
 }
 
 // Ends a line of a Flow before the first child that has no room. Gives that child, or 0.
@@ -248,7 +267,7 @@ static uint32_t end_of_line(const node *n, uint32_t from, fx inner) {
   for (uint32_t c = from; c; c = mcu_node(c)->next) {
     const node *k = mcu_node(c);
     if (mcu_is_apart(k)) continue;
-    fx w = limit_x(&k->look, k->look.width_is == MOS_EXTENT_LENGTH ? k->look.width : share_x(k, n) ? k->least : k->natural);
+    fx w = limit_x(k, k->look.width_is == MOS_EXTENT_LENGTH ? k->look.width : share_x(k, n) ? k->least : k->natural, inner);
     if (!is_first && used + n->look.gap + w > inner) return c;
     used += w + (is_first ? 0 : n->look.gap), is_first = false;
   }
@@ -301,15 +320,18 @@ static fx widen(uint32_t number, fx w) {
   }
   if (n->kind == MOS_NODE_SCROLL) n->content = high + edges_y(l);
   high += edges_y(l);
-  if (l->height_is == MOS_EXTENT_LENGTH) high = l->height;
-  return n->high = limit_y(l, high);
+  n->high = high; // `.hug` asks for it
+  return n->high = limit_y(n, l->height_is == MOS_EXTENT_LENGTH ? l->height : high, -1);
 }
 
-static fx place_height(const node *c, const node *parent, fx room, bool stretches) {
-  const look *l = &c->look;
-  if (l->height_is == MOS_EXTENT_PART) return limit_y(l, part(room, l->height));
-  bool takes = share_y(c, parent) || (stretches && l->height_is == MOS_EXTENT_AUTO);
-  return limit_y(l, takes ? room : c->high);
+// The height of a view that takes nothing of what is left. `whole` is what percentages are a part of, or -1.
+static fx own_height(const node *c, fx whole) {
+  return limit_y(c, c->look.height_is == MOS_EXTENT_PART && whole >= 0 ? part(whole, c->look.height) : c->high, whole);
+}
+static void place_height(node *c, const node *parent, fx room, fx whole, bool stretches) {
+  bool is_part = c->look.height_is == MOS_EXTENT_PART && whole >= 0;
+  bool takes = !is_part && (share_y(c, parent) || (stretches && c->look.height_is == MOS_EXTENT_AUTO));
+  c->h = takes ? limit_y(c, room, whole) : own_height(c, whole), give(c, takes || is_part);
 }
 
 static fx offset(uint8_t place, fx free) { return place == MOS_ALIGN_CENTER ? free / 2 : place == MOS_ALIGN_END ? free : 0; }
@@ -339,6 +361,7 @@ static void place(uint32_t number, fx ax, fx ay) {
   const look *l = &n->look;
   fx left = l->pad[START] + l->border[START], top = l->pad[TOP] + l->border[TOP];
   fx inner = most(n->w - edges_x(l), 0), room = most(n->h - edges_y(l), 0);
+  fx whole = n->flags & GIVEN || n->kind == MOS_NODE_SCROLL ? room : -1;
   if (n->kind == MOS_NODE_ROW || n->kind == MOS_NODE_FLOW) {
     fx y = top;
     for (uint32_t from = n->first, to; from; from = to) {
@@ -355,7 +378,7 @@ static void place(uint32_t number, fx ax, fx ay) {
         node *k = mcu_node(c);
         if (mcu_is_apart(k)) continue;
         uint8_t at = up_and_down(align_of(k, n), n);
-        k->h = place_height(k, n, line, at == MOS_ALIGN_STRETCH);
+        place_height(k, n, line, whole, at == MOS_ALIGN_STRETCH);
         k->x = x, k->y = y + offset(at, line - k->h);
         x += k->w + l->gap + more;
       }
@@ -367,14 +390,14 @@ static void place(uint32_t number, fx ax, fx ay) {
     EACH_CHILD(c, n) {
       node *k = mcu_node(c);
       if (at == columns) y += line + l->gap, line = 0, at = 0;
-      k->h = k->high, line = most(line, k->h);
+      k->h = k->high, line = most(line, k->h), give(k, false);
       k->x = left + at++ * (cell + l->gap) + offset(sideways(align_of(k, n), n), cell - k->w), k->y = y;
     }
   } else if (n->kind == MOS_NODE_BOX) {
     EACH_CHILD(c, n) {
       node *k = mcu_node(c);
       uint8_t align = align_of(k, n), at = up_and_down(align, n);
-      k->h = place_height(k, n, room, at == MOS_ALIGN_STRETCH);
+      place_height(k, n, room, room, at == MOS_ALIGN_STRETCH);
       k->x = left + offset(sideways(align, n), inner - k->w), k->y = top + offset(at, room - k->h);
     }
   } else if (n->kind != MOS_NODE_CUSTOM) {
@@ -385,16 +408,17 @@ static void place(uint32_t number, fx ax, fx ay) {
     EACH_CHILD(c, n) {
       const node *k = mcu_node(c);
       int32_t weight = scrolls ? 0 : share_y(k, n);
-      weights += weight, used += (weight && k->kind == MOS_NODE_SCROLL ? 0 : k->high) + (count++ ? gap : 0);
+      weights += weight, used += (weight && k->kind == MOS_NODE_SCROLL ? 0 : own_height(k, whole)) + (count++ ? gap : 0);
     }
     fx free = most(room - used, 0);
     fx y = top + spread(scrolls || weights ? MOS_JUSTIFY_START : l->justify, free, count - 1, &more);
     EACH_CHILD(c, n) {
       node *k = mcu_node(c);
       int32_t weight = scrolls ? 0 : share_y(k, n);
-      k->h = weight ? limit_y(&k->look, (k->kind == MOS_NODE_SCROLL ? 0 : k->high) + (fx)((int64_t)free * weight / weights))
-           : k->look.height_is == MOS_EXTENT_PART ? limit_y(&k->look, part(room, k->look.height)) : k->high;
-      if (used > room && !scrolls && k->flags & GIVES) k->h = most(k->high - (used - room), 0);
+      k->h = weight && k->kind == MOS_NODE_SCROLL ? 0 : own_height(k, whole);
+      if (used > room && !scrolls && k->flags & GIVES) k->h = most(k->h - (used - room), 0);
+      else if (weight) k->h = limit_y(k, k->h + (fx)((int64_t)free * weight / weights), whole);
+      give(k, whole >= 0);
       k->x = left + offset(sideways(align_of(k, n), n), inner - k->w), k->y = y;
       y += k->h + gap + more;
     }
@@ -426,7 +450,7 @@ static void place(uint32_t number, fx ax, fx ay) {
 void mcu_layout(uint32_t root, fx width, fx height) {
   measure(root);
   widen(root, width);
-  mcu_node(root)->h = height;
+  mcu_node(root)->h = height, give(mcu_node(root), true);
 }
 void mcu_place(uint32_t number) { place(number, mcu_node(number)->x, mcu_node(number)->y); }
 
@@ -438,8 +462,8 @@ void mcu_place_layer(uint32_t number, box parent) {
   measure(number);
   fx w = l->width_is == MOS_EXTENT_LENGTH ? l->width : l->width_is == MOS_EXTENT_PART ? part(FX(width), l->width)
        : share_x(n, n) ? widest : n->natural;
-  widen(number, least(limit_x(l, w), widest));
-  n->h = least(l->height_is == MOS_EXTENT_PART ? limit_y(l, part(FX(height), l->height)) : n->high, highest);
+  widen(number, least(limit_x(n, w, FX(width)), widest));
+  n->h = least(own_height(n, FX(height)), highest), give(n, l->height_is > MOS_EXTENT_HUG || l->fill);
   int wide = FX_ROUND(n->w), high = FX_ROUND(n->h), x = (width - wide) / 2, y = (height - high) / 2;
   switch (l->anchor) {
     case MOS_ANCHOR_WINDOW_TOP: y = gap; break;

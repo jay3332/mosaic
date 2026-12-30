@@ -180,14 +180,7 @@ fn prop_of(attr: &Attr) -> Option<What> {
         | PropId::Direction
         | PropId::TextDirection => 0.0,
         PropId::Scale | PropId::ColumnSpan | PropId::RowSpan => 1.0,
-        PropId::Aspect
-        | PropId::Rows
-        | PropId::MinWidthSize
-        | PropId::MaxWidthSize
-        | PropId::MinHeightSize
-        | PropId::MaxHeightSize
-        | PropId::ScrollGoal
-        | PropId::Theme => f64::NAN,
+        PropId::Aspect | PropId::Rows | PropId::ScrollGoal | PropId::Theme => f64::NAN,
         _ => return None,
     };
     let mut value = &attr.value.expr;

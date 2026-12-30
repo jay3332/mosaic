@@ -152,8 +152,14 @@ fn same(file: &str, all: &[&[Act]]) {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples")
         .join(file);
-    let Ok(played) = play(&path).expect("there is a C compiler") else {
-        panic!("{file} can't run on a device");
+    same_at(file, &path, all);
+}
+
+#[track_caller]
+fn same_at(file: &str, path: &Path, all: &[&[Act]]) {
+    let played = match play(path).expect("there is a C compiler") {
+        Ok(played) => played,
+        Err(ended) => panic!("{file}: {}", ended.text(crate::style::Style::default())),
     };
     let (workspace, subject) = crate::stage::open(path.to_str()).expect("the example is there");
     let around = Surroundings {
@@ -570,29 +576,112 @@ component Home {
     assert_eq!(first, look(&both));
 }
 
-/// A `RadioGroup` has a `max_width` that is `.auto` where no option has a digit.
+/// Limits that aren't a length: a part of what is around a view, and the size of its content.
+const LIMITS: &[(&str, &str)] = &[
+    (
+        "max_width",
+        "Column(width: 200px, gap: 4px) {
+    Box(max_width: 50%, height: 12px, background: #cc0000)
+    Row {
+      Box(max_width: 25%, height: 12px, background: #00aa00) { Box(width: 90px, height: 4px) }
+      Box(fill: true, height: 12px, background: #0000cc)
+    }
+    Box(width: 100%, max_width: .hug, background: #cccc00) { Text(\"as wide as this\") }
+    Box(max_width: if open { 50% } else { .auto }, height: 12px, background: #cc0000)
+    Box(max_width: if open { .auto } else { 50% }, height: 12px, background: #0000cc)
+  }",
+    ),
+    (
+        "min_width",
+        "Column(width: 200px, gap: 4px, align: .start) {
+    Box(min_width: 50%, height: 12px, background: #cc0000)
+    Row(width: 150px, gap: 8px) {
+      Text(\"Two words\", min_width: .hug)
+      Text(\"A long sentence beside it takes all the room\")
+    }
+    Box(width: 10%, min_width: .hug, background: #cccc00) { Text(\"not cut\") }
+    Row(width: 100px) {
+      Box(min_width: 0px, height: 12px, background: #00aa00) { Box(width: 90px, height: 4px) }
+      Box(width: 60px, height: 12px, background: #0000cc)
+    }
+  }",
+    ),
+    (
+        "max_height",
+        "Column(height: 160px, width: 80px, gap: 4px) {
+    Box(max_height: 25%, clip: true, background: #cc0000) { Box(width: 20px, height: 90px) }
+    Box(height: 100%, max_height: .hug, background: #cccc00) { Text(\"b\") }
+    Box(max_height: if open { 10% } else { .auto }, clip: true, background: #0000cc) { Box(width: 20px, height: 30px) }
+  }",
+    ),
+    (
+        "min_height",
+        "Row(height: 160px, gap: 4px, align: .start) {
+    Column(height: 160px, width: 40px) {
+      Box(min_height: 50%, background: #cc0000)
+      Box(height: 5%, min_height: .hug, background: #cccc00) { Text(\"b\") }
+    }
+    // What is as high as its content has nothing that this could be a part of.
+    Column(width: 40px) {
+      Box(min_height: 100%, background: #00aa00)
+      Box(height: 30px, background: #0000cc)
+    }
+  }",
+    ),
+];
+
 #[test]
-fn a_limit_that_is_no_length_is_none() {
+fn limits_are_the_same_on_a_device() {
+    for (name, view) in LIMITS {
+        let folder = TestFolder::package(&format!(
+            "app Limits {{ window Main {{ Home() }} }}
+component Home {{
+  state open = false
+  Box(width: .fill, height: .fill, align: .top_start, on click => open = !open) {{
+  {view}
+  }}
+}}
+"
+        ));
+        same_at(name, folder.path(), &[&[], &[Act::Tap(300, 230)]]);
+    }
+}
+
+/// `Checkbox` has a `max_width` of 100 % for a label with a digit, and none for others.
+#[test]
+fn a_number_breaks_only_where_a_device_has_no_room_for_it() {
     let program = played(
-        "app Sizes { window Main { Home() } }
+        "app Amounts { window Main { Home() } }
 component Home {
-  state size = \"Very small\"
-  RadioGroup(label: \"Size\", options: [\"Very small\", \"Very large\"], name: o => o, value: bind size)
+  Column(align: .start) {
+    Amount(label: \"1,234,567,890\", wide: 240px)
+    Amount(label: \"1,234,567,890\", wide: 100px)
+    Amount(label: \"Two words\", wide: 240px)
+  }
+}
+component Amount {
+  property label: string
+  property wide: px
+  state on = false
+  Row(width: wide, gap: 8px) {
+    Checkbox(label, value: bind on)
+    Text(\"A long sentence beside it\")
+  }
 }
 ",
     );
     let seen = (program.run(320, 240, &[Step::Look]))
         .expect("it runs")
         .remove(0);
-    let texts: Vec<_> = (seen.views.iter())
-        .filter(|view| view.kind == "Text")
-        .collect();
-    assert!(texts.len() >= 2, "{:?}", seen.views);
+    let texts = seen.views.iter().filter(|view| view.kind == "Text");
+    let labels: Vec<_> = texts.step_by(2).map(|view| view.place).collect();
+    let [whole, broken, words] = labels[..] else {
+        panic!("{:?}", seen.views);
+    };
     // A line is 20px high.
-    assert!(
-        texts.iter().all(|view| view.place[3] < 30 * 64),
-        "{texts:?}"
-    );
+    assert_eq!([whole[3], words[3]], [20 * 64; 2], "{labels:?}");
+    assert!(broken[3] > 20 * 64, "{labels:?}");
+    assert!(broken[0] + broken[2] <= 100 * 64, "{labels:?}");
 }
 
 /// Lets a program go on until it waits for something else than this time.
