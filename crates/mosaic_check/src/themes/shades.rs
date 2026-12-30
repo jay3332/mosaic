@@ -17,6 +17,7 @@ use super::contrast::{Colors, TEXT, nearest, shown_contrast};
 use super::values::Used;
 use crate::checker::Checker;
 use crate::decl::ModuleId;
+use crate::text::whole_value;
 
 /// A background under text of a color that has its own rules.
 #[derive(Clone)]
@@ -293,6 +294,7 @@ impl<'a> Checker<'a> {
                 diagnostic = diagnostic.note(format!(
                     "the nearest color with the same hue and enough contrast is `{hex}`"
                 ));
+                let at = whole_value(&self.project.sources, at);
                 if !self.is_raw(at) {
                     diagnostic = diagnostic.fix(
                         FixStatus::Likely,
