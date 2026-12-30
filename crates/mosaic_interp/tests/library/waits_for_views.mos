@@ -1,0 +1,134 @@
+/// What can't be worked out waits until the views are updated, together with other parts of the language that end or change something in the same
+/// turn. In each of these programs a line goes away with its item, or what was missing is there again before anybody needs it.
+
+service shelf {
+  state things = ["bread", "milk", "jam"]
+  computed newest = things[things.count - 1]
+  func drop_last() { things.pop() }
+  func clear() { things = [] }
+  func fill() { things = ["tea", "salt"] }
+}
+
+component Watched {
+  property i: int
+  consume shelf
+  Text(shelf.things[i], height: 20px)
+  watch shelf.things[i] { print("$i is another one") }
+}
+
+component InLazy {
+  consume shelf
+  Scroll(height: 100px) {
+    Column(lazy: true) {
+      for i in 0..<shelf.things.count { Watched(i: i) }
+    }
+  }
+}
+
+test "items of a lazy column" {
+  let view = render InLazy()
+  shelf.drop_last()
+  expect view.text == "bread\nmilk"
+  shelf.fill()
+  expect view.text == "tea\nsalt"
+  shelf.clear()
+  expect view.text == ""
+}
+
+component Newest {
+  consume shelf
+  Text("newest ${shelf.newest}")
+  watch shelf.newest { print("newest is ${shelf.newest}") }
+}
+
+component Shelf {
+  consume shelf
+  if !shelf.things.is_empty { Newest() } else { Text("nothing") }
+}
+
+test "a computed value of a service" {
+  let view = render Shelf()
+  shelf.drop_last()
+  expect view.text == "newest milk"
+  shelf.clear()
+  expect view.text == "nothing"
+  shelf.fill()
+  expect view.text == "newest salt"
+}
+
+component Weighed {
+  property i: int
+  consume shelf
+  async computed weight = weigh(shelf.things[i])
+  async func weigh(thing: string) -> int = await in_background(() => thing.count * 10)
+  Text("${shelf.things[i]} ${weight.value ?? 0}")
+}
+
+component Scale {
+  consume shelf
+  Column {
+    for i in 0..<shelf.things.count { Weighed(i: i) }
+  }
+}
+
+test "a work whose input goes away" {
+  let view = render Scale()
+  view.settle()
+  expect view.text == "bread 50\nmilk 40\njam 30"
+  shelf.drop_last()
+  view.settle()
+  expect view.text == "bread 50\nmilk 40"
+  shelf.fill()
+  shelf.drop_last()
+  view.settle()
+  expect view.text == "tea 30"
+}
+
+context label: string = "none"
+
+component Labelled {
+  consume label
+  Text("label $label")
+  watch label { print("label is $label") }
+}
+
+component Labels {
+  consume shelf
+  Column {
+    for i in 0..<shelf.things.count {
+      provide label = shelf.things[i] { Labelled() }
+    }
+  }
+}
+
+test "a context from an item" {
+  let view = render Labels()
+  shelf.drop_last()
+  shelf.fill()
+  expect view.text == "label tea\nlabel salt"
+  shelf.clear()
+  expect view.text == ""
+}
+
+component Drops {
+  consume shelf
+  Column {
+    for i in 0..<shelf.things.count {
+      let thing = shelf.things[i]
+      Button(
+        on click {
+          shelf.clear()
+          print("$thing was here")
+        },
+        on disappear => print("$thing goes"),
+      ) { "drop $i" }
+      Watched(i: i)
+    }
+  }
+}
+
+test "a handler takes its own item away" {
+  let view = render Drops()
+  view.find(.button, "drop 1").click()
+  expect view.text == ""
+}
