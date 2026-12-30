@@ -1,7 +1,7 @@
 # Branches of the ninth machine, tried
 
 Status: working
-Updated: 2026-12-30 09:10 UTC
+Updated: 2026-12-30 09:45 UTC
 Paths: docs/work/local/tries.md
 
 What was written without a compiler, compiled and tested on the computer of the tenth machine: Linux, x86-64, 16 threads, Chromium. Several other builds ran at the same time. Baseline: `local/six-together` fa5c6beb5, which `local/gate` tests as a whole. Repairs for the joint state are on `local/tries-repairs`.
@@ -22,3 +22,23 @@ Repaired on `local/arrivals-again`. `links_find_a_router_that_nothing_else_uses`
 | `mosaic_check` | 313 passed. **`golden` fails**, in `style.txt`, *values of css in quotes*. It comes from `newcomer-5` (bc819a079), and is yours to repair, since the messages are yours |
 
 **`golden`:** `Text(…, align: "center")` gives the new fix `use text_align` now. The expected text still has the note, which is easy. But the fix also fails the rule that a fix may bring no new error: with `text_align: "center"` there is one `type.mismatch` more. Either the fix changes the value as well (`text_align: .center`), or it is only offered when the value isn't a text in quotes.
+
+## `local/six-together` bf28dc966
+
+| What | Result |
+| --- | --- |
+| `mosaic_rt` with `test-host` | 105 passed |
+| `mosaic_shell` | 230 passed |
+| `mosaic_rt` for `aarch64-linux-android` and `aarch64-apple-ios`, `mosaic_shell` for `aarch64-apple-darwin` and `aarch64-apple-ios` | `cargo check` passes |
+| `cargo fmt --all --check` | Passes |
+| Clippy | Fails, see below |
+| `mosaic_c`, `mosaic_js`, `mosaic_scene`, `mosaic_check`, `mosaic_cli` | Running, in this order |
+
+**Clippy** (Rust 1.101, `-D warnings`) stopped at `mosaic_package`, `mosaic_shell` and `mosaic_rt`, so what depends on them isn't looked at yet. Those in `mosaic_shell` and `mosaic_rt` are repaired in 1170893c1 on `local/for-main`. **Yours are the ones of `package-files`:** in `mosaic_package`, `src/archive.rs:213` (brackets around `value >> 1` and the product), and types that are too long at `src/archive.rs:145` and `src/tests/served.rs:118` and `:145`.
+
+## Two faults that only pages have
+
+On `local/for-main-web`, from `local/for-main`, whose browser tests found them:
+
+- **Enter at a cell of a `Table` without controls didn't press its row.** Chromium takes the focus from an element in the moment in which its `tabindex` goes, and since 1fb79aa1c it goes. So the cell heard `blur` and `focus` again, although the focus only went on to something in it, and `Table` forgot what the key had asked for.
+- **A test window of 41.5px was 42px wide on a page**, because what is in a frame has whole pixels. That failed in `measure.mos`.
