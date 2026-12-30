@@ -259,9 +259,78 @@ pub(super) fn outside(sight: &Sight<'_>, out: &mut Vec<Found>) {
         if let Some((by, child, side, of)) = worst {
             let mut found = Found::new(ProblemKind::Outside, child, by, 0.0).with(of);
             found.side = Some(side);
+            found.over = lies_on(sight, n, child);
             out.push(found);
         }
     }
+}
+
+/// What is already there where the words or controls in `child` stand out of the view `n`, so that one of both can't be read or used. A view that has a
+/// position of its own is meant to lie on others.
+fn lies_on(sight: &Sight<'_>, n: usize, child: usize) -> Option<usize> {
+    if sight.node(n).kind == NodeKind::Custom {
+        return None;
+    }
+    let touch = (TOUCH * sight.scene.window.scale).ceil() as i32;
+    let own = sight.whole_box(n, &sight.own_box(n));
+    let inside = child..sight.all[child].end;
+    let areas: Vec<IRect> = inside.flat_map(|at| words_and_uses(sight, at)).collect();
+    let is_met = |other: &IRect| {
+        areas.iter().any(|area| {
+            let both = area.intersect(other);
+            let is_out = (own.left - both.left).max(both.right - own.right) > touch
+                || (own.top - both.top).max(both.bottom - own.bottom) > touch;
+            let is_large = both.width() as i32 > touch && both.height() as i32 > touch;
+            !both.is_empty() && is_large && is_out
+        })
+    };
+    let end = sight.all[n].end;
+    let window = sight.outermost(n);
+    (window..sight.all[window].end).find(|&at| {
+        let seen = &sight.all[at];
+        let is_part = (n..end).contains(&at) || (at < n && seen.end >= end);
+        if is_part || seen.is_moving || seen.is_tilted {
+            return false;
+        }
+        // Something without words that is painted later hides what is there.
+        let hides = at >= end
+            && (sight.covers(at)
+                || matches!(
+                    sight.node(at).kind,
+                    NodeKind::Image | NodeKind::Icon | NodeKind::Canvas
+                ));
+        let hides = hides.then(|| sight.visible_box(at, &sight.own_box(at)));
+        let mut others = words_and_uses(sight, at).into_iter().chain(hides);
+        others.any(|other| is_met(&other)) && !is_placed_between(sight, child, at)
+    })
+}
+
+/// Where a view itself has words or can be used, in pixels of the window.
+fn words_and_uses(sight: &Sight<'_>, n: usize) -> Vec<IRect> {
+    let seen = &sight.all[n];
+    let is_seen = !is_clear(sight, n);
+    let lines = sight.lines[seen.lines.clone()].iter().copied();
+    let lines = lines.filter(|_| is_seen);
+    let own = seen.is_used().then(|| sight.own_box(n));
+    lines.chain(own).map(|r| sight.visible_box(n, &r)).collect()
+}
+
+/// Whether one of two views, or something around only one of them, has a position of its own.
+fn is_placed_between(sight: &Sight<'_>, a: usize, b: usize) -> bool {
+    let is_placed = |at: usize| {
+        let node = sight.node(at);
+        let (by, part) = (&node.look.offset, &node.look.offset_part);
+        node.look.z != 0
+            || node.layout.sticky != Sticky::Off
+            || [by.x, by.y, part.x, part.y].iter().any(|by| *by != 0.0)
+    };
+    let only_around = |n: usize, other: usize| {
+        std::iter::once(n)
+            .chain(sight.around(n))
+            .take_while(|&at| !(at..sight.all[at].end).contains(&other))
+            .any(is_placed)
+    };
+    only_around(a, b) || only_around(b, a)
 }
 
 /// Whether a view has no height because the program says so, for itself or for all that is in it or around it. Whatever is in it stands
