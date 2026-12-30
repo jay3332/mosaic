@@ -190,7 +190,7 @@ const checks = {
   async layers(open) {
     for (const style of ['', hostile, '/* no doctype */']) {
       const p = await open(`<input id=before><div style="position: absolute; left: 300px; top: 100px; width: 60px; height: 20px; overflow: hidden; transform: scale(1); contain: paint" id=card><books-ask id=one></books-ask></div>
-        <books-ask id=two style="position: absolute; left: 20px; top: 300px"></books-ask><div id=place></div>`, style + ' body { height: 3000px }');
+        <books-ask id=two style="position: absolute; left: 20px; top: 300px"></books-ask><div id=place></div>`, style + ' body { display: block; height: 3000px }');
       await p.evaluate(() => {
         for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'wheel', 'keydown', 'keyup']) document.addEventListener(type, e => heard.push([type, e.target.id, e.key].join(' ')));
         document.addEventListener('keydown', e => heard.push('first ' + e.key), true);

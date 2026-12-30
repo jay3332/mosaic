@@ -722,7 +722,7 @@ const Button = (up, children, command, icon, icon_end, height, icon_size, room, 
 const Spinner = (up, label) => {
   const o = child(up);
   const n = o._n = T17();
-  n.role = (n.ariaLabel = label || null) && 'group';
+  n.ariaLabel = label || null;
   return o;
 };
 
@@ -759,7 +759,7 @@ startParts({
     on('mousedown', onPressed);
     on('paste', onPaste);
   },
-  _page: [['keydown', stopSideways]],
+  _page: [['keydown', stopSideways, true]],
   _css: `@layer {
   * { unicode-bidi: plaintext; }
   m-body { all: initial; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; height: 100%; font: 16px/24px system-ui,sans-serif; text-align: left; white-space: pre-wrap; overflow-wrap: break-word; color: #000; -webkit-tap-highlight-color: transparent; }
