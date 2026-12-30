@@ -6,6 +6,7 @@
 
 mod appearing;
 mod fields;
+mod flashing;
 mod page;
 mod pointed;
 mod questions;
@@ -16,6 +17,7 @@ mod states;
 mod summary;
 #[cfg(test)]
 mod tests;
+mod unheard;
 mod views;
 mod walk;
 
@@ -294,13 +296,21 @@ fn row(
         }
     }
     let was_tried = ran.states > 0 && running::TRIED.contains(&criterion.number);
+    // Films are painted by the system, so nobody has looked at those.
+    let settled = match criterion.number {
+        "2.3.1" if ran.states > 0 && ran.is_watched => uses(workspace, questions::DRAWN),
+        number => {
+            let settled = ran.settled.iter().filter(|(of, _)| *of == number);
+            settled.map(|(_, span)| *span).collect()
+        }
+    };
     let given = given.iter().find(|one| one.number == criterion.number);
     let question = questions::about(criterion.number).filter(|_| !was_tried);
     let asked = if ran.is_in_cells && matches!(criterion.number, "1.4.4" | "1.4.12") {
         let why = "the terminal decides how large text is, and the space in it";
         Some(Wanted::Absent(why.to_owned()))
     } else if unsure.is_empty() {
-        question.map(|question| asked(workspace, question, given))
+        question.map(|question| asked(workspace, question, &settled, given))
     } else {
         Some(ask(workspace, questions::PULLED, unsure, given))
     };
@@ -311,6 +321,7 @@ fn row(
         (None, _) => (Outcome::Held, format!("tried in {states}")),
         (Some(Wanted::Absent(why)), _) => (Outcome::Absent, why.clone()),
         (Some(Wanted::Library), _) => (Outcome::Held, "the library does it".to_owned()),
+        (Some(Wanted::Tried), _) => (Outcome::Held, format!("tried in {states}")),
         (Some(Wanted::Asked(asked)), _) => match &asked.reply {
             Reply::Yes { who, day } => (Outcome::Held, format!("{who} said so on {day}")),
             Reply::No { who, .. } => (Outcome::Broken, format!("{who} said that it isn't so")),
@@ -341,10 +352,18 @@ enum Wanted {
     Absent(String),
     /// The library does it, and the program doesn't go around that.
     Library,
+    /// All that there is to ask about was tried.
+    Tried,
 }
 
-fn asked(workspace: &Workspace, question: &'static Question, given: Option<&Given>) -> Wanted {
-    let places = match question.about {
+/// `settled` are the places that nobody has to be asked about.
+fn asked(
+    workspace: &Workspace,
+    question: &'static Question,
+    settled: &[Span],
+    given: Option<&Given>,
+) -> Wanted {
+    let mut places = match question.about {
         About::Nothing(why) => return Wanted::Absent(why.to_owned()),
         About::All => Vec::new(),
         About::Uses(names) => uses(workspace, names),
@@ -367,6 +386,14 @@ fn asked(workspace: &Workspace, question: &'static Question, given: Option<&Give
             About::Words(_) => Wanted::Library,
             _ => Wanted::Absent("the program has nothing like that".to_owned()),
         };
+    }
+    // `Tooltip("Save")` begins with its name.
+    let begins =
+        |place: &Span, whole: &Span| (place.file, place.start) == (whole.file, whole.start);
+    let had_places = !places.is_empty();
+    places.retain(|place| !settled.iter().any(|whole| begins(place, whole)));
+    if had_places && places.is_empty() {
+        return Wanted::Tried;
     }
     ask(workspace, question.ask, places, given)
 }

@@ -874,6 +874,105 @@ fn a_wrong_field_says_why() {
     none(&own("Text(\"There is no such town\")"));
 }
 
+/// Nobody has to be asked about what was seen to be as it should. What no state shows is still a question.
+#[test]
+fn places_that_were_tried_are_no_question() {
+    let left = |number: &str, views: &str| {
+        let main = format!("export component Main {{\n{views}\n}}\n");
+        let workspace = open(&main);
+        let audit = audit(&workspace, "", false).unwrap();
+        let mut rows = audit.rows.iter();
+        let row = rows.find(|row| row.criterion.number == number).unwrap();
+        let places = row.question.as_ref().map_or(0, |asked| asked.places.len());
+        (row.outcome, places)
+    };
+    let hint = "  state more = false
+  Column(pad: 40px) {
+    Button(on click => more = true) { \"Save\" Tooltip(\"To this device\") }";
+    assert_eq!(left("1.4.13", &format!("{hint}\n  }}")), (Outcome::Held, 0));
+    let other = "    if more { Button(on click {}) { \"Send\" Tooltip(\"To Ana\") } }";
+    let both = format!("{hint}\n{other}\n  }}");
+    assert_eq!(left("1.4.13", &both), (Outcome::Open, 1));
+    let field = |error: &str| {
+        format!("  state name = \"\"\n  TextField(label: \"Name\", value: bind name{error})")
+    };
+    assert_eq!(
+        left("3.3.1", &field(", error: \"Too short\"")),
+        (Outcome::Held, 0)
+    );
+    assert_eq!(left("3.3.1", &field("")), (Outcome::Open, 1));
+}
+
+#[test]
+fn what_flashes_is_found() {
+    let view = |time: &str, side: &str| {
+        format!(
+            "export component Main {{
+  state on = false
+  consume clock
+  mount {{
+    while true {{
+      await clock.sleep({time})
+      on = !on
+    }}
+  }}
+  Box(size: {side}, background: if on {{ raw #ffffff }} else {{ raw #000000 }})
+}}
+"
+        )
+    };
+    let found = findings_in(&view("80ms", "400px"), "2.3.1");
+    assert_eq!(found, ["this flashes more than three times in a second"]);
+    none(&findings_in(&view("200ms", "400px"), "2.3.1"));
+    none(&findings_in(&view("80ms", "100px"), "2.3.1"));
+    let drawn = "export component Main { Marks(size: 100px) }
+draw Marks {
+  func paint(canvas: Canvas, size: Size) { canvas.fill_rect(Rect(0px, 0px, size.width, size.height), color.fill) }
+}
+";
+    let workspace = open(drawn);
+    let audit = audit(&workspace, "", false).unwrap();
+    assert_eq!(outcome(&audit, "2.3.1"), Outcome::Held);
+}
+
+/// Somebody who doesn't see it never hears whether it went well.
+#[test]
+fn a_message_that_nobody_hears() {
+    let after_press = |shown: &str| {
+        findings_in(
+            &format!(
+                "export component Main {{
+  state done = false
+  Column(gap: 8px, pad: 16px) {{
+    Button(\"Save\", on click {{ done = true }})
+    Text(\"Nothing is lost\")
+    if done {{ {shown} }}
+  }}
+}}
+test \"saves\" {{
+  let view = render Main()
+  view.find(.button, \"Save\").click()
+  expect view.text.contains(\"No room\")
+}}
+"
+            ),
+            "4.1.3",
+        )
+    };
+    let text = |more: &str| after_press(&format!("Text(\"No room\", {more})"));
+    assert_eq!(text("color: color.text_danger").len(), 1);
+    assert_eq!(text("color: color.text_success").len(), 1);
+    none(&text("color: color.text_danger, live: .polite"));
+    // Nobody knows whether these are messages.
+    none(&text("color: color.text_muted"));
+    none(&after_press(
+        "Text(\"No room\", color: color.text_danger) Button(\"Again\", on click {})",
+    ));
+    none(&after_press(
+        "Row(role: .list_item) { Text(\"No room\", color: color.text_danger) }",
+    ));
+}
+
 /// Pages have a stop for Tab there, which a screen reader reads out.
 #[test]
 fn what_scrolls_sideways_has_a_name() {

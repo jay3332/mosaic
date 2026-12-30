@@ -201,17 +201,21 @@ impl Session {
         options: Options,
         passes: bool,
     ) -> Result<Self, Wrong> {
-        let start = || {
-            let mut runtime = Runtime::new(program.clone(), platform(), options.clone());
+        let start = |options: Options| {
+            let mut runtime = Runtime::new(program.clone(), platform(), options);
             runtime.want_names();
             surround(&mut runtime, &program, &setup)?;
             Ok(runtime)
         };
-        let mut runtime = start()?;
+        let mut runtime = start(options.clone())?;
         runtime.run_test_until_end(test);
         if !passes && runtime.stopped().is_none() && runtime.has_last_words() {
             // At its end a test removes what is to be seen here, so another one finds out whether that fails.
-            if let Err(trap) = start()?.run_test(test) {
+            let options = Options {
+                before_act: None,
+                ..options.clone()
+            };
+            if let Err(trap) = start(options)?.run_test(test) {
                 runtime.fail_test(trap);
             }
         }
@@ -707,6 +711,19 @@ impl Session {
     /// When code of the program goes on by itself. Unlike [`next`](Self::next) this isn't about what only moves on the screen.
     pub fn next_code(&self) -> Option<f64> {
         self.runtime.next_code_at()
+    }
+
+    /// Whether something goes on in the window by itself within so many ms: code that waits for a time, or motion, also what repeats.
+    pub fn goes_on_within(&mut self, ms: f64) -> bool {
+        let motion = self.scene().in_motion();
+        if !(motion.ending.is_empty() && motion.endless.is_empty()) {
+            return true;
+        }
+        let after = match self.runtime.has_test() {
+            true => self.runtime.next_moment_in(self.window),
+            false => self.next().map(|at| at - self.now()),
+        };
+        after.is_some_and(|after| after <= ms)
     }
 
     /// The numbers of the open windows.

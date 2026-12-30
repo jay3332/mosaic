@@ -643,6 +643,13 @@ impl Runtime {
         frames.chain(timer).reduce(f64::min)
     }
 
+    /// In how many ms something happens by itself in a window of a test.
+    pub(crate) fn next_moment_in(&mut self, window: u32) -> Option<f64> {
+        let clock = self.clock_of(window).ok()??;
+        let next = self.next_moment(&clock)?;
+        Some(next - self.time_of(Some(&clock)))
+    }
+
     /// The service that tells the time, if the program has one.
     pub(super) fn find_clock(program: &mosaic_ir::Program) -> (Option<ServiceId>, Option<CompId>) {
         let service = program.library_service("clock");
