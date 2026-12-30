@@ -213,13 +213,18 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: rustup component add rust-src
       - if: matrix.system == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld mingw-w64
+          rustup target add x86_64-pc-windows-gnu
       - if: matrix.system == 'ios'
         run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
       - if: matrix.system == 'android'
         run: rustup target add aarch64-linux-android x86_64-linux-android
       - run: cargo build -p mosaic_cli
       - run: $(command -v python3 || command -v python) -u crates/mosaic_cli/tests/examples/only_used.py ${{ matrix.system }} only-used ${{ inputs.look && '--look' || '' }}
+      # Other linkers make programs for Windows here than there.
+      - if: matrix.system == 'linux' && !cancelled()
+        run: python3 -u crates/mosaic_cli/tests/examples/only_used.py windows only-used ${{ inputs.look && '--look' || '' }}
 
   # What a person does with `mosaic run`, in a window and in a terminal, and then `tree`, `render` and `try`.
   run:
