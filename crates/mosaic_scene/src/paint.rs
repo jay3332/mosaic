@@ -397,18 +397,7 @@ impl Walk<'_> {
 
     /// Where the content of a node starts, and its box without padding and border.
     pub fn content_box(&self, node: &Node, place: Place) -> (Place, IRect) {
-        let s = self.geometry.scale;
-        let [top, right, bottom, mut left] = self.geometry.insets(node);
-        let rect = node.full_rect();
-        let (width, height) = (
-            (rect.width - left - right).max(0.0),
-            (rect.height - top - bottom).max(0.0),
-        );
-        left += rect.x - node.rect().x;
-        (
-            place.step(left * s, top * s),
-            place.edges(left * s, top * s, (left + width) * s, (top + height) * s),
-        )
+        self.geometry.content_box(node, place)
     }
 
     fn text(&mut self, node: &Node, text: &TextNode, place: Place) {

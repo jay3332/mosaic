@@ -523,6 +523,24 @@ impl<'a> Geometry<'a> {
         [top, right, bottom, left]
     }
 
+    /// Where the content of a node starts, and its box without padding and border.
+    pub fn content_box(&self, node: &Node, place: Place) -> (Place, IRect) {
+        let s = self.scale;
+        let [top, right, bottom, mut left] = self.insets(node);
+        let rect = node.full_rect();
+        // One that ends where it starts, because it is too thin for a number, has no pixels. Its content has none either.
+        let size = |from: f32, size: f32| if from + size > from { size } else { 0.0 };
+        let (width, height) = (
+            (size(rect.x, rect.width) - left - right).max(0.0),
+            (size(rect.y, rect.height) - top - bottom).max(0.0),
+        );
+        left += rect.x - node.rect().x;
+        (
+            place.step(left * s, top * s),
+            place.edges(left * s, top * s, (left + width) * s, (top + height) * s),
+        )
+    }
+
     /// The box with its rounded corners.
     pub fn shape(&self, look: &Look, rtl: bool, edges: IRect) -> RRect {
         let [ts, te, be, bs] = look.radii.map(|r| r * self.scale);

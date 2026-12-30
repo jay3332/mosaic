@@ -239,6 +239,10 @@ impl Stage {
             self.unsure = true;
             return Ok(());
         }
+        if !self.scene.is_settled() {
+            // Something changed when a drawing asked for a picture. The next frame shows it.
+            return Ok(());
+        }
         let unsure = std::mem::take(&mut self.unsure);
         if let Some(terminal) = &mut self.terminal {
             let whole = Terminal::of(&self.scene);

@@ -584,17 +584,7 @@ impl<'a> CellWalk<'a> {
 
     /// Where the content of a node starts, and its box without padding and border.
     pub fn content_box(&self, node: &Node, place: Place) -> (Place, IRect) {
-        let [top, right, bottom, mut left] = self.geometry.insets(node);
-        let rect = node.full_rect();
-        let (width, height) = (
-            (rect.width - left - right).max(0.0),
-            (rect.height - top - bottom).max(0.0),
-        );
-        left += rect.x - node.rect().x;
-        (
-            place.step(left, top),
-            place.edges(left, top, left + width, top + height),
-        )
+        self.geometry.content_box(node, place)
     }
 
     fn text(&mut self, ix: u32, node: &'a Node, text: &'a TextNode, place: Place) {
