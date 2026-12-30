@@ -208,6 +208,7 @@ impl Cx<'_> {
                     | Op::Unpack
                     | Op::Show
                     | Op::Tell
+                    | Op::Numbers
                     | Op::Decode
             ) =>
             {

@@ -3,6 +3,7 @@
 
 use std::collections::VecDeque;
 use std::io::ErrorKind;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use mosaic_interp::platform::{
@@ -141,15 +142,20 @@ pub struct Person {
 }
 
 impl Person {
-    /// Opens the program.
-    pub fn new(program: &Rc<Program>, size: Size) -> Self {
+    /// Opens the program, which has these files.
+    pub fn new(program: &Rc<Program>, size: Size, assets: &[(&'static str, PathBuf)]) -> Self {
+        let mut world = World::new();
+        let assets = assets.iter();
+        world.memory.assets = assets
+            .map(|(name, file)| ((*name).to_owned(), file.clone()))
+            .collect();
         let look = Look::default();
         let options = Options {
             look,
             step_limit: Some(100_000_000),
             ..Options::default()
         };
-        let mut rt = Runtime::new(Rc::clone(program), Box::new(World::new()), options);
+        let mut rt = Runtime::new(Rc::clone(program), Box::new(world), options);
         rt.start(None, 0.0);
         let mut this = Self {
             rt,

@@ -390,6 +390,10 @@ pub(crate) unsafe fn large(kind: ValueKind, tag: u8, at: *const c_void) -> Value
             ValueKind::Tracks => Value::Tracks(Rc::new(tracks(&*at.cast()))),
             ValueKind::Image => Value::Image(image(at.cast())),
             ValueKind::Icon => Value::Icon(Rc::new(icon(&*at.cast()))),
+            ValueKind::Numbers => {
+                let numbers = &*at.cast::<abi::Numbers>();
+                Value::Numbers(abi::slice(numbers.at, numbers.count as usize).into())
+            }
             _ => Value::Unset,
         }
     }

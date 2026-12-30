@@ -37,6 +37,37 @@ pub(super) fn bare(mut e: &Expr) -> &Expr {
     e
 }
 
+/// All numbers in a constant, as [`ValueKind::Numbers`] says.
+fn flat(e: &Expr, out: &mut Vec<f64>) {
+    let e = bare(e);
+    match &e.kind {
+        ExprKind::Const(Const::Bool(on)) => out.push(f64::from(u8::from(*on))),
+        ExprKind::Const(Const::Int(n)) => out.push(*n as f64),
+        ExprKind::Const(Const::Float(x)) => out.push(*x),
+        ExprKind::Const(Const::Color(color)) => {
+            let parts = color.to_be_bytes();
+            out.extend(parts.map(|part| f64::from(f32::from(part) / 255.0)));
+        }
+        ExprKind::Const(Const::Bytes(bytes)) => {
+            out.push(bytes.len() as f64);
+            out.extend(bytes.iter().map(|byte| f64::from(*byte)));
+        }
+        ExprKind::Struct(parts) | ExprKind::Tuple(parts) => {
+            parts.iter().for_each(|part| flat(part, out));
+        }
+        ExprKind::List(items) => {
+            out.push(items.len() as f64);
+            items.iter().for_each(|item| flat(item, out));
+        }
+        ExprKind::Variant(case, parts) => {
+            out.push(f64::from(*case));
+            parts.iter().for_each(|part| flat(part, out));
+        }
+        // The checker lets nothing else into these properties.
+        _ => {}
+    }
+}
+
 /// Whether a value fits into a `mos_prop`.
 fn is_small(kind: ValueKind, e: &Expr) -> bool {
     match kind {
@@ -287,8 +318,30 @@ impl Sheet {
         let mut compared = Vec::new();
         for (i, (value, kind)) in self.constants.iter().enumerate() {
             let e = value.expr();
-            let mut before = Vec::new();
             let name = format!("c_{i}");
+            if *kind == ValueKind::Numbers {
+                let mut numbers = Vec::new();
+                flat(e, &mut numbers);
+                let texts: Vec<String> = numbers.iter().map(|n| float32(*n)).collect();
+                let at = if texts.is_empty() {
+                    "NULL".to_owned()
+                } else {
+                    _ = writeln!(
+                        text,
+                        "static const float {name}_at[] = {{{}}};",
+                        wrapped(&texts)
+                    );
+                    format!("{name}_at")
+                };
+                _ = writeln!(
+                    text,
+                    "static const mos_numbers {name} = {{{at}, {}}};",
+                    texts.len()
+                );
+                all.push(format!("&{name}"));
+                continue;
+            }
+            let mut before = Vec::new();
             let initial = cx.initial(needs, &mut before, &name, e);
             before.iter().for_each(|line| text.push_str(line));
             if *kind == ValueKind::Str {
