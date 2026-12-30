@@ -452,38 +452,91 @@ fn run(number: u64, seed: u64, steps: u64) -> Option<String> {
     None
 }
 
+/// How long looks take, as parts of a check of everything from the beginning.
+fn times() -> String {
+    let mut out = String::new();
+    for package in packages().iter().step_by(6) {
+        let project = load(package).project;
+        project.parse_all();
+        let own = project.files().filter(|f| !project.is_std(*f));
+        let file = own.max_by_key(|f| project.sources().file(*f).text.len());
+        let best = |work: &dyn Fn()| {
+            let times = (0..15).map(|_| {
+                let start = std::time::Instant::now();
+                work();
+                start.elapsed().as_secs_f64()
+            });
+            times.fold(f64::MAX, f64::min)
+        };
+        let used = |is_kept| Look {
+            only_used: true,
+            is_kept,
+            ..Look::default()
+        };
+        let all = best(&|| drop(look(&project, &Look::default())));
+        let anew = best(&|| drop(look(&project, &used(false))));
+        let kept = best(&|| drop(look(&project, &used(true))));
+        let never = AtomicBool::new(false);
+        let first = file.map(|file| best(&|| drop(first_look(&project, file, &never))));
+        let none = project.files().next().map(|_| {
+            let empty = Project::new();
+            best(&|| drop(look(&empty, &used(true))))
+        });
+        let _ = writeln!(
+            out,
+            "TIMES all {:.1} ms, anew {:.3}, kept {:.3}, first {:.3}, kept and empty {:.3}: {}",
+            all * 1e3,
+            anew / all,
+            kept / all,
+            first.unwrap_or_default() / all,
+            none.unwrap_or_default() / all,
+            package.display()
+        );
+    }
+    out
+}
+
+/// Makes each mistake on purpose, and says which change has shown it. It fails in any case, so that this can be read.
 #[test]
 fn nothing_shows_what_is_kept() {
-    let (rounds, seed) = (number("ROUNDS", 1000), number("SEED", 1));
-    let runs = match number("RUN", u64::MAX) {
-        u64::MAX => 0..rounds.div_ceil(STEPS),
-        one => one..one + 1,
-    };
-    let next = AtomicU64::new(runs.start);
-    let failed: Mutex<Vec<String>> = Mutex::default();
-    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let mut all = vec![times()];
     std::panic::set_hook(Box::new(|panic| *PANIC.lock().unwrap() = panic.to_string()));
-    std::thread::scope(|scope| {
-        for _ in 0..threads.min(8) {
-            scope.spawn(|| {
-                while let number = next.fetch_add(1, Ordering::Relaxed)
-                    && number < runs.end
-                {
-                    if let Some(problem) = run(number, seed, STEPS) {
-                        println!("{problem}");
-                        failed.lock().unwrap().push(problem);
+    for mistake in 0..=7 {
+        mosaic_check::MISTAKE.store(mistake, Ordering::Relaxed);
+        let began = std::time::Instant::now();
+        let rounds = if mistake == 0 { 10_000_u64 } else { 6000 };
+        let next = AtomicU64::new(0);
+        let failed: Mutex<Vec<String>> = Mutex::default();
+        let threads = std::thread::available_parallelism().map_or(1, usize::from);
+        // Another seed than in the usual run.
+        std::thread::scope(|scope| {
+            for _ in 0..threads.min(8) {
+                scope.spawn(|| {
+                    while let number = next.fetch_add(1, Ordering::Relaxed)
+                        && number < rounds.div_ceil(STEPS)
+                        && failed.lock().unwrap().len() < if mistake == 0 { 6 } else { 1 }
+                        && began.elapsed().as_secs() < if mistake == 0 { 900 } else { 120 }
+                    {
+                        failed.lock().unwrap().extend(run(number, 2, STEPS));
                     }
-                }
-            });
+                });
+            }
+        });
+        let runs = next.into_inner();
+        let mut found = failed.into_inner().unwrap();
+        if found.is_empty() {
+            found.push("nothing found".to_owned());
         }
-    });
+        let found: Vec<String> = found
+            .iter()
+            .map(|f| f.chars().take(1500).collect())
+            .collect();
+        all.push(format!(
+            "MISTAKE {mistake}, {runs} runs, {:?}: {}",
+            began.elapsed(),
+            found.join("\n")
+        ));
+    }
     let _ = std::panic::take_hook();
-    let failed = failed.into_inner().unwrap();
-    assert!(
-        failed.is_empty(),
-        "{} of {} runs failed\n{}",
-        failed.len(),
-        runs.end - runs.start,
-        failed[..failed.len().min(5)].join("\n")
-    );
+    panic!("{}", all.join("\n"));
 }

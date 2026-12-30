@@ -102,6 +102,7 @@ pub use look::{
 pub use package::load;
 pub use project::{PackageId, Project};
 pub use services::needed_around;
+pub use shared::MISTAKE;
 pub use shared::get_ready;
 pub use themes::list::{TokenEntry, TokenValue, token_values};
 pub use used::{check_for, check_shown, diagnose};

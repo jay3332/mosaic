@@ -30,7 +30,8 @@ pub fn first_look(project: &Project, file: FileId, stop: &AtomicBool) -> Option<
         files: Some(&[file]),
         stop: Some(stop),
         is_kept: true,
-        is_first: true,
+        // 6: files with a name that is written here are left out.
+        is_first: !crate::shared::mistake(6),
         ..Look::default()
     };
     let mut checked = look_on_this_thread(project, &look)?.checked;
@@ -39,7 +40,8 @@ pub fn first_look(project: &Project, file: FileId, stop: &AtomicBool) -> Option<
     found.retain(|d| d.span.file == file && !is_unused(d));
     // Another file can have the reason for something that is wrong here: a name with a written type that its value doesn't fit. Then nothing is
     // said about its uses.
-    if found.iter().any(is_about_types) {
+    // 7: nobody thinks of reasons in other files.
+    if found.iter().any(is_about_types) && !crate::shared::mistake(7) {
         let index = &checked.index;
         let elsewhere = |span: Span| span.file != file && !project.is_std(span.file);
         let references = index.references.iter().chain(&index.arguments);

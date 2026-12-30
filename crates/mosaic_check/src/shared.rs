@@ -128,6 +128,13 @@ fn kept(has_small_prelude: bool, has_notes: bool) -> Checker<'static> {
     ready.unwrap_or_else(|| copy(has_small_prelude, has_notes))
 }
 
+/// Which mistake is made on purpose.
+pub static MISTAKE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub(crate) fn mistake(n: u32) -> bool {
+    MISTAKE.load(std::sync::atomic::Ordering::Relaxed) == n
+}
+
 impl<'a> Checker<'a> {
     /// A checker that knows the library of a project.
     pub fn new(project: &'a Project, look: Look<'a>, used: Used<'a>) -> Self {
@@ -135,10 +142,15 @@ impl<'a> Checker<'a> {
         let has_notes = Notes::are_needed(project);
         // Somebody can have changed the library, ask about a place in it, or have read only a part of it.
         let at = look.at.filter(|at| project.is_std(at.file));
-        let is_kept =
-            look.is_kept && at.is_none() && used.icons.is_empty() && project.has_usual_library();
+        // 1: a changed library isn't noticed. 2: a place in the library isn't noticed. 3: nobody thinks of the notes for languages.
+        // 5: nobody thinks of the small prelude.
+        let is_kept = look.is_kept
+            && (at.is_none() || mistake(2))
+            && used.icons.is_empty()
+            && (project.has_usual_library() || mistake(1));
+        let has_notes = has_notes && !(is_kept && mistake(3));
         let mut checker: Checker<'a> = match is_kept {
-            true => kept(project.has_small_prelude(), has_notes),
+            true => kept(project.has_small_prelude() && !mistake(5), has_notes),
             false => Self::with_library(project, at, has_notes, used.icons),
         };
         checker.project = project;
