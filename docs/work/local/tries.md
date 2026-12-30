@@ -1,7 +1,7 @@
 # Branches of the ninth machine, tried
 
 Status: working
-Updated: 2026-12-30 15:28 UTC
+Updated: 2026-12-30 16:08 UTC
 Paths: docs/work/local/tries.md
 
 What was written without a compiler, compiled and tested on the computer of the tenth machine: Linux, x86-64, 16 threads, Chromium. Several other builds ran at the same time. Baseline: `local/six-together` fa5c6beb5, which `local/gate` tests as a whole. Repairs for the joint state are on `local/tries-repairs`.
@@ -104,13 +104,30 @@ The two merge with one conflict, the list of parts in `mosaic_js/src/runtime.rs`
 
 The rest of `mosaic_c` was stopped, to go on with 73240b9f4.
 
+## `local/six-together` 73240b9f4, with `views.c` written anew
+
+The file is the same to the byte as the one that you have pushed in 79c8dba17, so nothing is left on `local/tries-repairs`.
+
+| What | Result |
+| --- | --- |
+| `mosaic_scene` with `accesskit` | 703 passed, 1 failed: `a_radio_button_with_a_drawing_needs_no_outline`, repaired by you in 486457eb0 |
+| `mosaic_check` | 302 passed |
+| `mosaic_cli` | 220 passed |
+| `mosaic_cli`, the tests that build whole programs | Running |
+| `mosaic_c` with 3 threads | Not begun |
+
 ## `local/web-parts-1` c4fb18d2e
 
 | What | Result |
 | --- | --- |
 | `cargo fmt --check` | Passes |
 | `node crates/mosaic_js/runtime/tests/run.mjs` | Passes |
+| `mosaic_js`, all tests, in Chromium | 249 passed, 3 failed: the two of `parts` and `what_goes_sideways_is_a_stop_only_without_a_script` |
+| `mosaic_tools` | 461 passed |
 | `mosaic_js --test parts`, in Chromium | 3 passed, `works_in_a_page_of_somebody_else` among them. 2 failed, see below |
 
 - **`what_is_in_the_package`:** `books.js` differs only in the numbers of its derived tokens (`--derived-122` is `--derived-125` now, and so on), so it is to be written anew. That will happen again with each token that the library gets.
 - **`what_parts_cant_have_yet`, for you:** `notifications.ask` is refused, but at no line of the program, and line 4 is expected. `ask` is a function of the library around the intrinsic `question` now. `Places::own` (`mosaic_js/src/code/needs.rs`) goes back only through components, and not through functions, so whoever writes a part is shown a place in `std/`. The test stops at the first case that is wrong. So in the run before it stopped at `gamepad`, and the two cases behind this one, `lazy` and `router`, weren't looked at in either run.
+- **`what_goes_sideways_is_a_stop_only_without_a_script`:** since cc3c5fc7b a name isn't repeated inside when the element around says it already, and here that is `<main aria-label=Plan>`. The test expected the old way. You have repaired it in ac61e3024.
+
+All three are answered in 40229b0b7: the place of `notifications.ask` in c2c226d19, and `books.js` in ca89e44d3. That state is tested next.
