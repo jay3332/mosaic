@@ -15,8 +15,7 @@ use mosaic_check::package::Loader;
 
 use super::folder::Folder;
 use super::native::{
-    NOTICES, Ready, Uses, goals, links, notices, put, refused, runtime, take_along, unwritable,
-    wrong,
+    NOTICES, Ready, goals, links, notices, put, refused, runtime, take_along, unwritable, wrong,
 };
 use super::native_fonts::{How as Fonts, native_files};
 use super::{Content, Options, Said, level};

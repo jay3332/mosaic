@@ -12,14 +12,15 @@ use mosaic_c::whole::{self, Card, Front, Library, Whole};
 use mosaic_c::{NO_CONTEXT, Options as How, Renderer, Target};
 use mosaic_check::Checked;
 use mosaic_check::package::Loader;
+use mosaic_ir::Optimize;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
-use mosaic_ir::{FuncBody, Optimize};
 use mosaic_rt::notices::Notice;
 
 use super::about::about;
 use super::folder::Folder;
 use super::native_fonts::{How as Fonts, native_files};
+use super::uses::Uses;
 use super::{Content, Options, Said, level, parts, scene_in};
 use crate::answer::Failure;
 use crate::files::{describe, shown};
@@ -322,40 +323,6 @@ fn shown_letters(
     let _step = progress::begin(What::Optimizing);
     let program = mono_with(checked.program.clone(), &only).ok()?;
     Some(Shown::of(&opt(program, &OptOptions::release(optimize))))
-}
-
-/// What a program for Android has to say about itself, because something in it that isn't left out uses it.
-#[derive(Clone, Copy, Default)]
-pub struct Uses {
-    /// It sends requests, for which it has to have the permission.
-    pub network: bool,
-    /// It reads texts aloud.
-    pub voices: bool,
-    /// It puts pictures on the clipboard.
-    pub pictures: bool,
-}
-
-impl Uses {
-    /// Looks at the whole program.
-    pub fn of(checked: &Checked, is_library: bool) -> Self {
-        let only = MonoOptions {
-            target: Some(Symbol::new("android")),
-            exported: is_library,
-            ..MonoOptions::app()
-        };
-        let mut uses = Self::default();
-        let Ok(program) = mono_with(checked.program.clone(), &only) else {
-            return uses;
-        };
-        for func in program.funcs.iter() {
-            if let FuncBody::Intrinsic(name) = func.body {
-                uses.network |= name.as_str().starts_with("http.");
-                uses.voices |= name.as_str() == "speech.utter";
-                uses.pictures |= name.as_str() == "clipboard.write_picture";
-            }
-        }
-        uses
-    }
 }
 
 /// Packages for Linux, beside the program itself, which whoever makes one for a distribution wants to have.
