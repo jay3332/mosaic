@@ -284,6 +284,13 @@ test('layout: what scrolls in a child stays where it is, also while the child is
   // It is at its end if there is less in it by then.
   show(1), el.firstChild.style.height = '250px', show(0), same(el.scrollTop, 150);
 });
+test('layout: what scrolls around it stays where it is', () => {
+  let again, o;
+  const stage = page(`<div style="height:100px;overflow:auto"><div style="${placed}"><p style="${inside}">a</p></div></div>`, p => {
+    o = p, again = m.arranging(o._n.firstChild, 1, ([a]) => { a.$place(0, 0, 200, 300); return { $width: 200, $height: 300 } }), o._u = again;
+  }), el = stage.firstChild;
+  el.scrollTop = 190, turn(() => mark(o, 1)), same(el.scrollTop, 190);
+});
 test('layout: natural sizes', () => {
   let found;
   page(`<div style="width:300px"><div style="${placed}"><p style="${inside}">some words that are longer</p></div></div>`, o => m.arranging(o._n.firstChild, 1, ([c]) => { const w = c.$natural_width; found = [w > 100, c.$measure(w / 2).$height / c.$measure().$height, (c.$place(0, 0), c.$width) - w]; return { $width: 1, $height: 1 } }));
