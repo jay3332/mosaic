@@ -166,6 +166,8 @@ component Weather {
 
 So after `await until(holds)`, `holds()` is still `true`. If the call of `until` is a part of something else that is awaited, as a work of `first`, the task around that goes on later, and other code can run before.
 
+The code of a test runs outside of turns (#sec("tests-running")). While it, or something that it awaits, waits with `until`, `holds` is called again each time when the program has nothing left to do. So there it can be about what a view shows. If nothing can happen any more and it doesn't hold, the test stops (#code-ref("test.waits")).
+
 #error-rule("async.until_constant")[Nothing that the condition of an `until` reads can change: it reads no state, property, context or token, and of services only the time.]
 
 #example[Of the clicks, one sends at a time, in the order of the clicks.
@@ -556,14 +558,19 @@ These services are part of every target. Their functions without a body are call
   [], [`keep_awake()` keeps the screen on while it waits (see below)], [It only ends if that isn't possible, with `.unsupported` or `.refused`],
   [], [`closing()` waits until the user, or another part of the program, wants to close this window, and keeps it open (see below)], [No result],
   [`focus`], [`to(id)`: the focus goes to the first view in tree order that has this `id` and belongs to the calling instance. `clear()`], [Without such a view nothing happens],
-  [`notifications`], [`ask()`: asks for permission, if that is needed. `show(title, text)`: a message of the system. Asks first, too], [`false` without permission, or where there are none],
-  [], [`schedule(title, text, at, id)`: a message at the moment `at`, or now if that has passed. Asks first, too. `withdraw(id)` takes it back (see below)], [`.by_system`, `.while_running` or `.refused`: who shows it],
+  [`notifications`], [`request()`: asks for permission, if that is needed. `show(title, text, to)`: a message of the system. Asks first, too], [`false` without permission, or where there are none],
+  [], [`ask(title, text, buttons, to, id)`: a message with buttons, and waits for what becomes of it. Asks for permission first, too (see below)], [A `MessageAnswer`: `.opened`, `.button(at)`, `.closed` or `.refused`],
+  [], [`schedule(title, text, at, id, to)`: a message at the moment `at`, or now if that has passed. Asks first, too. `withdraw(id)` takes it back (see below)], [`.by_system`, `.while_running` or `.refused`: who shows it],
   [`share`], [`send(text, title, url)`: opens the system's sheet for sharing. Where there is none, it puts the text and the address into the clipboard], [`.shared`, `.copied` or `.cancelled`. Where the system doesn't say what the user did, it is `.shared` as soon as the sheet is open],
+  [`haptics`], [From `std.haptics`. `tap(t)`: the device gives a short tap that the user feels, as the system has it for `.selection`, `.impact`, `.success`, `.warning` and `.error` (see below)], [No result. Nothing happens where there is nothing to feel],
+  [`speech`], [From `std.speech`. `say(text, language)`: reads a text aloud, and waits until its end (see below)], [`Result<void, SpeechError>`: `.unsupported`, `.refused`, `.no_voice` or `.failed`],
   [`system`], [`platform()`: fixed when the program is built, so it has no effects and views can call it. `language()`: a BCP 47 tag such as `en-US`], [Never fail],
   [`log`], [`info(s)`, `error(s)`: one line each, as with `print`], [],
 )
 
 #error-rule("clock.old_date", severity: "warning")[The whole first value of a `state` is `Date.at(clock.now(), clock.utc_offset(…))`, and nothing gives the state another value.]
+#error-rule("notification.buttons")[The `buttons` of `notifications.ask` are a list that is written out and has more than three values.]
+#error-rule("notification.request")[`notifications.ask` is called without arguments. The compiler offers `request`.]
 
 - `url` in the answer of `http` is the address that has answered, without a fragment.
 - A `Body` is sent as these bytes. The header `Content-Type` has the type in the second column, unless the request has a header with this name, in capital or small letters. `.json(v)` is `.bytes` with the UTF-8 of `json.encode(v)` and the type `application/json`.
@@ -598,13 +605,17 @@ These services are part of every target. Their functions without a body are call
 - `http.upload` gives what `http.send` gives, but its `timeout` is the longest time in which nothing leaves and nothing comes. `sent` gets a `Transfer` with 0 before the request is sent, then at most ten times a second when more has left, and at the end. `total` is the size of the whole body, and `done` counts its bytes that the program has given to the system. When a redirect sends the body again, `done` stays until more has left than before. In a browser with `redirects: false`, only the first call is made.
 - `storage.problem` is a cell. It says why the last change couldn't be kept: `.full` if there is no room, `.refused` if the program isn't allowed to keep anything, and `none` if it was kept. It gets its value in a turn after the one with `set` or `remove`. After `.full` the change is dropped, and `get` gives the value from before. After `.refused` changes last until the program ends. The program goes on in both cases, and writes a line for developers in every build.
 - `storage.load` with a text that doesn't fit its type prints a line that begins with `error: `, in every build. `storage.save` in the place of a text that doesn't fit the type of the new value sets the old text under the key with `.old` behind it first. `save` and `load` stand beside the service: they use the `get` and `set` of the implementation that is provided, and an implementation can't replace them.
-- Browsers allow `clipboard.write_text`, `clipboard.write_picture`, `notifications.ask` and `window.set_full_screen(true)` only for a short time after the user has pressed something. An implementation must ask the browser before the turn ends in which they are called, so that they work if nothing was awaited before them. If the browser says no because nobody has pressed anything, there is a line for developers in every build.
-- `notifications.ask` gives `true` at once if permission was given before, and on systems where a program needs none.
+- Browsers allow `clipboard.write_text`, `clipboard.write_picture`, `notifications.request` and `window.set_full_screen(true)` only for a short time after the user has pressed something. An implementation must ask the browser before the turn ends in which they are called, so that they work if nothing was awaited before them. If the browser says no because nobody has pressed anything, there is a line for developers in every build.
+- `notifications.request` gives `true` at once if permission was given before, and on systems where a program needs none.
+- `to` of a message is a place in the app (#sec("apps-routes")). A click on the message brings the first window to the front and shows it, as an address that the platform opens with the program (#sec("apps-arrivals")). A `to` that is empty or doesn't begin with `/` shows nothing else. If the program has ended by then, the platform starts it with this place if it can.
+- `notifications.ask` ends with `.opened` after a click on the message, when `to` is shown already; with `.button(at)` after a press on a button, counted from 0, which doesn't show `to`; with `.closed` when nobody can answer any more, because the message was put away, was taken back with `withdraw`, or another one has taken its place; and with `.refused` if nobody has seen it. A platform that doesn't tell that a message was put away leaves the call waiting. If the call is cancelled, the message is taken back. If the program has ended, a press on a button does what a click does. Only the first three buttons are shown, and none on a platform that has no buttons.
 - `notifications.schedule` ends as soon as it is known who shows the message, and doesn't wait for `at`. With `.by_system` it is shown also if the program has ended by then, and with `.while_running` only if it still runs. The system may be late. There is at most one message for each `id`: a new one takes the place of the last, whether it is planned, shown, or still waits for permission, in which case the earlier call gives `.refused`.
 - `notifications.withdraw(id)` takes back what is planned with this `id`, also by an earlier run of the program if the system shows it, and takes a message away that is shown, where the platform can do that. Without such a message it does nothing.
 - `files.changed(path)` and `storage.changed(key)` end when the file or the value is another one than the program knows, or is gone, or is there again. The program knows what it has read or written last, or else what was there when it began to wait. So its own changes don't count, and none is lost between two calls. Several changes may end one call. A program that reads right afterwards may find a file that isn't written to its end, and is told again then.
 - `focus.to` acts when the turn is over, before the next frame, so that it can name a view that this turn makes. If it is called several times in a turn, the last call counts.
 - `window.announce(text)` belongs to the window of the instance that calls, like `close`. The text is said when the turn is over and after what is being said now, or with `urgent: true` at once. If there are several in a turn, all that aren't urgent are said, in order, and of the urgent ones only the last has to be. The same text is said each time. It is also said if the calling instance is removed in the same turn, or while a modal layer is open. `true` says that the platform has a way to tell assistive technology, and not that anybody listens.
+- `haptics.tap(t)` acts at once and asks nobody. Phones have it, a Mac while a finger is on its trackpad, and browsers that have `navigator.vibrate` after the user has touched the page. A program can't find out whether something was felt. #note[So a tap must not be the only sign of something.]
+- `speech.say(text, language)` reads one text at a time. A call that comes meanwhile waits until those before it are over, in the order of the calls. When a call is cancelled, its text ends at once, or is never begun if it still waits. `language` is a BCP 47 tag, and without it the text is in the language of `Locale.current()`. A voice from another region reads it if there is none from this one. If no voice speaks the language, the result is `.no_voice`, and nothing is read. A text of white space alone gives `.ok` at once. `.unsupported` says that the platform has no voices, and `.refused` that a browser doesn't read before the user has pressed something. #note[It isn't for assistive technology, whose users have a voice already. `window.announce` is.]
 - `window.set_full_screen(on)` belongs to the window of the instance that calls, like `close`. If the window is so already, it gives `true` at once. If the platform doesn't do it within 3 seconds, or the window isn't the program's own, it gives `false`. When it gives `true`, `window.full_screen` (#sec("apps-windows")) has changed in a turn before.
 - `window.keep_awake()` belongs to the window of the instance that calls, like `close`. The screen stays on as long as at least one call waits in a window that is visible. When the instance is removed, its call is cancelled and holds nothing. `.unsupported` says that the platform has nothing for it, and `.refused` that it has said no, or that it doesn't do it any longer. Then all calls of the program end, and nothing tries again by itself.
 - `window.closing()` belongs to the window of the instance that calls, like `close`. When a window is to be closed and calls of its instances wait, it stays open, and these calls end. A window whose closing closes others, because the program ends with it, also stays open if a call in one of those waits. `window.close()` closes the window of its caller without asking what waits in this one. A call that has ended holds nothing any more, so a component that wants to be asked again calls `closing` again. When the instance is removed, its calls are cancelled, and hold nothing. After a failure has stopped the program, every window closes. The end of a session, and a system that ends the program, don't wait for it.
@@ -625,7 +636,7 @@ These services are part of every target. Their functions without a body are call
   [read the time, wait], [`clock`],
   [get a random number or a new identifier], [`random`],
   [use the network], [`http` or `socket`],
-  [keep something after the program ends], [`storage` or `files`],
+  [keep something after the program ends], [`storage` or `files`, and `secrets` for what others mustn't read],
   [read or change what other parts of the program share], [the service that holds it],
   [change the place in the app, the title, the focus], [`router`, `window`, `focus`],
   [show something outside of the app], [`notifications`, `share`],
@@ -684,6 +695,104 @@ component Room {
     while let text = await socket.next() { lines.push(text) }
   }
   Column { for line in lines { Text(line) } }
+}
+```]
+
+== Gamepads <async-gamepads>
+
+The service `gamepad` of the module `std.gamepad` has the gamepads that are connected to the device. Its default implementation asks the platform.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Member][What it does],
+  [`pads`], [A `List<Pad>` in the order of their numbers. A `Pad` has a `number`, a `name`, a `kind` (`xbox`, `playstation`, `nintendo` or `other`) and `can_rumble`. A new gamepad gets the lowest number from 1 on that none has],
+  [`problem`], [`none`, `.unsupported` if this platform has no gamepads, or `.refused` if one is connected that the program may not read],
+  [`read(pad)`], [A `PadReading` of how the gamepad with this number is held now. Without a number, a button is down if it is down on any, and a stick is the one that is moved furthest. Nothing depends on it, so nothing runs again when a stick moves (#sec("execution-cells"))],
+  [`listen(press)`], [Calls `press` with a `PadPress` for each button that goes down while the call waits. It never returns],
+  [`as_keys()`], [Makes keys of what is pressed while the call waits, as described below. It never returns],
+  [`rumble(pad, strong, weak, time)`], [Shakes a gamepad whose `can_rumble` is `true`, or all of them. Otherwise it does nothing],
+)
+
+- A `PadButton` is a place: `south`, `east`, `west` and `north` are the four buttons on the right, whatever is written on them. `pad.sign(button)` is what the maker prints there.
+- In a `PadReading`, `left` and `right` are vectors with a length of at most 1, whose `y` points down. For a stick at $v$ with $l = |v|$, the result is 0 if $l <= 0.15$, and otherwise $v / l times min((l - 0.15) / 0.8, 1)$. A trigger at $t$ gives $(t - 0.05) / 0.9$, limited to 0 to 1, and counts as a button that is down from $t = 0.5$ on.
+- While no window of the program has the keyboard, `read` gives a `PadReading` in which nothing is held, no press is told, and what was held is let go.
+- While no component uses the service, the program doesn't look for gamepads.
+
+`as_keys` presses keys in the window that has the keyboard. `south` is Enter and `east` is Escape. The cross and the left stick are the arrow keys. The stick counts from 0.5 on and until it is below 0.4, in the direction in which it points furthest. An arrow that stays held is repeated after 400 ms, and then every 100 ms. If several calls wait, only the last one does this.
+- An arrow that nothing uses moves the focus. If nothing has it, it goes to the first view that Tab can go to. Otherwise it goes to one of those that begin behind the middle of the focused view, in the direction of the arrow. Of these it takes the one with the least $a + 2 b$, where $a$ is the distance to it in that direction and $b$ the distance beside it.
+- An Escape that nothing uses calls `router.back()`.
+
+A `TestGamepad` begins with one gamepad of the kind `xbox`. `press`, `hold` and `let_go_of` are for buttons, `tilt(left, right)` for sticks and `pull(left, right)` for triggers. `connect(name, kind, can_rumble)` gives the number of a new one, `disconnect(pad)` takes one away, and `fail(problem)` takes all. `rumbles` is what the program has asked for, and `backs` counts what would have been a call of `router.back()`. After each of these functions the program runs until it is idle. An arrow is repeated only with a `sleep`, as in `TestGamepad(sleep: clock.sleep)`.
+
+== Secrets <async-secrets>
+
+The service `secrets` of the module `std.secrets` keeps small texts where the system keeps its own. They belong to the `id` of the app, and are there again when the program starts the next time.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Function][Meaning],
+  [`get(name)`], [`.ok(text)`, or `.ok(none)` if nothing is kept under this name],
+  [`set(name, value)`], [Keeps the text in place of the one before. If it fails, the one before is still kept],
+  [`remove(name)`], [Forgets the text. It is `.ok` if there is none],
+)
+
+All three are `async`, may wait until the user has answered the system, and are done in the order of the calls. They give a `SecretError` if they fail:
+
+- `.unsupported`: there is no such place. A web page never has one. Nothing is kept anywhere else instead.
+- `.locked`: the user has to unlock the place, and can't be asked where the program runs.
+- `.refused`: the user or the system doesn't allow it.
+- `.failed(message)`: anything else. The `message` doesn't contain the secret.
+
+An implementation shows `•••` in place of a text that was given to `set`, or that `get` has given: in what `print` writes, in the message of a program that stops, and in what its tools tell about the program. It looks for the text itself, also inside of another one, in quotes, in JSON and in an address. A text with four to seven characters is only hidden where no letter or digit is next to it, and one with fewer only where it is a value by itself. What the program computes from it isn't hidden, and neither is what it writes into a file, `storage` or a request. In a web page, which never keeps a secret, a text that was given to `set` is one like any other.
+
+In a test, `secrets` is empty at first and works. `TestSecrets` of `std.test` is one that can fail (#sec("tests-running")).
+
+== Where the device is <async-location>
+
+The service `location` of the module `std.location` finds out where the device is. It only does so for a program that somebody uses, so there is nothing for the time when it isn't seen.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Member][Meaning],
+  [`now(precision)`], [Gives a place that was measured in the last 10 s, or the newest one while other calls let the device measure. Otherwise waits for a new one, for 30 s at most],
+  [`follow(precision, moved)`], [Calls `moved` with the place, and with each new one after that. It only ends if nothing more comes, and gives the reason],
+)
+
+A `Place` has a `latitude` from -90 to 90 and a `longitude` from -180 to 180, in degrees of WGS 84, an `accuracy`, and the moment `at` which it was measured. The accuracy is the radius in meters of a circle around the place in which the device most likely is.
+The `precision` is what the program needs. With `.rough`, which is the default, that is a few kilometers. With `.exact` it is the best that the device can. A place can be more or less exact than that, since the person decides too.
+
+- The person is asked by the first call, and never at the start of the program. Where the system shows no reason itself, which is only so on Android, the program shows the `location_reason` of its `app` (#sec("apps-declaration")) if the person has said no before.
+- The device measures only while a call waits for a place and a window of the program is visible. When the instance that has called is removed, the call is cancelled.
+- After `.unavailable`, `follow` tries again every 10 s if it has had a place before.
+- A web page is only told a place if it comes with `https` or from the same device. A browser may forget the answer of the person when the page is closed.
+- An implementation writes no place into a log, a message about an error or a recording, and its tools show the numbers of a place as those of a password.
+
+The errors are `LocationError`s:
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Error][When],
+  [`refused`], [The person has said no, or the system doesn't allow it. No further question appears until they change that in the settings],
+  [`unsupported`], [Nothing there knows a place: in a terminal, without a window, in a page without `https`, and in a program that is part of another one],
+  [`unavailable`], [No place was found, or the person has switched it off for the whole device],
+)
+
+In a test, `TestLocation()` of `std.test` is the device. `move(latitude, longitude, accuracy)` says where it is, and `fail(why)` gives an error until the next `move`. `is_wanted` is whether the program waits for a place. After these functions the program runs until it is idle.
+
+#example[
+```mosaic
+import std.location.{LocationError, Place, location}
+
+component Here {
+  consume location
+  state place: Place? = none
+  state problem: LocationError? = none
+  mount { problem = await location.follow(.exact, new => place = new) }
+  if let problem = problem {
+    Text(problem.message)
+  } else if let place = place {
+    Text("Within ${place.accuracy.round()} m")
+  }
 }
 ```]
 

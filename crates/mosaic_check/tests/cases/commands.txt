@@ -251,3 +251,17 @@ component Main {
   computed on = Command("On", keys: Shortcut.key(.f6), run: () => at += 8px)
   Box(size: 40px, offset_x: at, focusable: true, commands: [on], on drag(d) => at += d.delta.x)
 }
+
+## a handler that runs a command of `self`
+struct Tools { save: Command }
+component Bar {
+  property tools: Tools
+  Column { Inner(tools) }
+}
+component Inner {
+  property tools: Tools
+  Button("Save", on click => self.tools.save.run())
+}
+>> warning command.run 8:18 `on click => self.tools.save.run()`: this view doesn't know that it has a command
+>>   note: give it the command itself: then it hears the keys, is `disabled` with it, and leaves the focus in the text that somebody writes
+>>   fix (likely): give the view the command: 8:18 `on click => self.tools.save.run()` -> `command: self.tools.save`

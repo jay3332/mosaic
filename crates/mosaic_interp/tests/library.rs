@@ -412,6 +412,12 @@ fn values_that_stop() {
     );
 }
 
+/// The keyboard in a `Table`: one stop for Tab, and arrow keys from cell to cell.
+#[test]
+fn keys_of_a_table() {
+    check("table_keys.mos", include_str!("library/table_keys.mos"), "");
+}
+
 /// The same for a `watch` and an `async computed`, together with what else ends or changes something in the same turn.
 #[test]
 fn values_that_wait_for_the_views() {
@@ -843,9 +849,27 @@ fn services() {
 }
 
 #[test]
+fn gamepad() {
+    check("gamepad.mos", include_str!("library/gamepad.mos"), "");
+}
+
+#[test]
 fn sockets() {
     check("sockets.mos", include_str!("library/sockets.mos"), "");
     check("socket_rules.mos", &joined::socket_rules(), "");
+}
+
+#[test]
+fn location() {
+    check("location.mos", include_str!("library/location.mos"), "");
+}
+
+#[test]
+fn secrets() {
+    check("secrets.mos", include_str!("library/secrets.mos"), "");
+    let source = include_str!("library/secrets_printed.mos");
+    let printed = "Bearer •••, pin tok\ntok_of_a_test";
+    check("secrets_printed.mos", source, printed);
 }
 
 #[test]
@@ -1681,8 +1705,23 @@ fn windows_that_fill_the_screen() {
 }
 
 #[test]
+fn controls_with_large_text() {
+    check("large_text.mos", include_str!("library/large_text.mos"), "");
+}
+
+#[test]
 fn screens_that_stay_on() {
     check("awake.mos", include_str!("library/awake.mos"), "");
+}
+
+#[test]
+fn taps_that_are_felt() {
+    check("felt.mos", include_str!("library/felt.mos"), "");
+}
+
+#[test]
+fn texts_that_are_read_aloud() {
+    check("spoken.mos", include_str!("library/spoken.mos"), "");
 }
 
 #[test]
@@ -1693,6 +1732,11 @@ fn what_the_system_opens() {
 #[test]
 fn messages_at_a_time() {
     check("later.mos", include_str!("library/later.mos"), "");
+}
+
+#[test]
+fn messages_with_answers() {
+    check("asked.mos", include_str!("library/asked.mos"), "");
 }
 
 #[test]

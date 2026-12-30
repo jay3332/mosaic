@@ -26,6 +26,8 @@ pub use natives::android_start;
 use surface::{Picture, Surface};
 use window::Window;
 
+use mosaic_abi::{NoLocation, Tap};
+
 use crate::app::App;
 use crate::clipboard::{Form, Offer};
 use crate::event::{Appearance, Event, Notice, NotificationEvent, RequestId, WindowState};
@@ -206,9 +208,30 @@ impl State {
 /// The system tells nothing about it but what is `Suspended` here.
 pub(crate) fn watch_session(_: &mut dyn Backend) {}
 
+pub(crate) fn tap(tap: Tap) {
+    if let Some(state) = state() {
+        state.activity.tap(tap as i32);
+    }
+}
+
 pub(crate) fn keep_awake(_: &mut dyn Backend, on: bool) {
     if let Some(state) = state() {
         state.activity.keep_awake(on);
+    }
+}
+
+pub(crate) fn ask_location(_: &mut dyn Backend, exact: bool, reason: &str) {
+    if !state().is_some_and(|state| state.activity.ask_location(exact, reason)) {
+        let answer = Err(NoLocation::Unsupported);
+        reactor::queue(Item::Notice(Notice::LocationAllowed(answer)));
+    }
+}
+
+pub(crate) fn locate(_: &mut dyn Backend, exact: Option<bool>) {
+    let is_done = state().is_some_and(|state| state.activity.locate(exact));
+    if !is_done && exact.is_some() {
+        let answer = Err(NoLocation::Unsupported);
+        reactor::queue(Item::Notice(Notice::Location(answer)));
     }
 }
 
@@ -245,6 +268,9 @@ pub(crate) fn withdraw_planned(_: &mut dyn Backend, name: &str) {
         state.activity.withdraw_planned(name);
     }
 }
+
+/// The activity always tells of them.
+pub(crate) fn hear_places(_: &mut dyn Backend) {}
 
 pub(crate) fn withdraw_notification(_: &mut dyn Backend, request: RequestId) {
     if let Some(state) = state() {

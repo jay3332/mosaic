@@ -214,6 +214,7 @@ Two lines in the `app` make a small blog out of it: `route "/" => Reviews()` and
 - `review.title` is the `title` in the head, or the heading at the top of the text, or else the name of the file. `review.text` is the rest.
 - `at` says where the page of each file is. A link from one file to another, such as `[Emma](emma.md)`, works on GitHub and in your editor, and it leads to that page in your program.
 - Pictures lie beside the texts: `![The cover](dune.jpg)`.
+- What gives code its colors only comes along if a text can have code with a language, as after ` ```js `. Of texts that stand in the program or in such a folder this is known, and of what somebody types it isn't.
 
 A head has a value in each line. Lists are `[food, slow]`, or have a line with `- food` for each item. A text needs quotes only if it has signs such as `: ` or `#` in it, and `mosaic check` says when.
 
@@ -224,11 +225,14 @@ A folder with a `mosaic.toml` is a **package**. A package can use others, from t
 ```toml
 name = "shelf"
 version = "1.0.0"
+edition = "2027"
 
 [dependencies]
 covers = { git = "https://github.com/ana/covers", version = "2.1" }
 shared = { path = "../shared" }
 ```
+
+`edition` is the year of the rules of Mosaic that the package is written with. `mosaic new` writes it, so that a later Mosaic knows which ones you mean. So far there is only this one.
 
 Then `import covers.{Cover}` works like a file of your own. Packages don't have to be registered anywhere: any repository in Git is good, and its versions are tags such as `v2.1.0`.
 

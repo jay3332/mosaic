@@ -413,8 +413,13 @@ fn hints_show_for_the_innermost_view_at_the_pointer() {
     world.point_at(5.0, 5.0);
     rest(&mut world);
     assert_eq!(shown(&world), [false, true]);
-    // What is behind a hint can be reached.
+    // The pointer can go onto it, and what is behind it hears of the pointer all the same.
     world.point_at(5.0, 25.0);
+    rest(&mut world);
+    assert_eq!(shown(&world), [false, true]);
+    assert!(world.scene.is(outer, Interaction::Hovered));
+    assert!(!world.scene.is(world.child(outer, 1), Interaction::Hovered));
+    world.point_at(15.0, 25.0);
     rest(&mut world);
     assert_eq!(shown(&world), [true, false]);
     world.point_at(150.0, 5.0);

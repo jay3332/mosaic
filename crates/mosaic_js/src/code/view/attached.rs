@@ -7,7 +7,7 @@ use mosaic_ir::style::Style;
 use mosaic_ir::{CellId, CompId, CompKind, CompUse, FuncId, Handler, HandlerEvent};
 
 use super::element::{case, constant};
-use super::events::{Kind, kind};
+use super::events::{Argument, Kind, kind};
 use super::html::NodeRef;
 use crate::code::Gen;
 use crate::js::tree::{Binary, Prop, StmtKind as Js};
@@ -190,9 +190,13 @@ impl<'p> Gen<'p> {
         let mut others = Vec::new();
         for event in events {
             self.listen(event, false);
-            let Kind::Property(name, argument) = kind(event) else {
-                self.missing("this event in a gesture");
-                continue;
+            let (name, argument) = match kind(event) {
+                Kind::Property(name, argument) => (name, argument),
+                _ if event == EventId::Wheel => ("onPhaseWheel", Argument::Same),
+                _ => {
+                    self.missing("this event in a gesture");
+                    continue;
+                }
             };
             let [e, n] = ["e", "n"].map(|name| self.var(name));
             let is_key = event == EventId::Key;
@@ -241,6 +245,25 @@ impl<'p> Gen<'p> {
                     let f = js::Func::arrow(vec![e, n], rest);
                     props.push(Prop::Named(Name::new(name), f.into()));
                 }
+                continue;
+            }
+            if event == EventId::Wheel {
+                // In the other phases it is for the views around.
+                let listens = |handlers: &Vec<Handler>| {
+                    (handlers.iter()).any(|handler| handler.event == HandlerEvent::Scene(event))
+                };
+                let here = (phases.iter().enumerate())
+                    .filter(|(_, handlers)| listens(handlers))
+                    .map(|(i, _)| {
+                        let here = self.body.cells.read(phase);
+                        js::Expr::binary(Binary::Eq, here, js::Expr::int(i as i64))
+                    });
+                let here = here.reduce(|a, b| js::Expr::binary(Binary::Or, a, b));
+                let here = js::Func::giving(Vec::new(), here.expect("a phase has it"));
+                let f = js::Func::arrow(vec![e, n], rest);
+                let args = vec![el.into(), f.into(), here.into()];
+                let call = self.call(name, args, Span::default());
+                others.push(Stmt::expr(call));
                 continue;
             }
             // The rest goes to the element, before its own.

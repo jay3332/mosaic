@@ -377,9 +377,9 @@ impl<'a> Body<'_, 'a> {
         self.report(diagnostic);
     }
 
-    fn service_member(&mut self, id: ServiceId, service: Span, name: Ident) -> Target<'a> {
+    fn service_member(&mut self, id: ServiceId, at: Span, name: Ident) -> Target<'a> {
         if self.role == Some(crate::comps::CodeRole::Default) {
-            self.not_in_default(self.c.program.services[id].name, "the service", service);
+            self.not_in_default(self.c.program.services[id].name, "the service", at);
             return Target::Error;
         }
         self.uses_service(id);
@@ -391,6 +391,17 @@ impl<'a> Body<'_, 'a> {
             let diagnostic = self.c.private_member(name, of.as_str(), declared, home);
             self.report(diagnostic);
             return Target::Error;
+        }
+        // A test sees all of what stands in for the service.
+        let is_known = self.c.services[id].members.contains_key(&name.name)
+            || self.c.beside_service(id, name.name).is_some();
+        let stand_in = self.is_stood_in_by(id);
+        if let Some(comp) = stand_in
+            && !is_known
+            && self.c.comps[comp].members.contains_key(&name.name)
+            && let Some(value) = self.stand_in(id, at)
+        {
+            return self.member_of_service(value, comp, name);
         }
         let service = &self.c.services[id];
         match service.members.get(&name.name).copied() {
@@ -452,7 +463,11 @@ impl<'a> Body<'_, 'a> {
                 ];
                 let is_there = |name: &&str| self.c.beside_service(id, Symbol::new(name)).is_some();
                 names.extend(beside.into_iter().filter(is_there));
+                if let Some(comp) = stand_in {
+                    names.extend(self.c.comps[comp].members.keys().map(|n| n.as_str()));
+                }
                 names.sort_unstable();
+                names.dedup();
                 let service = self.c.program.services[id].name;
                 let mut diagnostic = Diagnostic::error(
                     "type.unknown_member",

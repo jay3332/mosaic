@@ -413,16 +413,21 @@ extend int: Marker { func half() -> int = self / 2 }
 >> trait.missing_member 2:27 `half`: the trait `Marker` has no function `half`
 >>   note: it has no functions; other members go into an `extend int` without a trait
 
-## moments have no order, but there is something between them
-struct Shot { at: Instant }
-func late(a: Instant, b: Instant) -> bool = a >= b
+## values without an order, but with something between them
+struct Shot { at: Reading }
+func late(a: Reading, b: Reading) -> bool = a >= b
 func soon(a: Shot, b: Shot?) -> bool = a.at + 3s < (b?.at ?? a.at)
-func again(all: List<Shot>, one: Instant) -> List<Shot> = all.filter(x => x.at > one)
->> type.not_comparable 2:45 `a >= b`: values of type `Instant` have no order, because it isn't `Comparable`
+func again(all: List<Shot>, one: Reading) -> List<Shot> = all.filter(x => x.at > one)
+struct Reading {
+  ms: float
+  func -(other: Reading) -> Duration = 1ms * (ms - other.ms)
+  func +(by: Duration) -> Reading = Reading(ms + by / 1ms)
+}
+>> type.not_comparable 2:45 `a >= b`: values of type `Reading` have no order, because it isn't `Comparable`
 >>   fix (likely): write `a - b >= 0s`: 2:45 `a >= b` -> `a - b >= 0s`
->> type.not_comparable 3:40 `a.at + 3s < (b?.at ?? a.at)`: values of type `Instant` have no order, because it isn't `Comparable`
+>> type.not_comparable 3:40 `a.at + 3s < (b?.at ?? a.at)`: values of type `Reading` have no order, because it isn't `Comparable`
 >>   fix (likely): write `a.at + 3s - (b?.at ?? a.at) < 0s`: 3:40 `a.at + 3s < (b?.at ?? a.at)` -> `a.at + 3s - (b?.at ?? a.at) < 0s`
->> type.not_comparable 4:75 `x.at > one`: values of type `Instant` have no order, because it isn't `Comparable`
+>> type.not_comparable 4:75 `x.at > one`: values of type `Reading` have no order, because it isn't `Comparable`
 >>   fix (likely): write `x.at - one > 0s`: 4:75 `x.at > one` -> `x.at - one > 0s`
 
 ## names for what a sign does
@@ -505,19 +510,19 @@ func g(from: Instant) -> Instant {
 >>   fix (certain): write `at += 1h + 2s`: 17:3 `at = at.plus(1h + 2s)` -> `at += 1h + 2s`
 
 ## types of the library and traits of the library
-func newest(all: List<Instant>) -> Instant? = all.max()
-func newer(a: Instant, b: Instant) -> Instant = max(a, b)
+func newest(all: List<Locale>) -> Locale? = all.max()
+func newer(a: Locale, b: Locale) -> Locale = max(a, b)
 func corner(a: Point, b: Point) -> bool = a < b
 func day(a: Weekday, b: Weekday) -> bool = a < b
 func now(at: Instant) -> string = "at $at"
 func place(at: Point) -> string = "at $at"
 func weekday(of: Weekday) -> string = "on $of"
 func longest(all: List<List<int>>) -> List<int>? = all.max()
->> generic.missing 1:51 `max`: `max` needs the trait `Comparable`, which `Instant` doesn't have
->>   note: `ms` of an `Instant` has it
->>   note: `max_by(x => x.ms)` works without it
->> generic.bound 2:49 `max`: `max` needs a type with the trait `Comparable` for `T`, and `Instant` doesn't have it
->>   note: `ms` of an `Instant` has it
+>> generic.missing 1:49 `max`: `max` needs the trait `Comparable`, which `Locale` doesn't have
+>>   note: `tag` of a `Locale` has it
+>>   note: `max_by(x => x.tag)` works without it
+>> generic.bound 2:46 `max`: `max` needs a type with the trait `Comparable` for `T`, and `Locale` doesn't have it
+>>   note: `tag` of a `Locale` has it
 >> type.not_comparable 3:43 `a < b`: values of type `Point` have no order, because it isn't `Comparable`
 >>   note: `x` and `y` of a `Point` have one
 >> type.not_comparable 4:44 `a < b`: values of type `Weekday` have no order, because it isn't `Comparable`

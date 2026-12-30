@@ -17,7 +17,7 @@ pub struct Open {
     /// Where the code waits for it. After that come the calls that wait for this one, from the inside to the outside.
     pub places: Vec<Span>,
     /// The code never comes to its end, as in `while true { await clock.sleep(1s) }`. That of `http.subscribe` does if the server says so, but it is there
-    /// to go on as long as the program does.
+    /// to go on as long as the program does, and so is `location.follow`.
     pub is_endless: bool,
     /// Which instance it belongs to. No two have the same number at the same time.
     pub instance: usize,
@@ -50,6 +50,8 @@ pub(super) struct Operation {
     pub task: Rc<Task>,
     /// It is told when something changes, and nobody knows whether that happens.
     pub listens: bool,
+    /// It waits for what happens to a gamepad.
+    pub hears_pads: bool,
 }
 
 /// So many calls wait for each other at most, as far as anybody is told.
@@ -71,7 +73,9 @@ impl Runtime {
             Some((what, task))
         });
         // They go on at once.
-        let known = self.known.iter().map(|(number, task, _)| {
+        let known = self.known.iter().map(|(number, task, _)| (number, task));
+        let typed = self.typed.iter().map(|(number, task, ..)| (number, task));
+        let known = known.chain(typed).map(|(number, task)| {
             let what = Awaits::Time {
                 due: self.time,
                 since: self.time,
@@ -97,14 +101,17 @@ impl Runtime {
         let works = works.map(|(number, work)| (Awaits::Work(*number), work.task()));
         let all = known.chain(frames).chain(timers).chain(operations);
         let all = all.chain(works);
-        let http = self.program.library_service("http");
-        let http = http.map(|(_, service)| service.span.file);
-        all.map(|(what, task)| Open::of(what, task, http)).collect()
+        let lasting = LASTING.map(|(service, name)| {
+            let service = self.program.library_service(service);
+            (service.map(|(_, service)| service.span.file), name)
+        });
+        all.map(|(what, task)| Open::of(what, task, &lasting))
+            .collect()
     }
 }
 
 impl Open {
-    fn of(what: Awaits, task: &Rc<Task>, http: Option<FileId>) -> Self {
+    fn of(what: Awaits, task: &Rc<Task>, lasting: &[(Option<FileId>, &str)]) -> Self {
         let owner = task.owner.as_ref();
         let mut open = Self {
             what,
@@ -120,7 +127,7 @@ impl Open {
                 let place = call.and_then(|call| saved.chunk.spans.get(call));
                 open.places.extend(place);
                 // Nothing after it is ever done, however far out it is.
-                open.is_endless |= !saved.chunk.can_end(saved.pc) || subscribes(&saved.chunk, http);
+                open.is_endless |= !saved.chunk.can_end(saved.pc) || lasts(&saved.chunk, lasting);
             }
             next = task.awaiters.borrow().first().cloned();
         }
@@ -128,8 +135,13 @@ impl Open {
     }
 }
 
-/// Whether this is `http.subscribe`. `http` is the file that the library has it in.
-fn subscribes(chunk: &Chunk, http: Option<FileId>) -> bool {
-    let is_there = |span: &Span| Some(span.file) == http;
-    chunk.name == "subscribe" && chunk.spans.iter().any(is_there)
+/// Functions of services that go on as long as whoever calls them wants, though they can end.
+const LASTING: [(&str, &str); 2] = [("http", "subscribe"), ("location", "follow")];
+
+/// Whether this is one of [`LASTING`], given with the files that the library has them in.
+fn lasts(chunk: &Chunk, lasting: &[(Option<FileId>, &str)]) -> bool {
+    lasting.iter().any(|(file, name)| {
+        let is_there = |span: &Span| Some(span.file) == *file;
+        chunk.name == *name && chunk.spans.iter().any(is_there)
+    })
 }

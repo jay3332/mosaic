@@ -12,14 +12,15 @@ use mosaic_c::whole::{self, Card, Front, Library, Whole};
 use mosaic_c::{NO_CONTEXT, Options as How, Renderer, Target};
 use mosaic_check::Checked;
 use mosaic_check::package::Loader;
+use mosaic_ir::Optimize;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
-use mosaic_ir::{FuncBody, Optimize};
 use mosaic_rt::notices::Notice;
 
 use super::about::about;
 use super::folder::Folder;
 use super::native_fonts::{How as Fonts, native_files};
+use super::uses::Uses;
 use super::{Content, Options, Said, level, parts, scene_in};
 use crate::answer::Failure;
 use crate::files::{describe, shown};
@@ -49,6 +50,14 @@ pub fn build(
     let what = "programs in a terminal";
     if in_terminal && let Some(found) = scene_in(&checked.program, &only, what) {
         return Ok(Err(vec![found]));
+    }
+    let uses = match target {
+        "ios" | "macos" | "android" if !in_terminal => Uses::of(checked, target, false),
+        _ => Uses::default(),
+    };
+    let unsaid = mosaic_check::reasons(workspace.project(), &checked.program, target, &uses.asks);
+    if !unsaid.is_empty() {
+        return Ok(Err(unsaid));
     }
     let cache = Loader::default().cache.join("build");
     let optimize = options.optimize.as_deref().map_or(app.optimize, level);
@@ -88,12 +97,15 @@ pub fn build(
     };
     let mut about = about(workspace, checked, app)?;
     let goals = goals(target, options.develop);
-    if target == "android" && uses_network(checked, false) {
-        about
-            .permissions
-            .push((mosaic_bundle::Permission::Internet, String::new()));
+    if target == "android" {
+        if uses.network {
+            about
+                .permissions
+                .push((mosaic_bundle::Permission::Internet, String::new()));
+        }
+        about.reads_aloud = uses.voices;
+        about.copies_pictures = uses.pictures;
     }
-    about.copies_pictures = target == "android" && uses(checked, false, "clipboard.write_picture");
     // Before the work, so that nobody waits for a mistake in the description.
     if !kinds.is_empty() {
         about.files.clone_from(files);
@@ -318,26 +330,6 @@ fn shown_letters(
     let _step = progress::begin(What::Optimizing);
     let program = mono_with(checked.program.clone(), &only).ok()?;
     Some(Shown::of(&opt(program, &OptOptions::release(optimize))))
-}
-
-/// Whether something that isn't left out of a program for Android sends requests, for which it has to have the permission.
-pub fn uses_network(checked: &Checked, is_library: bool) -> bool {
-    uses(checked, is_library, "http.")
-}
-
-/// Whether something that isn't left out of a program for Android calls a function of the system whose name begins like this.
-fn uses(checked: &Checked, is_library: bool, start: &str) -> bool {
-    let only = MonoOptions {
-        target: Some(Symbol::new("android")),
-        exported: is_library,
-        ..MonoOptions::app()
-    };
-    let left = mono_with(checked.program.clone(), &only);
-    left.is_ok_and(|program| {
-        program.funcs.iter().any(
-            |func| matches!(func.body, FuncBody::Intrinsic(name) if name.as_str().starts_with(start)),
-        )
-    })
 }
 
 /// Packages for Linux, beside the program itself, which whoever makes one for a distribution wants to have.

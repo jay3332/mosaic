@@ -131,8 +131,6 @@ async func b() { await waitFor(() => true) }
 >> effect.hidden 23:17 `() => clock.now() >= end`: this lambda has effects, and the type that is expected here is for functions without
 >>   note: `until` asks again when a state changes that the condition reads, and never because time has passed: `await clock.until(moment)` waits for a time
 >>   note: it calls `clock.now`
->> type.not_comparable 23:23 `clock.now() >= end`: values of type `Instant` have no order, because it isn't `Comparable`
->>   fix (likely): write `clock.now() - end >= 0s`: 23:23 `clock.now() >= end` -> `clock.now() - end >= 0s`
 >> async.until_constant 24:17 `() => true`: nothing in this condition can change, so this waits for ever or not at all
 >>   note: to wait for a time, use `await clock.sleep(300ms)` or `await clock.until(moment)`
 >> name.unknown 28:24 `waitUntil`: there is no name `waitUntil` here

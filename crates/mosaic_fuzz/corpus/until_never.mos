@@ -1,0 +1,16 @@
+// Chapter 15, "Until something holds": a test whose condition about a view never holds ends, and doesn't ask forever.
+import std.tasks.{until}
+
+component App {
+  Text("a", id: "a")
+}
+
+test "script" {
+  let view = render App()
+  print("waits")
+  await until(() => view.by_id("a").text == "b")
+  print("never")
+}
+
+// prints "waits"
+// stops with test.waits

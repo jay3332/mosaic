@@ -60,6 +60,11 @@ impl Pen {
         label
     }
 
+    /// Lays a text out in one line, and says how wide that is.
+    pub fn measure(&mut self, text: &mut Paragraph) -> f32 {
+        text.layout(&mut self.fonts, f32::INFINITY).width
+    }
+
     /// Paints a label with its upper left corner at a pixel.
     pub fn write(
         &mut self,

@@ -57,6 +57,7 @@ pub fn start(project: &Project, checked: &mut Checked) -> Result<(), Box<Diagnos
         schemes: Vec::new(),
         file_types: Vec::new(),
         once: None,
+        reasons: Vec::new(),
         on_stop: None,
         is_command: false,
         provides: Vec::new(),

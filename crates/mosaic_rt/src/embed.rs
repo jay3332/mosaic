@@ -412,6 +412,7 @@ fn fulfill(wish: Wish) {
         Wish::Title(_, title) => tell("title", &title),
         Wish::Close(_) => tell("close", ""),
         Wish::OpenUrl(url) => tell("open", &url),
+        Wish::Tap(tap) => tell("tap", tap.name()),
         Wish::Copy { ticket, text } => {
             tell("copy", &text);
             answer(ticket, Answer::Done(true));
@@ -434,6 +435,13 @@ fn fulfill(wish: Wish) {
         // The other program only hears of what is to be shown now.
         Wish::Plan(ticket, _) => answer(ticket, Answer::Scheduled(Scheduled::Refused)),
         Wish::Withdraw(_) => {}
+        // It can't say either what somebody does with one.
+        Wish::Message(message) => {
+            tell("notify", &format!("{}\n{}", message.title, message.text));
+            if let services::messages::Tells::Shown(ticket) = message.tells {
+                answer(ticket, Answer::Done(true));
+            }
+        }
         Wish::Notify {
             ticket,
             title,
@@ -739,7 +747,11 @@ extern "C" fn mosaic_scroll(
 #[unsafe(no_mangle)]
 unsafe extern "C" fn mosaic_key(item: *mut Item, key: *const c_char) -> bool {
     // SAFETY: the caller promises that it is a text.
-    let key = unsafe { text_of(key) }.and_then(|name| crate::front::key_called(name).ok());
+    let key = unsafe { text_of(key) }.and_then(|name| {
+        let key = crate::front::key_called(name);
+        key.inspect_err(|why| crate::stop::warn("platform.key", why))
+            .ok()
+    });
     key.is_some_and(|key| {
         let up = key.clone();
         let is_used = act(item, move |place, time| {

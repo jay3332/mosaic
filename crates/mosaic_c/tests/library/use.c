@@ -138,6 +138,8 @@ static void finding(void) {
   CHECK(!mosaic_key(view, "tab") && mosaic_frame(view) && !mosaic_text_field(view, NULL));
   CHECK(mosaic_key(view, "shift+tab") && mosaic_frame(view) && mosaic_text_field(view, &field));
   CHECK(!strcmp(field.kind, "search") && !*field.text && !field.multiline);
+  // Nothing in it has a use for these.
+  CHECK(!mosaic_key(view, "f5") && !mosaic_key(view, "control+f12") && !mosaic_key(view, "menu"));
 
   mosaic_compose(view, "n", 1, 1);
   mosaic_frame(view);

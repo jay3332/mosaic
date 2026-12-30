@@ -680,8 +680,8 @@ impl<'p> Compiler<'p> {
             self.run(code);
             match self.every_defer[defer as usize].next {
                 Some(after) => {
-                    let to = self.cleanup(after);
-                    self.jump(to);
+                    let cleanup = self.cleanup(after).0;
+                    self.emit(Op::Keep { cleanup });
                 }
                 None => self.emit(Op::Cleaned),
             }

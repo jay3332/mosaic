@@ -132,6 +132,64 @@ def watch_nan():
 
 
 @scenario
+def a_defer_that_stops():
+    def work(x, name):
+        try:
+            yield sleep(x, 1000)
+        finally:
+            # One after the other and not in each other, because after a stop none of those further out runs.
+            x.log(f"{name}: third defer")
+            x.log(f"{name}: second defer")
+            if name == "newer":  # the other one never comes to this
+                raise Stop("program.panic")
+
+    panel = Comp(
+        "Panel",
+        uses=("clock",),
+        mounts=[lambda x: work(x, "older"), lambda x: work(x, "newer")],
+        view=[text("panel", disappear=logs("the panel goes"))],
+    )
+    m = Machine()
+    clock = m.clock.impl()
+    m.open(
+        Comp("App", state={"is_open": True}, view=[text("close", click=lambda x: x.set(is_open=False)), If(lambda x: x.is_open, [Use(panel)])]),
+        provide={"clock": clock},
+    )
+    m.run()
+    m.click("close")
+    return m
+
+
+@scenario
+def one_of_two_calls_stops_at_its_end():
+    def wait(x, name):
+        x.log(f"{name} waits")
+        try:
+            yield sleep(x, 1000)
+        finally:
+            x.log(f"{name} ends")
+            if name == "right":
+                raise Stop("program.panic")
+
+    def body(x):
+        try:
+            yield All(wait(x, "left"), wait(x, "right"))
+        finally:
+            x.log("the search ends")
+
+    m = Machine()
+    clock = m.clock.impl()
+    m.open(
+        Comp("App", uses=("clock",), state={"query": ""}, watches=[(lambda x: x.query, body)], view=[text("type", click=lambda x: x.set(query=x.query + "r"))]),
+        provide={"clock": clock},
+    )
+    m.run()
+    m.click("type")
+    m.click("type")
+    return m
+
+
+@scenario
 def cancel_from_the_inside_out():
     def wait(x, name):
         x.log(f"{name} waits")

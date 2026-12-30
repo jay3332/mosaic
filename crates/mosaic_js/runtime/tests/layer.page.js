@@ -302,7 +302,18 @@ test('hover_only', async () => {
   let over;
   a.addEventListener('pointerover', () => over = performance.now());
   await input('move', ...middle(a)), await until(() => made), same([made, m.layers.length, when - over > 395], [1, 1, true]);
+  // It stays while the pointer goes slowly through the gap and is on it, but not beside it.
+  const [x, y] = middle(m.layers[0]), from = middle(a)[1];
+  for (let i = 1; i <= 20; i++) await input('move', x, from + (y - from) * i / 20);
+  await pause(50), same([made, m.layers.length], [1, 1]);
+  const { bottom } = m.layers[0].getBoundingClientRect();
+  await input('move', x, bottom + 3), await until(() => !m.layers.length), await input('move', ...middle(a)), await until(() => m.layers.length);
   await input('move', 700, 500), await until(() => !m.layers.length);
+  // Escape closes it alone, and nothing else hears of that.
+  const heard = [];
+  document.addEventListener('keydown', e => heard.push(e.key), { once: true });
+  await input('move', ...middle(a)), await until(() => m.layers.length), await input('press', 'Escape'), await until(() => !m.layers.length), same(heard, []);
+  await input('press', 'Escape'), await until(() => heard.length), await input('move', 700, 500);
   await input('press', 'Tab'), await until(() => m.layers.length), same(document.activeElement.id, 'a'), a.blur(), await until(() => !m.layers.length);
 });
 
@@ -647,6 +658,12 @@ test('lazy lists with items of different height keep what is on the screen in it
     const all = Array.from(el.querySelectorAll('p'), p => +p.textContent);
     same(all, all.map((_, i) => all[0] + i));
   }
+});
+test('lazy lists whose average height is a fraction end where their last item ends', async () => {
+  const { el, shown } = lazy(100, i => i < 5 ? 300 : 21);
+  for (let i = 0; i < 5; i++) el.scrollTop = el.scrollHeight, await frames(3);
+  const last = Array.from(el.querySelectorAll('p')).at(-1), left = el.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom;
+  same([shown().at(-1), left, el.scrollTop % 1], [99, 10, 0]);
 });
 /** A lazy list where each item may have state, several views and a place in the list. */
 const listed = (items, { key = v => v.id, uses = 0, height = () => 20, style = '', dress, body } = {}) => {

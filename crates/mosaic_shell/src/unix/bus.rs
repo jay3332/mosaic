@@ -1,4 +1,5 @@
 //! D-Bus, the message bus of the desktop: just enough of a client for settings, file dialogs, notifications, sleep and accessibility.
+//! `mosaic_secrets` has this file as a module too, for the keyring.
 //!
 //! Everything is read and written without blocking, except for the few calls at the start that wait for at most a moment.
 
@@ -33,6 +34,9 @@ pub(super) struct Message {
     pub(super) path: String,
     pub(super) interface: String,
     pub(super) member: String,
+    /// Which error it is, such as `org.freedesktop.DBus.Error.ServiceUnknown`.
+    #[allow(dead_code, reason = "only mosaic_secrets tells them apart")]
+    pub(super) error: String,
     pub(super) sender: String,
     pub(super) signature: String,
     body: Vec<u8>,
@@ -302,6 +306,12 @@ impl Bus {
 
     /// Waits for the answer to a call. None after an error or `timeout` milliseconds.
     pub(super) fn answer(&mut self, call: u32, timeout: f64) -> Option<Message> {
+        let message = self.answer_or_error(call, timeout)?;
+        (message.kind == Some(Kind::Return)).then_some(message)
+    }
+
+    /// The same, also if the answer is an error.
+    pub(super) fn answer_or_error(&mut self, call: u32, timeout: f64) -> Option<Message> {
         let deadline = now() + timeout;
         loop {
             let mut answer = None;
@@ -312,8 +322,8 @@ impl Bus {
                     self.waiting.push_back(message);
                 }
             }
-            if let Some(message) = answer {
-                return (message.kind == Some(Kind::Return)).then_some(message);
+            if answer.is_some() {
+                return answer;
             }
             if !self.wait(deadline) || !self.exchange() {
                 return None;
@@ -568,6 +578,7 @@ impl<'a> Reader<'a> {
             1 => &mut message.path,
             2 => &mut message.interface,
             3 => &mut message.member,
+            4 => &mut message.error,
             7 => &mut message.sender,
             8 => {
                 message.signature = self.signature()?.to_owned();
@@ -728,6 +739,16 @@ pub(super) struct Writer {
 }
 
 impl Writer {
+    /// What was written, for tests.
+    #[cfg(test)]
+    pub(super) fn read(&self) -> Reader<'_> {
+        Reader {
+            bytes: &self.bytes,
+            at: 0,
+            swapped: false,
+        }
+    }
+
     /// Fills up to the next multiple. Needed before structs and dictionary entries, with 8.
     pub(super) fn align(&mut self, to: usize) {
         self.bytes.resize(self.bytes.len().next_multiple_of(to), 0);
@@ -747,7 +768,7 @@ impl Writer {
         self.u32(value as u32);
     }
 
-    #[cfg(feature = "accessibility")]
+    #[cfg(any(feature = "accessibility", test))]
     pub(super) fn f64(&mut self, value: f64) {
         self.align(8);
         self.bytes.extend_from_slice(&value.to_ne_bytes());

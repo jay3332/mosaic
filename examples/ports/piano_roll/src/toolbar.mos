@@ -41,7 +41,7 @@ export component Toolbar {
     }
     Button(use Quiet, on click => desk.ask(.instrument(track: editor.track_id, event: none))) {
       Icon(category_of(patch.program, is_drum).icon, size: control.icon, color: color.text_muted)
-      Text(instrument_name(patch, is_drum), max_lines: 1)
+      Text(instrument_name(patch, is_drum), max_lines: 1, overflow: .ellipsis)
     }
     Row(gap: space.xl) {
       TrackSlider(label: "Volume", controller: volume, usual: 100)

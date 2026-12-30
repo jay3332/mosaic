@@ -4,14 +4,14 @@ use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    Code, Const, Context, ContextId, Expr, ExprKind, FuncId, ServiceId, Stmt, StmtKind, Test, Ty,
-    TyId, TypeTable,
+    Code, CompId, Const, Context, ContextId, Expr, ExprKind, FuncId, ServiceId, Stmt, StmtKind,
+    Test, Ty, TyId, TypeTable,
 };
 use mosaic_syntax::ast::{self, Ident};
 
 use super::members::Target;
 use super::view::moved;
-use super::{Body, Ret, VarKind};
+use super::{Body, LocalName, Ret, VarKind};
 use crate::checker::Checker;
 use crate::comps::{CodeRole, InstanceKind};
 use crate::decl::{Def, FuncInfo, ModuleId, Owner, TypeParams};
@@ -91,8 +91,13 @@ impl<'a> Checker<'a> {
         body.test = Some(known.into());
         body.func = Some(func);
         body.enter(Ret::Known(TypeTable::VOID), true);
+        body.take_stand_ins(&given.services, ast.body.span);
+        let params = body.stand_ins.len();
         let code = body.steps(&ast.body);
         body.finish(func, code);
+        let made = &mut self.program.funcs[func];
+        made.params = params as u32;
+        made.defaults = vec![None; params];
         self.program.tests.push(Test {
             name,
             func,
@@ -222,6 +227,63 @@ impl<'a> Body<'_, 'a> {
     }
 
     // With
+
+    /// Gives the function of a test, as its parameters, what stands in for services and is named in the test by itself.
+    fn take_stand_ins(&mut self, given: &[(ServiceId, Code)], test: Span) {
+        let text = self.c.text(test);
+        for (service, code) in given {
+            let ty = code.expr.ty;
+            if !matches!(self.c.kind(ty), Ty::Service(..)) || !self.names_stand_in(text, *service) {
+                continue;
+            }
+            let name = self.c.program.services[*service].name;
+            let def = self.c.services[*service].place.def;
+            _ = self.bind_again(name, code.expr.span, ty, def);
+            // The name still means the service, so that nothing hides what it has.
+            if let Some((_, LocalName::Var(var))) = self.names.pop() {
+                self.stand_ins.push((*service, var));
+            }
+            self.frame().params += 1;
+        }
+    }
+
+    /// Whether the name of a service stands in a text alone, or before something that the service doesn't have.
+    fn names_stand_in(&self, text: &str, service: ServiceId) -> bool {
+        let name = self.c.program.services[service].name.as_str();
+        let is_part = |c: char| c.is_alphanumeric() || c == '_';
+        text.match_indices(name).any(|(at, _)| {
+            let after = &text[at + name.len()..];
+            if text[..at].ends_with(|c: char| is_part(c) || c == '.') || after.starts_with(is_part)
+            {
+                return false;
+            }
+            let Some(member) = after.trim_start().strip_prefix('.') else {
+                return true;
+            };
+            let member = member
+                .split(|c: char| !is_part(c))
+                .next()
+                .unwrap_or_default();
+            let member = Symbol::new(member);
+            !self.c.services[service].members.contains_key(&member)
+                && self.c.beside_service(service, member).is_none()
+        })
+    }
+
+    /// What stands in for a service in this test, as a value.
+    pub(super) fn stand_in(&mut self, service: ServiceId, span: Span) -> Option<Expr> {
+        let var = self.stand_ins.iter().find(|(id, _)| *id == service)?.1;
+        Some(self.read(var, span))
+    }
+
+    /// The implementation that stands in for a service in this test.
+    pub(super) fn is_stood_in_by(&self, service: ServiceId) -> Option<CompId> {
+        let var = self.stand_ins.iter().find(|(id, _)| *id == service)?.1;
+        match *self.c.kind(self.vars[var].ty) {
+            Ty::Service(_, comp) => Some(comp),
+            _ => None,
+        }
+    }
 
     /// The entries after the `with` of a test, each as code of its own.
     fn given_to_test(&mut self, entries: &'a [(Ident, Option<ast::Expr>)]) -> With<Code> {
@@ -449,6 +511,11 @@ impl<'a> Body<'_, 'a> {
                 let target = self.named(name);
                 self.use_target(target, want, name.span)
             }
+            None if let Some(Entry::Service(id)) = entry
+                && let Some(value) = self.stand_in(id, name.span) =>
+            {
+                value
+            }
             None => {
                 if entry.is_some() {
                     self.nothing_to_give(name);
@@ -574,7 +641,7 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn member_of_service(
         &mut self,
         value: Expr,
-        comp: mosaic_ir::CompId,
+        comp: CompId,
         name: Ident,
     ) -> Target<'a> {
         let found = self.c.comps[comp].members.get(&name.name).cloned();

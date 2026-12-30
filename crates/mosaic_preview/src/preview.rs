@@ -18,7 +18,7 @@ use mosaic_shell::{Drop, Event, WindowOptions};
 use mosaic_text::FontDb;
 use mosaic_tools::live::{self, Acted, Journal, Log, Origin, Trace, Watched};
 use mosaic_tools::report::count;
-use mosaic_tools::run::system::{Desk, Wish, chosen};
+use mosaic_tools::run::system::{Desk, Wish, chosen, hush};
 use mosaic_tools::run::watchdog::Watchdog;
 use mosaic_tools::stage::OwnFonts;
 
@@ -439,6 +439,12 @@ impl Preview {
         self.settle();
     }
 
+    /// Somebody has clicked a message that leads to a place in the program.
+    pub fn open_place(&mut self, address: &str) {
+        self.run(|session| session.open_place(address));
+        self.settle();
+    }
+
     /// Lets the program go on that has waited until now.
     pub fn pass(&mut self, now: f64) {
         let now = now - self.start;
@@ -513,6 +519,7 @@ impl Preview {
             let missing = &self.missing;
             self.stop = Some(source::stop(&self.sources, trap, missing, was_ended));
             self.is_told = true;
+            hush();
         }
     }
 

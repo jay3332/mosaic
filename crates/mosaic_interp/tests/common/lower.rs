@@ -404,9 +404,17 @@ impl Lower {
         }
         for item in &module.items {
             if let ItemKind::Test(test) = &item.kind {
-                let id = self.b.declare("test", &[], T::VOID);
                 let (services, contexts) = self.given_with(&test.with);
+                // What stands in for a service has its name in the test.
                 let mut env = Env::new(None, T::VOID);
+                for (service, code) in &services {
+                    if matches!(self.kind(code.expr.ty), Ty::Service(..)) {
+                        env.local(self.b.program.services[*service].name, code.expr.ty, false);
+                    }
+                }
+                let given = env.locals.iter();
+                let given: Vec<_> = given.map(|local| (local.name.as_str(), local.ty)).collect();
+                let id = self.b.declare("test", &given, T::VOID);
                 let body = self.block(&mut env, &test.body, None);
                 self.set_body(id, env, body, true);
                 let test = mosaic_ir::Test {

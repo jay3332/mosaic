@@ -12,6 +12,7 @@ export const childOf = el => {
   const style = el.style, looks = getComputedStyle(el), wants = {}, own = el._own ||= {}, hasWidth = +looks.flexGrow;
   for (const name of ['width', 'height']) if (!style.getPropertyPriority(name)) own[name] = style[name];
   const set = (name, value) => style.setProperty(name, value ?? own[name], value ? 'important' : '');
+  const last = ['width', 'height'].map(name => style.getPropertyPriority(name) ? style[name] : null);
   const by = word => {
     if (wants[word] === undefined) set('width', hasWidth ? null : word), set('height'), wants[word] = parseFloat(looks.width) || 0;
     return wants[word];
@@ -46,6 +47,8 @@ export const childOf = el => {
     $measure: measure,
     get $natural_width() { return by('max-content') },
     get _least() { return by('min-content') },
+    // As large as it was, so that what scrolls in it stays where it is until it is placed again.
+    _leave() { set('width', last[0]), set('height', last[1]) },
     _el: el,
     _placed: false,
   };
@@ -64,6 +67,8 @@ export const arranging = (el, fixed, arrange) => {
   let width, height, sizes = new Map;
   const run = () => {
     if (!el.isConnected) return;
+    // To measure a child takes its height away for a moment, which leaves what scrolls in it at its start.
+    const scrolled = [...el.querySelectorAll('.Sy,.Sx,.Sb')].filter(n => n.scrollTop || n.scrollLeft).map(n => [n, n.scrollLeft, n.scrollTop]);
     const style = el.style, all = Array.from(el.children, childOf), widest = f => Math.max(0, ...all.map(f));
     const go = (w, h) => {
       for (const c of all) c._placed = false, c.$width = c.$height = 0;
@@ -87,7 +92,8 @@ export const arranging = (el, fixed, arrange) => {
       if (!ends) own = undefined;
     }
     if (own === undefined || Math.abs(own - height) > .1) go(width, height);
-    for (const c of all) c._el.style.visibility = c._placed ? '' : 'hidden';
+    for (const c of all) c._placed || c._leave(), c._el.style.visibility = c._placed ? '' : 'hidden';
+    for (const [n, left, top] of scrolled) if (n.scrollTop !== top || n.scrollLeft !== left) n.scrollTo({ left, top, behavior: 'instant' });
     for (const c of all) sizes.set(c._el, sizeOf(c._el));
     width = el.offsetWidth;
     height = el.offsetHeight;

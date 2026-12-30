@@ -173,6 +173,8 @@ pub(super) fn fits(around: &Surroundings) -> Result<(), Failure> {
             "time",
             "It has a clock of its own: `with { clock: TestClock(at: …) }`.",
         )
+    } else if around.terminal {
+        ("terminal", "It runs as with `mosaic test`, in a window.")
     } else {
         return Ok(());
     };

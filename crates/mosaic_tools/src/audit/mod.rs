@@ -4,27 +4,29 @@
 //! tried in the running program, and for the rest there is a question with the places it is about. What people answer stands in
 //! `audit.md`, and counts until what it is about has changed.
 
+mod appearing;
+mod fields;
 mod page;
 mod questions;
 mod running;
+mod spacing;
+mod summary;
 #[cfg(test)]
 mod tests;
+mod views;
+mod walk;
 
-use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use mosaic_base::json::Json;
-use mosaic_base::{Diagnostic, Span, obj};
+use mosaic_base::{Diagnostic, Span};
 use mosaic_check::DefinitionId;
 use mosaic_check::codes::wcag::{By, CRITERIA, Criterion, criteria};
 use mosaic_package::Wcag;
 use mosaic_syntax::lexer::lex;
 
-use crate::answer::{Answer, Exit};
 use crate::report::{View, count};
 use crate::stage::Refusal;
-use crate::style::{Style, printable, prose};
 use crate::workspace::Workspace;
 use page::Given;
 pub use page::{Reply, is_ours};
@@ -44,6 +46,8 @@ pub struct Audit<'a> {
     pub rows: Vec<Row>,
     /// What `@allow` leaves out, with the reasons.
     pub exceptions: Vec<Exception>,
+    /// What breaks no criterion and still makes it hard for somebody.
+    pub advice: Vec<Finding>,
     /// How many states of the program were tried.
     pub states: usize,
     /// Why something wasn't tried.
@@ -89,10 +93,10 @@ impl Outcome {
     /// In a word.
     pub const fn name(self) -> &'static str {
         match self {
-            Self::Broken => "broken",
-            Self::Open => "open",
-            Self::Held => "held",
-            Self::Absent => "not there",
+            Self::Broken => "failed",
+            Self::Open => "for a person",
+            Self::Held => "passed",
+            Self::Absent => "not applicable",
         }
     }
 }
@@ -102,10 +106,14 @@ impl Outcome {
 pub struct Finding {
     /// What is wrong.
     pub message: String,
+    /// What to do about it. Empty if that isn't known.
+    pub change: String,
+    /// What was measured, and what is wanted, where that is one number.
+    pub measured: Option<(String, String)>,
     /// Where the program makes it.
     pub span: Option<Span>,
-    /// In which state and surroundings it was seen, if it was seen while the program ran.
-    pub seen: Option<String>,
+    /// The states and surroundings that it was seen in, if it was seen while the program ran.
+    pub seen: Vec<String>,
 }
 
 /// A question about a program.
@@ -144,7 +152,7 @@ pub struct Exception {
 /// workspace.set_modules(&[("main.mos", "export component App { Text(\"Hello\") }\n")]);
 /// let audit = mosaic_tools::audit::audit(&workspace, "", false)?;
 /// let contrast = audit.rows.iter().find(|row| row.criterion.number == "1.4.3").unwrap();
-/// assert_eq!(contrast.outcome.name(), "held");
+/// assert_eq!(contrast.outcome.name(), "passed");
 /// # Ok::<_, mosaic_tools::stage::Refusal>(())
 /// ```
 pub fn audit<'a>(
@@ -178,6 +186,7 @@ pub fn audit<'a>(
         standard,
         rows: rows.collect(),
         exceptions,
+        advice: ran.advice,
         states: ran.states,
         not_tried: ran.not_tried,
         time: start.elapsed(),
@@ -235,8 +244,13 @@ fn row(
     let is_of = |d: &&Diagnostic| is_there && criterion.codes.contains(&d.code);
     let found = problems.iter().filter(is_of).map(|d| Finding {
         message: d.message.clone(),
+        change: match d.fixes.first() {
+            Some(fix) => fix.title.clone(),
+            None => d.notes.join(". "),
+        },
+        measured: None,
         span: Some(d.span),
-        seen: None,
+        seen: Vec::new(),
     });
     let mut findings: Vec<Finding> = found.collect();
     let is_in = |part: Span, whole: Span| {
@@ -267,8 +281,10 @@ fn row(
             let message = "this can only be done by dragging, and not with the keyboard";
             findings.push(Finding {
                 message: message.to_owned(),
+                change: "Add a button for it, or listen to `key` as well.".to_owned(),
+                measured: None,
                 span: Some(*span),
-                seen: None,
+                seen: Vec::new(),
             });
         } else {
             unsure.push(*span);
@@ -470,153 +486,5 @@ impl Audit<'_> {
             .file(span.file)
             .line_col(span.start);
         format!("{}:{}:{}", parts.join("/"), at.line, at.col)
-    }
-
-    fn summary(&self) -> String {
-        let parts = [
-            (Outcome::Broken, "broken"),
-            (Outcome::Open, "for a person"),
-            (Outcome::Held, "held"),
-            (Outcome::Absent, "about nothing here"),
-        ];
-        let parts = parts.map(|(outcome, words)| format!("{} {words}", self.count(outcome)));
-        parts.join(", ")
-    }
-
-    /// What is wrong, what wasn't tried, and how many criteria are how.
-    pub fn overview(&self, style: Style) -> String {
-        let mut out = String::new();
-        for row in &self.rows {
-            if row.outcome != Outcome::Broken {
-                continue;
-            }
-            let Criterion { number, name, .. } = row.criterion;
-            let _ = writeln!(out, "{} {}", style.bad(number), style.bold(name));
-            if row.findings.is_empty() {
-                let _ = writeln!(out, "  {}", printable(&row.how));
-            }
-            for finding in &row.findings {
-                let place = finding.span.map(|span| self.at(span) + ": ");
-                let seen = finding.seen.as_ref().map(|seen| format!(" ({seen})"));
-                let line = format!(
-                    "{}{}{}",
-                    place.unwrap_or_default(),
-                    finding.message,
-                    seen.unwrap_or_default()
-                );
-                let _ = writeln!(out, "  {}", style.wrap(&printable(&line), 2, 4));
-            }
-            out.push('\n');
-        }
-        for why in &self.not_tried {
-            let _ = writeln!(out, "{}: {}", style.warning("not tried"), printable(why));
-        }
-        let sum = self.summary();
-        let sum = match self.exit() {
-            Exit::Fine => style.good(&sum),
-            _ => style.error(&sum),
-        };
-        let _ = writeln!(
-            out,
-            "{sum}: WCAG {} for {}, {} tried, {:.2} s",
-            self.standard.name(),
-            self.workspace.name(),
-            count(self.states, "state"),
-            self.time.as_secs_f64()
-        );
-        out
-    }
-}
-
-impl Answer for Audit<'_> {
-    fn text(&self, style: Style) -> String {
-        let mut out = self.overview(style);
-        if !self.written.is_empty() {
-            let names: Vec<_> = self.written.iter().map(|name| style.name(name)).collect();
-            let why = match self.written.contains(&PAGE) {
-                true => ". Keep `audit.md` with the code, because people answer in it",
-                false => "",
-            };
-            let _ = writeln!(
-                out,
-                "wrote {} into the package{}",
-                names.join(" and "),
-                prose(why, style)
-            );
-        }
-        if self.count(Outcome::Open) > 0 && place(self.workspace).is_some() {
-            let _ = writeln!(
-                out,
-                "The questions for a person are in {}",
-                style.name(PAGE)
-            );
-        }
-        out
-    }
-
-    fn json(&self) -> Json {
-        let mut answer = self.data(&|span| self.at(span));
-        if let Json::Obj(fields) = &mut answer {
-            fields.push(("written".into(), self.written.clone().into()));
-        }
-        answer
-    }
-
-    fn exit(&self) -> Exit {
-        let is_open = self.complete && self.count(Outcome::Open) > 0;
-        match self.count(Outcome::Broken) > 0 || is_open {
-            true => Exit::Problem,
-            false => Exit::Fine,
-        }
-    }
-}
-
-impl Audit<'_> {
-    /// All of it for programs, with places as `at` writes them.
-    fn data(&self, at: &dyn Fn(Span) -> String) -> Json {
-        let rows = self.rows.iter().map(|row| {
-            let findings = row.findings.iter().map(|finding| {
-                obj! {
-                    "message" => finding.message.as_str(),
-                    "at" => finding.span.map(at),
-                    "seen" => finding.seen.clone(),
-                }
-            });
-            let mut fields = vec![
-                ("number".to_owned(), row.criterion.number.into()),
-                ("name".to_owned(), row.criterion.name.into()),
-                ("level".to_owned(), row.criterion.level.name().into()),
-                ("outcome".to_owned(), row.outcome.name().into()),
-                ("how".to_owned(), row.how.as_str().into()),
-            ];
-            if !row.findings.is_empty() {
-                fields.push(("findings".to_owned(), Json::Arr(findings.collect())));
-            }
-            if let Some(asked) = &row.question {
-                let places: Vec<String> = asked.places.iter().map(|span| at(*span)).collect();
-                fields.push(("question".to_owned(), asked.ask.into()));
-                fields.push(("places".to_owned(), places.into()));
-            }
-            Json::Obj(fields)
-        });
-        let exceptions = self.exceptions.iter().map(|one| {
-            obj! {
-                "code" => one.code.as_str(),
-                "reason" => one.reason.as_str(),
-                "at" => at(one.span),
-            }
-        });
-        obj! {
-            "ok" => self.exit() == Exit::Fine,
-            "standard" => format!("WCAG {}", self.standard.name()),
-            "broken" => self.count(Outcome::Broken),
-            "open" => self.count(Outcome::Open),
-            "held" => self.count(Outcome::Held),
-            "not_there" => self.count(Outcome::Absent),
-            "states" => self.states,
-            "not_tried" => self.not_tried.clone(),
-            "criteria" => Json::Arr(rows.collect()),
-            "exceptions" => Json::Arr(exceptions.collect()),
-        }
     }
 }

@@ -256,10 +256,7 @@ impl Runtime {
     /// Runs the `defer`s that a `mount` has left.
     pub(super) fn run_kept(&mut self, task: &Rc<Task>) -> Result<(), Trap> {
         match task.body.take() {
-            Body::Defers(saved) => {
-                self.stack.restore(saved, Some(task.clone()));
-                self.run(&mut crate::context::Outside::Nothing)
-            }
+            Body::Defers(saved) => self.run_defers(task, saved),
             _ => Ok(()),
         }
     }

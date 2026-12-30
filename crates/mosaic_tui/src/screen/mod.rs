@@ -4,6 +4,7 @@ pub(crate) mod graphics;
 mod out;
 mod palette;
 mod scroll;
+mod shown;
 
 use mosaic_paint::IRect;
 use mosaic_scene::{CellPainter, Frame, Scene};
@@ -17,6 +18,7 @@ use crate::grid::{Cell, Grid, Names, text};
 pub(crate) use out::is_same_behind;
 use out::{Out, reduce};
 use scroll::Scroll;
+pub use shown::{Shown, block};
 
 /// Width of a cell in px.
 pub const CELL_WIDTH: f32 = 8.0;

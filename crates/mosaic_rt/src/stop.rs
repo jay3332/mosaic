@@ -1,7 +1,9 @@
 //! What a program says when it stops, and warnings.
 
+use std::borrow::Cow;
 use std::ffi::c_char;
 use std::fmt::Write;
+use std::sync::OnceLock;
 
 use crate::abi::{App, c_text};
 
@@ -9,7 +11,31 @@ use crate::abi::{App, c_text};
 #[cfg(not(target_family = "wasm"))]
 pub(crate) const STOPPED: i32 = 70;
 
+/// Takes out what the service `secrets` keeps. Set by its first use, so that nothing of it is in other programs.
+pub(crate) static HIDE: OnceLock<fn(&str) -> String> = OnceLock::new();
+
+/// Makes voices silent that would go on after the program. Set by the first use of the service `speech`, for the same reason.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) static HUSH: OnceLock<fn()> = OnceLock::new();
+
+/// For ends of the program that nothing waits for.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn hush() {
+    if let Some(hush) = HUSH.get() {
+        hush();
+    }
+}
+
+/// A text as it may leave the program.
+pub(crate) fn told(text: &str) -> Cow<'_, str> {
+    match HIDE.get() {
+        Some(hide) => Cow::Owned(hide(text)),
+        None => Cow::Borrowed(text),
+    }
+}
+
 fn say(line: &str) {
+    let line = &*told(line);
     #[cfg(not(any(target_family = "wasm", target_os = "android")))]
     {
         use std::io::Write;
@@ -71,8 +97,10 @@ fn end_with(code: &str, text: &str) -> ! {
     // A terminal goes back to how it was first, so that the text can be read.
     crate::front::leave();
     say(text);
+    #[cfg(not(target_family = "wasm"))]
+    hush();
     #[cfg(feature = "embed")]
-    crate::embed::stopped(code, text);
+    crate::embed::stopped(code, &told(text));
     #[cfg(feature = "kernels")]
     crate::kernels::close();
     #[cfg(not(target_family = "wasm"))]

@@ -116,6 +116,8 @@ component Profile {
 - Something large that is sent: `await http.upload(request, sent: t => progress = t.share)` with `consume http, clock`. It gives the answer as `http.send` does.
 - A large file: `await http.download(Request(address), to: "films/cat.mp4", received: t => progress = t.share)`. `t.share` is a `Ratio?`. It is there when all of it is, and never half. On the web, it is in the storage of the site, where `files` finds it.
 - A server that speaks by itself: `import std.sockets.{Socket, socket}`, then `provide socket = Socket("wss://…", hello: "token $token") { Room() }` around the views, and in them `consume socket`, `while let text = await socket.next() { … }` in a `mount`, and `socket.send(text)`. It connects again by itself and sends later what was written meanwhile, so write no loop for that. `socket.connected` and `socket.problem` are for the view. Bytes: `send_bytes`, `next_bytes`.
+- Where the device is: `import std.location.{location}`, then `match await location.now() { case ok(place) => …, case error(e) => note = e.message }` in the handler of a button, never at the start. It is rough; `now(.exact)` only for a map that shows the way. While something shows it: `mount { problem = await location.follow(.exact, new => place = new) }`. For iOS, macOS and Android the `app` needs `location_reason = "To show the shops near you."`. Keep no list of places, and put none into an address or a log.
+- A token or a password goes into `secrets` and never into `storage`: `import std.secrets.{SecretError, secrets}`, then `await secrets.set("token", text)`, `secrets.get("token")` and `secrets.remove("token")` with `consume secrets`. Each gives a `Result`; `.unsupported` on every page and on a Linux without a keyring, where nothing is kept: tell the person, and don't fall back to `storage`. On pages, the server sets a cookie with `HttpOnly`. `(await secrets.get("token")).or(none)` is a `string?`.
 - Functions outside of components say which services they use: `needs { http, clock }`.
 - `async computed found = search(query)` asks with every letter. For a field, `watch query { await clock.sleep(300ms); asked = query }` and `search(asked)`.
 
@@ -193,6 +195,7 @@ component Shopping {
 ```
 
 - One `step()` for all that a person sees as one change: before the first change of a drag, not for each movement. No `step()` for what isn't undone, such as a selection.
+- `on change(new) { text.step_text(text.value, new); text.value = new }` makes a field part of your own `History<string>`, one step for each word. `TextChange.between(old, new)` is the difference itself: `more` over the characters `over`.
 - `History<EditedText>` is for a text that the program edits itself: `text.step(more, over)`, then `text.value.write(more, over)`. Then a word is one step, and so are letters that are deleted one behind the other.
 - What is in one history goes back together. What has to be saved compares: `items.value != saved`.
 - It keeps 200 steps. A `TextInput` has its own undo and needs nothing.
@@ -289,7 +292,7 @@ test "keeps the list after closing" {
 ## The system
 
 These are services too: `storage` keeps small values between runs, `files` reads and writes files, and there are `clipboard`, `notifications`, `share` and `random`.
-- `await clipboard.write_text(text)` and `await notifications.ask()` give a `bool`. Browsers allow both only right after a press, so nothing else may be awaited before them in the handler. Say "Copied" only after a `true`.
+- `await clipboard.write_text(text)` and `await notifications.request()` give a `bool`. Browsers allow both only right after a press, so nothing else may be awaited before them in the handler. Say "Copied" only after a `true`.
 - Pictures: `on paste(items)` on the outermost view, or around a field, gets files, a picture or text on Ctrl+V, as `DropItem`s: `case picture(data)` has the bytes of a PNG file for `image.decode(data)` or `image.bytes(data)`. Text goes into the field that has the focus and isn't told. `await clipboard.read_picture()` is `Bytes?`, for a button and for a picture that has text with it. `await clipboard.write_picture(data)` is a `bool`; make `data` with `await pixels.png()` before the press.
 - A new field in something that `storage.save` keeps needs a default. What doesn't fit any more is `none` for `load`, and the next `save` puts it under `"key.old"`.
 - `storage.problem` is `none`, `.full` or `.refused`. A program whose texts matter shows it: `if storage.problem != none { Text("Your changes can't be saved on this device.") }`.
@@ -299,5 +302,7 @@ These are services too: `storage` keeps small values between runs, `files` reads
 - `files.write(path, text, overwrite: false)` only makes a new file, and gives `.error(.already_exists)` otherwise.
 - Tests: `TestFiles(["a.txt": "one".to_bytes()], chosen: ["a.txt"])`.
 - `await storage.changed("key")` and `await files.changed(path)` wait for the next change by another window or program, in a `while true` of a `mount`. Its own changes don't count. `files.changed(path, since: file)` ends when size or time are others than in `file`, at once if they are already.
+- `await notifications.show("Ann", text: "Hello!", to: "/chats/7")` gives `false` when nobody sees it. A click opens the route in `to` by itself, also for `schedule` and `ask`.
+- `match await notifications.ask("Tea is ready", buttons: ["5 more minutes"], to: "/timers") { case button(at) => …; case opened | closed | refused => {} }` shows up to three buttons, and waits, maybe for days. Some systems show none, so the page in `to` needs the same choice.
 - `await notifications.schedule("Tea", at: clock.now() + 3min, id: "tea")` plans a message, and `notifications.withdraw("tea")` takes it back. It answers at once: `by_system`, `while_running` (say that the program has to stay open) or `refused`. The same `id` takes the place of the last one, so plan again at each start what matters.
 - `share.send(…)` gives `.shared`, `.copied` or `.cancelled`. After `.copied`, say so: nothing else is seen.

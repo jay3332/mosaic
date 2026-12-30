@@ -364,8 +364,8 @@ impl<'c, 'p> Views<'c, 'p> {
         })
     }
 
-    /// Calls a function of a test. The tasks that it starts belong to the test.
-    fn of_test(&self, func: FuncId) -> String {
+    /// Calls a function of a test, with what stands in for services as its arguments. The tasks that it starts belong to the test.
+    fn of_test(&self, needs: &mut Needs, func: FuncId) -> String {
         let cx = self.cx;
         let user = if cx.services.is_placed(func) {
             "mos_test_tasks()"
@@ -374,7 +374,19 @@ impl<'c, 'p> Views<'c, 'p> {
         } else {
             ""
         };
-        format!("{}({user})", cx.funcs[func])
+        let of = &cx.program.funcs[func];
+        let mut args: Vec<String> = (!user.is_empty())
+            .then(|| user.to_owned())
+            .into_iter()
+            .collect();
+        for param in of.locals.iter().take(of.params as usize) {
+            if let Ty::Service(service, _) = *cx.program.types.get(param.ty)
+                && let Some(pointer) = self.whole(needs, service)
+            {
+                args.push(format!("(mos_service)(void *){pointer}"));
+            }
+        }
+        format!("{}({})", cx.funcs[func], args.join(", "))
     }
 
     /// The tests, and what the library needs to know of the clock and the random numbers that they have.
@@ -388,9 +400,9 @@ impl<'c, 'p> Views<'c, 'p> {
             let mut lines = String::new();
             if let Some(around) = test.around {
                 needs.add(Item::Func(around));
-                _ = writeln!(lines, "  {};", self.of_test(around));
+                _ = writeln!(lines, "  {};", self.of_test(&mut needs, around));
             }
-            let call = self.of_test(test.func);
+            let call = self.of_test(&mut needs, test.func);
             _ = if cx.program.funcs[test.func].is_async {
                 writeln!(lines, "  return {call};")
             } else {
