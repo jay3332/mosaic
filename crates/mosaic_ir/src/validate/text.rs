@@ -85,7 +85,10 @@ impl Validator<'_> {
                         || matches!(kind, Some(CellKind::Computed(_) | CellKind::Let(_)))
                 })
             };
-            self.ensure(now.cells.iter().all(is_known), || {
+            // One that was folded doesn't say any more what it was made from.
+            let was_known = |cell: usize| text.sources.contains(cell);
+            let is_right = |cell| is_known(cell) || was_known(cell);
+            self.ensure(now.cells.iter().all(is_right), || {
                 let now = cell_names(program, Some(id), &now.cells);
                 let known = cell_names(program, Some(id), &known);
                 format!("the call of `{name}` names {now} but only {known} are recorded")

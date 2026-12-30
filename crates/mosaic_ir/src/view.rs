@@ -275,6 +275,8 @@ pub struct LoadText {
     pub inputs: Vec<CellId>,
     /// Cells that its text names, but that aren't inputs because it can write them.
     pub written: BitSet,
+    /// What the computed values among these are made from by the text. The call can have the code of one in it that was folded elsewhere since.
+    pub sources: BitSet,
     /// It waits for nothing but [`ExprKind::Background`](crate::ExprKind::Background), calls no service and writes no state. Then a run whose inputs
     /// have changed may go on for a while ([`OUTDATED_FOR`]) before the next one begins, and if it ends by then, its result is the last value,
     /// while the cell stays `loading`.

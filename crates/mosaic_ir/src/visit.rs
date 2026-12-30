@@ -473,6 +473,7 @@ macro_rules! visitor {
                         if let Some(text) = text {
                             for cell in &$($m)? text.inputs { v.cell(cell) }
                             v.cells(&$($m)? text.written);
+                            v.cells(&$($m)? text.sources);
                         }
                     }
                     CellKind::LastValue(cell) => v.cell(cell),
