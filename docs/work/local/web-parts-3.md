@@ -44,12 +44,11 @@ Reading everything that means the document or the focus once more has shown thre
 1. A press beside a `Popover`, which isn't modal, closes it and is a press on the page all the same. That is so in a page of Mosaic and with `popover` of browsers. Only what is modal, such as `Dialog` and `Menu`, keeps presses from the page.
 2. Keys in a layer stay in the element, except with Control or Command: a page may have its own Control+K, and it works in a dialog too.
 3. A lazy list looks for what scrolls it once. If a page moves the element into another box that scrolls, it doesn't look again.
+4. `focus.back()` to an element of another package goes to the first view in it that takes the focus: browsers don't tell which one had it.
 
 ## Next
 
 Step 4: pictures, sounds and fonts of the package, themes and languages.
-
-- `focus.back()` to an element of another package goes to the first view in it that takes the focus: browsers don't tell which one had it.
 
 ## For others
 
