@@ -3,7 +3,7 @@
 use mosaic_abi::{Align, Extent, NodeKind, Overflow, PropId};
 use mosaic_ir::builder::{boolean, float, int, make, string};
 use mosaic_ir::style::{Constant, Style, StyleValue};
-use mosaic_ir::{Expr, ExprKind, Sides, TypeTable};
+use mosaic_ir::{Const, Expr, ExprKind, Sides, TypeTable};
 use mosaic_js::css::Static;
 use mosaic_layout::{Edges, Tracks};
 
@@ -178,6 +178,24 @@ pub fn values(node: &Node) -> Vec<(PropId, Expr)> {
     }
     out.sort_by_key(|(prop, _)| *prop);
     out
+}
+
+/// What `node` says, to be read when its box is wrong.
+pub fn said(node: &Node) -> String {
+    let all = values(node);
+    let all = all.iter().map(|(prop, e)| format!("{prop:?} {}", short(e)));
+    all.collect::<Vec<_>>().join(", ")
+}
+
+fn short(e: &Expr) -> String {
+    let all = |parts: &[Expr]| parts.iter().map(short).collect::<Vec<_>>().join(" ");
+    match &e.kind {
+        ExprKind::Variant(case, parts) => format!("#{case}({})", all(parts)),
+        ExprKind::Struct(parts) | ExprKind::List(parts) => format!("[{}]", all(parts)),
+        ExprKind::Const(Const::Float(v)) => v.to_string(),
+        ExprKind::Const(Const::Int(v)) => v.to_string(),
+        _ => "?".into(),
+    }
 }
 
 /// A tree without the program that would make it. Each view has its kind in `data-v`.

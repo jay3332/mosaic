@@ -17,7 +17,7 @@ use super::look::needs_helper;
 use super::rules::{Classes, Place};
 use super::shortest::shortest;
 use super::slot::Test;
-use super::state::{Columns, Inside, Reader, Size, State, Val};
+use super::state::{Columns, Inside, Limit, Reader, Size, State, Val};
 use super::view::{Block, Change, View, ViewId};
 use super::when::{Beside, Marker, Set, When, can_meet, choices, is_cut, sets, take_lost};
 
@@ -878,7 +878,14 @@ impl<'a, 'p> Web<'a, 'p> {
                 });
             in_rows || self.has_given_width(node)
         };
-        !asks_height && !is_hidden()
+        // Such a view asks for the least width of its content itself.
+        let sizes = [PropId::MinWidthSize, PropId::MaxWidthSize];
+        let hugs = |state: &State<'_, 'p>| {
+            [PropId::MinWidth, PropId::MaxWidth]
+                .iter()
+                .any(|prop| state.limit(*prop) == Some(Limit::Hug))
+        };
+        !asks_height && (self.group_can(node, &sizes, &hugs) || !is_hidden())
     }
 
     /// Whether a view in a row or column has a height that follows from that of the row or column.
@@ -1068,10 +1075,14 @@ impl<'a, 'p> Web<'a, 'p> {
             _ => false,
         };
         path.remove(&view);
-        self.can(view, SIZE, &|state| {
+        let props = [SIZE, &[PropId::MinHeightSize, PropId::MaxHeightSize]].concat();
+        self.can(view, &props, &|state| {
             let filled = state.is_positive(PropId::Fill) && main != Main::X;
             let height = state.size(PropId::Height);
-            if matches!(height, Size::Part(..)) && !filled {
+            let has_part = [PropId::MinHeight, PropId::MaxHeight]
+                .iter()
+                .any(|prop| matches!(state.limit(*prop), Some(Limit::Part(..))));
+            if has_part || matches!(height, Size::Part(..)) && !filled {
                 return true;
             }
             if direct && has_loose && as_child(kind, state, main).fills_y {
@@ -1110,18 +1121,34 @@ impl<'a, 'p> Web<'a, 'p> {
     /// The same for the width of a view directly in a scroll that scrolls sideways.
     fn asks_width(&self, view: ViewId, main: Main) -> bool {
         let kind = self.kind(view);
-        let props = [SIZE, &[PropId::MinWidth, PropId::MinWidthSize]].concat();
-        self.can(view, &props, &|state| {
+        let limits = [
+            PropId::MinWidth,
+            PropId::MinWidthSize,
+            PropId::MaxWidth,
+            PropId::MaxWidthSize,
+        ];
+        self.can(view, &[SIZE, &limits].concat(), &|state| {
             let filled = state.is_positive(PropId::Fill) && main == Main::X;
             let is_part = matches!(state.size(PropId::Width), Size::Part(..));
-            let has_least = state.limit(PropId::MinWidth).is_some();
-            is_part && !filled || has_least && as_child(kind, state, main).fills_x
+            let least = state.limit(PropId::MinWidth);
+            // A limit of `.hug` goes by how much room there is too.
+            let has_part = [&least, &state.limit(PropId::MaxWidth)]
+                .into_iter()
+                .any(|limit| matches!(limit, Some(Limit::Part(..) | Limit::Hug)));
+            has_part || is_part && !filled || least.is_some() && as_child(kind, state, main).fills_x
         })
     }
 
     /// Whether a view is in a component's element for which browsers can be asked for the width: nothing around it asks how wide it wants to be.
     pub fn has_given_width(&self, view: ViewId) -> bool {
         self.is_given(self.node(view), &mut HashSet::new())
+    }
+
+    /// The same for everything that a view is directly in.
+    pub fn is_in_given_width(&self, view: ViewId) -> bool {
+        self.parents
+            .get(&view)
+            .is_some_and(|parents| parents.iter().all(|parent| self.has_given_width(*parent)))
     }
 
     fn is_given(&self, node: ViewId, path: &mut HashSet<ViewId>) -> bool {

@@ -240,7 +240,7 @@ Words used in the tables:
 
 | When | Classes | Values |
 |---|---|---|
-| It can be cut short, whatever the height is | `s` | `--line` for a `TextInput` with several lines, see [there](#other-views) |
+| It can be cut short, whatever the height is | `s` | `--line` for a `TextInput` with several lines, see [there](#other-views). Of its limits only a length counts for it |
 | `Text` without `max_width`, unless its width is in px or `%`, or the height gives it. With `fill`, whatever its width is | `tx` | |
 | `Box`, and a child [doesn't fill](#what-a-view-says-about-its-content) x | `ox` | |
 | `Box`, and a child doesn't fill y | `oy` | |
@@ -251,7 +251,7 @@ Words used in the tables:
 | `Image` that covers | `cover` | |
 | `Icon` | `icon` | `--icon:` its size, or more [with `by`](#pictures-of-two-elements) |
 | `Image` without `aspect`, height is px and not more than the frame, and neither is `min_height` | | `min-height:` the frame |
-| `min_width`, `max_width`, `min_height`, `max_height` | | The CSS properties of the same names. A percentage stays one, and `.hug` is `fit-content`. In a `layout`, percentages are left out |
+| `min_width`, `max_width`, `min_height`, `max_height` | | The CSS properties of the same names. A percentage stays one, also `0%`, and `.hug` is [mostly the size itself](#limits-of-hug). In a `layout`, percentages are left out |
 | `align_self` | `as`; `am` for `.start` and `.end`; `ab` for `.baseline`; `ac` for `.start`, `.center`, `.end` and `.baseline` | `--ax` and `--ay`: the words of the [alignment](#alignment), `--ay` as in a `Row`. With `.baseline` and a height in `%`, `--ay: start` |
 | `column_span: n` above 1 | `sp` | `--span: n` |
 | `column_span: .all`, unless the grid has one column | `sp` | `--col: 1 / -1` |
@@ -265,6 +265,30 @@ Words used in the tables:
 `offset_x` and `offset_y` don't take part in layout: `translate: calc(x * var(--dir, 1)) y`, with `--dir: -1` in right-to-left content. `z` is `z-index`.
 
 `theme: T` is no class but the attribute `data-theme`, on the element itself. The rule of each theme that is used so sets all tokens that the program has as variables, in its light or its dark form. A program that sets no theme for a part has none of these rules. A `Layer` is always inside the element of the view that it is written in, also while the browser shows it above everything else. So it has the theme of that part without doing anything, and so has its scrim.
+
+### Limits of `.hug`
+
+Firefox doesn't know `min-height: fit-content` and `max-height: fit-content` at all, and in Chromium the second does nothing for a grid. But "300px high, and at most as high as the content" is the same as "as high as the content, and at most 300px". So the two change places: the height becomes that of the content, and what the view asked for becomes the limit.
+
+| Height | Limit | CSS |
+|---|---|---|
+| `300px` or `50%` | `max_height: .hug` | `height: fit-content; max-height: 300px` |
+| `300px` or `50%` | `min_height: .hug` | `height: fit-content; min-height: 300px`, or `max_height` if that is less |
+| Fills a cell or is stretched in it | either | the same with `100%`, and at the top where it would stand on a baseline |
+| Fills a `Row` or is stretched in it | `max_height: .hug` | `height: fit-content; max-height: 100%`. In a `Flow` nothing limits it |
+| Fills a `Column` | `max_height: .hug` | `height: fit-content`, without a weight |
+| Fills a `Row` or `Column` | `min_height: .hug` | `min-height: fit-content`. Only the browser knows how much its share is |
+| Its own | either | nothing, but with `min_height` it can't be cut short |
+| Any | both | `height: fit-content` |
+
+For an `Icon`, a `Canvas`, a `TextInput` with one line and an `Image` that covers, the height of the content is a length, so `.hug` is that length.
+
+For widths `fit-content` works as a limit, with these exceptions:
+
+- **In a `Row`**, a width in px or `%` changes places with `min_width: .hug` in the same way, with `flex-shrink: 0`, unless nothing asks the `Row` for its natural width. While the `Row` looks for its natural width, Chromium doesn't count `min-width: fit-content` of what is in it.
+- **An `Image`** has 0 as its least width, but CSS takes that of the picture. So `.hug` is `max-width: 100%` and `width: fit-content`, and in a `Row` `flex-shrink: 0`.
+- **What fills a `Box`** with `ox` and has `max_width: .hug` is `width: fit-content; max-width: 100%`.
+- **A `Layer`** changes places like a height, because `fit-content` goes by the room beside it and not by the window. Only one that fills has `min-width: min-content`.
 
 ### Alignment
 
@@ -428,6 +452,7 @@ Lines have these rules besides:
 |---|---|
 | `wrap: .balance` | `text-wrap: balance` |
 | `wrap: .off`, of a `Text` or a `Span` | `white-space: pre` |
+| `background` of a `Span`, unless it has `wrap: .off` | `white-space-collapse: preserve-breaks`, or `preserve` if its text begins or ends with a space, or has several in a row or a tab; `box-decoration-break: clone`, without which Safari measures a text too narrow that is all in such a part |
 | `background` of a `Span` with a `radius`, or that isn't one color | `box-decoration-break: clone` besides, so that each line has a whole background with all of its corners |
 | `raise: 6px` of a `Span` | `position: relative; bottom: 6px`. `vertical-align` would make the line higher |
 | `font` of a `Span` whose `line` is not higher than that of the text | `line-height: 0`, after `font` |
@@ -514,7 +539,7 @@ A `Layer` is a container like `Column` with other sizes. Whatever it is written 
 
 - What fills in a layer beside a view is as wide as the layer, and the layer as wide as its content asks. `.pointer` is beside a view too.
 - `align` is `align-items:` across, as for a `Column`. Padding, borders and minimums are as for other views.
-- `max_width: 480px` is `max-width: min(100% - var(--gx), 480px)`, and `max_height` the same with `--gy`. A limit in `%` is a part of `--aw` or `--ah`, and `.hug` is `fit-content` alone.
+- `max_width: 480px` is `max-width: min(100% - var(--gx), 480px)`, and `max_height` the same with `--gy`. A limit in `%` is a part of `--aw` or `--ah`. For `.hug` see [there](#limits-of-hug).
 - `gap` is not a CSS property here. For the anchors in the window it is the space that stays free at the edges, and the layer gets smaller with it. These two are values that the program sets, not the script that places the layer:
 
 | `anchor` | `--gx` | `--gy` |
@@ -651,6 +676,14 @@ The comparison allows 0.6px, because browsers lay out in steps of 1/64 px and ro
 - **What sticks out.** A browser also scrolls to things that stick out of the views in a scroll. The engine doesn't count them. A program has them only where `mosaic check` reports that something overflows, or with `offset_x` and `offset_y`.
 - **Scrolls without room.** A scroll that is smaller than its padding scrolls a few pixels less, and one with a width or height of 0 doesn't scroll. Nothing of it can be seen in either case. With `align: .baseline` around it, a scroll whose first line stands below its lower edge stands on that edge itself.
 - **A long word and `max_width`.** Take a `Text` that isn't stretched, with a `max_width`, and a word in it that is longer than its place in a `Column` or cell, but shorter than `max_width`. The engine breaks the word. In a browser the text sticks out of its place, as does one that `aspect` and `min_height` make wider than its place, because `max-width: min(100%, 320px)` would count as no limit at all while something around the text looks for its natural width.
+- **Limits that depend on each other.** The random trees leave these out:
+  - *A ratio and `min_height` or `max_height` in `%`*, in an `Image` or a view with `aspect` whose width isn't in px. CSS takes such a limit through the ratio, so an `Image` with `max_height: 50%` gets less wide too and is still seen whole. The engine cuts it at the top and the bottom.
+  - *A part of a height that goes by the content.* In a view with `min_height: .hug` or `max_height: .hug`, a child with a height or a limit in `%` has its own height, as if nothing had given one to the view. Several children that fill a `Column` share it by their content first.
+  - *`max_width: .hug` or `max_height: .hug` of a view that fills a `Box`* with other views in it: the box makes room for its content, if that is larger than the others.
+  - *A width in px or `%` and `min_width: .hug` in a `Row`* that goes by its content and then gets less room than that, because of a percentage or a `max_width` further out: the view is as wide as its content on one line, and the engine breaks its text.
+  - *`min_width` or `min_height` above `100%` of what fills a `Box`* counts as `100%`.
+  - *An `Image` with a height in px, a limit of its width, and `min_height: .hug` or `max_height: .hug`:* the second counts for the picture without the limit of its width.
+- **Spaces at the end of a line** aren't in the background of a `Span`, unless its text begins or ends with a space, or has several in a row or a tab. Then a browser has to keep all of them, and paints the one at the end of the line too.
 - **A stretched `Image` with `aspect` and `max_width`.** In a browser its least width is 0, because it gets `width: 100%`. In the engine it is the width of the picture, as for every other `Image` with `max_width`. This only matters where there is too little room for it.
 - **An `Icon` across several rows or columns.** In a browser its size is a length that is given, and in the engine it is that of the content. Tracks that hug make room for what is given first. This only matters if something else is across some of the same tracks, and as many: they can then be a few pixels larger in the browser.
 - **Pictures that can't be loaded** have the size 0 in the engine. A browser may show the `alt` text in place of one, which takes space.

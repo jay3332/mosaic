@@ -32,6 +32,8 @@ If there is space left along the main axis, `justify:` says where: `.end` moves 
 
 `min_width`, `max_width` and the same for heights are limits: a length, a percentage of the container, or `.hug`. `width: 50%, min_width: .hug` is half as wide as the container, but never narrower than what is inside. In a `Row`, `min_width: .hug` keeps a label whole while a long text beside it breaks.
 
+On web pages, two limits do something else than in a window. An `Image` with `max_height: 50%` gets narrower there and is seen whole, where a window cuts it at the top and the bottom. With a `width` in px it is cut in both. And in a view with `min_height: .hug` or `max_height: .hug`, a child with `height: 50%` is only as high as what is inside it.
+
 The most useful argument is the short one: `fill: true` takes the space that is left along the main axis, whichever that is, and in a `Box` all of it.
 
 A usual screen: something fixed at the top, and below it something that takes the rest and scrolls.

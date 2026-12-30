@@ -190,6 +190,8 @@ pub(crate) struct State<'a, 'p> {
     pub place: Place,
     /// Whether the view is directly in a `Scroll`.
     pub in_scroll: bool,
+    /// Whether nothing asks the view around it for its natural width. This is only found for a view with `min_width: .hug`.
+    pub in_given_width: bool,
 }
 
 impl<'a, 'p> State<'a, 'p> {
@@ -205,6 +207,7 @@ impl<'a, 'p> State<'a, 'p> {
             is_empty: false,
             place: Place::default(),
             in_scroll: false,
+            in_given_width: false,
         }
     }
 

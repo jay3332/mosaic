@@ -37,7 +37,7 @@ A limit is written like an extent (below), but it can't be a share of the free s
 
 In a rule, any of them replaces any other. A minimum beats a maximum here too.
 For the natural width of a view, $S$ is unlimited, and for its least width it is 0. A ratio (#sec("layout-pictures")) only goes by limits that are lengths.
-Where a rule below asks whether a limit is set, it is, whatever it is. What it asks for then is the length that the limit stands for, or 0 for a percentage that is unset.
+Where a rule below asks whether a limit is set, it is, whatever it is, unless the rule asks for a length. What it asks for then is the length that the limit stands for, or 0 for a percentage that is unset.
 
 #example[The button never breaks because the sentence beside it is long. Only if it is wider than the whole row, its words go to several lines.
 ```mosaic
@@ -416,7 +416,7 @@ A `Flow` is a row that goes on in the next line.
 ]
 
 A line has at least one child, even if that is too wide. Each line shares its width as a row does (#sec("layout-row-widths")), and places its children by `justify`.
-A line is as high as in #sec("layout-row-heights"). When the height of the flow is given, a percentage $p$ counts as $p S$ there, where $S$ is the height of the content box.
+A line is as high as in #sec("layout-row-heights"). When the height of the flow is given, a percentage $p$ counts as $p S$ there, also as a limit, where $S$ is the height of the content box.
 Children are placed up and down in their line. `line_gap`, or `gap` if that is unset, is between the lines, and what is left over stays below the last one. $H$ is the sum of the lines and the gaps, and $"inset"_y$.
 
 A flow fills sideways if a child does, but never upright, and it can't be cut short.
@@ -520,7 +520,7 @@ A picture that covers takes the space that it is given and doesn't ask for any: 
 $N$ and $L$ are $"inset"_x$ and the following, for an `Image` the width of the picture and 0, for an `Icon` its own size and 0, and for every other view what #sec("layout-intrinsic") says. If the view isn't contained sideways, the following then changes them:
 
 + For an `Image` with a ratio, if $Y$ is a length, $N = "wide"(h(v))$.
-+ An `Image` or `Icon` _gives way_ if $X$ is a percentage, or $X$ is a weight and the parent's main axis isn't horizontal, or `max_width` is unset. If it doesn't, $L = N$.
++ An `Image` or `Icon` _gives way_ if $X$ is a percentage, or $X$ is a weight and the parent's main axis isn't horizontal, or `max_width` isn't a length. If it doesn't, $L = N$.
 + If $Y$ is "by width", the limits of the height become limits of the width, so that the ratio stays. $N$ becomes $max(min(N, "wide"("max_height")), "wide"(max("min_height", "frame"_y)))$, where unset limits are left out. $L$ likewise, unless the picture gives way.
 
 *In a line.* For an `Image` or `Icon`, $m$ in the table of #sec("layout-row-widths") is 0 unless `min_width` is set. For an `Image` without `max_width` whose $X$ is neither a length nor a percentage, except in a `Scroll`, $M$ is the content width of the parent. In a `Box`, and for `.fit` and `.fill`, $l(c)$ is $max("min_width", "frame"_x)$ if $X$ isn't a length.
