@@ -365,7 +365,7 @@ impl Service {
             ];
             for (add, what) in handlers {
                 let (runtime, shared) = (runtime.clone(), shared.clone());
-                let handler = handler(what.id(), move |more| {
+                let handler = handler(what.id(), move |_, more| {
                     if let Some(event) = what.event(&runtime, more) {
                         shared.end(it, event);
                     }
