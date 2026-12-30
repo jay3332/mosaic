@@ -121,6 +121,12 @@ impl Parser<'_> {
     fn misplaced_mode(&mut self) -> Expr {
         let span = self.tok.span;
         let word = self.word();
+        if self.at(T::Raw) && self.prev.kind == T::Eq {
+            // The default of a property, or the value of a name.
+            let message = "`raw` is for arguments and styles; anything else has its value as it is";
+            self.drop_word("syntax.mode", message.to_owned(), None);
+            return self.expr();
+        }
         self.report(
             Diagnostic::error(
                 "syntax.mode",
@@ -903,11 +909,18 @@ impl Parser<'_> {
     /// `with { http: fake, clock }`
     pub(super) fn with_list(&mut self) -> Vec<(Ident, Option<Expr>)> {
         self.bump();
+        let open = self.pos;
         self.list("a service or context", |p| {
             if !p.tok.kind.is_name() {
                 return None;
             }
             let name: Ident = p.ident();
+            if p.at(T::LParen) && p.same_line() {
+                p.nameless_service(name);
+            } else if p.at(T::Eq) {
+                p.equals_in_arg(open, name);
+                p.tok.kind = T::Colon;
+            }
             let value = p.eat(T::Colon).then(|| p.expr_after("`:`"));
             Some((name, value))
         })

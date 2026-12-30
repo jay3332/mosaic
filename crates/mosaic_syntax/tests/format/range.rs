@@ -82,8 +82,8 @@ fn imports_that_change_places_on_a_line() {
         "import a\nimport b // why\n const x  = 1\n",
     );
     gives(
-        "«import app.core import app.{Text as z}»import math.{b}\n",
-        "import app.{Text as z}\nimport app.core\nimport math.{b}\n",
+        "«import app.core import app.{Text as Z}»import math.{b}\n",
+        "import app.{Text as Z}\nimport app.core\nimport math.{b}\n",
     );
 }
 

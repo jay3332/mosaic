@@ -230,8 +230,9 @@ component A {
   Text("a" on click => a())
 }
 ---
-2:20 error syntax.missing_comma at `16px`: a comma is missing before `16px`
-    fix (Likely): add the comma
+2:20 error syntax.argument at `16px`: `padding` has one value, but `16px` follows it
+    note: `Insets.xy` has one distance for the start and end, and one for the top and bottom.
+    fix (Likely): write `Insets.xy(x: 16px, y: 8px)`
 3:16 error syntax.unit at `8 px`: a unit stands right after its number
     fix (Certain): remove the space
 4:15 error syntax.missing_comma at `letter`: a comma is missing before `letter`
@@ -254,8 +255,9 @@ component A {
     "b")
   Text("a", on click => a())
 }
-2:20 error syntax.missing_comma at `16px`: a comma is missing before `16px`
-    fix (Likely): add the comma
+2:20 error syntax.argument at `16px`: `padding` has one value, but `16px` follows it
+    note: `Insets.xy` has one distance for the start and end, and one for the top and bottom.
+    fix (Likely): write `Insets.xy(x: 16px, y: 8px)`
 4:15 error syntax.missing_comma at `letter`: a comma is missing before `letter`
     fix (Likely): add the comma
 
@@ -1730,29 +1732,31 @@ component App {
 }
 ---
 3:5 error syntax.argument at `padding`: `padding` goes in the parentheses: `Column(padding: …)`
-    note: An argument has one value, but `16px` follows it.
+    fix (Certain): move it into the parentheses
+3:18 error syntax.argument at `16px`: `padding` has one value, but `16px` follows it
+    note: `Insets.xy` has one distance for the start and end, and one for the top and bottom.
+    fix (Likely): write `Insets.xy(x: 16px, y: 8px)`
 7:5 error syntax.argument at `border`: `border` goes in the parentheses: `Column(border: …)`
-    note: An argument has one value, but `solid` follows it.
+    fix (Certain): move it into the parentheses
+7:17 error syntax.argument at `solid`: `border` has one value, but `solid` follows it
 11:5 error syntax.argument at `gap`: `gap` goes in the parentheses: `Column(gap: …)`
     fix (Certain): move it into the parentheses
 ---
 component App {
-  Column {
-    padding: 8px 16px
+  Column(padding: 8px 16px) {
     Text("a")
   }
-  Column {
-    border: 1px solid;
+  Column(border: 1px solid) {
     Text("a")
   }
   Column(gap: 8px, pad: 4px, align: .center) {
     Text("a")
   }
 }
-3:5 error syntax.argument at `padding`: `padding` goes in the parentheses: `Column(padding: …)`
-    note: An argument has one value, but `16px` follows it.
-7:5 error syntax.argument at `border`: `border` goes in the parentheses: `Column(border: …)`
-    note: An argument has one value, but `solid` follows it.
+2:23 error syntax.argument at `16px`: `padding` has one value, but `16px` follows it
+    note: `Insets.xy` has one distance for the start and end, and one for the top and bottom.
+    fix (Likely): write `Insets.xy(x: 16px, y: 8px)`
+5:22 error syntax.argument at `solid`: `border` has one value, but `solid` follows it
 
 === a choice in brackets, which can be an entry of a map
 func f(b: int?, c: bool) {
@@ -2926,3 +2930,335 @@ struct D {
 }
 12:9 error syntax.struct at `(`: the fields of a struct go in braces, one per line
     fix (Likely): use braces
+
+=== several values for one argument, from CSS
+component A {
+  Column {
+    Box(size: 10px 20px, pad: 8px 4px)
+    Box(pad: 1px 2px 3px, radius: 4px 4px 0 0)
+    Box(pad: raw 1px 0 3px 4px, border: 1px solid red)
+    Box(border: 2px dashed #333333, shadow: 0 1px 2px rgba(0, 0, 0, 0.2))
+    Box(shadow: 1px 1px 0 black, margin: 0 auto)
+    Box(pad: space.sm space.md, border: color.line 1px)
+    Box(pad: 8px width: 3px)
+    f(a: 1 2)
+  }
+}
+---
+3:20 error syntax.argument at `20px`: `size` has one value, but `20px` follows it
+    note: The width and the height are two arguments.
+    fix (Likely): write `width: 10px, height: 20px`
+3:35 error syntax.argument at `4px`: `pad` has one value, but `4px` follows it
+    note: `Insets.xy` has one distance for the start and end, and one for the top and bottom.
+    fix (Likely): write `Insets.xy(x: 4px, y: 8px)`
+4:18 error syntax.argument at `2px`: `pad` has one value, but `2px` follows it
+    note: `Insets` has a distance for the top, end, bottom and start, in this order.
+    fix (Likely): write `Insets(1px, 2px, 3px, 2px)`
+4:39 error syntax.argument at `4px`: `radius` has one value, but `4px` follows it
+    note: `Corners` has a radius for each corner, from `top_start` to `top_end`, `bottom_end` and `bottom_start`.
+    fix (Likely): write `Corners(4px, 4px, 0px, 0px)`
+5:22 error syntax.argument at `0`: `pad` has one value, but `0` follows it
+    note: `Insets` has a distance for the top, end, bottom and start, in this order.
+    fix (Likely): write `Insets(1px, 0px, 3px, 4px)`
+5:45 error syntax.argument at `solid`: `border` has one value, but `solid` follows it
+    note: `Border` has a color and a width.
+    fix (Likely): write `Border(red, 1px)`
+6:21 error syntax.argument at `dashed`: `border` has one value, but `dashed` follows it
+    note: `Border` has a color and a width.
+    fix (Likely): write `Border(#333333, 2px, .dashed)`
+6:47 error syntax.argument at `1px`: `shadow` has one value, but `1px` follows it
+7:21 error syntax.argument at `1px`: `shadow` has one value, but `1px` follows it
+7:44 error syntax.argument at `auto`: `margin` has one value, but `auto` follows it
+8:23 error syntax.argument at `space`: `pad` has one value, but `space` follows it
+    note: `Insets.xy` has one distance for the start and end, and one for the top and bottom.
+    fix (Likely): write `Insets.xy(x: space.md, y: space.sm)`
+8:52 error syntax.argument at `1px`: `border` has one value, but `1px` follows it
+    note: `Border` has a color and a width.
+    fix (Likely): write `Border(color.line, 1px)`
+9:18 error syntax.missing_comma at `width`: a comma is missing before `width`
+    fix (Certain): add the comma
+10:12 error syntax.missing_comma at `2`: a comma is missing before `2`
+    fix (Likely): add the comma
+---
+component A {
+  Column {
+    Box(size: 10px 20px, pad: 8px 4px)
+    Box(pad: 1px 2px 3px, radius: 4px 4px 0 0)
+    Box(pad: raw 1px 0 3px 4px, border: 1px solid red)
+    Box(border: 2px dashed #333333, shadow: 0 1px 2px rgba(0, 0, 0, 0.2))
+    Box(shadow: 1px 1px 0 black, margin: 0 auto)
+    Box(pad: space.sm space.md, border: color.line 1px)
+    Box(pad: 8px, width: 3px)
+    f(a: 1 2)
+  }
+}
+3:20 error syntax.argument at `20px`: `size` has one value, but `20px` follows it
+    note: The width and the height are two arguments.
+    fix (Likely): write `width: 10px, height: 20px`
+3:35 error syntax.argument at `4px`: `pad` has one value, but `4px` follows it
+    note: `Insets.xy` has one distance for the start and end, and one for the top and bottom.
+    fix (Likely): write `Insets.xy(x: 4px, y: 8px)`
+4:18 error syntax.argument at `2px`: `pad` has one value, but `2px` follows it
+    note: `Insets` has a distance for the top, end, bottom and start, in this order.
+    fix (Likely): write `Insets(1px, 2px, 3px, 2px)`
+4:39 error syntax.argument at `4px`: `radius` has one value, but `4px` follows it
+    note: `Corners` has a radius for each corner, from `top_start` to `top_end`, `bottom_end` and `bottom_start`.
+    fix (Likely): write `Corners(4px, 4px, 0px, 0px)`
+5:22 error syntax.argument at `0`: `pad` has one value, but `0` follows it
+    note: `Insets` has a distance for the top, end, bottom and start, in this order.
+    fix (Likely): write `Insets(1px, 0px, 3px, 4px)`
+5:45 error syntax.argument at `solid`: `border` has one value, but `solid` follows it
+    note: `Border` has a color and a width.
+    fix (Likely): write `Border(red, 1px)`
+6:21 error syntax.argument at `dashed`: `border` has one value, but `dashed` follows it
+    note: `Border` has a color and a width.
+    fix (Likely): write `Border(#333333, 2px, .dashed)`
+6:47 error syntax.argument at `1px`: `shadow` has one value, but `1px` follows it
+7:21 error syntax.argument at `1px`: `shadow` has one value, but `1px` follows it
+7:44 error syntax.argument at `auto`: `margin` has one value, but `auto` follows it
+8:23 error syntax.argument at `space`: `pad` has one value, but `space` follows it
+    note: `Insets.xy` has one distance for the start and end, and one for the top and bottom.
+    fix (Likely): write `Insets.xy(x: space.md, y: space.sm)`
+8:52 error syntax.argument at `1px`: `border` has one value, but `1px` follows it
+    note: `Border` has a color and a width.
+    fix (Likely): write `Border(color.line, 1px)`
+10:12 error syntax.missing_comma at `2`: a comma is missing before `2`
+    fix (Likely): add the comma
+
+=== arguments behind a view on its line
+component A {
+  Column {
+    Text("Add") on click { n += 1 }
+    Card { "block" } footer: { Text("footer") }
+    Row(gap: 1px,) { "a" } pad: 2px, on hover(h) => over = h
+    Text("a") background: red blue
+    Box()
+    on click => n += 1
+  }
+  Text("b") on click { n += 1 }
+}
+---
+?
+
+=== themes and templates between braces
+theme Night { look { dark = true } }
+template Primary for Button { set radius = radius.lg }
+component A {
+  Column { use Night; Text("a") }
+  Button("a") { use Primary; use Big }
+  Button("a", use "Primary", use "Big"(2))
+}
+---
+4:12 error syntax.argument at `use Night`: `use Night` goes in the parentheses: `Column(theme: Night)`
+    fix (Certain): move it into the parentheses
+5:17 error syntax.argument at `use Primary`: `use Primary` goes in the parentheses: `Button(use Primary)`
+    fix (Likely): move it into the parentheses
+6:19 error syntax.expected at `"Primary"`: a template is used by its name, without quotes
+    fix (Certain): remove the quotes
+6:34 error syntax.expected at `"Big"`: a template is used by its name, without quotes
+    fix (Certain): remove the quotes
+---
+theme Night { look { dark = true } }
+template Primary for Button { set radius = radius.lg }
+component A {
+  Column(theme: Night) { Text("a") }
+  Button("a") { use Primary; use Big }
+  Button("a", use Primary, use Big(2))
+}
+5:17 error syntax.argument at `use Primary`: `use Primary` goes in the parentheses: `Button(use Primary)`
+    fix (Likely): move it into the parentheses
+
+=== rules in other words
+component A {
+  Box(size: 3px, set width = 4px, set = 1)
+  Box(size: 9px) { when hovered && !busy { Text("x") } }
+  Text("a", if hovered { set opacity = 50% })
+  Box(on hover { set width = 4px }, on focus { set open = true })
+  Box(when hovered { set width = 4px } else { set width = 5px })
+  Box(when a || b { set width = 4px } else if c { set width = 5px } else { set width = 6px })
+  state open = false
+}
+template B for Box {
+  when hovered { set width = 4px } else { set width = 5px }
+}
+---
+2:18 error syntax.set at `set`: `set` stands in templates and in the braces of `when`; an argument is written `width: …`
+    fix (Certain): write it as an argument
+2:39 error syntax.argument at `=`: arguments are written `name: value`, not `name = value`
+    fix (Certain): write `:`
+3:20 error syntax.keyword at `when`: a rule changes how a view looks; which views there are is chosen with `if`
+    note: `self.hovered` is about the whole component. For a part of it, make a component of the part.
+    fix (Likely): write `if self.hovered`
+4:13 error syntax.keyword at `if`: `if` is written `when`
+    fix (Certain): write `when`
+5:7 error syntax.handler at `on hover`: how a view looks meanwhile is a rule: `when hovered { set … }`
+    fix (Certain): write `when hovered`
+5:52 error syntax.argument at `open`: `open: …` is an argument, which belongs in the parentheses of a view or call
+6:40 error syntax.keyword at `else`: a rule has no `else`; another one says what holds otherwise
+    fix (Certain): write `when !hovered`
+7:39 error syntax.keyword at `else`: a rule has no `else`; another one says what holds otherwise
+11:36 error syntax.keyword at `else`: a rule has no `else`; another one says what holds otherwise
+    fix (Certain): write `when !hovered`
+---
+component A {
+  Box(size: 3px, width: 4px, set: 1)
+  Box(size: 9px) { when hovered && !busy { Text("x") } }
+  Text("a", when hovered { set opacity = 50% })
+  Box(when hovered { set width = 4px }, on focus { set open = true })
+  Box(when hovered { set width = 4px }, when !hovered { set width = 5px })
+  Box(when a || b { set width = 4px } else if c { set width = 5px } else { set width = 6px })
+  state open = false
+}
+template B for Box {
+  when hovered { set width = 4px }; when !hovered { set width = 5px }
+}
+3:20 error syntax.keyword at `when`: a rule changes how a view looks; which views there are is chosen with `if`
+    note: `self.hovered` is about the whole component. For a part of it, make a component of the part.
+    fix (Likely): write `if self.hovered`
+5:56 error syntax.argument at `open`: `open: …` is an argument, which belongs in the parentheses of a view or call
+7:39 error syntax.keyword at `else`: a rule has no `else`; another one says what holds otherwise
+
+=== templates that take over another one
+template Large: Primary for Button { set pad = space.lg }
+template Larger: Primary for Button {
+  set pad = space.lg
+}
+template Same: Primary for Button { }
+template Other: Button { }
+---
+1:15 error syntax.for_colon at `: Primary`: a template takes over another one in its braces, with `use Primary`
+    fix (Certain): move it there
+2:16 error syntax.for_colon at `: Primary`: a template takes over another one in its braces, with `use Primary`
+    fix (Certain): move it there
+5:14 error syntax.for_colon at `: Primary`: a template takes over another one in its braces, with `use Primary`
+    fix (Certain): move it there
+6:15 error syntax.for_colon at `:`: a template names its component with `for`
+    fix (Certain): write `for`
+---
+template Large for Button { use Primary; set pad = space.lg }
+template Larger for Button {
+  use Primary
+  set pad = space.lg
+}
+template Same for Button { use Primary }
+template Other for Button { }
+
+=== small things around components
+component A {
+  consume a.size, b
+  property tint: Color = raw #0000ff
+  semantics { label = "a" }
+  provide size: 5 { Show() }
+}
+gesture Hold {
+  when .idle { on pointer_down => go held }
+  when held { on pointer_up => go idle }
+}
+---
+2:11 error syntax.expected at `a.size`: `consume` takes the name of a context: `import a.{size}`, and then `consume size`
+    fix (Likely): write `size`
+3:26 error syntax.mode at `raw`: `raw` is for arguments and styles; anything else has its value as it is
+    fix (Certain): remove `raw`
+4:3 error syntax.argument at `semantics`: what `semantics` says stands in parentheses: `semantics(label: "…")`
+5:15 error syntax.colon_equals at `:`: a context gets its value with `=`
+    fix (Certain): write `=`
+8:8 error syntax.unexpected at `.`: a phase is a name, without a dot in front of it
+    fix (Certain): remove `.`
+---
+component A {
+  consume a.size, b
+  property tint: Color = #0000ff
+  semantics { label = "a" }
+  provide size = 5 { Show() }
+}
+gesture Hold {
+  when idle { on pointer_down => go held }
+  when held { on pointer_up => go idle }
+}
+2:11 error syntax.expected at `a.size`: `consume` takes the name of a context: `import a.{size}`, and then `consume size`
+    fix (Likely): write `size`
+4:3 error syntax.argument at `semantics`: what `semantics` says stands in parentheses: `semantics(label: "…")`
+
+=== what runs when something changes, from other libraries
+component A {
+  state n = 0
+  watch { print("$n") }
+  effect { print("$n") }
+  useEffect { print("$n") }
+  onMount { load() }
+  on_unmounted { stop() }
+  async mount { await load() }
+  async watch n { await load() }
+  watch n (new, old) { print("$new $old") }
+  watch f(n, m) { }
+  watch m (oldValue) { }
+  row { }
+  Text("a")
+}
+---
+?
+
+=== consume with more than names
+component A {
+  consume { clock }
+  consume { store, files }
+  consume {
+    a,
+    b
+  }
+  consume { a b }
+  consume store as s
+  consume a, b as c, d
+  Text("a")
+}
+---
+?
+
+=== async and await in other places
+component A {
+  Button(on click => async { await load() })
+  Button(on click async { await load() })
+  Button(on click async => await load())
+  Button(on done => emit done())
+  Button(on click { emit done(1); emit = 2; emit(3) })
+}
+func async load() -> int { return 1 }
+export func async save() { }
+func async() { }
+async func f() {
+  let (x, y) = await a(), b()
+  await a, b
+  g(await a, b)
+}
+---
+?
+
+=== tests from JavaScript
+test("adds") { expect 1 == 1 }
+it("adds") { expect 1 == 1 }
+test("adds", () => { expect 1 == 1 })
+it("waits", async () => {
+  expect 1 == 1
+})
+test.skip "adds" { expect 1 == 1 }
+test.only("adds", () => { expect 1 == 1 })
+describe("a list") { it("adds") { expect 1 == 1 } }
+describe("a map", () => { it("adds", () => { expect 1 == 1 }) })
+test "a" with { Fake() } { }
+test "b" with { store = Fake(), clock } { }
+test("adds")
+it("adds")
+---
+?
+
+=== try where nothing takes the error
+test "a" { let x = try f(); expect x == 1 }
+func g() { let x = try f() }
+func h() -> Result<int, string> { let x = try f(); return .ok(x) }
+func i() -> Result<int, string> = try f()
+component A {
+  Button(on click => try f())
+  Button(on click { let x = try f() })
+}
+---
+?

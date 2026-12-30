@@ -467,7 +467,18 @@ impl Parser<'_> {
         if word.len() < 2
             || !matches!(
                 word.as_bytes()[0],
-                b'n' | b'u' | b'N' | b'S' | b'T' | b'F' | b's' | b't' | b'f' | b'l' | b'm' | b'd'
+                b'n' | b'u'
+                    | b'N'
+                    | b'S'
+                    | b'T'
+                    | b'F'
+                    | b's'
+                    | b't'
+                    | b'f'
+                    | b'l'
+                    | b'm'
+                    | b'd'
+                    | b'e'
             )
         {
             return None;
@@ -515,6 +526,11 @@ impl Parser<'_> {
             "try" if word_follows && next.kind.is_word() && !self.is_own(word) => {
                 return Some(self.prefix_try());
             }
+            "emit" if word_follows && next.kind.is_name() && self.nth(2) == T::LParen => {
+                let message = "an event is called by its name, without `emit`".to_owned();
+                self.drop_word("syntax.keyword", message, None);
+                return Some(self.primary_again());
+            }
             "fn" | "function" | "fun" | "lambda" | "def" if next.kind == T::LParen && same_line => {
                 return self.at_function_literal().then(|| self.function_literal());
             }
@@ -554,6 +570,11 @@ impl Parser<'_> {
         let mut edits = vec![self.edit(word.start, from, "")];
         let has_mark = matches!(value.kind, ExprKind::Try(_));
         let missing = self.prev.span == word;
+        let error = Diagnostic::error(
+            "syntax.try",
+            word,
+            "there is no `try`; a function that can fail returns a `Result`",
+        );
         let (status, title) = if missing {
             (FixStatus::Likely, "remove `try`")
         } else if can_fail(&value) {
@@ -564,15 +585,15 @@ impl Parser<'_> {
         if !has_mark && !missing {
             edits.push(self.edit(span.end, span.end, "?"));
         }
-        self.report(
-            Diagnostic::error(
-                "syntax.try",
-                word,
-                "there is no `try`; a function that can fail returns a `Result`",
-            )
-            .note("Postfix `?` passes an error on: `let text = read(path)?`.")
-            .fix_edits(status, title, edits),
-        );
+        // Nobody would get the error that `?` passes on.
+        self.report(match self.gives_nothing && !missing {
+            true => error.note(
+                "This code has no result, so it looks at both: `match read(path) { case ok(text) => …; case error(e) => … }`.",
+            ),
+            false => error
+                .note("Postfix `?` passes an error on: `let text = read(path)?`.")
+                .fix_edits(status, title, edits),
+        });
         if has_mark || missing || !self.wrap() {
             return value;
         }

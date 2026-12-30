@@ -471,6 +471,10 @@ impl Parser<'_> {
         {
             return self.type_before_func(name);
         }
+        if matches!(self.word(), "it" | "describe" | "suite") && self.at_test_call() {
+            self.tok.kind = T::Test;
+            return;
+        }
         if !self.same_line_name(1) {
             return;
         }

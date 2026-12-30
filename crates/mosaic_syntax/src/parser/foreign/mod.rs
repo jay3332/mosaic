@@ -3,6 +3,7 @@
 //! People and models bring the syntax they know. Where the meaning is clear, the parser reports it once, offers the
 //! exact edit, and continues with the tree the fixed program would have.
 
+mod args;
 mod arm;
 mod block;
 mod decl;
@@ -11,6 +12,7 @@ mod func;
 mod import;
 mod loops;
 mod own;
+mod parts;
 mod stmt;
 mod suffix;
 mod types;

@@ -162,6 +162,10 @@ impl Parser<'_> {
         start: u32,
     ) -> Func {
         let word = self.prev.span;
+        if self.at(T::Async) && self.same_line_name(1) {
+            self.async_after(word);
+            modifiers.is_async = true;
+        }
         let name = if self.tok.kind.is_word() && self.same_line() {
             // After `func` every word is a name: `func is(key: NamedKey)` is called `k.is(.enter)`.
             let name = self.ident();
@@ -232,6 +236,7 @@ impl Parser<'_> {
         if self.at(T::Where) && self.same_line() {
             self.bounds_after(&mut generics);
         }
+        self.gives_nothing = ret.is_none();
         let mut body = match self.tok.kind {
             T::Eq => {
                 self.bump();
@@ -257,6 +262,7 @@ impl Parser<'_> {
         if body.is_none() && !modifiers.is_intrinsic && self.lacks_body() {
             body = Some(FuncBody::Block(self.block()));
         }
+        self.gives_nothing = false;
         Func {
             docs,
             is_private: modifiers.hiding == Hiding::Private,

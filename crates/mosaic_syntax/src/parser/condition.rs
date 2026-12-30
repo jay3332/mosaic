@@ -53,6 +53,7 @@ impl Parser<'_> {
                 self.expected("a name or pattern after `let`");
                 self.missing_pattern()
             };
+            self.declare_names(&pattern);
             if self.at(T::Colon) && self.second_touches(T::Eq) {
                 self.walrus();
             }

@@ -134,6 +134,8 @@ struct Parser<'a> {
     ctx: Ctx,
     /// In the block of a `test`.
     in_test: bool,
+    /// In a block whose code gives nothing: of a `test`, of a handler, or of a function without a result.
+    gives_nothing: bool,
     /// Levels of nesting around the current position.
     depth: u32,
     /// Levels of nesting inside what the current function has parsed so far.
@@ -169,6 +171,7 @@ impl<'a> Parser<'a> {
             braces_in_strings,
             comment: 0,
             in_test: false,
+            gives_nothing: false,
             ctx: Ctx::BLOCK,
             depth: 0,
             height: 0,

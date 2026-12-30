@@ -259,8 +259,13 @@ impl Parser<'_> {
         let mut members = Vec::new();
         let mut phases = Vec::new();
         self.members("`event`, `state`, `func`, `when` or `}`", |p, _| {
-            if p.at(T::When) && p.same_line_name(1) {
+            let has_dot = p.nth(1) == T::Dot && p.same_line_name(2) && p.nth(3) == T::LBrace;
+            if p.at(T::When) && (p.same_line_name(1) || has_dot) {
                 p.bump();
+                if has_dot {
+                    let message = "a phase is a name, without a dot in front of it";
+                    p.drop_word("syntax.unexpected", message.to_owned(), None);
+                }
                 phases.push(p.phase());
             } else {
                 p.member(Owner::Gesture, &mut members);
@@ -406,6 +411,22 @@ impl Parser<'_> {
         mut docs: Option<String>,
         out: &mut Vec<Member>,
     ) {
+        if matches!(self.tok.kind, T::Ident | T::Watch)
+            && self.nth(1) == T::LBrace
+            && !self.word().starts_with(char::is_uppercase)
+        {
+            self.foreign_mount();
+        }
+        if self.at(T::Async)
+            && match self.nth(1) {
+                T::Mount => matches!(self.nth(2), T::LBrace | T::Needs),
+                T::Watch => self.same_line_name(2),
+                _ => false,
+            }
+        {
+            let message = format!("`{}` can wait as it is, without `async`", self.nth_word(1));
+            self.drop_word("syntax.modifier", message, None);
+        }
         if matches!(
             self.tok.kind,
             T::Ident | T::Var | T::Let | T::Const | T::Render
@@ -485,6 +506,11 @@ impl Parser<'_> {
                 let kind = self.computed_member(owner, true);
                 out.push(self.finish_member(start, &mut docs, kind));
             }
+            T::Consume if self.nth(1) == T::LBrace && self.at_member() => {
+                self.bump();
+                let kind = MemberKind::Consume(self.consumed_in_braces());
+                out.push(self.finish_member(start, &mut docs, kind));
+            }
             T::Consume if self.declares() => {
                 self.bump();
                 let mut names = Vec::new();
@@ -494,6 +520,11 @@ impl Parser<'_> {
                         break;
                     }
                     names.push(self.ident());
+                    if self.at(T::Dot) && self.same_line_name(1) {
+                        self.consumed_member(&mut names);
+                    } else if self.at(T::As) && self.same_line_name(1) {
+                        self.consumed_as();
+                    }
                     if !self.eat(T::Comma) {
                         break;
                     }
@@ -505,6 +536,9 @@ impl Parser<'_> {
                 self.bump();
                 let from = self.tok.span.start;
                 let mut value = self.watched("`watch`");
+                if self.prev.kind == T::RParen {
+                    value = self.without_old_value(value);
+                }
                 if self.at(T::Comma) && self.same_line() {
                     value = self.watch_several(value, from);
                 }
@@ -523,6 +557,13 @@ impl Parser<'_> {
                 let body = self.beside(Self::block);
                 let kind = MemberKind::Mount { needs, body };
                 out.push(self.finish_member(start, &mut docs, kind));
+            }
+            T::Semantics if self.nth(1) == T::LBrace && self.at_member() => {
+                let message =
+                    "what `semantics` says stands in parentheses: `semantics(label: \"…\")`";
+                self.report(Diagnostic::error("syntax.argument", self.tok.span, message));
+                self.bump();
+                self.skip_one();
             }
             T::Semantics if self.at_member() => {
                 self.bump();
@@ -691,10 +732,13 @@ impl Parser<'_> {
     /// At the first token of a member of a component that isn't a view.
     fn at_member(&self) -> bool {
         match self.tok.kind {
+            T::Consume if self.nth(1) == T::LBrace => !self.nth_token(1).newline_before,
             T::Property | T::Event | T::State | T::Computed | T::Consume => self.declares(),
             T::Watch => self.at_prefix(),
             T::Mount => matches!(self.nth(1), T::LBrace | T::Needs),
-            T::Semantics => self.nth(1) == T::LParen && !self.nth_token(1).newline_before,
+            T::Semantics => {
+                matches!(self.nth(1), T::LParen | T::LBrace) && !self.nth_token(1).newline_before
+            }
             T::Spec => self.nth(1) == T::LBrace,
             T::Async if self.nth(1) == T::Computed => true,
             T::Func | T::Async | T::Static | T::Const | T::Mutating | T::Pure | T::Intrinsic => {
@@ -702,6 +746,28 @@ impl Parser<'_> {
             }
             _ => false,
         }
+    }
+
+    /// `consume a.size`, at the dot. `names` ends with the `a`.
+    #[cold]
+    fn consumed_member(&mut self, names: &mut Vec<Ident>) {
+        let Some(module) = names.pop() else {
+            return;
+        };
+        self.bump();
+        let name = self.ident();
+        let message = format!(
+            "`consume` takes the name of a context: `import {}.{{{}}}`, and then `consume {}`",
+            module.name, name.name, name.name
+        );
+        let span = module.span.to(name.span);
+        self.report(Diagnostic::error("syntax.expected", span, message).fix(
+            FixStatus::Likely,
+            format!("write `{}`", name.name),
+            module.span.to(name.span),
+            name.name.to_string(),
+        ));
+        names.push(name);
     }
 
     // Specs.
