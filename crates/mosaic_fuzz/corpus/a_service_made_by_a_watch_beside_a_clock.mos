@@ -1,0 +1,51 @@
+// The window of a test that provides something has services of its own. When a `watch` was the first to need one, the page looked at the same component
+// again in that round, before what else had to start.
+
+service log {
+  state lines = 0
+  func say(text: string) {
+    lines += 1
+    print("$lines $text")
+  }
+}
+
+component App {
+  consume log
+  state count = 0
+  async func doubled(n: int) -> int {
+    print("doubles $n")
+    return n * 2
+  }
+  async computed twice = doubled(count)
+  watch count {
+    log.say("changed to $count")
+    if count < 4 {
+      count += 1
+    }
+  }
+  Column {
+    Button(on click => count = 1) {
+      "press"
+    }
+    "${twice.value ?? 0}"
+  }
+}
+
+test "script" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  view.find(.button, "press").click()
+  print("${view.text}")
+}
+
+// prints "doubles 0"
+// prints "1 changed to 1"
+// prints "doubles 2"
+// prints "2 changed to 2"
+// prints "doubles 3"
+// prints "3 changed to 3"
+// prints "doubles 4"
+// prints "4 changed to 4"
+// prints "press"
+// prints "8"
+// ends
