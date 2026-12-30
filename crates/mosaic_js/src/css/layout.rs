@@ -422,7 +422,7 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
     let parent = state.place.parent;
     let [frame_x, frame_y] = frame(kind, state);
     // The size of an icon is that of its drawing.
-    let [width, height] = match (width, height) {
+    let [width, mut height] = match (width, height) {
         (width, height) if !icon => [width, height],
         (width, height) => {
             [(width, &frame_x), (height, &frame_y)].map(|(size, frame)| match size {
@@ -438,7 +438,11 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
         most: limit(most),
     };
     let across = along(&width, PropId::MinWidth, PropId::MaxWidth);
-    let (across, is_rigid) = hug::across(kind, state, across, frame_x.clone());
+    let hug::Across {
+        along: across,
+        hugs: hugs_x,
+        is_rigid,
+    } = hug::across(kind, state, across, frame_x.clone());
     let mut width = across.size.clone();
     let upright = along(&height, PropId::MinHeight, PropId::MaxHeight);
     let upright = hug::upright(kind, state, upright, frame_y.clone());
@@ -448,6 +452,13 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
         filled = false;
         if parent.has(C::CELLS) {
             width = Size::Fill(Length::Px(1.0));
+        }
+    }
+    if hugs_x && parent.has(C::CELLS) {
+        width = Size::Hug;
+        if filled {
+            filled = false;
+            height = Size::Fill(Length::Px(1.0));
         }
     }
     let limit = |prop| match prop {
@@ -667,7 +678,9 @@ fn set_height(look: &mut Look, kind: NodeKind, height: &Size, state: &State<'_, 
         }
         Size::Auto if state.inside.fills_y => look.add(C::FY),
         Size::Auto => {
-            let is_free = !state.has(PropId::AlignSelf) && state.limit(PropId::MaxHeight).is_none();
+            let is_free = !state.has(PropId::AlignSelf)
+                && state.limit(PropId::MaxHeight).is_none()
+                && state.limit(PropId::MinHeight) != Some(Limit::Hug);
             look.add(C::ST.when(state.inside.holds_scroll && is_free));
         }
         Size::Hug => look.add(C::HY),
@@ -800,14 +813,14 @@ fn layer(state: &State<'_, '_>) -> Look {
         PropId::MaxWidth,
         state.inside.fills_x,
     );
-    let across = hug::layer(across, is_wide);
+    let across = hug::layer(across, is_wide, true);
     let (upright, is_high) = along(
         &height,
         PropId::MinHeight,
         PropId::MaxHeight,
         state.inside.fills_y && !has_aspect,
     );
-    let upright = hug::layer(upright, is_high || filled);
+    let upright = hug::layer(upright, is_high || filled, false);
     match (&width, &height) {
         (Size::Auto | Size::Hug, Size::Px(h)) if has_aspect => {
             look.add(C::W);

@@ -1020,6 +1020,16 @@ fn difference(given: &Given<'_>, wanted: &Given<'_>, same_classes: bool) -> Vec<
             new.map_or_else(|| usual.to_string(), Clone::clone),
         );
     }
+    // `flex: var(--fl) 1 0%` says nothing at all without its weight.
+    let flex = ["flex-grow", "flex-shrink", "flex-basis"];
+    let has_weight = |weight: &String| !weight.contains("var(");
+    if out.contains_key(flex[0]) && !given.plain.get(flex[0]).is_none_or(has_weight) {
+        for name in flex {
+            let value = wanted.plain.get(name);
+            let value = value.map_or_else(|| initial(name).to_string(), Clone::clone);
+            out.insert(name.into(), value);
+        }
+    }
     // The `::before` of an icon calculates with these, and it has rules of its own.
     if wanted.raw.contains_key("--by") {
         for helper in ["--icon", "--least"] {

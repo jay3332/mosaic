@@ -23,6 +23,15 @@ pub(crate) struct Inside {
     pub hugs: bool,
 }
 
+/// How wide a view is.
+pub(crate) struct Across {
+    pub along: Along,
+    /// Whether it is as wide as its content now, in place of the width that it asks for.
+    pub hugs: bool,
+    /// Whether it can't get narrower in a row.
+    pub is_rigid: bool,
+}
+
 /// How high a view is.
 pub(crate) struct Upright {
     pub along: Along,
@@ -104,7 +113,14 @@ fn given(size: &Size) -> Option<Limit> {
 }
 
 /// The width or height of a layer. For a browser `fit-content` goes by the room beside it, wherever it is put. A layer goes by the window.
-pub(crate) fn layer(along: Along, fills: bool) -> Inside {
+pub(crate) fn layer(mut along: Along, fills: bool, is_across: bool) -> Inside {
+    let is_all = |limit: &Limit| matches!(limit, Limit::Part(_, part) if part.known().is_some_and(|part| part >= 1.0));
+    let is_free = along.most.as_ref().is_none_or(is_all);
+    if is_across && fills && is_hug(&along.least) && is_free {
+        // As wide as there is room, and wider if the content can't be so narrow.
+        along.most = None;
+        return Inside { along, hugs: false };
+    }
     if !along.hugs() {
         return Inside { along, hugs: false };
     }
@@ -176,11 +192,6 @@ pub(crate) fn upright(
             None => in_cell && !parent.has(C::AL) && !parent.has(C::AV),
         };
     let (is_least, is_most) = (is_hug(&out.along.least), is_hug(&out.along.most));
-    if fills && parent.has(C::OY) && !is_least {
-        // It has no say in how high the box is, so nothing can go by how high it would be.
-        out.along = out.along.without();
-        return out;
-    }
     if (fills || is_stretched) && !in_cell {
         if !is_most {
             // It takes a part of what is free, and only the browser knows how much that is.
@@ -209,53 +220,106 @@ pub(crate) fn upright(
     out
 }
 
-/// The width of a view, and whether it can't get narrower in a row. Only pictures are said in another way: for a browser their least width is that of the
-/// picture where it is asked for the width of the content, and otherwise 0.
-pub(crate) fn across(
-    kind: NodeKind,
-    state: &State<'_, '_>,
-    along: Along,
-    frame: Length,
-) -> (Along, bool) {
-    if !along.hugs() {
-        return (along, false);
-    }
-    let in_row = state.place.parent.has(C::ROW);
+/// The width of a view that isn't a layer. `frame` is its padding and border.
+pub(crate) fn across(kind: NodeKind, state: &State<'_, '_>, along: Along, frame: Length) -> Across {
+    let parent = state.place.parent;
+    let in_row = parent.has(C::ROW);
     let filled = state.is_positive(PropId::Fill);
     let height = state.size(PropId::Height);
-    match kind {
-        NodeKind::Icon => {
-            let own = Length::sum([LINE, frame]);
-            let content = Length::min([Length::Part(1.0), own]);
-            return (along.known(content), false);
+    let is_image = kind == NodeKind::Image;
+    let covers =
+        is_image && (filled && !in_row || matches!(height, Size::Fill(_) | Size::Part(..)));
+    let same = |along| Across {
+        along,
+        hugs: false,
+        is_rigid: false,
+    };
+    if !along.hugs() {
+        return same(along);
+    }
+    if kind == NodeKind::Icon {
+        let own = Length::sum([LINE, frame]);
+        return same(along.known(Length::min([Length::Part(1.0), own])));
+    }
+    if covers {
+        return same(along.known(frame));
+    }
+    let (is_least, is_most) = (is_hug(&along.least), is_hug(&along.most));
+    let fills = filled
+        || matches!(along.size, Size::Fill(_))
+        || along.size == Size::Auto && state.inside.fills_x;
+    if fills && parent.has(C::OX) && is_most {
+        // `width: 100%` would hide how wide the content is from the box. This way the box makes room for it, which it wouldn't have to.
+        let most = Some(all()).filter(|_| !is_least);
+        return Across {
+            along: Along {
+                size: Size::Hug,
+                least: along.least.filter(|_| !is_least),
+                most,
+            },
+            hugs: true,
+            is_rigid: false,
+        };
+    }
+    if in_row && fills {
+        return same(along);
+    }
+    // All of the room, which is without end in a horizontal scroll.
+    let room = || Some(all()).filter(|_| !parent.has(C::X));
+    if is_image {
+        return picture(along, &height, in_row, room());
+    }
+    match given(&along.size) {
+        // While a row looks for its natural width, a browser doesn't count such a limit of what is in it.
+        Some(given) if in_row => {
+            let mut along = along.swapped(Some(given.clone()));
+            if is_most {
+                let most = room().and_then(|_| smaller(Some(given), Some(all())));
+                along.most = most.or(along.most).filter(|_| !is_least);
+            }
+            along.most = along.most.or_else(room);
+            Across {
+                along,
+                hugs: true,
+                is_rigid: true,
+            }
         }
-        NodeKind::Image => {}
-        _ => return (along, false),
+        _ => same(along),
     }
-    let fills_down = filled && !in_row;
-    if fills_down || matches!(height, Size::Fill(_) | Size::Part(..)) {
-        return (along.known(frame), false);
-    }
-    let is_least = is_hug(&along.least);
-    if in_row && (filled || matches!(along.size, Size::Fill(_))) {
-        return (along, false);
-    }
-    if along.size.is_own() {
-        if is_least && !is_hug(&along.most) && matches!(height, Size::Px(_)) {
+}
+
+/// For a browser the least width of a picture is that of the picture where it is asked for the width of the content, and otherwise 0.
+fn picture(along: Along, height: &Size, in_row: bool, room: Option<Limit>) -> Across {
+    let (is_least, is_most) = (is_hug(&along.least), is_hug(&along.most));
+    let mut out = Across {
+        along,
+        hugs: false,
+        is_rigid: false,
+    };
+    if out.along.size.is_own() {
+        if is_least && !is_most && matches!(height, Size::Px(_)) {
             // It is as wide as that anyway.
-            return (along.without(), false);
+            out.along = out.along.without();
+            return out;
         }
-        let least = along.least.filter(|_| !is_least);
-        let most = Some(all());
-        let size = along.size;
-        return (Along { size, least, most }, is_least && in_row);
+        out.is_rigid = is_least && in_row;
+        out.along = out.along.without();
+        if is_most {
+            out.along.size = Size::Hug;
+        }
+        out.along.most = room;
+        return out;
     }
-    if !is_least {
-        let most = Some(all());
-        return (Along { most, ..along }, false);
+    let given = given(&out.along.size).unwrap_or_else(all);
+    if is_least {
+        out.along = out.along.swapped(Some(given));
+        out.along.most = room;
+    } else {
+        out.along = out.along.swapped(None);
+        out.along.most = match room {
+            Some(room) => smaller(Some(given), Some(room)),
+            None => Some(given),
+        };
     }
-    let given = given(&along.size).unwrap_or_else(all);
-    let along = along.swapped(Some(given));
-    let most = Some(all());
-    (Along { most, ..along }, false)
+    out
 }

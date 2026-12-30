@@ -155,7 +155,8 @@ impl<I: Copy + Eq> Layout<I> {
                 let baseline = self.settled_baseline(tree, &child);
                 let line = &mut lines[line_of(child.cache)];
                 line.ascent = line.ascent.max(baseline);
-                line.descent = line.descent.max(child.own_height() - baseline);
+                let own = child.own_height_in(height.unwrap_or(f32::NAN));
+                line.descent = line.descent.max(own - baseline);
                 if model == Model::Flow || height.is_none() {
                     line.height = line.height.max(line.ascent + line.descent);
                 }

@@ -362,7 +362,7 @@ def line_height(p, cs, S):
         Y = asks(c, main_axis(p))[1]
         if upright(c, p) == "baseline":
             b = own_baseline(c)
-            A, B = max(A, b), max(B, own(c) - b)
+            A, B = max(A, b), max(B, own(c, S) - b)
         else:
             h = max(h, c.limit_y(Y[1] * S, S) if Y[0] == "%" and S is not None else own(c, S))
     return max(h, A + B), A

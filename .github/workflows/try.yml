@@ -65,6 +65,14 @@ jobs:
       - if: always()
         run: cargo test -p mosaic_js --test looks marks
       - if: always()
+        run: cargo test -p mosaic_layout
+      - if: always()
+        run: |
+          for kinds in "" "limits" "grids limits"; do
+            python3 spec/model/check_layout.py 1 6000 $kinds || failed=1
+          done
+          exit ${failed:-0}
+      - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: pictures

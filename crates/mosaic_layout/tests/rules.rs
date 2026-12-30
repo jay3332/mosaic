@@ -255,6 +255,24 @@ fn a_limit_in_percent_needs_a_height_that_is_given() {
     assert_eq!(cell.run()[2][3], 30.0);
 }
 
+/// The lines of a flow count such a limit as they count a height in percent, whatever places the views in them.
+#[test]
+fn a_limit_in_percent_makes_a_line_of_a_flow_higher() {
+    for align in [Align::Start, Align::Baseline] {
+        let style = LayoutStyle {
+            align: Some(align),
+            ..plain()
+        };
+        let mut flow = Scene::new(Flow, 100.0, 200.0, style);
+        flow.text(&[60.0]);
+        let high = flow.text(&[40.0]);
+        flow.arena.style_mut(high).min_height = Limit::part(0.5);
+        flow.text(&[60.0]);
+        let boxes = flow.run();
+        assert_eq!((boxes[2][3], boxes[3][1]), (100.0, 100.0), "{align:?}");
+    }
+}
+
 #[test]
 fn what_is_at_least_as_wide_as_its_content_stays_whole() {
     let widths = |space: f32, stays_whole: bool| {
