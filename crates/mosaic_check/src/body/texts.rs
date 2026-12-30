@@ -1,7 +1,8 @@
 //! `markdown.files<Post>("posts", at: name => "/blog/$name")`: a folder of texts, each with a head that is read into a type.
 //!
 //! The checker makes a constant with what only it knows: what is in the folder, the heads as values with their mistakes at their places, and the
-//! pictures that come with the program. It also looks whether links to other texts lead to a file. The function `made` of `markdown.mos` makes titles, addresses and links out of it, like any other code.
+//! pictures that come with the program. It also looks whether links to other texts lead to a file. The function `made` of `markdown.mos` makes titles,
+//! addresses and links out of it, like any other code.
 
 use std::ops::Range;
 
