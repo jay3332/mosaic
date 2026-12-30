@@ -327,7 +327,11 @@ export component Select<T: Equatable> {
     named: true,
     width: if hide_label { .auto } else { .fill },
     // What stands beside it in a `Flow` goes to the next line before nobody can read the choice.
-    min_width: if hide_label { .auto } else { min(widest, 56px) + 2 * space.md + space.xs + control.icon + 2px },
+    min_width: if hide_label {
+      .auto
+    } else {
+      min(widest, 56px) + 2 * space.md + space.xs + control.icon + 2px
+    },
     on label_click => focus.to("choice"),
   ) {
     if quiet {
