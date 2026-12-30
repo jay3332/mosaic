@@ -57,6 +57,7 @@ const LIBRARY: &[&str] = &[
     "Fidelity",
     "File",
     "FileError",
+    "FileType",
     "FillRule",
     "Fit",
     "Font",
