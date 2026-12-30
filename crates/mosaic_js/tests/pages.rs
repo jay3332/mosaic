@@ -832,6 +832,58 @@ fn text_that_nobody_sees_is_not_copied() {
     }
 }
 
+/// A component that is as wide as the window knows its width from the start, whatever is above and below it.
+#[test]
+fn what_is_as_wide_as_the_window_needs_no_script() {
+    let asks = "component Wide { Column(width: .fill) { if self.width >= 800px { \"rice\" } else { \"beans\" } } }";
+    let wide = |view: &str, more: &str| {
+        let html = only(&format!("{asks}\n{more}\ncomponent Main {{ {view} }}"));
+        assert!(!html.contains("beans"), "{html}");
+        html.contains("rice")
+    };
+    for view in [
+        "Wide()",
+        "Column(width: .fill) { Text(\"above\"); Wide() }",
+        "Column(width: .fill, height: .fill) { Box(width: .fill) { Wide() }; Wide(fill: true) }",
+    ] {
+        assert!(wide(view, ""), "{view}");
+    }
+    let around = "component Around { property children: View\n Column(width: .fill) { children } }";
+    assert!(wide("Around { Wide() }", around));
+    for view in [
+        "Row(width: .fill) { Wide(); Text(\"beside\") }",
+        "Column { Wide() }",
+        "Column(width: .fill, pad: 8px) { Wide() }",
+        "Column(width: .fill, max_width: 900px) { Wide() }",
+        "Column(width: .fill, border: color.line) { Wide() }",
+        "Column(width: .fill) { Wide(width: 200px) }",
+        "Column(width: .fill) { Wide(); Row(width: .fill) { Wide(); Text(\"beside\") } }",
+    ] {
+        assert!(!wide(view, ""), "{view}");
+    }
+
+    // The sidebar is there with something below it.
+    let source = "component Main {
+  Column(width: .fill, height: .fill) {
+    SidebarLayout(title: \"Studio\", fill: true, navigation: NavItem(\"Projects\", href: \"/\")) { \"None yet\" }
+    Text(\"Playing\")
+  }
+}";
+    assert!(only(source).contains("Projects"));
+
+    // On a route, the router tells where it is.
+    for (main, is_wide) in [("Router()", true), ("Box(pad: 8px) { Router() }", false)] {
+        let output = build(&format!(
+            "{asks}\napp Places {{\n route \"/\" => Wide()\n window Main {{ {main} }}\n}}"
+        ));
+        assert_eq!(
+            page(&output, "index.html").contains("rice"),
+            is_wide,
+            "{main}"
+        );
+    }
+}
+
 /// Colors of the theme are known for a light device and for a dark one, and so is what is mixed from them.
 #[test]
 fn mixed_colors_need_no_script() {

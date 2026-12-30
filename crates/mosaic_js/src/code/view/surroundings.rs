@@ -111,8 +111,9 @@ impl<'p> Gen<'p> {
         let Some(sides) = plan.sized.get(&comp).copied() else {
             return;
         };
-        // What fills the window has its size from the start.
-        let is_window = self.options.entry == Entry::App && plan.fills_window(comp);
+        // What fills the window has its size from the start, and what is as wide has its width.
+        let is_window = self.options.entry == Entry::App
+            && (plan.fills_window(comp) || !sides.height && plan.is_as_wide_as_window(comp));
         let bits = take_bit(next_bit);
         let mut declare = |name, value| {
             let var = self.changing_var(name);
