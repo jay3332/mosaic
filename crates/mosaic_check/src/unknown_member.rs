@@ -2,7 +2,7 @@
 
 use crate::body::{COLORS, is_color_name};
 use crate::checker::Checker;
-use crate::decl::{Def, MemberId, MemberKind, Source};
+use crate::decl::{Def, MemberId, MemberKind, Source, TypeDef};
 use crate::members::{Candidate, Env, Unfit, Written};
 use crate::suggest::{OWN_THEME, Use, foreign, foreign_where};
 use crate::text::{list_of_names, similar};
@@ -219,6 +219,14 @@ impl<'a> Checker<'a> {
             ));
             return;
         }
+        // `view.click()` for `view.find(.button, "Add").click()`
+        if values && shown.starts_with("TestView<") && self.has_a_found_view(name.name, env) {
+            self.report(diagnostic.note(format!(
+                "one view in it has that: `v.find(.button, \"Add\").{0}`, or `v.by_id(\"add\").{0}`",
+                name.name
+            )));
+            return;
+        }
         let names = self.member_names(ty, values, Written::Dotted, env);
         let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
         let is_tested =
@@ -343,6 +351,17 @@ impl<'a> Checker<'a> {
                     && matches!(self.funcs[*method].source, Source::Value(_))
             })
         })
+    }
+
+    /// Whether a view that a test has found has this member.
+    fn has_a_found_view(&mut self, name: Symbol, env: &Env) -> bool {
+        let Some(Def::Type(TypeDef::Opaque(found))) =
+            self.library_item("Found").map(|entry| entry.def)
+        else {
+            return false;
+        };
+        let found = self.opaque(found, Vec::new());
+        !self.value_members(found, name, env).is_empty()
     }
 
     /// Whether a function that stands by itself in the library has this name and gives a type.
