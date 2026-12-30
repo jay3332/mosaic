@@ -119,6 +119,7 @@ fn why_not(name: &str, called: &str) -> String {
     let service = name.split_once('.').map_or(name, |(service, _)| service);
     let has_no = match service {
         "http" => "network",
+        "doorway" => "browser that could come",
         "files" => "files",
         "clipboard" => "clipboard",
         "location" => "way to find out where it is",
@@ -141,6 +142,7 @@ fn spelled(name: &str) -> &str {
         | "percent_text" | "time_text" | "weekday_text" => ".text()",
         "dates_text" | "times_text" => ".text_to()",
         "days_ago_text" => ".ago()",
+        "doorway.open" | "doorway.hear" | "doorway.close" => "arrivals.listen",
         "list_text" => ".listed()",
         "money_digits" | "money_text" => ".money()",
         "random.fresh" => "random.secret()",

@@ -109,6 +109,17 @@ pub trait Platform: Any {
         let _ = (pad, strong, weak, time);
     }
 
+    /// Opens a port of this computer for `path`, and gives its number. A browser that comes sees `text`. Nothing if that can't be.
+    fn open_door(&mut self, path: &str, language: &str, text: &str) -> Option<u16> {
+        let _ = (path, language, text);
+        None
+    }
+
+    /// Closes the port of [`open_door`](Self::open_door).
+    fn close_door(&mut self, port: i32) {
+        let _ = port;
+    }
+
     /// Closes the connection of a [`Request::Http`] with this number, which means nothing any more.
     fn close_http(&mut self, line: i32) {
         let _ = line;
@@ -435,6 +446,8 @@ pub enum Request {
     Socket(SocketCall),
     /// Waits for what happens next to a gamepad. The answer is [`Answer::Pad`].
     Pad,
+    /// Waits for what a browser opens at the port of [`Platform::open_door`]. The answer is [`Answer::Text`], and nothing once it is closed.
+    Hear(i32),
     /// Something with a text that the system keeps for the program, under this name. What is asked for is done in this order. The answer is
     /// [`Answer::Secret`].
     Secret(Str, SecretAsk),

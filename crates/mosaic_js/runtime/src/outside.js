@@ -139,6 +139,8 @@ export function* testRefuse() { return yield later(false) }
 export function* testSpeak() { return yield later(0) }
 /** Nobody else is there who could change something. */
 export function* testNever() { yield wait(() => {}) }
+/** `doorway.open`: as if there were a port. The test says with `arrivals.arrive` that a browser has come. */
+export const testDoor = () => 51004;
 export function* testNextTurn() { yield later() }
 /** `window.closing()`: tasks that keep the window of a test open. */
 export const closing = new Set;

@@ -1,5 +1,6 @@
 //! Services that come with every target. Replace any of them in tests with `render … with { … }`.
 
+import core.locale.{Locale}
 import core.tasks.{first, until}
 import core.url.{Url, decode}
 
@@ -1860,7 +1861,7 @@ export struct FileType {
 ///
 /// Anybody can open such an address, also a page in the browser. So nothing may be deleted, sent or bought just because a place was opened.
 export service arrivals {
-  consume router
+  consume doorway, router
 
   /// Waits until the system opens files with this program, and gives all that were opened together:
   /// ```
@@ -1907,15 +1908,45 @@ export service arrivals {
     return waiting.find(w => w.number == number)?.answer ?? at
   }
 
+  /// Has an address on this computer as long as `work` runs, such as `http://127.0.0.1:51004/signed-in`, and gives what `work` gives. When a browser
+  /// opens it, whoever waits in [place] for this path gets the place. It is for signing in with a service that knows no `schemes`, for programs of the
+  /// command line, and for `mosaic run`, where the system doesn't know the `schemes` yet:
+  /// ```
+  /// let answer = await arrivals.listen("/signed-in", async address => {
+  ///   window.open_url("https://example.com/sign-in?redirect_uri=${url.encode(address)}&state=$state")
+  ///   return await arrivals.place("/signed-in")
+  /// })
+  /// ```
+  /// It gives `none` at once, without calling `work`, where there is no such address: on pages and phones.
+  ///
+  /// Only this computer can reach the address, but every program and every page on it, so compare the `state`, as with [place]. The browser shows a short
+  /// page that says that people can go back to the program. Other paths aren't found, and nobody hears of them.
+  async func listen(at: string, work: async (string) -> string) -> string? {
+    let path = page_of(at)
+    let port = doorway.open(path, Locale.current().tag, words_at_the_door())
+    if port == 0 { return none }
+    defer doorway.close(port)
+    return await first<string?>(async () => await work("http://127.0.0.1:$port$path"), async () => {
+      while true {
+        let place = await doorway.hear(port) else { return none }
+        let _ = give(place)
+      }
+    })
+  }
+
   /// The system has opened a place in the program. Whoever runs the program calls it.
   func arrive(path: string) {
+    if !give(path) { router.push(path) }
+  }
+  /// Whether somebody has waited for it.
+  private func give(path: string) -> bool {
     for (i, w) in waiting.enumerated() {
       if w.answer == none && w.page == page_of(path) {
         waiting[i].answer = path
-        return
+        return true
       }
     }
-    router.push(path)
+    return false
   }
   /// The system has opened these files together. Whoever runs the program calls it.
   func arrive_files(paths: List<string>) {
@@ -1927,6 +1958,17 @@ export service arrivals {
   private state groups: List<List<string>> = []
   private state waiting: List<Waiting> = []
   private state count = 0
+}
+
+func words_at_the_door() -> Words = "You can close this page and go back to the program."
+
+/// An address on this computer.
+service doorway {
+  /// Opens a port for one path, and gives its number, or 0 if that can't be. A browser that comes sees the `text`.
+  intrinsic func open(path: string, language: string, text: string) -> int
+  /// Waits for the next place that a browser opens there. `none` when the port isn't open any more.
+  async intrinsic func hear(port: int) -> string?
+  intrinsic func close(port: int)
 }
 
 /// How many groups of files wait for somebody who asks.

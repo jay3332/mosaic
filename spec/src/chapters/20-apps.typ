@@ -192,6 +192,13 @@ When the system opens an address of the app, `arrivals.arrive(p)` is called with
 - If calls of `arrivals.place(q)` wait, and the parts of $p$ and $q$ before the first `?` or `#` are the same, the one of them that has waited longest ends with $p$, and nothing else happens. The next address goes to the next one.
 - Otherwise it calls `router.push(p)`, so a call of `router.leaving()` can keep the page.
 
+`arrivals.listen(q, w)` is for an answer that comes through a browser on the same computer. It opens a port that the platform chooses, which only this computer can reach, and calls the function $w$ with the address `http://127.0.0.1:`$n$$q'$, where $n$ is the port and $q'$ the part of $q$ before the first `?` or `#`. The call gives what $w$ gives, and the port is closed when $w$ has ended or is cancelled. Meanwhile:
+
+- If a browser asks for a place with the part $q'$ with `GET`, it gets a page that says that people can go back to the app, with nothing of the place in it and `Cache-Control: no-store`. If a call of `arrivals.place` waits for $q'$, it ends with the place, as above. Otherwise the place is forgotten, and `router` never gets it.
+- Everything else is answered with 404 or not at all, and the port stays open.
+
+#choice[A connection has 10 seconds and 64 KiB to say what it wants, and 16 can be open at once.] On `web`, `ios` and `android`, and where no port can be opened, the call gives `none` and never calls $w$. In a test the port is 51004, nothing is opened, and `arrivals.arrive(p)` or `v.open(s)` takes the place of the browser.
+
 `FileType(name, endings, mime, is_own)` is a kind of file, with at least one ending of letters and digits. `is_own` says that the program has invented it. When the system opens files with the program, `arrivals.arrive_files(paths)` is called once for those that were opened together. `arrivals.opened()` waits for such a group and gives its files, as `files.entry` gives them, without those that aren't there. If none of them is, it waits for the next group. Groups wait until somebody asks, in their order. At most 100 wait: when another one comes, the oldest is forgotten.
 
 With `once`, whoever starts the program on `linux` or `windows` while it runs already for the same user gets the one that runs, with the addresses and files that the second start was for, and the second one ends before it has done anything. #choice[If the one that runs doesn't answer soon, the second one goes on as if it were alone.] The other systems start a program only once anyway.

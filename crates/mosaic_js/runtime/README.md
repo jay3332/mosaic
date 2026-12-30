@@ -628,6 +628,7 @@ n0._motion = settle;                               // animate
 | `clipboard` | `yield* readClipboard()`, `yield* writeClipboard(text)`, which gives whether it worked. `yield* readPicture()` and `yield* writePicture(data)` do the same with a PNG file |
 | `clock` | `turnTime()`, `sleep`, `frame`, `utcOffset(ms)`. The service behind the last one calls `followClocks(travelled)` at its end, which also tells of a new day. `zoneOffset(zone, ms)` is for the clocks of another place, in `std.facts` |
 | `random.float`; `TestRandom(seed)` | `randomFloat()`; `const next = randomFrom(seed)`, whose calls give the numbers |
+| `doorway`, of which `arrivals.listen` is made | `noDoor()`: 0, because a page can't listen |
 | `random.fresh`, of which `random.secret` is made | `randomSecret(bytes)`: a text |
 | notifications, sharing | `yield* askToNotify()`, `yield* showNotice(title, body)`, `yield* planNotice(title, body, at, id)`, and with a place `yield* noticeTo(title, body, to, go)`, `yield* askNotice(title, body, to, id, go)` and `planNotice(…, id, to, go)`: `go(o, place)` tells the program the place that somebody wants to see, `withdrawNotice(id)`, `yield* shareWith(text, title, url)`, a case of `ShareResult` |
 | `window` | `openUrl closeWindow`, `sayText(words, urgent)` for `announce`, `yield* fillScreen(on)` for `set_full_screen`, `yield* keepAwake()`, `yield* stayOpen()`: while a task waits there, `beforeunload` has the browser ask |

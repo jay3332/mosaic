@@ -59,6 +59,22 @@ pub(super) const TABLE: &Table = &[
         "clipboard.write_text",
         Later(|cx, a| Ok(Wait::Done(cx.platform().copy_text(a[0].as_str()).into()))),
     ),
+    (
+        "doorway.close",
+        act!(|cx, a| cx.platform().close_door(a[0].as_int() as i32)),
+    ),
+    (
+        "doorway.hear",
+        Later(|_, a| wait(Request::Hear(a[0].as_int() as i32), text)),
+    ),
+    (
+        "doorway.open",
+        Now(|cx, a| {
+            let (path, language, text) = (a[0].as_str(), a[1].as_str(), a[2].as_str());
+            let port = cx.platform().open_door(path, language, text);
+            Ok(i64::from(port.unwrap_or(0)).into())
+        }),
+    ),
     ("files.alter", Later(alter)),
     ("files.append", Later(append)),
     ("files.choose", Later(choose)),

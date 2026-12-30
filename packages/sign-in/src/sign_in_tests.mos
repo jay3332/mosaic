@@ -1,6 +1,6 @@
 //! Signing in with a service that is made up, but keeps to the rules.
 
-import protocol.{Tokens, challenge, code_in, for_address, path_of, question, tokens_in, unguessable}
+import protocol.{Tokens, challenge, code_in, for_address, path_of, question, tokens_in}
 import sign_in.{OAuth, Provider, TestAccount, account}
 import std.tasks.{until}
 import std.test.{TestClock, TestSecrets}
@@ -152,10 +152,7 @@ test "the numbers of RFC 7636" {
   expect for_address([3, 236, 255, 224, 193]) == "A-z_4ME"
 }
 
-test "asks with a new secret each time" {
-  let (one, two) = (unguessable(), unguessable())
-  expect one != two
-  expect one.count == 43
+test "asks as the RFCs say" {
   let asked = Url.parse(question(books.with(more: [("audience", "https://api.example")]), "s", "geheim"))
   expect asked?.path == "/authorize"
   expect asked?.query.pairs
@@ -178,6 +175,7 @@ test "says what is wrong with a service" {
   expect books.mistake == none
   expect books.with(token: "http://127.0.0.1:8080/token").mistake == none
   expect books.with(back: "web+shelf:/signed-in").mistake == none
+  expect books.with(back: "http://127.0.0.1/signed-in").mistake == none
   for wrong in [
     books.with(client: ""),
     books.with(token: "http://books.example/token"),
@@ -185,12 +183,16 @@ test "says what is wrong with a service" {
     books.with(revoke: "books.example/revoke"),
     books.with(back: "shelf:/signed-in"),
     books.with(back: "https://shelf.example/signed-in"),
+    books.with(back: "http://localhost/signed-in"),
+    books.with(back: "http://127.0.0.1:8080/signed-in"),
+    books.with(back: "http://127.0.0.1/signed-in?a=1"),
     books.with(more: [("response_type", "token")]),
   ] {
     expect wrong.mistake != none
   }
   expect path_of("com.example.shelf:/signed-in") == "/signed-in"
   expect path_of("com.example.shelf://signed-in") == "/signed-in"
+  expect path_of("http://127.0.0.1/signed-in") == "/signed-in"
 }
 
 test "takes only an answer to its own question" {
@@ -268,6 +270,23 @@ test "somebody signs in, and is still signed in at the next start" {
   expect http.ended == ["renewal-1"]
   later.find(.button, "Ask one").click()
   expect later.by_id("one").text == "Please sign in again"
+}
+
+test "somebody signs in through an address of this computer" {
+  let (clock, window) = (TestClock(), Browser())
+  let http = Books(() => window.page)
+  let here = books.with(back: "http://127.0.0.1/signed-in")
+  let view = render Door() with { account: OAuth(here), clock, http, window }
+  view.find(.button, "Sign in").click()
+  expect asked(window.page, "redirect_uri") == "http://127.0.0.1:51004/signed-in"
+  view.find(.text_field, "Address").type("/signed-in?code=evil&state=x")
+  view.press(.enter)
+  expect http.requests.is_empty
+  view.find(.text_field, "Address").type(answer_of(window.page))
+  view.press(.enter)
+  clock.advance(1s)
+  expect view.by_id("said").text == "in"
+  expect http.requests[0].get("redirect_uri") == "http://127.0.0.1:51004/signed-in"
 }
 
 test "only the last attempt counts" {

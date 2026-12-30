@@ -372,6 +372,8 @@ export const notInLine = () => false;
 export const writeLine = text => print(text.replace(/\n$/, ''));
 export function* noInput() {}
 export const noEnd = () => {};
+/** `doorway.open`: a page can't listen, so there is no port. */
+export const noDoor = () => 0;
 /** `system.language`, `system.platform` */
 export const language = () => navigator.language;
 export const platform = () => 'web';

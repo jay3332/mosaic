@@ -5,7 +5,8 @@ use std::collections::{HashMap, VecDeque};
 use mosaic_base::json::Json;
 use mosaic_interp::platform::{
     Answer, Chosen, FileFailure, HttpFailure, Located, NoLocation, NotAwake, OperationId, PadNews,
-    Platform, Request, Scheduled, SecretTold, Sharing, SocketCall, SocketNews, Spoken, made_up_secret,
+    Platform, Request, Scheduled, SecretTold, Sharing, SocketCall, SocketNews, Spoken,
+    made_up_secret,
 };
 use mosaic_interp::{Str, Trap};
 
@@ -136,9 +137,10 @@ impl Platform for Outside {
             Request::Secret(..) => Answer::Secret(SecretTold::Unsupported),
             Request::Picture(call) => Answer::Converted(call.work()),
             Request::ReadPicture => Answer::Bytes(Err(FileFailure::NotFound)),
-            Request::ReadClipboard | Request::ReadInput | Request::MenuChoice { .. } => {
-                Answer::Text(None)
-            }
+            Request::ReadClipboard
+            | Request::ReadInput
+            | Request::MenuChoice { .. }
+            | Request::Hear(_) => Answer::Text(None),
             Request::Foreign { function, .. } => {
                 Answer::Foreign(Err(function.missing(mosaic_interp::Code::Unsupported)))
             }

@@ -12,10 +12,6 @@ export struct Tokens {
   until: float? = none
 }
 
-/// 256 bits that nobody can guess, as RFC 7636 advises, in the signs that an address can have.
-export func unguessable() -> string needs { random } =
-  for_address((1..32).map(_ => uint8.clamped(random.int(0, 255))))
-
 /// Base64 without the signs that mean something in an address.
 export func for_address(data: Bytes) -> string =
   data.base64().replace("+", with: "-").replace("/", with: "_").replace("=", with: "")
@@ -40,8 +36,14 @@ export func question(provider: Provider, state: string, secret: string) -> strin
   return "${provider.authorize}${if provider.authorize.contains("?") { "&" } else { "?" }}${asked.text}"
 }
 
-/// `/signed-in` of `com.example.shelf:/signed-in`.
+/// Whether the browser comes back to a port of this computer, and not through the system.
+export func is_local(back: string) -> bool = back.starts_with(here)
+
+const here = "http://127.0.0.1/"
+
+/// `/signed-in` of `com.example.shelf:/signed-in` and of `http://127.0.0.1/signed-in`.
 export func path_of(back: string) -> string {
+  if is_local(back) { return back.slice(here.count - 1) }
   var path = back.slice((back.index_of(":") ?? -1) + 1)
   while path.starts_with("/") { path = path.slice(1) }
   return "/$path"

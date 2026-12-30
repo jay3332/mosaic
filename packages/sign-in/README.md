@@ -94,6 +94,6 @@ In `mosaic.toml` it is a folder for now: `sign_in = { path = "…/packages/sign-
 | `SignInError` | What went wrong, with a `message` for people |
 
 - **At the service**, register the program as "public", "native" or "installed", with the address in `back`. If it only gives you something that needs a client secret, that belongs on a server of yours, and not into a program.
-- **It only works in a program that was installed**, because only then does the system know its scheme. `mosaic run` can't be told to come back.
+- **With a scheme it only works in a program that was installed**, because only then does the system know it. With `back: "http://127.0.0.1/signed-in"` it works with `mosaic run` and on the command line too, but only on computers. Nothing needs `schemes` then, and the service has to allow every port. The browser shows a page that says that one can go back to the program.
 - **On pages** the tokens are gone when the page is loaded anew. If you have a server, let it sign people in, and give the page a cookie with `HttpOnly`: then you don't need this package.
 - **`token(instead_of:)`** is for a token that the server refuses. If several requests are refused at the same time, only the first one renews it.

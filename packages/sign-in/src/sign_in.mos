@@ -18,7 +18,7 @@
 //! }
 //! ```
 
-import protocol.{Tokens, code_in, path_of, question, request, tokens_in, unguessable}
+import protocol.{Tokens, code_in, is_local, path_of, question, request, tokens_in}
 import std.secrets.{SecretError, secrets}
 import std.tasks.{first, until}
 
@@ -33,6 +33,9 @@ export struct Provider {
   client: string
   /// The address of your program to which the browser goes with the answer, such as `com.example.shelf:/signed-in`. What is in front of the `:` has to
   /// be one of the `schemes` of the `app`, and needs a dot, because it is a domain of yours turned around. The service has to know the address, too.
+  ///
+  /// `http://127.0.0.1/signed-in` works without `schemes`, also with `mosaic run` and in programs of the command line, but only on computers: the program
+  /// listens there while somebody signs in. The system chooses the port, so the service has to allow any.
   back: string
   /// What the program wants to do, in the words of the service: `["books.read"]`. Ask for as little as you can.
   scopes: List<string> = []
@@ -50,7 +53,7 @@ export struct Provider {
   } else if !is_safe(authorize) || !is_safe(token) || !is_safe(revoke ?? token) {
     "`authorize`, `token` and `revoke` have to begin with https://, and can't have a #"
   } else if !is_own(back) {
-    "`back` has to be an address of the program such as com.example.shelf:/signed-in, with a dot in front of the colon"
+    "`back` has to be an address of the program such as com.example.shelf:/signed-in, with a dot in front of the colon, or begin with http://127.0.0.1/"
   } else if let (name, _) = more.find(pair => own_names.contains(pair.0)) {
     "`more` can't have `$name`"
   } else {
@@ -78,8 +81,9 @@ func is_safe(address: string) -> bool {
   return (url.scheme == "https" || url.scheme == "http" && is_here) && !address.contains("#")
 }
 
-/// A scheme that belongs to a domain, or one that a browser gives to a page that was installed.
+/// A scheme that belongs to a domain, or one that a browser gives to a page that was installed, or a path on this computer.
 func is_own(address: string) -> bool {
+  if is_local(address) { return !address.contains("?") && !address.contains("#") }
   let scheme = Url.parse(address)?.scheme ?? ""
   return scheme.contains(".") || scheme.starts_with("web+")
 }
@@ -219,17 +223,20 @@ export service OAuth for account {
     if let why = provider.mistake { return .error(.setup(why)) }
     attempts += 1
     let number = attempts
-    let secret = unguessable()
-    let state = unguessable()
-    window.open_url(question(provider, state, secret))
-    let code = await first<Result<string, SignInError>>(() => answer(state), async () => {
+    let secret = random.secret()
+    let state = random.secret()
+    let place = await first<string?>(() => heard(state, secret), async () => {
       await until(() => attempts != number)
-      return .error(.replaced)
-    })?
+      return none
+    }) else {
+      return .error(if attempts != number { .replaced } else { .setup(no_port) })
+    }
+    let code = (code_in(place, provider, state) ?? .error(.wrong_sender))?
     let new = await ask([
       ("grant_type", "authorization_code"),
       ("code", code),
-      ("redirect_uri", provider.back),
+      // The same as in the question.
+      ("redirect_uri", if is_local(provider.back) { place.split("?")[0] } else { provider.back }),
       ("code_verifier", secret),
     ])?
     if attempts != number {
@@ -240,11 +247,22 @@ export service OAuth for account {
     return .ok
   }
 
-  /// Anybody can open an address of the program, so what isn't for this attempt doesn't end it.
-  private async func answer(state: string) -> Result<string, SignInError> {
-    while true {
-      if let told = code_in(await arrivals.place(path_of(provider.back)), provider, state) { return told }
+  /// Opens the page, and gives the place that the browser comes back to, on this computer as a whole address. `none` if it can't come back.
+  private async func heard(state: string, secret: string) -> string? {
+    let path = path_of(provider.back)
+    let ask_with = async (back: string) => {
+      window.open_url(question(provider.with(back: back), state, secret))
+      while true {
+        // Anybody can open an address of the program, so what isn't for this attempt doesn't end it.
+        let place = await arrivals.place(path)
+        if code_in(place, provider, state) != none { return place }
+      }
     }
+    if !is_local(provider.back) { return await ask_with(provider.back) }
+    return await arrivals.listen(path, async back => {
+      let place = await ask_with(back)
+      return back + place.slice(path.count)
+    })
   }
 
   private async func renew(held: Tokens) {
@@ -306,6 +324,8 @@ export service OAuth for account {
     return if done.status == 200 { .ok } else { .error(.http(.status(done.status, ""))) }
   }
 }
+
+const no_port = "There is no http://127.0.0.1 to come back to here. Pages and phones need another `back`"
 
 /// Under which name the tokens are kept. Every system shows it to others.
 func name_of(provider: Provider) -> string = "sign_in ${provider.client} ${provider.token}"

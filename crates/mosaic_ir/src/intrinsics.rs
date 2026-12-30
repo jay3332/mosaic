@@ -388,6 +388,7 @@ mod tests {
                     "wire.",
                     "pad_port.",
                     "vault.",
+                    "doorway.",
                     "storage.",
                     "files.",
                     "clipboard.",

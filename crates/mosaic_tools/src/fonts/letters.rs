@@ -209,6 +209,7 @@ fn gives(name: &str) -> Option<Gives> {
         | "cli.given"
         | "clipboard.read_text"
         | "decode"
+        | "doorway.hear"
         | "files.alter"
         | "files.append"
         | "files.choose"

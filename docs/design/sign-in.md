@@ -25,26 +25,32 @@ The rules are three "Best Current Practice" documents: [RFC 8252](https://www.rf
 
 | | There | Smallest addition |
 | --- | --- | --- |
-| Random bytes | `random`. On pages from `crypto`. Natively from a secret of 128 bits that the system gives, through SipHash-1-3. Nobody is known to predict it, but it wasn't made for keys | None for the package. Better: `random.float` takes its numbers from the system itself, with `getrandom`, which is in our lock file already. No new function, no interface number |
+| Random bytes | `random`. On pages from `crypto`. Natively from a secret of 128 bits that the system gives, through SipHash-1-3. Nobody is known to predict it, but it wasn't made for keys, and games call it many thousand times for a frame | Built: `random.secret(bytes: 32)`, a text for addresses, from the system each time. If the system gives none, the program stops |
 | SHA-256 | `sha256` in `std.hash` | None |
 | Base64 for addresses | `base64()`, with other signs | None: three `replace` in the package |
 | Coming back into the running program | `schemes` and `arrivals.place` | None |
-| A listener for one answer | Nothing | One function, see below |
+| A listener for one answer | Nothing | Built: `arrivals.listen(path, work)`, see below |
 
 ## The way back
 
-**First: a scheme of the program**, `com.example.shelf:/signed-in`. All of it exists: macOS, Windows, Linux, iOS, Android, and pages that were installed (`web+…`). It must have a dot in it (RFC 8252, 7.1). Two limits: the system knows the scheme only of a program that was installed, so with `mosaic run` nobody comes back. And another program can take the same scheme. PKCE makes what it gets worthless.
+**A scheme of the program**, `com.example.shelf:/signed-in`, on macOS, Windows, Linux, iOS, Android, and on pages that were installed (`web+…`). It must have a dot in it (RFC 8252, 7.1). Two limits: the system knows the scheme only of a program that was installed, so with `mosaic run` nobody comes back. And another program can take the same scheme. PKCE makes what it gets worthless.
+
+**A port of this computer**, `http://127.0.0.1/signed-in` (7.3), on macOS, Windows and Linux: for `mosaic run`, for programs of the command line, and for services that take nothing else there, [as Google](https://developers.google.com/identity/protocols/oauth2/native-app). `arrivals.listen(path, work)` opens it and calls `work` with the address:
+
+- Only on 127.0.0.1, at a port that the system chooses, and only while `work` runs. When the task is cancelled, the port is closed.
+- It takes `GET` with exactly this path and hands the place to `arrivals.place`, as a scheme does. It goes on listening after that, because the first answer can have a wrong `state`. Everything else gets 404: browsers ask for an icon, and other programs knock.
+- A connection has 10 seconds and 64 KiB for its request, and 16 can be open at once. Browsers open some that never say anything, and send the cookies of all other programs at 127.0.0.1.
+- The page is always the same: one sentence in the language of the program, no script, nothing of the address, `Cache-Control: no-store`.
+- **It says "You can close this page and go back to the program."** and the program doesn't come to the front by itself. Windows and Wayland let no program do that without a key from who has the front, which here is the browser. macOS would, and a program that jumps to the front on one system of three isn't worth a function yet.
+- On pages, on phones and where no port can be had, it gives `none`, and the package says that `back` doesn't fit. A phone stops a program that isn't in front, so the answer would find nobody.
 
 **Not yet:**
 
 | | What for | What it costs |
 | --- | --- | --- |
-| `http://127.0.0.1:<port>/…` on computers | `mosaic run`, programs of the command line, and services that take nothing else there, [as Google](https://developers.google.com/identity/protocols/oauth2/native-app) | `arrivals.listen(path) -> string?` opens a port on 127.0.0.1 and gives the address. The first request for this path arrives like any other address, in `arrivals.place`, the browser shows "You can go back to the program", and the port is closed. One interface number, about 150 lines in Rust for both runtimes, nothing on phones and pages |
 | A session of the system: `ASWebAuthenticationSession` on macOS and iOS, an Auth Tab on Android | The browser appears above the program and closes by itself, and the answer goes to nobody else | One function that waits, one interface number, code for each of the three systems, and somebody with the devices |
 | An `https` address of the program | No other program can take it | No code in the runtimes. `mosaic build` writes the entries and the files for the server, on iOS and macOS with a right in the profile. It comes with [`site`](asks-the-system.md) |
 | A page of its own on the web, `/signed-in` | Pages that aren't installed | Nothing in the core. The service opens this page in the new tab, and the page hands the answer to the first one through `storage`. The secret of PKCE never leaves the first tab's memory. About 40 lines in the package, and tests in three browsers |
-
-The listener should be next: without it nobody can try signing in while developing.
 
 ## Left out
 

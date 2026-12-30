@@ -352,6 +352,11 @@ impl Platform for Memory {
         self.random.float()
     }
 
+    /// As if there were one. A test says with `arrivals.arrive` that a browser has come.
+    fn open_door(&mut self, _: &str, _: &str, _: &str) -> Option<u16> {
+        Some(51004)
+    }
+
     fn secret(&mut self, bytes: usize) -> Option<String> {
         Some(made_up_secret(bytes, || self.random.float()))
     }
@@ -449,6 +454,8 @@ impl Platform for Memory {
             Request::Speak { .. } => Answer::Spoken(Spoken::Done),
             // And nobody has a gamepad.
             Request::Pad => return Ok(()),
+            // No browser comes.
+            Request::Hear(_) => return Ok(()),
             Request::MenuChoice { .. } => Answer::Text(None),
             Request::Share { .. } => Answer::Shared(match self.decisions.pop_front() {
                 Some(true) => Sharing::Shared,
