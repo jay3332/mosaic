@@ -398,7 +398,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("match", "switch pattern"),
     (
         "microphone",
-        "record voice audio memo mic getusermedia mediarecorder avaudiorecorder dictaphone",
+        "record voice audio mic getusermedia mediarecorder avaudiorecorder dictaphone",
     ),
     (
         "mount",
@@ -424,7 +424,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("router.replace", "redirect"),
     (
         "self.width",
-        "boxwithconstraints breakpoint constraints container geometryreader layoutbuilder media mediaquery orientation resize responsive screen window size",
+        "boxwithconstraints breakpoint constraints container geometryreader layoutbuilder media mediaquery query orientation resize responsive screen window size",
     ),
     (
         "service",

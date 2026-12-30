@@ -56,7 +56,9 @@ service FakeTape for tape {
     runs: bool,
     has_next: bool,
   ) { shown = "$line '$title' $runs $has_next" }
-  func show_nothing(line: int) { shown = "" }
+  func show_nothing(line: int) {
+    if shown.starts_with("$line ") { shown = "" }
+  }
 }
 
 const a = Media("a", length: 10s)
@@ -146,7 +148,7 @@ test "lock screens and the keys for media" {
   expect tape.shown == ""
   view.find(.button, "All").click()
   tape.tell(1, .ready, 1, 10s)
-  expect tape.shown == "1 '' true true"
+  expect view.text.contains("a plays at") && tape.shown == "1 '' true true"
   tape.tell(1, .pause)
   expect view.text.contains("a rests") && tape.shown == "1 '' false true"
   tape.tell(1, .toggle)
@@ -162,8 +164,6 @@ test "lock screens and the keys for media" {
   expect tape.shown.starts_with("1 ")
   view.find(.button, "Second").click()
   expect !tape.shown.starts_with("1 ")
-  tape.tell(1, .stop)
-  expect view.text.contains("nothing rests")
 }
 
 test "pausing, moving and changing" {

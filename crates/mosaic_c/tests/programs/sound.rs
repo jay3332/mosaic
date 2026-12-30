@@ -138,9 +138,10 @@ tree";
 /// What phones have to know of a program before it runs.
 #[test]
 fn what_a_program_plays() {
+    let own = "Button(\"A\", on click => player.play(asset(\"a.wav\")))";
     let facts = |views: &str| {
         let text = format!(
-            "import std.media.{{Media, PlayerBar, player, sounds, Player, Sounds}}\napp A {{ window W {{ {views} }} }}"
+            "import std.media.{{Media, PlayerBar, player, sounds, Player, Sounds}}\napp A {{ window W {{ Page() }} }}\ncomponent Page {{\n  consume player\n  {views}\n}}\ncomponent Inner {{\n  consume player\n  {own}\n}}"
         );
         let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("plays");
         std::fs::create_dir_all(&folder).expect("a folder");
@@ -157,14 +158,13 @@ fn what_a_program_plays() {
         let elsewhere = mosaic_c::whole::plays_from_elsewhere(&program);
         (elsewhere, mosaic_c::whole::plays_in_background(&program))
     };
-    let own = "Button(\"A\", on click => player.play(asset(\"a.wav\")))";
     assert_eq!(facts(own), (false, false));
     let web = "Button(\"A\", on click => player.play(Media.url(\"https://a.org/a.mp3\")))";
     assert_eq!(facts(web), (true, false));
-    let in_background = format!("provide player = Player(background: true) {{ {own} }}");
-    assert_eq!(facts(&in_background), (false, true));
-    let not = format!("provide player = Player(background: false) {{ {own} }}");
-    assert_eq!(facts(&not), (false, false));
+    let in_background = "provide player = Player(background: true) { Inner() }";
+    assert_eq!(facts(in_background), (false, true));
+    let not = "provide player = Player(background: false) { Inner() }";
+    assert_eq!(facts(not), (false, false));
 }
 
 /// The frame at a time in ms, rounded, because decoding and mixing count with floats.

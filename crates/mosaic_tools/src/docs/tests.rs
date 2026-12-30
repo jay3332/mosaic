@@ -425,6 +425,7 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
         &[
             "Scroll.position",
             "player.position",
+            "microphone.position",
             "router.position",
             "View.align_self",
             "View.offset_x",
@@ -1132,7 +1133,10 @@ fn names_of(project: &Project, path: &str) -> Vec<String> {
     let declared = declarations(project.sources(), file, module).into_iter();
     let declared = declared.filter(|found| found.kind != Kind::Extend);
     let imported = module.items.iter().flat_map(|item| match &item.kind {
-        mosaic_syntax::ast::ItemKind::Import(import) => {
+        // `std.test` has the same names as the library's documentation.
+        mosaic_syntax::ast::ItemKind::Import(import)
+            if !import.path.first().is_some_and(|name| name.name == "std") =>
+        {
             let names = import.names.iter().flatten();
             let names = names.map(|name| name.alias.unwrap_or(name.name));
             let whole = import.names.is_none().then(|| import.path.last().copied());
