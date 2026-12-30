@@ -85,7 +85,6 @@ NAMES = {
         "speech": ["AVFoundation.framework", "AVSpeechSynthesizer"],
     },
     "ios": {
-        "files": ["UIDocumentPickerViewController"],
         "gamepad": ["GameController.framework", "GCController"],
         "haptics": ["UIImpactFeedbackGenerator"],
         "http": ["NSURLSession"],

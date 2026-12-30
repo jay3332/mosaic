@@ -1,56 +1,63 @@
 # Packages have only what the program uses
 
 Status: working
-Updated: 2026-12-30 08:25 UTC
-Paths: `crates/mosaic_secrets/src/system/apple.rs`, `crates/mosaic_rt/src/services/apple.rs`, `crates/mosaic_c/src/whole/library.rs`, `crates/mosaic_cli/tests/examples/only_used.py`, `.github/workflows/shell.yml`
+Updated: 2026-12-30 08:40 UTC
+Paths: `crates/mosaic_rt/src/{runtime.rs,front,services}`, `crates/mosaic_rt/android`, `crates/mosaic_shell/android`, `crates/mosaic_shell/src/{android,apple}`, `crates/mosaic_bundle/src/android`, `crates/mosaic_tools/src/build`, `crates/mosaic_secrets/src/system/apple.rs`, `crates/mosaic_c/src/whole/library.rs`, `crates/mosaic_cli/tests/examples/only_used.py`, `.github/workflows/shell.yml`
 
-## What reaches a package without being used
+## What reached a package without being used
 
-*Read* means from the source, on `fa5c6beb5`. *Seen* means in a package: only `counter` for Linux and Windows, both made on a Mac at `89e4d6984`, before `secrets`, `location`, `speech` and `gamepad` were there. No run has kept a package for a Mac or a phone, so `only_used.py` makes some in `shell.yml`.
+*Seen* means in a package of a program with only `Text("Hello")`, made by a run of `65fc6efdf` or before, and *read* only in the source. `only_used.py` makes these packages in `shell.yml`.
 
-| Service | macOS and iOS | Android | Linux | Windows |
-| --- | --- | --- | --- | --- |
-| `secrets` | **the framework `Security`** (read) | nothing | nothing | not known yet, see below |
-| `notifications` | **the framework `UserNotifications`** (read) | **`Notes`, and a part of `Services`** (read). The permission and the receiver only with `notifications` in `mosaic.toml` | names on the bus (seen) | names of toasts (seen) |
-| `location` | nothing: Core Location is loaded late | **`Position` with `LocationManager`** (read). The permission only with the service or a `location_reason` | nothing | not known yet |
-| `speech` | nothing: loaded late | **a part of `Services` with `TextToSpeech`** (read). `<queries>` only with the service | nothing | not known yet |
-| `gamepad` | nothing: loaded late | **`Gamepads` with `InputManager` and `Vibrator`** (read) | nothing | not known yet |
-| sound, on its way | nothing: a feature of its own on `local/sound` | **`Media`** (read), already now, though nothing can call it. The service in the manifest only when it is used | nothing | nothing |
-| `http`, sockets | nothing | **a part of `Services` with `HttpURLConnection`** (read). `INTERNET` only when it is used | nothing (seen) | **`winhttp.dll` with 22 functions** (seen) |
-| `haptics` | nothing | one method of the activity. It needs no permission | nothing | nothing |
-| pictures and files | nothing of the photo library | `Files`, which also opens files that the system gives to the program, and takes what is dropped | the portal for files (seen) | dialogs |
-| `clipboard` | always there: text fields need it | `Clipboard`, always there. The provider only with `write_picture` | always there | always there |
+| Service | macOS and iOS (seen, run 52710176764) | Android (read) | Linux and Windows |
+| --- | --- | --- | --- |
+| `secrets` | **the framework `Security`** | nothing | the run is on its way |
+| `notifications` | **the framework `UserNotifications`, and `UNUserNotificationCenter`** | **`Notes`, and a part of `Services`**. The permission and the receiver only with `notifications` in `mosaic.toml` | names on the bus, names of toasts (seen in `counter`) |
+| `location` | **`CLLocationManager` and the path of `CoreLocation`, without a reason in `Info.plist`** | **`Position` with `LocationManager`**. The permission only with the service or a `location_reason` | the run is on its way |
+| `share` | **`NSSharingServicePicker`, `UIActivityViewController`** | a method of `Services`, which stays | nothing |
+| `speech` | nothing | **a part of `Services` with `TextToSpeech`**. `<queries>` only with the service | the run is on its way |
+| `gamepad` | nothing | **`Gamepads` with `InputManager` and `Vibrator`** | the run is on its way |
+| sound, on its way | nothing on this branch | **`Media`**, though nothing can call it yet | nothing |
+| `http`, sockets | nothing | **a part of `Services` with `HttpURLConnection`**. `INTERNET` only when it is used | Linux nothing, Windows **`winhttp.dll` with 22 functions** (seen in `counter`, made with MinGW) |
+| `haptics` | nothing | one method of the activity, which needs no permission | nothing |
+| `files` | iOS: `UIDocumentPickerViewController`, which needs no reason and stays | `Files`, which stays: it also opens files that the system gives to the program | the portal, dialogs |
+| `clipboard` | always there: text fields need it | `Clipboard`, always there | always there |
 
-- *Nothing* for macOS and iOS is what the source says: the code hangs on a function that only a program with the service calls, and `-dead_strip` leaves it out. The run has to confirm it.
+- **The first table was wrong about `location`, `share` and messages on Apple systems.** The source keeps their code behind a variable that only the service sets. But the optimizer sees the whole library, finds that only one function is ever stored there, and calls that one directly. So the main loop named the code in each program. What is behind an `OnceLock` (`speech`, `secrets`) wasn't concerned, which fits. The next run has to confirm this explanation.
+- Apple's store looks for `CLLocationManager` and wants a reason for it, so this may have concerned each app for iPhones.
 - **Keys of `Info.plist` and permissions are right already.** `uses.rs` finds what is used. A reason in the `app` counts without the service, too, on purpose: for a function in Swift or Java (`docs/design/asks-the-system.md`).
-- **`PrivacyInfo.xcprivacy`** is in every project for iOS, always with one entry: times of files, reasons `C617.1` and `3B52.1`. Nothing else of Apple's list is called in the source of this branch. `local/sound` calls `mach_absolute_time`, which is on the list (see *For others*).
-- **Windows:** `counter` has the code for requests and sockets, and that for Linux doesn't. So the linker of MinGW seems to leave out less. That is a guess from one program, and says nothing about programs that are made on Windows.
+- **`PrivacyInfo.xcprivacy`** is in every project for iOS, always with one entry: times of files, reasons `C617.1` and `3B52.1`. Seen: the program calls `stat`, `lstat`, `fstat` and `fstatat`, and nothing else of Apple's list.
+
+## Sizes
+
+The program with a text, in bytes, optimized as `mosaic build` does it.
+
+| | Before | After |
+| --- | ---: | ---: |
+| macOS, the program | 2,521,312 | |
+| macOS, `.dmg` | 1,373,680 | |
+| iPhone, the program | 2,467,968 | |
 
 ## Done
 
-- `Security` and `UserNotifications` are loaded with the first question, as the other three were already, and are off the linker's list. So no feature is needed on Apple systems. **Not compiled yet.**
+- **Apple:** `Security` and `UserNotifications` are loaded with the first question, as the other three were already, and are off the linker's list.
+- **All systems:** `Hook` in `mosaic_rt/src/runtime.rs` keeps what only some programs have, and hides from the optimizer what is stored. The six variables of the desktop and the two of pages are such hooks now, and `share` has one, too.
+- **Android:** `Services.java` is split: `Web` has requests, `Voice` reads aloud, `Messages` asks and shows. The activity finds `Notes` and `Position` by their names, through the interface `Part`. `uses.rs` says which parts a program needs, and a release gets only their files. Libraries (`.aar`) get only `Voice` and `Web` when they use them. `mosaic run` keeps all.
 - `only_used.py` builds a program with a text and 13 with one service each, and looks for the names. `shell.yml` runs it by hand for `linux`, `apple` and `phones`; with `look=true` it only writes down what is there.
-
-## The plan
-
-1. **Android:** `Services.java` is split into files for requests, messages and the voice. The activity doesn't name `Notes`, `Position`, `Gamepads` and `Media` any more: whoever is there tells it that they want to hear of answers and intents. A package gets the files for what `uses.rs` finds. That is a list in `mosaic_bundle` and no feature of the library. `Files` and `Clipboard` stay.
-2. **Windows from another system:** first the numbers.
-3. **Linux and Windows** otherwise stay as they are: no store asks about these names.
-4. No new features of `mosaic_rt`, so there are no new sets that have to compile.
+- No new features of `mosaic_rt`, so there are no new sets that have to compile.
 
 ## How it was tested
 
-- The 14 programs of `only_used.py` have no problems in `mosaic check`.
-- *Shell* 52710176764 (`apple`, only looking) is made of a commit from before the change, for the sizes before.
+- *Shell* 52710176764 (`apple`, only looking) has passed. It is of a commit from before all changes.
 
 ## Not confirmed
 
-- Everything for a Mac, iPhone and Android, until the runs are through. All sizes.
+- Nothing of what is under *Done* has been compiled yet.
+- A finished `classes.dex` (`Options::android_dex`) is packed as it is, with everything. `mosaic build` doesn't use one today. If a release of Mosaic brings one along some day, it needs one for each part.
 
 ## Questions
 
-- May development builds for Android keep all classes? Then they don't change when a service is added.
+None.
 
 ## For others
 
-- `local/sound`: `mosaic_media/src/output/apple.rs` calls `mach_absolute_time`. Apple wants a reason for it in `PrivacyInfo.xcprivacy` (system boot time), and `privacy()` in `mosaic_bundle/src/macos/ios.rs` has only the times of files.
+- `local/sound`: `mosaic_media/src/output/apple.rs` calls `mach_absolute_time`. Apple wants a reason for it in `PrivacyInfo.xcprivacy` (system boot time), and `privacy()` in `mosaic_bundle/src/macos/ios.rs` has only the times of files. I add that here once the sound output is in `six-together`, only for programs that have it.
