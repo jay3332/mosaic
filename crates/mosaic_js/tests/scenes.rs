@@ -3,10 +3,8 @@
 
 mod common;
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::OnceLock;
 
 use common::app::{App, browser, build, run_tests};
 use mosaic_interp::platform::Memory;
@@ -15,41 +13,16 @@ use mosaic_js::Entry;
 use mosaic_paint::{Pixmap, png};
 use mosaic_scene::{Button, Input, Modifiers, Point, PointerAction, PointerKind, Size};
 
-/// The folder with the finished modules, one for all tests.
-fn modules() -> &'static Path {
-    static BUILT: OnceLock<PathBuf> = OnceLock::new();
-    BUILT.get_or_init(|| {
-        let root = common::app::repository();
-        let folder = root.join("target/stage");
-        for (name, features) in [("scene", "card,models"), ("soft", "models")] {
-            let mut command = Command::new("python3");
-            command
-                .arg(root.join("crates/mosaic_stage/tools/build.py"))
-                .arg(folder.join(format!("{name}.wasm")))
-                .args(["--features", features])
-                // They were set for this test.
-                .env_remove("CARGO_MANIFEST_DIR");
-            let done = command.output().expect("python3");
-            let said = String::from_utf8_lossy(&done.stderr);
-            assert!(done.status.success(), "{said}");
-        }
-        folder
-    })
-}
-
-/// Puts beside a program what it loads.
-fn complete(app: &App) {
-    for name in ["scene.wasm", "soft.wasm"] {
-        std::fs::copy(modules().join(name), app.folder.join(name)).expect("it was built");
-    }
-}
-
 /// The file of a program in a folder of its own, with the model of a chair beside it.
 fn with_chair(name: &str) -> PathBuf {
     let crates = common::app::repository().join("crates");
     let folder = common::folder(&format!("chairs/{name}"));
     let to = folder.join(format!("{name}.mos"));
-    std::fs::copy(crates.join(format!("mosaic_interp/tests/space/{name}.mos")), &to).expect(name);
+    std::fs::copy(
+        crates.join(format!("mosaic_interp/tests/space/{name}.mos")),
+        &to,
+    )
+    .expect(name);
     std::fs::copy(
         crates.join("mosaic_3d/tests/chair.glb"),
         folder.join("chair.glb"),
@@ -68,7 +41,6 @@ fn passes(name: &str, count: usize) {
     let path = file.to_str().expect("a path that is text");
     let apps = [true, false].map(|is_dev| {
         let app = build(path, &Entry::Tests, is_dev);
-        complete(&app);
         let assets = app.folder.join("assets");
         std::fs::create_dir_all(&assets).expect("a folder");
         std::fs::copy(file.with_file_name("chair.glb"), assets.join("chair.glb")).expect("a file");
@@ -174,7 +146,7 @@ fn act(session: &mut Session, step: &str) {
         }
         _ => {
             let action = match verb {
-                "key" => format!("press {}", rest.to_lowercase()),
+                "key" => format!("press {}", rest.to_lowercase().trim_start_matches("arrow")),
                 _ => format!("click button \"{step}\""),
             };
             for action in Action::parse_all(&action).expect("this is an action") {
@@ -203,14 +175,18 @@ fn differences(shown: &Pixmap, wanted: &Pixmap, most: u8) -> (usize, Option<(i32
 /// little different.
 #[track_caller]
 fn compare(name: &str, size: (f32, f32), steps: &[&str]) {
-    if !common::has_browser() {
-        return;
-    }
-    let mut wrong = Vec::new();
-    for (is_dev, by) in [(true, "soft"), (false, "soft"), (false, "card")] {
+    if common::has_browser() {
         let path = format!("crates/mosaic_js/tests/scenes/{name}.mos");
-        let app = build(&path, &Entry::App, is_dev);
-        complete(&app);
+        let ways = [(true, "soft"), (false, "soft"), (false, "card")];
+        let wrong = differ(&path, size, steps, &ways);
+        assert!(wrong.is_empty(), "{name}:\n{}", wrong.join("\n"));
+    }
+}
+
+fn differ(path: &str, size: (f32, f32), steps: &[&str], ways: &[(bool, &str)]) -> Vec<String> {
+    let mut wrong = Vec::new();
+    for &(is_dev, by) in ways {
+        let app = build(path, &Entry::App, is_dev);
         let mut session = start(&app, size);
         let mut wanted = vec![session.picture()];
         for step in steps {
@@ -246,7 +222,7 @@ fn compare(name: &str, size: (f32, f32), steps: &[&str]) {
             }
         }
     }
-    assert!(wrong.is_empty(), "{name}:\n{}", wrong.join("\n"));
+    wrong
 }
 
 #[test]
@@ -257,14 +233,28 @@ fn scenes_that_stand_still() {
 
 #[test]
 fn flat_views_at_places_in_space() {
-    let steps = ["move", "faint", "turn", "more", "move", "turn", "more", "faint"];
+    let steps = [
+        "move", "faint", "turn", "more", "move", "turn", "more", "faint",
+    ];
     compare("pins", (320.0, 360.0), &steps);
 }
 
 #[test]
 fn things_that_move() {
     let steps = [
-        "go", "wait 100", "wait 100", "ball", "wait 150", "go", "wait 80", "turn", "wait 200", "wait 400", "ball", "wait 120", "wait 1000",
+        "go",
+        "wait 100",
+        "wait 100",
+        "ball",
+        "wait 150",
+        "go",
+        "wait 80",
+        "turn",
+        "wait 200",
+        "wait 400",
+        "ball",
+        "wait 120",
+        "wait 1000",
     ];
     compare("motion", (420.0, 260.0), &steps);
 }
@@ -272,7 +262,255 @@ fn things_that_move() {
 #[test]
 fn hands_on_a_scene() {
     let steps = [
-        "press 197 188", "hover 197 188", "press 197 188", "hover 5 5", "drag 103 103 60 40", "drag 150 280 50 10", "wheel 150 150 -100", "wheel 150 150 200",
+        "press 197 188",
+        "hover 197 188",
+        "press 197 188",
+        "hover 5 5",
+        "drag 103 103 60 40",
+        "drag 150 280 50 10",
+        "wheel 150 150 -100",
+        "wheel 150 150 200",
     ];
     compare("hands", (320.0, 340.0), &steps);
+}
+
+/// Writes a program with a random scene, and does something random with it.
+struct Dice(u64);
+
+impl Dice {
+    fn below(&mut self, count: u64) -> u64 {
+        // The generator SplitMix64.
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        (z ^ (z >> 31)) % count
+    }
+
+    fn one_in(&mut self, count: u64) -> bool {
+        self.below(count) == 0
+    }
+
+    fn pick<'a>(&mut self, all: &[&'a str]) -> &'a str {
+        all[self.below(all.len() as u64) as usize]
+    }
+
+    /// In tenths.
+    fn number(&mut self, from: i64, to: i64) -> String {
+        let tenths = from + self.below((to - from + 1) as u64) as i64;
+        format!("{:.1}", tenths as f64 / 10.0)
+    }
+
+    fn place(&mut self, far: i64) -> String {
+        let [x, y, z] = [0; 3].map(|_| self.number(-far, far));
+        format!("float3({x}, {y}, {z})")
+    }
+
+    fn color(&mut self) -> &'static str {
+        self.pick(&["#ff0000", "#00c000", "#0000ff", "#ffc000", "#8040ff80"])
+    }
+
+    /// One or another, by a state of the program.
+    fn maybe(&mut self, a: String, b: String) -> String {
+        match self.one_in(3) {
+            true => format!("if {} {{ {a} }} else {{ {b} }}", self.pick(&["a", "b"])),
+            false => a,
+        }
+    }
+
+    fn flat(&mut self) -> String {
+        let [width, height] = [0; 2].map(|_| 6 + self.below(30));
+        let color = self.color();
+        format!("Box(width: {width}px, height: {height}px, background: {color})")
+    }
+
+    fn thing(&mut self, depth: usize, out: &mut String) {
+        let indent = "  ".repeat(depth + 3);
+        let is_there = self.one_in(4);
+        if is_there {
+            let flag = self.pick(&["a", "b", "!a"]);
+            *out += &format!("{indent}if {flag} {{\n");
+        }
+        let places = [self.place(8), self.place(8)];
+        let [here, there] = places;
+        let mut args = vec![format!("at: {}", self.maybe(here, there))];
+        let kind = self.below(8);
+        if kind == 0 {
+            let origin = self.pick(&[".center", ".bottom", ".top_start", ".end"]);
+            let front = self.one_in(3);
+            let inside = self.flat();
+            args.push(format!("origin: {origin}, in_front: {front}"));
+            *out += &format!("{indent}Pin({}) {{ {inside} }}\n", args.join(", "));
+        } else {
+            for angle in ["turn", "tilt", "roll"] {
+                if self.one_in(3) {
+                    let [a, b] = [0; 2].map(|_| format!("{}deg", 15 * self.below(24)));
+                    args.push(format!("{angle}: {}", self.maybe(a, b)));
+                }
+            }
+            if self.one_in(4) {
+                args.push(format!("scale: {}", self.number(5, 15)));
+            }
+            if self.one_in(4) {
+                let [a, b] = ["40%", "100%"].map(str::to_owned);
+                args.push(format!("opacity: {}", self.maybe(a, b)));
+            }
+            if self.one_in(4) {
+                args.push("animate: linear(300ms)".into());
+            }
+            if self.one_in(5) {
+                args.push("enter: Transition(opacity: 0%, scale: 0.5)".into());
+            }
+            if self.one_in(5) {
+                args.push("exit: .fade".into());
+            }
+            if self.one_in(8) {
+                args.push("inert: true".into());
+            }
+            let name = if kind < 3 {
+                "Group"
+            } else {
+                let [a, b] = [0; 2].map(|_| self.number(2, 9));
+                let shape = match self.below(5) {
+                    0 | 1 => format!(".box({a}, {b}, 0.5)"),
+                    2 => format!(".sphere({b})"),
+                    3 => format!(".cylinder({a}, {b})"),
+                    _ => format!(".panel({a}, {b})"),
+                };
+                args.insert(0, shape);
+                let [a, b] = [0; 2].map(|_| self.color().to_owned());
+                let color = self.maybe(a, b);
+                let is_lit = self.one_in(3);
+                args.push(format!("material: Material({color}, lit: {is_lit})"));
+                if self.one_in(2) {
+                    let flag = self.pick(&["a", "b"]);
+                    args.push(format!(
+                        "label: \"Thing\", on click(hit) {{ last = hit.scene_at\n{flag} = !{flag} }}"
+                    ));
+                }
+                if self.one_in(3) {
+                    args.push("on hover(inside) => is_over = inside".into());
+                }
+                if self.one_in(4) {
+                    let color = self.color();
+                    args.push(format!(
+                        "when hovered {{ set material = Material({color}, lit: false) }}"
+                    ));
+                }
+                if self.one_in(5) {
+                    args.push(
+                        "on drag(d) { if d.phase is .moved { last = d.across(float3(0, 0, 1)) } }"
+                            .into(),
+                    );
+                }
+                "Mesh"
+            };
+            *out += &format!("{indent}{name}({})", args.join(", "));
+            if depth < 3 && (name == "Group" || self.one_in(3)) {
+                *out += " {\n";
+                for _ in 0..1 + self.below(3) {
+                    self.thing(depth + 1, out);
+                }
+                *out += &format!("{indent}}}");
+            }
+            *out += "\n";
+        }
+        if is_there {
+            *out += &format!("{indent}}}\n");
+        }
+    }
+
+    fn program(&mut self) -> String {
+        let mut inside = String::new();
+        for _ in 0..2 + self.below(4) {
+            self.thing(0, &mut inside);
+        }
+        let (turn, tilt) = (15 * self.below(24), self.below(60));
+        let is_parallel = self.one_in(2);
+        let more = self.pick(&[
+            "",
+            ", pad: 12px",
+            ", border: Border(#000000, width: 3px)",
+            ", animate: linear(200ms)",
+        ]);
+        let zooms = self.one_in(2);
+        format!(
+            r#"import scene3d.{{Camera, Group, Material, Mesh, Pin, Scene3D}}
+
+component Key {{
+  property name: string
+  event click()
+  Box(size: 20px, background: #808080, role: .button, label: name, on click => click())
+}}
+
+component App {{
+  state camera = Camera(turn: {turn}deg, tilt: {tilt}deg, look_at: float3.zero, shows: 1.5, parallel: {is_parallel})
+  state a = false
+  state b = true
+  state is_over = false
+  state last = float3(0, 0, 1)
+
+  Column(align: .start) {{
+    Scene3D("Things", camera: bind camera, wheel_zooms: {zooms}, size: 260px, background: #ffffff{more}) {{
+{inside}      Mesh(.sphere(0.06), at: last, material: Material(#000000, lit: false), inert: true)
+    }}
+    Row(gap: 10px) {{
+      Key("a", on click => a = !a)
+      Key("b", on click => b = !b)
+      Box(size: 20px, background: if is_over {{ #000000 }} else {{ #c0c0c0 }})
+    }}
+  }}
+}}
+"#
+        )
+    }
+
+    fn step(&mut self) -> String {
+        let [x, y] = [0; 2].map(|_| 20 + self.below(220));
+        match self.below(9) {
+            0 => "a".into(),
+            1 => "b".into(),
+            2 | 3 => format!("press {x} {y}"),
+            4 => format!("hover {x} {y}"),
+            5 => {
+                let [dx, dy] = [0; 2].map(|_| self.below(80) as i64 - 40);
+                format!("drag {x} {y} {dx} {dy}")
+            }
+            6 => format!("wheel {x} {y} {}", self.pick(&["-100", "150"])),
+            7 => format!("wait {}", 16 + self.below(200)),
+            _ => format!(
+                "key {}",
+                self.pick(&["Tab", "Enter", "ArrowLeft", "ArrowUp"])
+            ),
+        }
+    }
+}
+
+/// Random scenes, and random hands on them. `SCENES` says how many, and `SEED` with which number they begin.
+#[test]
+fn random_scenes() {
+    if !common::has_browser() {
+        return;
+    }
+    let number = |name, usual| {
+        let given = std::env::var(name).ok();
+        given.map_or(usual, |given| given.parse().expect("a number"))
+    };
+    let first: u64 = number("SEED", 0);
+    let folder = common::folder("random_scenes");
+    let mut wrong = Vec::new();
+    for seed in first..first + number("SCENES", 12) {
+        let mut dice = Dice(seed);
+        let file = folder.join(format!("{seed}.mos"));
+        std::fs::write(&file, dice.program()).expect("a file");
+        let steps: Vec<String> = (0..12).map(|_| dice.step()).collect();
+        let steps: Vec<&str> = steps.iter().map(String::as_str).collect();
+        let path = file.to_str().expect("a path that is text");
+        let ways = [(seed % 2 == 0, "soft")];
+        let found = differ(path, (300.0, 320.0), &steps, &ways);
+        if !found.is_empty() {
+            wrong.push(format!("{seed}: {steps:?}\n{}", found.join("\n")));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
 }

@@ -12,7 +12,7 @@ use crate::{Canvas, EventData, ImageRef, Items, NodeId, Scene, Size};
 /// Every method that gets the scene may change it in any way, except by calling [`Scene::frame`] or [`Scene::input`].
 /// None is called for a view that was removed, also while its `exit` transition still shows it.
 pub trait Host {
-    /// One turn: runs what listens to the event, and brings views up to date. True when a `key` handler used the key.
+    /// One turn: runs what listens to the event, and brings views up to date. True when a handler has used the key or the wheel.
     fn event(&mut self, scene: &mut Scene, node: NodeId, event: EventId, data: &EventData) -> bool;
 
     /// Runs the `arrange` of a `layout`, for a node of kind `Custom`: places its children and returns its own size,
@@ -36,6 +36,9 @@ pub trait Host {
 
     /// The focus has come to a `TextInput` or has left them all: see [`Scene::is_typing`]. It is called before the events that belong to it.
     fn typing_changed(&mut self, _scene: &mut Scene, _is_typing: bool) {}
+
+    /// A finger has rested on a view with `carry` for so long that it has come loose. The finger covers it, so it should feel that.
+    fn came_loose(&mut self) {}
 
     /// Makes exactly these items of a lazy container exist, each as one child, in order: keeps those that are there
     /// already, makes the others before, between or after them, and removes the rest.

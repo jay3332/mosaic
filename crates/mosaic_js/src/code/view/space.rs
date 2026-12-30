@@ -9,7 +9,7 @@ use mosaic_ir::style::{Cond, Layer, Source, Style, StyleValue};
 use mosaic_ir::{Const, Dim, Expr, ExprKind, Ty, TyId};
 
 use super::attrs::{Asked, Host, given};
-use super::element::{bare, has};
+use super::element::bare;
 use crate::code::{Gen, Helper};
 use crate::js::tree::{Binary, StmtKind as Js, Unary};
 use crate::js::{self, Stmt};
@@ -143,14 +143,6 @@ impl<'p> Gen<'p> {
             self.once(vec![Stmt::expr(hears)]);
             let call = js::Expr::call(f.into(), Vec::new(), Span::default());
             self.piece(asked_bits, vec![Stmt::expr(call)]);
-        }
-        if has(style, PropId::WheelZooms)
-            && let Some(found) = self.found(style, layer, PropId::WheelZooms)
-        {
-            let (mut stmts, value, bits) = found.parts();
-            let to = Self::member(n, "_zooms");
-            stmts.push(Stmt::expr(js::Expr::assign(to, value)));
-            self.piece(bits, stmts);
         }
     }
 

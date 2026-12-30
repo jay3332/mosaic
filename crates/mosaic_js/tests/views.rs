@@ -137,7 +137,6 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/full.mos",
     "crates/mosaic_interp/tests/library/full_each.mos",
     "crates/mosaic_interp/tests/library/awake.mos",
-    "crates/mosaic_interp/tests/library/large_text.mos",
     "crates/mosaic_interp/tests/library/felt.mos",
     "crates/mosaic_interp/tests/library/spoken.mos",
     "crates/mosaic_interp/tests/library/later.mos",
@@ -166,11 +165,13 @@ const PLACED: &[&str] = &[
     "crates/mosaic_interp/tests/library/scroll_places.mos",
     "crates/mosaic_interp/tests/library/pressed_at.mos",
     "crates/mosaic_interp/tests/library/control_taps.mos",
+    "crates/mosaic_interp/tests/library/zooming.mos",
     "crates/mosaic_interp/tests/library/page_scroll.mos",
     "crates/mosaic_interp/tests/library/carrying.mos",
     "crates/mosaic_interp/tests/library/waits_for_views.mos",
     "crates/mosaic_interp/tests/library/gamepad.mos",
     "crates/mosaic_interp/tests/library/table_keys.mos",
+    "crates/mosaic_interp/tests/library/large_text.mos",
     // The browser reads the pictures.
     "crates/mosaic_interp/tests/library/pictures.mos",
     "crates/mosaic_interp/tests/library/pasting.mos",
@@ -879,9 +880,6 @@ static EXAMPLES: LazyLock<Vec<String>> = LazyLock::new(|| {
     all.sort();
     let gallery = repository().join("crates/mosaic_tools/src/docs/gallery.mos");
     let gallery = std::fs::read_to_string(gallery).expect("a file");
-    // Pages can't show things in space yet.
-    let parts = (gallery.split("\n\n")).filter(|part| !part.contains(" Scene3D("));
-    let gallery = parts.collect::<Vec<_>>().join("\n\n");
     let app = "\napp Shown {\n  window Main {\n    Scroll(size: .fill) { Gallery() }\n  }\n}\n";
     let file = common::folder("gallery").join("gallery.mos");
     std::fs::write(&file, gallery + app).expect("a file");

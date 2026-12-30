@@ -49,7 +49,7 @@ for (const step of steps) {
     await page.mouse.move(x, y), await page.mouse.down();
     for (let i = 1; i <= 10; i++) await page.mouse.move(x + dx * i / 10, y + dy * i / 10), await page.evaluate(() => goOn(0));
     await page.mouse.up();
-  } else await page.getByRole('button', { name: step, exact: true }).click();
+  } else await page.getByRole('button', { name: step, exact: true }).click({ timeout: 5000 }).catch(error => problems.push(String(error)));
   await page.evaluate(ms => goOn(ms), ms);
   await show();
 }

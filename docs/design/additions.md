@@ -80,7 +80,7 @@ Column(
 
 **Messages.**
 
-- `event.guard`: a guard on another event. "`click` can't have a condition: only a `key` is offered to others when it is false." The fix asks in the handler.
+- `event.guard`: a guard on another event. `wheel` and `drop` can have one by now, too. "`click` can't have a condition: only a `key` is offered to others when it is false." The fix asks in the handler.
 - `event.duplicate`: a `key` handler after one without a guard. "This never runs, because the handler before it takes every key." In a phase it is `gesture.handler`, as for any second handler there.
 - `key.typed` (warning): `k.types(…)`, or plain Space, on a view between a `TextInput` and its edge. "This takes the letter from the `TextInput` in `Main`. Use a `TextField`, or put the field into a component of its own."
 
@@ -948,7 +948,7 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 4. **Real files** (medium): built ([report](../work/local/files.md), [design](cores.md#9-files)). `files.entries(folder)` with name, size, date and whether it is a folder; make, move, copy; choose a folder; the path of a chosen file, so that "Save" writes to it.
 5. **Notifications** (small): at a time built, `notifications.schedule(…, at:, id:)` and `withdraw(id)` ([report](../work/local/announce.md)). Buttons, answers and `to:` a route are being built, as [`asks-the-system.md`](asks-the-system.md#messages-with-an-answer) has them.
 6. **Arrow keys by place in a `.both` group** (small): built.
-7. **The text size that the user has chosen** (medium): [designed](asks-the-system.md#the-color-and-the-text-size-of-the-user), as one line in an `app`.
+7. **The text size that the user has chosen** (medium): [built](asks-the-system.md#the-color-and-the-text-size-of-the-user), without a line in the `app`.
 8. **Languages** (large): built ([languages.md](languages.md)).
 
 **Then**
@@ -970,7 +970,7 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 
 **Can wait**
 
-22. Pinch and zoom; facts of a page for search engines; signing in; pictures and PDF of a view, and printing. Built: paste of pictures and files ([report](../work/local/paste-pictures.md)), `secrets` in the system's keychain ([design](secrets.md)), and `History<T>` for undo ([typing.md](typing.md#7-undo-that-belongs-to-the-program)).
+22. Zooming with two fingers: built, `Zoomable` and the gesture `Pinch` ([design](pinch.md)). Missing: facts of a page for search engines; signing in; pictures and PDF of a view, and printing. Built: paste of pictures and files ([report](../work/local/paste-pictures.md)), `secrets` in the system's keychain ([design](secrets.md)), and `History<T>` for undo ([typing.md](typing.md#7-undo-that-belongs-to-the-program)).
 
 **Left out on purpose.** Keeping whole pages alive in `Router`: their data would be old when one comes back, and [9](#9-scrolling-to-a-place) brings back the place. `bind` into a part of a property: two of them in one handler would lose the first change. A stream type: `state`, an async function that gives the next one, and one that ends when it is over do it all. Widgets, watches, trays, shortcuts for the whole system and sensors: packages over `extern`, because no two systems have the same.
 
@@ -1047,3 +1047,15 @@ Where the pattern leaves a choice:
 - **For screen readers it is a `grid` if rows can be pressed or chosen**, because then the keys are for the program. Otherwise it stays a `table`, also with buttons in it: people read it with the keys of their screen reader, and those find the buttons.
 
 A `RowList` has a stop for each row that has controls, as before. The list that a `Table` with a `row` becomes in a narrow window is one.
+
+## 23 A `Select` for a finger is a sheet
+
+A list that opens below its field has little room on a phone: the field is often in the lower half, the hand covers the names, and with the keyboard open there is no room at all. Phones show such a list at the bottom, over the whole width. So does `Select` now, without a word in the program.
+
+- **When.** A finger has opened it, and the window is narrower than 600px, which is where a `Sheet` comes from the bottom, too. A mouse, a pen and the keyboard get the list below the field as before, also in a narrow window. So does an `Assistive` press, whose list needs no room for a finger. It is decided anew each time that it opens.
+- **What it is.** The `Sheet` of the library with the `label` as its title, and in it the same entries: a `.list_box` with an `.option` for each, `selected` for the chosen one. Around it is the `.dialog` of the sheet. A test that looks for `.combo_box` and `.option` finds them as before, and what `view.find(…).click()` does is a mouse.
+- **An entry is 44px high** or more, which a finger hits. "Clear" is a button at the end of the sheet.
+- **It closes** with a choice, the cross, Escape or a press beside it, and the field gets the focus back.
+- **The same on every target**, also on pages. A `<select>` of the browser would open the list of the system, but can't have a `row`.
+
+`Combobox`, `DateField` and `Menu` stay as they are: the first two need the field while they are open, and a menu belongs to its button.

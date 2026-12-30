@@ -288,6 +288,7 @@ fn loaded<T>(name: &str, example: &str, look: impl FnOnce(crate::package::Loaded
         offline: true,
         save_lock: false,
         cache: folder.join("cache"),
+        files: None,
     };
     let result = look(loader.load(&if single {
         folder.join(files[0].0)

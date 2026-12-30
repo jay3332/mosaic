@@ -27,7 +27,7 @@ fn without_name(scene: &Scene) -> Vec<NodeId> {
     let is_sideways = |node: NodeId| {
         scene.kind(node) == Some(NodeKind::Scroll)
             && scene.prop(node, PropId::Axis) == Value::Enum(Axis::Horizontal as u8)
-            && scene.prop(node, PropId::Focusable) != Value::Bool(false)
+            && !scene.is_no_stop(node)
             && (scene.scroll_state(node))
                 .is_some_and(|(_, seen, all)| all.width > seen.width + EDGE)
     };

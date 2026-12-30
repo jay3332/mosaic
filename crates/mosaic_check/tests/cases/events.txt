@@ -1043,17 +1043,38 @@ component Page {
 >> event.duplicate 5:36 `key`: this never runs, because the handler before it takes every key
 >>   5:12 `key`: this one has no condition
 >>   note: the one without a condition comes last
->> statement.return 6:49 `true`: this handler gives no value: its condition has said that it uses the key
+>> statement.return 6:49 `true`: this handler gives no value: what it is for has been used by now
 >>   fix (certain): remove the value: 6:48 ` true` -> ``
->> statement.return 7:49 `open`: this handler gives no value: its condition has said that it uses the key
->>   note: what decides whether the key is used belongs into the condition
->> event.guard 8:21 `if open`: `click` can't have a condition: only a `key` or what is carried is offered to others when it is false
+>> statement.return 7:49 `open`: this handler gives no value: what it is for has been used by now
+>>   note: what decides whether it is used belongs into the condition
+>> event.guard 8:21 `if open`: `click` can't have a condition: only a `key`, a `wheel` or what is carried is offered to others when it is false
 >>   fix (certain): ask in the handler: 8:21 `if open => at = 2` -> `=> if open { at = 2 }`
->> event.guard 9:21 `if open, at > 1`: `click` can't have a condition: only a `key` or what is carried is offered to others when it is false
+>> event.guard 9:21 `if open, at > 1`: `click` can't have a condition: only a `key`, a `wheel` or what is carried is offered to others when it is false
 >>   fix (certain): ask in the handler: 9:21 `if open, at > 1 { at = 2 }` -> `{ if open, at > 1 { at = 2 } }`
 >> event.duplicate 10:36 `key`: `key` has a handler already
 >>   10:12 `key`: the first one is here
 >>   note: one handler can do both, one after the other
+
+## handlers for the wheel with a condition
+component Page {
+  state far = 0px
+  state open = true
+  async func save() { }
+  Column(on wheel(w) if open => far = w.position.y) {
+    Box(on wheel(w) if w.modifiers.control => far += w.delta.y, on wheel(w) if w.delta.x > 0px { await save(); far = 0px }, on wheel => far = 1px) { "$far" }
+    Box(on wheel(w) => far = w.delta.y, on wheel if open => far = 1px) { "a" }
+    Box(on wheel => far = 1px, on wheel => far = 2px) { "b" }
+    Box(on wheel if open { far = 1px; return true }) { "c" }
+  }
+}
+>> event.duplicate 7:44 `wheel`: this never runs, because the handler before it takes the wheel in any case
+>>   7:12 `wheel`: this one has no condition
+>>   note: the one without a condition comes last
+>> event.duplicate 8:35 `wheel`: `wheel` has a handler already
+>>   8:12 `wheel`: the first one is here
+>>   note: one handler can do both, one after the other
+>> statement.return 9:46 `true`: this handler gives no value: what it is for has been used by now
+>>   fix (certain): remove the value: 9:45 ` true` -> ``
 
 ## where a scroll is
 component Page {

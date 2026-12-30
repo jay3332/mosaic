@@ -72,10 +72,27 @@ impl Tree {
         if !mode.starts_with("100") || path.split('/').any(|part| part.starts_with('.')) {
             return Ok(());
         }
+        let size: u64 = size.parse().map_err(|_| unreadable())?;
+        self.add_file(path, object, size)
+    }
+
+    /// Adds a file of an archive, which has nothing but the files of a version.
+    pub fn add_packed(&mut self, path: &str, size: u64) -> Result<(), String> {
+        let shown = show(path);
+        // Whoever unpacks `/etc/x` or `../x` writes somewhere else.
+        if path.split('/').any(|part| matches!(part, "" | "." | "..")) {
+            return Err(format!("the path {shown} in its archive leads elsewhere"));
+        }
+        if path.split('/').any(|part| part.starts_with('.')) {
+            return Err(format!("its archive has the hidden file {shown}"));
+        }
+        self.entries += 1;
+        self.add_file(path, "", size)
+    }
+
+    fn add_file(&mut self, path: &str, object: &str, size: u64) -> Result<(), String> {
         check_name(path)?;
         self.check_spelling(path)?;
-
-        let size: u64 = size.parse().map_err(|_| unreadable())?;
         self.bytes = self.bytes.saturating_add(size);
         if self.files.len() == MOST_FILES {
             return Err(format!("it has more than {MOST_FILES} files"));
@@ -146,7 +163,7 @@ fn form(path: &str) -> String {
 }
 
 /// Whether a path means the same file on every system.
-fn check_name(path: &str) -> Result<(), String> {
+pub(crate) fn check_name(path: &str) -> Result<(), String> {
     let refuse = |why: &str| Err(format!("the name of its file {} {why}", show(path)));
     if path.len() > LONGEST_PATH {
         return refuse(&format!("has more than {LONGEST_PATH} bytes"));

@@ -621,14 +621,14 @@ impl<'a> Body<'_, 'a> {
 
     /// `return true` in `on key(k) if … { … }`
     fn says_it_twice(&mut self, word: Span, e: &ast::Expr) {
-        let message = "this handler gives no value: its condition has said that it uses the key";
+        let message = "this handler gives no value: what it is for has been used by now";
         let diagnostic = Diagnostic::error("statement.return", e.span, message);
         let rest = Span::new(word.file, word.end, e.span.end);
         self.report(match e.kind {
             ast::ExprKind::Bool(true) => {
                 diagnostic.fix(FixStatus::Certain, "remove the value", rest, "")
             }
-            _ => diagnostic.note("what decides whether the key is used belongs into the condition"),
+            _ => diagnostic.note("what decides whether it is used belongs into the condition"),
         });
     }
 

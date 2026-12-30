@@ -2,7 +2,7 @@
 
 use mosaic_abi::{EventId, NodeKind};
 use mosaic_base::Span;
-use mosaic_ir::{ExprKind, FuncBody, FuncId, Handler, HandlerEvent};
+use mosaic_ir::{ExprKind, FuncBody, FuncId, Handler, HandlerEvent, Program, TypeTable};
 
 use super::html::NodeRef;
 use super::silent::sends;
@@ -159,6 +159,11 @@ pub(super) const fn kind(event: EventId) -> Kind {
         E::HasShortcut => Kind::Call("askKeys"),
         _ => Kind::Other,
     }
+}
+
+/// Whether a handler says if it has used the event.
+pub(super) fn gives_answer(program: &Program, handler: FuncId) -> bool {
+    program.funcs[handler].ret == TypeTable::BOOL
 }
 
 impl<'p> Gen<'p> {
@@ -341,7 +346,12 @@ impl<'p> Gen<'p> {
                 Kind::Call(name) => {
                     let f = self.plain_handler(handler.func).into();
                     let mut args = vec![n, f];
-                    if event == EventId::Drop && self.program.takes(handler.func).is_asked {
+                    let asks = match event {
+                        EventId::Drop => self.program.takes(handler.func).is_asked,
+                        EventId::Wheel => gives_answer(self.program, handler.func),
+                        _ => false,
+                    };
+                    if asks {
                         args.push(js::Expr::Bool(true));
                     }
                     let call = self.call(name, args, handler.span);

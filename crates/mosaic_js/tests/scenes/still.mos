@@ -37,7 +37,7 @@ component App {
         width: 200px,
         height: 160px,
         background: #ffffff,
-        border: Border(if is_thick { 6px } else { 1px }, #0000ff),
+        border: Border(#0000ff, width: if is_thick { 6px } else { 1px }),
         pad: if is_thick { 10px } else { 0px },
       ) {
         Mesh(.box(1, 1, 1), at: float3(x, 0, 0), material: plain(#ff0000))

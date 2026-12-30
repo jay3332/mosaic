@@ -4,7 +4,9 @@ use mosaic_abi::NodeKind;
 use mosaic_base::Span;
 
 use crate::visit::{Visitor, read};
-use crate::{Attr, BlockId, CompId, CompUse, Expr, ExprKind, Func, FuncBody, FuncId, Node, Program};
+use crate::{
+    Attr, BlockId, CompId, CompUse, Expr, ExprKind, Func, FuncBody, FuncId, Node, Program,
+};
 
 /// The first place where a program shows a scene or reads a model, or `None` if it never does. That is where it calls a component or a
 /// function that does, which is always of the library. Every program has that component until [`mono`](crate::mono) takes out what isn't

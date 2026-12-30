@@ -39,6 +39,8 @@ pub mod packages;
 pub mod position;
 pub mod profile;
 pub mod prove;
+#[cfg(not(target_family = "wasm"))]
+pub mod publish;
 pub mod report;
 // It writes into a terminal, starts programs and waits for files, and a browser has none of them.
 #[cfg(not(target_family = "wasm"))]

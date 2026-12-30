@@ -756,6 +756,7 @@ export component SelectionBar {
     role: .toolbar,
     label: "Selection",
     width: .fill,
+    min_width: 0px,
     min_height: control.height,
     enter: Transition(opacity: 0%, motion: motion.quick),
     on key(k) {
@@ -3218,10 +3219,10 @@ test "a long table without anything to do makes only the rows near the visible p
 test "a table that isn't lazy makes all rows" {
   let view = render Scroll(width: .fill, height: 100%) {
     Table(
-      label: "Numbers",
-      rows: (0..<300).map(i => i),
-      key: i => "$i",
-      columns: [TableColumn("Number", text: i => "$i")],
+      label: "Bills",
+      rows: (0..<300).map(i => Bill("b$i", "Client $i")),
+      key: b => b.id,
+      columns: [TableColumn("Client", text: b => b.client)],
       lazy: false,
     )
   } at (700px, 600px)

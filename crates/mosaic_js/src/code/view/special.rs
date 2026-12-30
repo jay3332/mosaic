@@ -94,11 +94,6 @@ impl<'p> Gen<'p> {
                     let to = Self::member(self.node_var(&host.outer), "_measure");
                     self.once(vec![Stmt::expr(js::Expr::assign(to, f))]);
                 }
-                if let Some(f) = self.handler_for(&node.handlers, EventId::WheelZoom) {
-                    let n = self.node_var(&host.outer);
-                    let on = self.call("onNearer", vec![n, f], node.span);
-                    self.once(vec![Stmt::expr(on)]);
-                }
             }
             NodeKind::Scroll => {
                 self.hears(Listener::Scrolls);

@@ -746,7 +746,6 @@ impl<'a> Validator<'a> {
             | EventId::PointerCancel => named("Pointer"),
             EventId::Hover => params == [TypeTable::BOOL],
             EventId::Drag => named("Drag") || named("Drag3D"),
-            EventId::WheelZoom => params == [TypeTable::FLOAT],
             EventId::Wheel => named("Wheel"),
             EventId::Key | EventId::KeyUp | EventId::Shortcut | EventId::HasShortcut => {
                 named("Key")

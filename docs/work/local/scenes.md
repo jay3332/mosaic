@@ -64,7 +64,7 @@ By the eighth machine, on `local/scenes`. Builds [space.md](../../design/space.m
 
 - Step 7: lines and `surface`.
 - The window doesn't take the picture of a scene from the card directly, see *Different from the design*.
-- Terminals and pages. A build for one of them says so, also when a program only calls `ModelData.read`.
+- Terminals. A build for one says so, also when a program only calls `ModelData.read`. Pages show scenes, see [the report](page-scenes.md).
 - A drawing (SVG) as a `picture` has the pixels of its own size, however large the thing is.
 - `material` of a thing in tests can't be asked for.
 

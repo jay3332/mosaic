@@ -141,6 +141,15 @@ const session = async (browser, address, [width, height]) => {
     await page.evaluate(() => Promise.race([Promise.allSettled(document.getAnimations().map(a => a.finished)), new Promise(done => setTimeout(done, 1500))]).then(() => {}));
     await page.waitForTimeout(60);
   };
+  // Scenes get their pictures, and things in them their places, when they come into sight.
+  await page.evaluate(async () => {
+    const all = [...document.querySelectorAll('.scene>canvas')], later = ms => new Promise(done => setTimeout(done, ms));
+    for (const c of all) {
+      c.scrollIntoView({ block: 'center', behavior: 'instant' });
+      for (let i = 0; i < 200 && c.width === 300 && c.height === 150; i++) await later(50);
+    }
+    all[0] && document.querySelectorAll('*').forEach(el => { if (el.scrollTop) el.scrollTop = 0 });
+  });
   const find = async words => {
     const nth = words.length > 1 && typeof words.at(-1) === 'string' && /^\d+$/.test(words.at(-1)) ? +words.at(-1) : 1;
     const role = words.find(word => typeof word === 'string' && !/^[\d#]/.test(word)), text = words.find(word => word.text !== undefined)?.text;

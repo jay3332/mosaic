@@ -459,7 +459,7 @@ Model(asset("car.glb"), poses: ["Open": if open { 1 } else { 0 }], animate: moti
 
 - **Mouse and one finger** turn and tilt. A finger that goes up or down scrolls the page if it can.
 - **Two fingers** come closer and move what is looked at, but never out of everything. The mouse with Shift moves it too.
-- **The wheel** comes closer with Control or Command, and alone only with `wheel_zooms`, because pages have to scroll.
+- **The wheel** comes closer with Control or Command, and alone only with `wheel_zooms`, because pages have to scroll. That, one finger and two are the gesture `Pinch` of `std.ui`, which every view can have ([pinch.md](pinch.md)).
 - **Keys:** a stop for Tab called "Turn", with the role `.slider`. Arrows turn, with Shift they move, and `+` and `-` come closer.
 
 By themselves, hands stop at a tilt of -89 and 89deg, and at a zoom of 0.25 and 8. Other limits are one line, as in the second program.
@@ -533,7 +533,7 @@ The [report](../work/local/space.md) has what the renderer lacks and the lines o
 - `Scene3D` is written in Mosaic around a built-in view, as `TextField` is around `TextInput`. So hands, their numbers, "Turn" and the distance of the camera are the same on every target. The built-in view gets angles, a middle and a distance, and tells how large the picture is and what is in it: an upright cylinder around everything. The distance is the smallest one that shows it from all sides (compared in 1,000 cases), so turning doesn't change it.
 - `label`, `role`, `animate`, `background` and `on click` of a scene belong to the built-in view. "Turn" lies behind all things and is as large as the scene, so a press beside them gives it the keyboard.
 - The gesture claims a press one `pointer_move` after its threshold, so things with `on drag`, controls in a `Pin` and the page come first.
-- `mosaic_space`, a new crate, keeps the tree of things, says which of their numbers move, and gives pictures, hits, pins and boxes. The motion itself is that of `mosaic_scene`, as for flat views: one clock, one order, and `enter`, `exit` and `reduced_motion` without a second version of each. It needs only `mosaic_3d` and `mosaic_abi`. `mosaic_scene` keeps handlers, focus and roles, and knows it by a trait. The interpreter and `mosaic_rt` use both, and the web `mosaic_space` as WebAssembly.
+- `mosaic_space`, a new crate, keeps the tree of things, says which of their numbers move, and gives pictures, hits, pins and boxes. The motion itself is that of `mosaic_scene`, as for flat views: one clock, one order, and `enter`, `exit` and `reduced_motion` without a second version of each. It needs only `mosaic_3d` and `mosaic_abi`. `mosaic_scene` keeps handlers, focus and roles, and knows it by a trait. The interpreter and `mosaic_rt` use both, and pages `mosaic_space` as WebAssembly, in `mosaic_stage`. How numbers move is in `mosaic_motion`, which `mosaic_scene` and `mosaic_stage` share.
 
 ## A picture
 
@@ -585,8 +585,8 @@ After each one everything works. `mosaic_` is left out of the names of crates.
 | 5 | Models, clips, poses and parts | `std`, `3d`, `check`, `space`, `scene`, `interp` | The product and the preview |
 | 6 | The card (built another way, see [the report](../work/local/scenes.md)). It can be built beside the fifth | `gpu`, `paint`, `space`, `scene` | All of these in a window at full speed |
 | 7 | Lines, then land, then `surface` | `std`, `3d`, `space`, `shader`, `check`, `interp` | The map |
-| 8 | Native programs (built, see [the report](../work/local/scenes.md)) and terminals | `rt`, `tui` | What the generators need |
+| 8 | Native programs (built, see [the report](../work/local/scenes.md)), pages (built, see [the report](../work/local/page-scenes.md)) and terminals | `rt`, `js`, `stage`, `tui` | What the generators need |
 
-**`mosaic_c` needs** the values above as structs, a hit and a drag for `mos_event`, a call at the start of programs with a scene, and for each `surface` a pointer to the function, its two texts and its numbers, as for `pixel`. Native programs have no `pixel` yet, so until then a `surface` is an error of the build there. **`mosaic_js` needs** the renderer as WebAssembly, loaded when the first scene comes into sight (size not measured), one WebGL context for all scenes, elements for pins, moved with `transform`, and hidden ones for things with a name.
+**`mosaic_c` needs** the values above as structs, a hit and a drag for `mos_event`, a call at the start of programs with a scene, and for each `surface` a pointer to the function, its two texts and its numbers, as for `pixel`. Native programs have no `pixel` yet, so until then a `surface` is an error of the build there. **`mosaic_js` has** the renderer as WebAssembly, the crate `mosaic_stage`, which a page loads when its first scene comes into sight. There is one WebGL context for all scenes. Each thing is an element, and those with a name have a box around their picture. Pins are moved with `transform`.
 
 **To be tried:** how strong each lamp is, "Turn" with real screen readers, how many triangles a file may have, and how many balls turn smoothly on the web.

@@ -24,10 +24,11 @@ pub fn modules(scenes: Scenes, cache: &Path) -> Result<Vec<(String, Vec<u8>)>, F
     let models = if scenes.models { "_models" } else { "" };
     let mut found = Vec::new();
     for (name, card) in [("scene", true), ("soft", false)] {
-        let path = match Ready::folder(TARGET).map(|folder| folder.join(format!("{name}{models}.wasm"))) {
-            Some(ready) if ready.is_file() => ready,
-            _ => built(card, scenes.models, cache)?,
-        };
+        let path =
+            match Ready::folder(TARGET).map(|folder| folder.join(format!("{name}{models}.wasm"))) {
+                Some(ready) if ready.is_file() => ready,
+                _ => built(card, scenes.models, cache)?,
+            };
         let bytes = std::fs::read(&path).map_err(|error| {
             let place = shown(&path);
             Failure::tool(format!("`{place}` can't be read: {}", describe(&error)))
@@ -58,10 +59,7 @@ fn built(card: bool, models: bool, cache: &Path) -> Result<std::path::PathBuf, F
         match text.contains("rustup target add") {
             true => Failure::tool("Rust can't build what paints scenes on pages yet")
                 .hint(format!("`rustup target add {TARGET}`")),
-            false => match wrong(whole::Error::Build(error)) {
-                Err(failure) => failure,
-                Ok(_) => Failure::tool(text),
-            },
+            false => wrong(error).err().unwrap_or_else(|| Failure::tool(text)),
         }
     })
 }

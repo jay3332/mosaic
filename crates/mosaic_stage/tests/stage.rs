@@ -16,13 +16,7 @@ fn kind(kind: NodeKind) -> f32 {
 }
 
 fn value(name: f32, prop: PropId, numbers: &[f32]) -> Vec<f32> {
-    let mut all = vec![
-        3.0,
-        name,
-        f32::from(prop as u8),
-        1.0,
-        numbers.len() as f32,
-    ];
+    let mut all = vec![3.0, name, f32::from(prop as u8), 1.0, numbers.len() as f32];
     all.extend(numbers);
     all
 }

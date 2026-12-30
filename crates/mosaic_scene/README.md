@@ -105,6 +105,8 @@ What pointers and keys do, by the rules in chapter 13 of the specification. `mod
 
 **The focus** (`focus.rs`) is a chain too. `known` has the layers that were there when it was last looked, and `entered` what had the focus before it went into which layer. When the view with the focus goes away, `Place` keeps where in the tree it was, so that Tab goes on from there. With a finger, the focus moves when it is lifted or held, not when it touches, since the keyboard of a phone would come up whenever someone scrolls a form.
 
+**A bar of menus** (`menu_bar.rs`) is the first view with `role: .menu_bar` that keys can reach. F10 leads to its first title and back, Alt with a letter presses the title that begins with it, and both only do so if nothing in the program has used the key. `Input::HeldKey` says when Alt alone went down and up, which does what F10 does. Apple's systems and pages have none of this.
+
 **A key that is held** (`keys.rs`) is remembered for each view with a handler for `key_up` that has used it, as the key was then. After every input and every layout `check_keys` lets go of those whose view keys no longer get to. Where nobody tells when a key goes up, whoever sends input sends `KeyUp` right after `Key`.
 
 **Scrolling** (`wheel.rs`) offers a movement to the innermost scroll that can still move that way, and what it leaves over to the next around it. A finger pulls a scroll beyond its end; `motion::fling` takes it from there. Bars are drawn over the content, 4 px thick in the color of the text, or 8 px while the pointer is at that edge.

@@ -608,7 +608,7 @@ n0._motion = settle;                               // animate
 - `thing(n0, kind)` when it is made, for the scene, and for each thing and pin in it. A scene has a `<canvas>` as its first child.
 - `say(n0, prop, numbers)` sets a property: a list of numbers, as in `mosaic_abi`, `null` for `none`, or `undefined` where nothing is said. What a `when`, a theme or a default says besides has a level as its fourth argument, and the highest one with a value counts. `asksAgain(n0, f)` for what depends on `hovered`, `pressed` and the like of the thing itself: a thing has no box, so no selector in the sheet helps.
 - An event of a scene becomes one of the thing under the pointer before anybody hears of it. A handler gets `hitOf(e, n0)` or `dragIn(drag, n0)`, the `Hit` or `Drag3D` of the standard library.
-- `n0._measure = f` hears of the room and of what is in the scene, `onNearer(n0, f)` of the wheel.
+- `n0._measure = f` hears of the room and of what is in the scene.
 - The files `scene.js`, `scene.wasm` and `soft.wasm` are beside the script. The first one connects WebGL with the second. The third paints with the processor, for browsers without WebGL 2 and for tests.
 
 ## 14. Links and the router

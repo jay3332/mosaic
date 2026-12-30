@@ -23,6 +23,7 @@ program ─ Facts ─ Gen ─────────────── Script �
 | `src/css/` | Styles and the style sheet |
 | `src/first/` | Runs the script to get the first screen as HTML, see below |
 | `src/site/` | The pages of an app (`pages`), what is in their heads (`head`), `404.html`, `sitemap.xml` and `robots.txt` (`files`), links that lead nowhere (`links`), what browsers open with an installed page (`launch`) |
+| `src/stage.rs` | The files that a page with scenes loads besides its script |
 | `src/explain.rs` | `explain`: what each use of the runtime adds to a script. It leaves the parts and functions of one out and looks how much smaller the script is |
 | `runtime/` | The runtime itself, with its own tests and hand-written examples |
 | `runtime/dom/` | A small DOM for Node, in which test blocks run without a browser, see below |
@@ -97,6 +98,7 @@ program ─ Facts ─ Gen ─────────────── Script �
 | `view/values.rs` | Views as values, `render`, routes |
 | `view/events.rs`, `view/silent.rs` | Handlers, and which of them do nothing |
 | `view/special.rs` | Text fields, pictures, icons, scrolls, layers, `theme:`, `enter`, `exit` and `animate` |
+| `view/space.rs` | Scenes and the things in them: their values as numbers, and what else differs from flat views |
 | `view/attached.rs` | Gestures, and what fills a `layout`, a `draw` or a platform view |
 | `view/surroundings.rs` | Contexts, themes, the size and states of a component, `mount` and `watch` |
 | `view/facts.rs` | What is asked about the whole program, such as which properties ever change |
@@ -173,6 +175,7 @@ Not there yet:
 | `tests/golden.rs` | Small programs and their JavaScript in `tests/golden`: functions, and `list.mos` with views. `UPDATE=1` writes the files. Also that no rule looks for views that are never there together |
 | `tests/views.rs` | Programs with views in Chromium against the interpreter: the scenarios of the specification, test blocks, the accessibility tree with all boxes before and after real input, and whether all examples start. `tests/programs/views.mos` has what was wrong once. `values.mos` shows views that are values, whose width decides that of what is around them, and `functions.mos` functions that are values of components. `states.mos` is about `self.hovered` and its like, `stop.mos` about `on stop` of an app. `windows.mos` has several windows in one test. `pages.mos` is there for the first screen: which nodes stay when the script takes them, for four visitors. `MOSAIC_ALL=1` takes all programs. That needs Playwright. The scenarios and test blocks also run in Node with the small DOM, for which nothing has to be installed |
 | `tests/leaving.rs` | A view that leaves knows why, in the browser |
+| `tests/scenes.rs` | Programs with things in space: the test blocks of the interpreter's own ones pass in Chromium, and pictures of others are equal before and after real input, with the processor and with WebGL. Needs `rustup target add wasm32-unknown-unknown` |
 | `tests/seams.rs` | Rules between the parts, from the program to Chromium, in both builds: themes of parts and what they open, sizes of components that share a view, the first focus, keys that nobody uses, links from strangers, pictures |
 | `tests/css` | The style sheets alone. Random trees have their boxes where the layout engine puts them (`MOSAIC_TREES`, 3,000 usually), and random pages look in every state as if the values of that state were written down (`MOSAIC_PAGES`, 60 usually). `MOSAIC_SEED=700000` tries others, and a failure says which seed it was |
 | `tests/runtime.rs` | The runtime read and written by this crate still passes its own tests |
@@ -203,5 +206,5 @@ What differs from a browser:
 
 - There are no fonts. A letter is 8 px wide, a line as high as the style says. Rows, columns, boxes and grids are laid out with their gaps, padding, alignment and shares, but without
   the finer rules of CSS. A test that asks for an exact place needs Chromium or the interpreter.
-- Nothing moves, pictures aren't loaded, and drawings go nowhere. Observers of sizes never call, because the test functions of the runtime ask for sizes themselves.
+- Nothing moves, pictures aren't loaded, drawings go nowhere, and scenes don't get the module that says what is where in them. Observers of sizes never call, because the test functions of the runtime ask for sizes themselves.
 - `document.elementFromPoint` isn't there, so a click goes to the view that is meant, also when another one lies in front of it. Only modal layers are known to be in front.

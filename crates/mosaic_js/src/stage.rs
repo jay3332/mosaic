@@ -9,7 +9,7 @@ use crate::small::make_small;
 
 /// The file that connects the module with WebGL.
 pub(crate) const CONNECTS: &str = "scene.js";
-/// Stands in the script for what is in these files, as `STAGE` in `runtime/src/scene.js`.
+/// Stands in the script for what is in these files, as `EDITION` in `runtime/src/scene.js`.
 const VERSION: &str = "stage-xxxxxx";
 
 /// The text of [`CONNECTS`].
@@ -60,6 +60,8 @@ pub fn with_version<'a>(script: &str, files: impl IntoIterator<Item = &'a [u8]>)
 
 #[cfg(test)]
 mod tests {
+    use mosaic_abi::{NodeKind, PropId};
+
     use super::*;
 
     #[test]
@@ -68,6 +70,23 @@ mod tests {
         assert!(small.len() * 3 < text.len() * 2, "{}", small.len());
         assert!(small.contains("webgl2"), "{small}");
         assert!(small.contains("as connect"), "{small}");
+    }
+
+    #[test]
+    fn numbers_are_those_of_the_abi() {
+        let text = include_str!("../runtime/src/scene.js");
+        for (name, number) in [
+            ("SCENE", NodeKind::SceneView as u8),
+            ("PIN", NodeKind::Pin as u8),
+            ("BACKDROP", NodeKind::Backdrop as u8),
+            ("FIGURE", NodeKind::Figure as u8),
+            ("ORIGIN", PropId::Origin as u8),
+            ("PICTURE", PropId::Picture as u8),
+            ("IN_FRONT", PropId::InFront as u8),
+        ] {
+            let line = format!("export const {name} = {number};");
+            assert!(text.contains(&line), "{line}");
+        }
     }
 
     #[test]

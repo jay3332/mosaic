@@ -214,6 +214,12 @@ impl Runtime {
         Some(OperationId(*id))
     }
 
+    /// A person goes back with the button or the gesture of a phone. False if there is nowhere to go, or the program can't go on.
+    pub fn step_back(&mut self) -> bool {
+        self.enter();
+        self.go_back().is_ok()
+    }
+
     /// Leaves the current place of the `router`, as the button of a phone or a browser does it.
     pub(crate) fn go_back(&mut self) -> Result<(), Trap> {
         let nowhere = |why: &str| {

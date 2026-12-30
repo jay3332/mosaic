@@ -527,7 +527,12 @@ impl<'p> Gen<'p> {
     // Conditions
 
     /// A condition of a style as an expression, with the cells that it depends on.
-    pub(super) fn condition(&mut self, layer: &Layer<'p>, cond: &Cond, asked: Asked<'_>) -> (js::Expr, u32) {
+    pub(super) fn condition(
+        &mut self,
+        layer: &Layer<'p>,
+        cond: &Cond,
+        asked: Asked<'_>,
+    ) -> (js::Expr, u32) {
         match cond {
             Cond::Slot(index) => {
                 let (slot, is_some) = self.slot(layer, *index);

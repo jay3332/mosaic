@@ -136,8 +136,8 @@ impl<'p> Plan<'p> {
                     .any(|child| facts[*child].takes_focus || has_focus[child.index()]);
                 let layer = (children[id].iter())
                     .any(|child| facts[*child].is_layer || has_layer[child.index()]);
-                let said = (children[id].iter())
-                    .any(|child| facts[*child].says || says[child.index()]);
+                let said =
+                    (children[id].iter()).any(|child| facts[*child].says || says[child.index()]);
                 goes_on |= focus != has_focus[i] || layer != has_layer[i] || said != says[i];
                 has_focus[i] = focus;
                 has_layer[i] = layer;

@@ -10,7 +10,7 @@ import { wait } from './task.js';
 import { turn } from './tree.js';
 
 /** The files that belong together: the build puts a number for what is in them here. */
-export const STAGE = 'stage-xxxxxx';
+export const EDITION = 'stage-xxxxxx';
 /** Kinds of views, and properties, by their numbers in `mosaic_abi`. */
 export const SCENE = 15;
 export const PIN = 19;
@@ -18,7 +18,7 @@ export const BACKDROP = 20;
 export const FIGURE = 21;
 export const ORIGIN = 136;
 export const PICTURE = 144;
-export const IN_FRONT = 147;
+export const IN_FRONT = 146;
 /** The largest pictures, as everywhere: of a scene in pixels, and along one side of what lies on a thing. */
 export const MOST_PIXELS = 16e6;
 export const LONGEST = 4096;
@@ -54,8 +54,10 @@ export const watchScene = n => {
   // A finger that takes a thing doesn't scroll the page, and any other does.
   n.addEventListener('touchmove', e => { if ([...press._of.values()].some(p => p._drag && n.contains(p._drag._el))) e.preventDefault() }, { passive: false });   //?DRAG
 };
+/** Things that have a box in the page, around their picture. Until there is one, it is as large as the scene. */
+export const BOX = '.thing:is([role],[tabindex],[aria-label])';
 /** What tells that a thing is disabled, selected and the like, or that a press was claimed. */
-export const STATES = ['aria-disabled', 'aria-selected', 'aria-checked', 'aria-pressed', 'aria-current', 'inert', 'data-held'];
+export const STATES = ['aria-disabled', 'aria-selected', 'aria-checked', 'aria-pressed', 'aria-current', 'inert', 'data-held', 'role', 'tabindex', 'aria-label'];
 /** A property has this value: a list of numbers, `null` for none, or `undefined` if nothing is said there. The highest `level` that says something counts. */
 export const say = (n, prop, value, level = 0) => {
   (n._told[prop] ||= [])[level] = value;
@@ -64,7 +66,7 @@ export const say = (n, prop, value, level = 0) => {
   askScenes();
 };
 /** `f` says values that depend on whether something is hovered, pressed and the like. */
-export const asksAgain = (n, f) => { (n._asks ||= []).push(f) };
+export const asksAgain = (n, f) => { (n._watches ||= []).push(f) };
 /** Red, green, blue and opacity of a color, from 0 to 1. */
 export const shadesOf = color => [24, 16, 8, 0].map(by => (color >>> by & 255) / 255);
 /** The value that counts. */
@@ -86,7 +88,12 @@ export const beginScenes = () => {
     tendScenes();
   });
   scenes._changes = new MutationObserver(all => {
-    all.forEach(({ type, target: n }) => type === 'attributes' ? askThings([n, ...n.querySelectorAll('.thing')]) : scenes._moved = true);
+    all.forEach(({ type, target: n }) => {
+      if (type !== 'attributes') return void (scenes._moved = true);
+      askThings([n, ...n.querySelectorAll('.thing')]);
+      const scene = n.closest('.scene');
+      if (scene) scene._places = true;
+    });
     markThings();
     askScenes();
   });
@@ -102,11 +109,8 @@ export const beginScenes = () => {
 export const measureBox = n => {
   const s = getComputedStyle(n), edges = name => ['Top', 'Right', 'Bottom', 'Left'].map(side => parseFloat(s[name + side + (name === 'border' ? 'Width' : '')]) || 0);
   n._box = sizeOf(n), n._borders = edges('border'), n._pads = edges('padding');
-  const [top, right, bottom, left] = n._pads, [width, height] = roomFor(n);
-  if (top + right + bottom + left || n._hasRoom) {
-    n._hasRoom = true;
-    Object.entries({ '--room-w': width, '--room-h': height, '--room-x': left, '--room-y': top }).forEach(([name, px]) => n.style.setProperty(name, px + 'px'));
-  }
+  const [top, , , left] = n._pads, [width, height] = roomFor(n);
+  Object.entries({ '--room-w': width, '--room-h': height, '--room-x': left, '--room-y': top }).forEach(([name, px]) => n.style.setProperty(name, px + 'px'));
 };
 /** The room for things in px: the box inside of border and padding. */
 export const roomFor = n => {
@@ -114,20 +118,20 @@ export const roomFor = n => {
   return [Math.max(width - left - right, 0), Math.max(height - top - bottom, 0)];
 };
 /** Lets things look different that ask for their state. */
-export const askThings = all => all.forEach(n => n._asks?.forEach(f => f()));
+export const askThings = all => all.forEach(n => n._watches?.forEach(f => f()));
 
 // The module.
 
 /** Loads it, once. Where there is no WebGL, there is one that paints with the processor. */
 export const loadStage = () => scenes._loads ||= (async () => {
   const read = async (name, imports) => {
-    const file = await fetch(`${name}.wasm?${STAGE}`);
+    const file = await fetch(`${name}.wasm?${EDITION}`);
     if (!file.ok) throw Error(`${name}.wasm: ${file.status}`);
     return (await WebAssembly.instantiate(await file.arrayBuffer(), imports)).instance.exports;
   };
   let m;
   if (!scenes._test) {
-    const { connect } = await import(`./scene.js?${STAGE}`), canvas = document.createElement('canvas'), painter = connect(canvas);
+    const { connect } = await import(`./scene.js?${EDITION}`), canvas = document.createElement('canvas'), painter = connect(canvas);
     if (canvas.getContext('webgl2')) {
       m = await read('scene', { mosaic_gl: painter.imports });
       painter.memory = m.memory;
@@ -381,11 +385,13 @@ export const scaleOf = n => {
 export const placeInScene = n => {
   const m = scenes._module;
   if (!n._shot) return;
-  const all = n._things ||= [...n.querySelectorAll('.thing,.pinned')], [sx, sy] = scaleOf(n), pins = [], set = (el, name, value) => {
+  const all = n._things ||= [...n.querySelectorAll('.thing,.pinned')].filter(el => el.closest('.scene') === n), [sx, sy] = scaleOf(n), pins = [], set = (el, name, value) => {
     const looks = el._looks ||= {};
     if (looks[name] !== value) el.style[name] = looks[name] = value;
   };
   for (const el of all) {
+    // Where the box begins that it is in.
+    const outer = el.parentNode.closest(BOX + ',.scene')._corner || [0, 0];
     if (el._kind === PIN) {
       const isThere = m.spot(el._name), [, , , , , , x, y, far, isFree, fade] = answers(11), inFront = !!toldOf(el, IN_FRONT)?.[0];
       const isShown = isThere && far >= 0 && (isFree || inFront || el.contains(document.activeElement));
@@ -393,18 +399,18 @@ export const placeInScene = n => {
       if (isShown) {
         const [right, down] = originOf(toldOf(el, ORIGIN)?.[0]);
         pins.push([el, inFront, far]);
-        set(el, 'transform', `translate(${x / sx}px,${y / sy}px) translate(${-right * 100}%,${-down * 100}%)`);
+        // Like all flat views, it begins at a whole pixel.
+        const at = (px, part) => `round(${px}px - ${part * 100}%,${1 / devicePixelRatio}px)`;
+        set(el, 'transform', `translate(${at(x / sx - outer[0], right)},${at(y / sy - outer[1], down)})`);
         set(el, 'filter', fade < 1 ? `opacity(${fade})` : '');
       }
       continue;
     }
-    const isBox = el.matches('[role],[tabindex],[aria-label]');
-    if (isBox !== el.classList.contains('spot')) el.classList.toggle('spot', isBox);
-    if (isBox) {
+    if (el.matches(BOX)) {
       // One that isn't seen is where the scene is.
       let box = [0, 0, n._shot[0], n._shot[1]];
       if (m.area(el._name)) box = answers(4);
-      const [left, top, right, bottom] = box, outer = el.parentNode.closest('.spot')?._corner || [0, 0], corner = el._corner = [left / sx, top / sy];
+      const [left, top, right, bottom] = box, corner = el._corner = [left / sx, top / sy];
       [['left', corner[0] - outer[0]], ['top', corner[1] - outer[1]], ['width', (right - left) / sx], ['height', (bottom - top) / sy]].forEach(([name, px]) => set(el, name, px + 'px'));
     }
   }
@@ -460,7 +466,7 @@ export const findThing = e => {
   // The browser would give the keyboard to what it sees there.
   e.preventDefault();
   const el = to.closest(FOCUSABLE);
-  el && !isDisabled(el) ? el.focus({ preventScroll: true }) : document.activeElement?.blur();
+  el && !isDisabled(el) ? el.focus({ preventScroll: true, focusVisible: false }) : document.activeElement?.blur();
 };
 /** Says on the elements of things which are hovered and pressed. */
 export const markThings = () => {
@@ -472,7 +478,7 @@ export const markThings = () => {
   };
   mark('data-over', over);
   // Once somebody has claimed a press, only that is pressed.
-  mark('data-press', down.filter(n => !n.querySelector('[data-held]') && !n.parentNode.closest('[data-held]')));
+  mark('data-press', down.filter(n => n._kind && !n.querySelector('[data-held]') && !n.parentNode.closest('[data-held]')));
   if (changed.size) askThings([...changed]);
   scenes._all.forEach(n => { if (!!n._held !== isTaken(n)) askScenes() });
 };
@@ -527,12 +533,3 @@ export const dragIn = (drag, n) => {
   const isOver = seen && m.meet(scene._name, seen[0] + dx * sx, seen[1] + dy * sy, n._name);
   return { $pointer: drag, $over: isOver ? hitIn(n.parentNode, answers(6), at) : undefined, $began: vector(began), $taken: vector(taken), $eye: vector(eye), $way: vector(eye.slice(3)) };
 };
-/** `wheel_zoom`: the wheel comes closer. If it has to scroll without a key, `_zooms` is 1, and 2 if it doesn't. */
-export const onNearer = (n, f) => n.addEventListener('wheel', e => {
-  const hasKey = e.ctrlKey || e.metaKey;
-  if (n._zooms !== 2 && !(hasKey && n._zooms === 1) || chain(e.target).some(el => el !== n && n.contains(el) && canScroll(el, e.deltaX, e.deltaY))) return;
-  e.preventDefault();
-  const by = e.deltaY * [1, 100 / 3, innerHeight][e.deltaMode];
-  // Browsers say it like this when two fingers come together on a trackpad, with small steps.
-  turn(f, 2 ** Math.min(Math.max(-by * (e.ctrlKey && Math.abs(by) < 50 ? .02 : .002), -2), 2));
-}, { passive: false });

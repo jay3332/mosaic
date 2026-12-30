@@ -91,6 +91,10 @@ fn questions_come_back() {
             view: 1,
             by: [0.0, 400.0],
         },
+        Act::Pinch {
+            view: 1,
+            times: 0.5,
+        },
         Act::Paste {
             view: None,
             what: Handed::Text("a".into()),

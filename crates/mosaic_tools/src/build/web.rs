@@ -200,7 +200,9 @@ pub fn page(
     }
     if options.explain {
         // Pages load the script for workers only when the first work begins, so it doesn't count for `--max-script`, and that of scenes when one is seen.
-        let of_works = files.iter().filter(|(path, _)| path == "work.js" || path == "scene.js");
+        let of_works = files
+            .iter()
+            .filter(|(path, _)| path == "work.js" || path == "scene.js");
         let scripts: Vec<_> = of_works.chain(&shipped.files).cloned().collect();
         parts = parts::with_scripts(parts, &scripts);
     }
@@ -273,7 +275,10 @@ pub fn page(
 fn with_scenes(files: &mut Vec<(String, Vec<u8>)>, scenes: Scenes) -> Result<(), Failure> {
     let modules = stage::modules(scenes, &Loader::default().cache.join("build"))?;
     let connects = files.iter().filter(|(path, _)| path == "scene.js");
-    let all: Vec<_> = connects.chain(&modules).map(|(_, bytes)| bytes.clone()).collect();
+    let all: Vec<_> = connects
+        .chain(&modules)
+        .map(|(_, bytes)| bytes.clone())
+        .collect();
     let script = files.iter_mut().find(|(path, _)| path == "app.js");
     if let Some((_, script)) = script {
         let text = String::from_utf8_lossy(script);

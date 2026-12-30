@@ -299,7 +299,7 @@ component Page {
   }
 }
 
-app Orders { title = raw "Orders"; window Main { Page([Order(1, raw "Shoes", 2)]) } }
+app Orders { title = raw "Orders"; text_scale = 1; window Main { Page([Order(1, raw "Shoes", 2)]) } }
 "#;
     let word = |tag: &str, text: &str| format!("{}{}", text.split(' ').next().unwrap(), tag);
     for count in [0, 1, 2, 5, 10, 30] {

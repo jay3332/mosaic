@@ -65,6 +65,7 @@ impl Folder {
             cache: self.0.join("cache"),
             offline: true,
             save_lock: false,
+            files: None,
         };
         let loaded = loader.load(&self.0.join(package));
         assert!(loaded.diagnostics.is_empty(), "{:?}", loaded.diagnostics);

@@ -772,7 +772,8 @@ fn says_what_cant_show_things_in_space() {
     let folder = Folder::package(&format!("import scene3d.{{Mesh, Scene3D}}\n\n{app}"));
     let ran = folder.run(&["build", "-t", "terminal"]);
     assert_eq!(ran.code, Some(1), "{}", ran.err);
-    let message = "error[program.unsupported]: programs in a terminal can't show things in space yet";
+    let message =
+        "error[program.unsupported]: programs in a terminal can't show things in space yet";
     assert!(ran.out.contains(message), "{}", ran.out);
     assert!(ran.out.contains("src/main.mos:10:5"), "{}", ran.out);
     assert!(!folder.path().join("dist/terminal").exists());
@@ -789,9 +790,15 @@ fn says_what_cant_show_things_in_space() {
 #[test]
 fn a_page_with_a_scene() {
     let installed = std::process::Command::new("rustc")
-        .args(["--print", "target-libdir", "--target", "wasm32-unknown-unknown"])
+        .args([
+            "--print",
+            "target-libdir",
+            "--target",
+            "wasm32-unknown-unknown",
+        ])
         .output();
-    let folder_of_target = installed.map(|done| String::from_utf8_lossy(&done.stdout).trim().to_owned());
+    let folder_of_target =
+        installed.map(|done| String::from_utf8_lossy(&done.stdout).trim().to_owned());
     if !folder_of_target.is_ok_and(|folder| std::path::Path::new(&folder).is_dir()) {
         eprintln!("skipped: Rust can't build for wasm32-unknown-unknown here");
         return;

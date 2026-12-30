@@ -1,7 +1,9 @@
 //! Whole programs: from a file or a package to a folder that a browser can open.
 
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::rc::Rc;
+use std::sync::OnceLock;
 
 use mosaic_base::json::Json;
 use mosaic_check::{Project, check, load, start};
@@ -40,10 +42,34 @@ pub fn build(path: &str, entry: &Entry, is_dev: bool) -> App {
         std::fs::create_dir_all(to.parent().expect("a folder")).expect("a folder");
         std::fs::write(to, &file.text).expect("a file");
     }
+    if output.scenes.is_some() && super::has_browser() {
+        for name in ["scene.wasm", "soft.wasm"] {
+            std::fs::copy(modules().join(name), folder.join(name)).expect("it was built");
+        }
+    }
     App {
         program: Rc::new(program),
         folder,
     }
+}
+
+/// The folder with the modules that paint scenes, which are built from their source once for all tests.
+fn modules() -> &'static Path {
+    static BUILT: OnceLock<PathBuf> = OnceLock::new();
+    BUILT.get_or_init(|| {
+        let folder = repository().join("target/stage");
+        for (name, features) in [("scene", "card,models"), ("soft", "models")] {
+            let done = Command::new("python3")
+                .arg(repository().join("crates/mosaic_stage/tools/build.py"))
+                .arg(folder.join(format!("{name}.wasm")))
+                .args(["--features", features])
+                .output()
+                .expect("python3");
+            let said = String::from_utf8_lossy(&done.stderr);
+            assert!(done.status.success(), "{said}");
+        }
+        folder
+    })
 }
 
 /// The same without files.
