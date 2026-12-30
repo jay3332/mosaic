@@ -260,7 +260,7 @@ component Cover { Image(image.url("https://example.com/cover.png"), label: "A de
     error(
         "asset.missing",
         "The package has no such file",
-        "The path of an asset starts at the folder with `mosaic.toml`, has `/` between folders, and is written with the same capital letters as the file. It can't lead out of the package, also not through a link. A folder beside the package gets a name in `[assets]` of `mosaic.toml`, and then paths can begin with that. In a file that `asset.value` or `markdown.files` reads, the path of a picture is seen from that file. One in a text that isn't there is a warning, as is a folder without a text. A picture from the web is `image.url(\"https://…\")`.",
+        "The path of an asset starts at the folder with `mosaic.toml`, has `/` between folders, and is written with the same capital letters as the file. It can't lead out of the package, also not through a link. A folder beside the package gets a name in `[assets]` of `mosaic.toml`, and then paths can begin with that. In a file that `asset.value` or `markdown.files` reads, the path of a picture is seen from that file. A picture in a text that isn't there is a warning, as are a link to another text that isn't there, `[beans](beans.md)`, and a folder without a text. A picture from the web is `image.url(\"https://…\")`.",
         r#"
 component Cover { Image(asset("no_such_cover.png"), label: "A desert under two moons") }
 "#,

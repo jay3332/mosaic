@@ -1,6 +1,6 @@
 # Taps that are felt
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 03:27 UTC
 Paths: std/core/haptics.mos, crates/mosaic_shell/src/{android,apple}, crates/mosaic_rt/src/front/mod.rs, crates/mosaic_js/runtime/src/service.js, docs/design/haptics.md
 

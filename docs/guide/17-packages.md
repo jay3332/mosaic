@@ -212,7 +212,7 @@ Two lines in the `app` make a small blog out of it: `route "/" => Reviews()` and
 
 - `review.head` is a `Head`. If a file has no `day`, or `stars: many`, `mosaic check` shows the line in it.
 - `review.title` is the `title` in the head, or the heading at the top of the text, or else the name of the file. `review.text` is the rest.
-- `at` says where the page of each file is. A link from one file to another, such as `[Emma](emma.md)`, works on GitHub and in your editor, and it leads to that page in your program.
+- `at` says where the page of each file is. A link from one file to another, such as `[Emma](emma.md)`, works on GitHub and in your editor, and it leads to that page in your program. If there is no such file, `mosaic check` shows the line.
 - Pictures lie beside the texts: `![The cover](dune.jpg)`.
 - What gives code its colors only comes along if a text can have code with a language, as after ` ```js `. Of texts that stand in the program or in such a folder this is known, and of what somebody types it isn't.
 

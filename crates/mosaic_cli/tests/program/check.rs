@@ -199,7 +199,7 @@ fn thousands_of_errors() {
 }
 
 /// Commands that never say how many problems a program has.
-const WITHOUT_REPORT: [&str; 21] = [
+const WITHOUT_REPORT: [&str; 22] = [
     "new",
     "apps",
     "log",
@@ -213,6 +213,7 @@ const WITHOUT_REPORT: [&str; 21] = [
     "docs",
     "icons",
     "explain",
+    "share",
     "doctor",
     "lsp",
     "mcp",

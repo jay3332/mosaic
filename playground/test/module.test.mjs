@@ -1,11 +1,12 @@
 // The module by itself: `node build.mjs`, then `node --test test/*.test.mjs`.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Stopped, open } from '../compiler/module.js';
 
 const module = new WebAssembly.Module(readFileSync(new URL('../mosaic.wasm', import.meta.url)));
+const show = new URL('../show.wasm', import.meta.url);
 const example = name => readFileSync(new URL(`../../examples/${name}.mos`, import.meta.url), 'utf8');
 const files = text => [{ path: 'main.mos', text }];
 
@@ -13,6 +14,11 @@ test('the module needs nothing', () => {
   assert.deepEqual(WebAssembly.Module.imports(module), []);
   const version = open(module).ask({ do: 'version' });
   assert.equal(version.interface, 1);
+});
+
+test('a program that runs gets nothing of the browser but painted emoji', { skip: !existsSync(show) && 'there is no show.wasm' }, () => {
+  const names = WebAssembly.Module.imports(new WebAssembly.Module(readFileSync(show))).map(({ module, name }) => `${module}.${name}`);
+  assert.deepEqual(names.sort(), ['page.paint_sign', 'page.read_sign', 'page.sign_width']);
 });
 
 test('every example is all right', () => {
@@ -69,7 +75,7 @@ test('it can be asked for a long time', () => {
 // The browser's own is about 1 MB in Chromium, and nobody knows it for all others, so half of that has to be enough.
 test('the deepest programs fit on half of the usual stack', () => {
   const script = `
-    import { readFileSync } from 'node:fs';
+    import { existsSync, readFileSync } from 'node:fs';
     import { open } from ${JSON.stringify(new URL('../compiler/module.js', import.meta.url).href)};
     import { deepest } from ${JSON.stringify(new URL('deep.mjs', import.meta.url).href)};
     const compiler = open(new WebAssembly.Module(readFileSync(new URL(${JSON.stringify(new URL('../mosaic.wasm', import.meta.url).href)}))));
@@ -81,7 +87,7 @@ test('the deepest programs fit on half of the usual stack', () => {
 test('too deep for the stack is a clean stop', () => {
   // A stack of 120 kB, which is far less than browsers have. `browser.test.mjs` has the deepest programs with the stack that there really is.
   const script = `
-    import { readFileSync } from 'node:fs';
+    import { existsSync, readFileSync } from 'node:fs';
     import { Stopped, open } from ${JSON.stringify(new URL('../compiler/module.js', import.meta.url).href)};
     const module = new WebAssembly.Module(readFileSync(new URL(${JSON.stringify(new URL('../mosaic.wasm', import.meta.url).href)})));
     const check = text => open(module).ask({ do: 'check', files: [{ path: 'main.mos', text }] });

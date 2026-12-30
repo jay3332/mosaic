@@ -1,6 +1,6 @@
 # Gaps in what programs hear
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 04:33 UTC
 Paths: crates/mosaic_js/runtime/src/{event,hands}.js, crates/mosaic_js/src/code/view/attached.rs, crates/mosaic_rt/src/front/{key_names,embed}.rs, crates/mosaic_play/src/show/input.rs, crates/mosaic_interp/src/tools/{action,codec}.rs, crates/mosaic_live/src/words, crates/mosaic_tools/src/{live,stage/trying}, crates/mosaic_fuzz/src/make/scenery.rs, `until` in tests (crates/mosaic_js/runtime/src/{task,test,outside}.js, crates/mosaic_c/runtime/src/task.c, crates/mosaic_rt/src/testing/mod.rs, crates/mosaic_interp/src/runtime/{tasks,tests}.rs)
 
