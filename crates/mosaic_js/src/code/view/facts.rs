@@ -165,12 +165,6 @@ impl Facts {
         };
         walk::walk_program(&mut uses, program);
         let mut next: Vec<(CompId, CellId)> = Vec::new();
-        // Routes are shown with new parameters as long as they are the same.
-        let routes = program.app.iter().flat_map(|app| &app.routes);
-        for comp in routes.map(|route| &route.comp).chain(open) {
-            let props = program.comps[*comp].props.iter();
-            next.extend(props.map(|prop| (*comp, prop.cell)));
-        }
         // The properties that others are made of.
         let mut follow: HashMap<(CompId, CellId), Vec<(CompId, CellId)>> = HashMap::new();
         for (from, usage) in &uses.found {
@@ -191,6 +185,12 @@ impl Facts {
                     follow.entry((from, prop)).or_default().push(given);
                 }
             }
+        }
+        // Routes are shown with new parameters as long as they are the same, and so is what they give these to.
+        let routes = program.app.iter().flat_map(|app| &app.routes);
+        for comp in routes.map(|route| &route.comp).chain(open) {
+            let props = &program.comps[*comp].props;
+            next.extend(props.iter().map(|prop| (*comp, prop.cell)));
         }
         let mut moving = Moving::new();
         while let Some(prop) = next.pop() {

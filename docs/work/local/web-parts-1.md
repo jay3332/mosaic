@@ -1,7 +1,7 @@
 # Web components, step 1
 
 Status: working
-Updated: 2026-12-30 08:57 UTC
+Updated: 2026-12-30 09:01 UTC
 Paths: `crates/mosaic_js`, `crates/mosaic_tools/src/build`, `crates/mosaic_check/src/{apps/exports.rs,codes}`, `spec/src/chapters/18-interop.typ`, `docs/design/web-parts.md`, `docs/guide`, `skills/mosaic/references/targets.md`, `.github/workflows/try.yml` (for a while)
 
 Step 1 of [web-parts.md](../../design/web-parts.md): `mosaic build --lib --target web` makes elements for any page. Written, and no run has passed yet.
@@ -27,7 +27,7 @@ No run has passed yet. In the fifth (52707416002, d608ba63c) no expected text of
 
 ## Found in the joint branch
 
-- A page that went from `/lists/7` to `/lists/8` of one route kept showing 7. `Facts::of` counted the properties of routes as changing only after it had passed changes on to the components inside. Routes go in first now. `an_installed_page_opens_addresses_and_files` has shown it.
+- A page that went from `/lists/7` to `/lists/8` of one route kept showing 7. `Facts::of` counted the properties of routes as changing only after it had passed changes on to the components inside. `an_installed_page_opens_addresses_and_files` has shown it. The joint branch has repaired it too, and that version is the one here.
 - Tests of the runtime that nobody had run with everything together: `extern.node.mjs` had an old sentence, a test of sideways scrolls in `layer.page.js` looked at the element around the scroll, and `order.page.js` dropped a service that has no nodes. After that, its program 4457 stops too early, for which the test says the place now.
 
 ## Questions
