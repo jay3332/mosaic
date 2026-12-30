@@ -22,6 +22,8 @@ component App {
         material: plain(#0000ff),
         on drag(d) { if d.phase is .moved { at = d.across(float3(0, 0, 1)) } },
       )
+      // Tab goes on from here after a press, though it is no stop itself.
+      Mesh(.box(0.2, 0.2, 0.2), at: float3(-0.7, -0.7, 0), material: plain(#00c0c0))
       Group(at: float3(0.5, -0.4, 0), turn: 30deg) {
         Mesh(
           .box(0.6, 0.6, 0.6),

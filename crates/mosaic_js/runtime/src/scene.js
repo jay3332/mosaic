@@ -492,8 +492,11 @@ export const findThing = e => {
   if (el && !isDisabled(el)) return el.focus({ preventScroll: true, focusVisible: false });
   document.activeElement?.blur();
   if (to.hasAttribute('tabindex')) return;
-  // Tab goes on from the last that had the focus, and has to do so from here.
-  quietly(() => { to.tabIndex = -1, to.focus({ preventScroll: true }), to.blur(), to.removeAttribute('tabindex') });
+  // Tab goes on from the last that had the focus, and has to do so from here. Safari forgets the place when something loses the focus, but not when it goes with it.
+  quietly(() => {
+    const at = document.createElement('i');
+    at.tabIndex = -1, to.prepend(at), at.focus({ preventScroll: true }), at.remove();
+  });
 };
 /** Says on the elements of things which are hovered and pressed. */
 export const markThings = () => {

@@ -328,6 +328,9 @@ fn things_that_move() {
 #[test]
 fn hands_on_a_scene() {
     let steps = [
+        "press 45 255",
+        "key Tab",
+        "press 45 255",
         "press 197 188",
         "cursor grab",
         "press 197 188",
