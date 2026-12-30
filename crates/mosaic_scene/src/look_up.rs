@@ -15,6 +15,14 @@ impl Scene {
             .is_some_and(|ix| self.nodes[ix].listens(event))
     }
 
+    /// Whether the program wants to know when the pointer, a press or the focus comes to a node or leaves it, because it shows something else
+    /// then: see [`watch_state`](Self::watch_state).
+    pub fn is_asked_about(&self, node: NodeId) -> bool {
+        self.nodes
+            .find(node)
+            .is_some_and(|ix| self.nodes[ix].has(Flags::ASKED))
+    }
+
     /// The layers that are open, from the back to the front. One that was removed isn't, although it may still be seen.
     pub fn open_layers(&self) -> impl Iterator<Item = NodeId> + '_ {
         let is_open = |ix: &u32| {

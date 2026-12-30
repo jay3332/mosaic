@@ -4,11 +4,16 @@
 //! tried in the running program, and for the rest there is a question with the places it is about. What people answer stands in
 //! `audit.md`, and counts until what it is about has changed.
 
+mod appearing;
+mod fields;
 mod page;
 mod questions;
 mod running;
+mod spacing;
 #[cfg(test)]
 mod tests;
+mod views;
+mod walk;
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -44,6 +49,8 @@ pub struct Audit<'a> {
     pub rows: Vec<Row>,
     /// What `@allow` leaves out, with the reasons.
     pub exceptions: Vec<Exception>,
+    /// What breaks no criterion and still makes it hard for somebody.
+    pub advice: Vec<Finding>,
     /// How many states of the program were tried.
     pub states: usize,
     /// Why something wasn't tried.
@@ -178,6 +185,7 @@ pub fn audit<'a>(
         standard,
         rows: rows.collect(),
         exceptions,
+        advice: ran.advice,
         states: ran.states,
         not_tried: ran.not_tried,
         time: start.elapsed(),
@@ -483,6 +491,20 @@ impl Audit<'_> {
         parts.join(", ")
     }
 
+    fn lines(&self, out: &mut String, findings: &[Finding], style: Style) {
+        for finding in findings {
+            let place = finding.span.map(|span| self.at(span) + ": ");
+            let seen = finding.seen.as_ref().map(|seen| format!(" ({seen})"));
+            let line = format!(
+                "{}{}{}",
+                place.unwrap_or_default(),
+                finding.message,
+                seen.unwrap_or_default()
+            );
+            let _ = writeln!(out, "  {}", style.wrap(&printable(&line), 2, 4));
+        }
+    }
+
     /// What is wrong, what wasn't tried, and how many criteria are how.
     pub fn overview(&self, style: Style) -> String {
         let mut out = String::new();
@@ -495,17 +517,12 @@ impl Audit<'_> {
             if row.findings.is_empty() {
                 let _ = writeln!(out, "  {}", printable(&row.how));
             }
-            for finding in &row.findings {
-                let place = finding.span.map(|span| self.at(span) + ": ");
-                let seen = finding.seen.as_ref().map(|seen| format!(" ({seen})"));
-                let line = format!(
-                    "{}{}{}",
-                    place.unwrap_or_default(),
-                    finding.message,
-                    seen.unwrap_or_default()
-                );
-                let _ = writeln!(out, "  {}", style.wrap(&printable(&line), 2, 4));
-            }
+            self.lines(&mut out, &row.findings, style);
+            out.push('\n');
+        }
+        if !self.advice.is_empty() {
+            let _ = writeln!(out, "{}, which breaks no criterion", style.bold("Advice"));
+            self.lines(&mut out, &self.advice, style);
             out.push('\n');
         }
         for why in &self.not_tried {
@@ -574,14 +591,17 @@ impl Answer for Audit<'_> {
 impl Audit<'_> {
     /// All of it for programs, with places as `at` writes them.
     fn data(&self, at: &dyn Fn(Span) -> String) -> Json {
-        let rows = self.rows.iter().map(|row| {
-            let findings = row.findings.iter().map(|finding| {
+        let list = |findings: &[Finding]| {
+            let findings = findings.iter().map(|finding| {
                 obj! {
                     "message" => finding.message.as_str(),
                     "at" => finding.span.map(at),
                     "seen" => finding.seen.clone(),
                 }
             });
+            Json::Arr(findings.collect())
+        };
+        let rows = self.rows.iter().map(|row| {
             let mut fields = vec![
                 ("number".to_owned(), row.criterion.number.into()),
                 ("name".to_owned(), row.criterion.name.into()),
@@ -590,7 +610,7 @@ impl Audit<'_> {
                 ("how".to_owned(), row.how.as_str().into()),
             ];
             if !row.findings.is_empty() {
-                fields.push(("findings".to_owned(), Json::Arr(findings.collect())));
+                fields.push(("findings".to_owned(), list(&row.findings)));
             }
             if let Some(asked) = &row.question {
                 let places: Vec<String> = asked.places.iter().map(|span| at(*span)).collect();
@@ -616,6 +636,7 @@ impl Audit<'_> {
             "states" => self.states,
             "not_tried" => self.not_tried.clone(),
             "criteria" => Json::Arr(rows.collect()),
+            "advice" => list(&self.advice),
             "exceptions" => Json::Arr(exceptions.collect()),
         }
     }

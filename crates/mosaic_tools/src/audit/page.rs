@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use super::{Asked, Audit, Outcome, Row};
+use super::{Asked, Audit, Finding, Outcome};
 use crate::report::count;
 
 /// The first line. A file without it was written by somebody else.
@@ -14,12 +14,15 @@ const ANSWER: &str = "Answer:";
 const BEFORE: &str = "> Before the last change: ";
 /// How each note begins that says what is wrong with an answer.
 const NOTE: &str = "<!-- the answer ";
-const SECTIONS: [&str; 6] = [
+/// What breaks no criterion.
+const ADVICE: &str = "## Advice";
+const SECTIONS: [&str; 7] = [
     "## Broken",
     "## For a person",
     "## Held",
     "## Held without a question",
     "## Nothing here is about these",
+    ADVICE,
     "## Exceptions",
 ];
 
@@ -200,6 +203,13 @@ impl Audit<'_> {
         self.section(&mut out, "Held", Outcome::Held, "");
         self.table(&mut out, "Held without a question", Outcome::Held);
         self.table(&mut out, "Nothing here is about these", Outcome::Absent);
+        if !self.advice.is_empty() {
+            let _ = write!(
+                out,
+                "\n{ADVICE}\n\nThis breaks no criterion, and still makes it hard for somebody.\n"
+            );
+            self.findings(&mut out, &self.advice);
+        }
         if !self.exceptions.is_empty() {
             out.push_str("\n## Exceptions\n\n");
             for one in &self.exceptions {
@@ -231,19 +241,19 @@ impl Audit<'_> {
                 one.name,
                 one.level.name()
             );
-            self.findings(out, row);
+            self.findings(out, &row.findings);
             if let Some(asked) = &row.question {
                 self.question(out, asked);
             }
         }
     }
 
-    fn findings(&self, out: &mut String, row: &Row) {
-        if row.findings.is_empty() {
+    fn findings(&self, out: &mut String, findings: &[Finding]) {
+        if findings.is_empty() {
             return;
         }
         out.push('\n');
-        for finding in &row.findings {
+        for finding in findings {
             out.push_str("- ");
             if let Some(span) = finding.span {
                 let _ = write!(out, "`{}`: ", self.in_package(span));
