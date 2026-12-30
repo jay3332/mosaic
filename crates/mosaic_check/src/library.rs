@@ -691,9 +691,14 @@ pub(crate) fn renamed(module: &str, before: &str) -> Option<&'static str> {
     found.map(|(.., now)| *now)
 }
 
+/// Whether only the library itself needs something that its files export.
+pub fn is_inside(name: &str) -> bool {
+    INSIDE.contains(&name)
+}
+
 /// Where programs find something that a file of the library exports. `None` for what only the library itself uses.
 pub(crate) fn home_of(file: &str, name: &str) -> Option<Home> {
-    if INSIDE.contains(&name) || reach(file) == Reach::Inside {
+    if is_inside(name) || reach(file) == Reach::Inside {
         return None;
     }
     if PRELUDE.contains(&name) {

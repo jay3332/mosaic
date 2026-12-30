@@ -556,6 +556,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "window.keep_awake",
         "wake lock wakelock screen on sleep dim idle keep screen on",
     ),
+    (
+        "window.open",
+        "second another multiple windows preferences settings",
+    ),
     ("window.open_url", "tab browser external link"),
     (
         "window.set_full_screen",
