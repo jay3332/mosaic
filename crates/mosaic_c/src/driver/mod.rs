@@ -1,5 +1,5 @@
 //! Makes a program out of C files: finds a compiler, compiles what isn't in the cache, many files at the same time, and links. Cargo builds
-//! what is written in Rust.
+//! what is written in Rust, and `swiftc` what is written in Swift.
 
 mod cache;
 mod compiler;
@@ -11,6 +11,7 @@ mod hash;
 mod library;
 mod links;
 mod rust;
+mod swift;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -79,6 +80,8 @@ pub struct Built {
     pub space: bool,
     /// The parts that it has to be heard.
     pub sound: Vec<&'static str>,
+    /// Why it needs a newer system than others: the first library in Swift with tasks, and how old the system can be.
+    pub tasks_in_swift: Option<(String, u32)>,
     /// What a program is linked with too that has this library inside.
     pub needs: Vec<String>,
     /// The classes in Java that belong to a library for Android.
@@ -211,8 +214,9 @@ impl Build<'_> {
         })?;
         drop(step);
         let rust = rust::build(self, &cache)?;
+        let swift = swift::build(self, compiler, &cache)?;
         let step = progress::begin(What::Linking);
-        let linked = self.link(compiler, &cache, &core, &objects, &rust)?;
+        let linked = self.link(compiler, &cache, &core, &objects, &rust, &swift)?;
         if linked {
             step.done()
         } else {
@@ -228,6 +232,7 @@ impl Build<'_> {
             kernels: self.output.kernels,
             space: self.output.space,
             sound: self.output.sound.clone(),
+            tasks_in_swift: swift.tasks,
             needs: Vec::new(),
             classes: Vec::new(),
         })
@@ -323,6 +328,7 @@ impl Build<'_> {
         core: &Path,
         objects: &[Object],
         rust: &rust::Crate,
+        swift: &swift::Modules,
     ) -> Result<bool, Error> {
         let mut args = if self.options.page {
             compiler.page_flags(self.options, &core.join("web/link.txt"))
@@ -349,6 +355,8 @@ impl Build<'_> {
                 .iter()
                 .map(|path| path.to_string_lossy().into_owned()),
         );
+        // Each has the text of its file in its name.
+        args.extend(swift.args.iter().cloned());
         let needs = self.link.iter().chain(&rust.needs);
         args.extend(needs.map(|arg| compiler.as_link_argument(arg)));
         let is_shared = self.options.library == Some(Linked::Shared)

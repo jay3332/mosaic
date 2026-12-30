@@ -21,9 +21,9 @@ pub enum Error {
     },
     /// A foreign library, or something that is declared for it, isn't there or has another type.
     Library {
-        /// `c` or `rust`.
+        /// `c`, `rust` or `swift`.
         lang: String,
-        /// The header or crate.
+        /// The header, crate, module or file.
         source: String,
         /// Where it is declared.
         span: Span,
@@ -32,6 +32,13 @@ pub enum Error {
     },
     /// The program has a library in Rust, and Rust isn't there.
     NoRust {
+        /// What to do.
+        help: String,
+    },
+    /// The same for a library in Swift.
+    NoSwift {
+        /// The module or file.
+        source: String,
         /// What to do.
         help: String,
     },
@@ -86,7 +93,16 @@ impl fmt::Display for Error {
                 message,
                 ..
             } => {
-                let what = if lang == "rust" { "crate" } else { "C library" };
+                let what = match lang.as_str() {
+                    "rust" => "crate",
+                    "swift" => {
+                        return write!(
+                            f,
+                            "Swift doesn't accept {source:?}, or what is declared here for it:\n{message}"
+                        );
+                    }
+                    _ => "C library",
+                };
                 write!(
                     f,
                     "the {what} {source:?} isn't there, or doesn't have what is declared here:\n{message}"
@@ -95,6 +111,10 @@ impl fmt::Display for Error {
             Self::NoRust { help } => write!(
                 f,
                 "the program uses a library in Rust, and Rust isn't installed. {help}"
+            ),
+            Self::NoSwift { source, help } => write!(
+                f,
+                "the program uses {source:?} in Swift, and Swift isn't installed. {help}"
             ),
             Self::Compile { file, message } => write!(
                 f,

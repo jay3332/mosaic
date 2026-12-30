@@ -355,7 +355,7 @@ void mos_stop_result(const char *function, const char *value, const char *type, 
   mos_stop_parts("extern.result", (const char *const[]){"the foreign function `", function, "` gave ", value, ", which isn't a `", type, "`"}, 7, at);
 }
 
-// Rust and JavaScript -------------------------------------------------------------------------------------------------
+// Rust, Swift and JavaScript -------------------------------------------------------------------------------------------------
 
 void mos_pack_bytes(mos_pack *p, const void *from, size_t bytes) {
   if (bytes > p->room - p->count) {
@@ -428,6 +428,38 @@ mos_unpack mos_answer_given(const mos_answer *answer, const char *function, cons
   }
   return (mos_unpack){answer->at, answer->at + answer->count, NULL, false};
 }
+
+// Only where there is Swift: compilers for other systems don't have all of this.
+#if defined(__APPLE__) || defined(__linux__)
+#include <signal.h>
+static _Thread_local const char *swift_function;
+static _Thread_local mos_at swift_at;
+static int32_t swift_waiting;
+static bool swift_watched;
+static void swift_ended(int number) {
+  signal(number, SIG_DFL);
+  __atomic_store_n(&swift_watched, false, __ATOMIC_RELAXED); // a test can go on after a stop
+  const char *function = swift_function;
+  swift_function = NULL; // a stop ends with a signal, too
+  if (function) mos_stop_parts("extern.failed", (const char *const[]){"the foreign function `", function, "` made a mistake that ends a program in Swift"}, 3, swift_at);
+  if (number != SIGABRT && __atomic_load_n(&swift_waiting, __ATOMIC_RELAXED) > 0) {
+    mos_stop_text("extern.failed", "an async function in Swift made a mistake that ends a program", 0);
+  }
+  // It was something else, which now ends the program as it would have.
+}
+static void watch_swift(void) {
+  if (__atomic_exchange_n(&swift_watched, true, __ATOMIC_RELAXED)) return;
+  signal(SIGTRAP, swift_ended), signal(SIGILL, swift_ended), signal(SIGABRT, swift_ended);
+}
+void mos_swift_calls(const char *function, mos_at at) {
+  if (function) watch_swift();
+  swift_function = function, swift_at = at;
+}
+void mos_swift_waits(int32_t more) {
+  if (more > 0) watch_swift();
+  __atomic_fetch_add(&swift_waiting, more, __ATOMIC_RELAXED);
+}
+#endif
 
 // Async functions -----------------------------------------------------------------------------------------------------
 

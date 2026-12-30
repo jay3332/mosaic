@@ -1,4 +1,4 @@
-//! Functions in Rust and JavaScript. The arguments are packed into a block of bytes, and so is the result. See the runtime's `foreign.h`.
+//! Functions in Rust, Swift and JavaScript. The arguments are packed into a block of bytes, and so is the result. See the runtime's `foreign.h`.
 
 use std::fmt::Write;
 
@@ -13,8 +13,13 @@ use crate::types::Places;
 use crate::types::layout::Repr;
 
 impl Cx<'_> {
-    pub(super) fn is_rust(&self, library: ExternId) -> bool {
-        self.program.externs[library].lang.as_str() == "rust"
+    /// Whether its functions are linked, and an engine doesn't have to call them.
+    pub(super) fn is_linked(&self, library: ExternId) -> bool {
+        self.program.externs[library].lang.as_str() == "rust" || self.is_swift(library)
+    }
+
+    pub(super) fn is_swift(&self, library: ExternId) -> bool {
+        self.program.externs[library].lang.as_str() == "swift"
     }
 
     /// `T` of a `Result<T, string>`, which only a result can be.
@@ -51,14 +56,15 @@ impl Cx<'_> {
                 let ty = func.locals[LocalId(func.captures + p)].ty;
                 self.function_parts(ty).map_or_else(
                     || self.fits(library, ty, &mut Vec::new()),
-                    |parts| self.fits_callback(library, parts),
+                    // Swift gets no functions and no handles yet.
+                    |parts| !self.is_swift(library) && self.fits_callback(library, parts),
                 )
             })
             && (is_none || self.fits(library, ret, &mut Vec::new()))
     }
 
     pub(super) fn fits(&self, library: ExternId, ty: TyId, inside: &mut Vec<StructId>) -> bool {
-        let is_js = !self.is_rust(library);
+        let is_js = !self.is_linked(library);
         match &self.layouts.get(self.layouts.base(ty)).repr {
             Repr::Bool
             | Repr::Int(_)
@@ -71,7 +77,9 @@ impl Cx<'_> {
             Repr::Case { .. } | Repr::OptCase { .. } => is_js,
             // A struct of Rust has the value itself, which can't be lent.
             Repr::Foreign(of) => {
-                (is_js || inside.is_empty()) && self.library_of(*of) == Some(library)
+                (is_js || inside.is_empty())
+                    && !self.is_swift(library)
+                    && self.library_of(*of) == Some(library)
             }
             Repr::List(of) => self.fits(library, *of, inside),
             Repr::OptPointer(of) | Repr::OptBox(of) | Repr::Opt(of) => {
@@ -156,7 +164,7 @@ impl Cx<'_> {
         library.is_some_and(|id| self.program.externs[id].lang.as_str() == "c")
     }
 
-    /// The function in Rust that C calls, or the constant that says what JavaScript has to call.
+    /// The function in Rust or Swift that C calls, or the constant that says what JavaScript has to call.
     pub(super) fn packed_name(&self, library: ExternId, func: FuncId) -> String {
         format!(
             "mos_{}{}_{}",
@@ -180,7 +188,7 @@ impl Cx<'_> {
     /// What has to be there before a function can be called.
     fn declare_packed(&self, library: ExternId, func: FuncId) -> String {
         let name = self.packed_name(library, func);
-        if self.is_rust(library) {
+        if self.is_linked(library) {
             return format!(
                 "void {name}(const uint8_t *args, size_t count, mos_answer *answer);\n"
             );
@@ -312,7 +320,7 @@ impl Cx<'_> {
         index: u32,
     ) {
         let f = &self.program.funcs[func];
-        let is_rust = self.is_rust(library);
+        let is_linked = self.is_linked(library);
         let mut needs = Needs::default();
         let ret = self.result_ty(&mut needs, f.ret);
         let name = self.packed_name(library, func);
@@ -333,7 +341,7 @@ impl Cx<'_> {
                         body,
                         "  void *closed = mos_foreign_take({value}, at);\n  mos_pack_handle(p, closed);"
                     );
-                    if !is_rust {
+                    if !is_linked {
                         after.push_str("  mos_js_release(closed);\n");
                     }
                 }
@@ -345,10 +353,20 @@ impl Cx<'_> {
             }
         }
         params.push("mos_at at".into());
-        let call = if is_rust {
+        let call = if is_linked {
             format!("{name}(")
         } else {
             format!("mos_js_call(&{name}, ")
+        };
+        // A mistake there would end the program without a word.
+        let (watch, unwatch) = if self.is_swift(library) {
+            let name = quoted(f.name.as_str());
+            (
+                format!("  mos_swift_calls({name}, at);\n"),
+                "  mos_swift_calls(NULL, 0);\n",
+            )
+        } else {
+            (String::new(), "")
         };
         let (mut start, mut end) = ("", "");
         let above = self.keeps_others(func).then_some("&above");
@@ -363,7 +381,7 @@ impl Cx<'_> {
             ""
         };
         let text = format!(
-            "static {ret}{}({}) {{\n  MOS_UNUSED(at);\n  mos_pack args, *p = &args;\n  mos_pack_start(p);\n{start}{body}  mos_answer answer = {{0}};\n  {call}args.at, args.count, &answer);\n  mos_pack_end(p);\n{after}{taken}{end}  mos_answer_end(&answer);\n{ret_text}}}\n",
+            "static {ret}{}({}) {{\n  MOS_UNUSED(at);\n  mos_pack args, *p = &args;\n  mos_pack_start(p);\n{start}{body}  mos_answer answer = {{0}};\n{watch}  {call}args.at, args.count, &answer);\n{unwatch}  mos_pack_end(p);\n{after}{taken}{end}  mos_answer_end(&answer);\n{ret_text}}}\n",
             self.funcs[func],
             params.join(", ")
         );
@@ -476,7 +494,7 @@ impl Cx<'_> {
             return;
         };
         let close = self.program.opaques[of].close;
-        if self.is_rust(library) {
+        if self.is_linked(library) {
             return out.push(&format!("void {name}(void *handle);\n"));
         }
         let mut text = format!("static void {name}(void *handle) {{\n");

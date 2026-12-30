@@ -401,7 +401,7 @@ MOS_LANES mos_lanes16_u8 f_add_light_simd(mos_lanes16_u8 a, mos_lanes16_u8 b) { 
 
 **Handles** are `mos_foreign`: a counted block with the pointer. It is closed when the last owner is gone, when the program closes it itself (`mos_foreign_take`), or at the end of the program, the newest first: `mos_end` calls `mos_foreign_end`.
 
-**Rust and JavaScript** get their arguments packed, one after the other in a block of bytes, and give a `mos_answer` with the packed result or a message:
+**Rust, Swift and JavaScript** get their arguments packed, one after the other in a block of bytes, and give a `mos_answer` with the packed result or a message:
 
 ```c
 mos_pack args, *p = &args;
@@ -415,9 +415,9 @@ if (!Bitmap_unpack(u, &result)) mos_stop_result("decode", "a value", "Bitmap", a
 mos_answer_end(&answer);
 ```
 
-`rust/border.rs` is the other side for Rust. For JavaScript, whoever brings an engine provides `mos_js_call`, `mos_js_start` and `mos_js_release`; the signature in `mos_js_function` says which types the bytes are.
+`rust/border.rs` is the other side for Rust, and `swift/border.swift` for Swift. A function in Swift that ends the program with a signal is a stop: `mos_swift_calls` says before the call which one it is, and `mos_swift_waits` counts the async ones. For JavaScript, whoever brings an engine provides `mos_js_call`, `mos_js_start` and `mos_js_release`; the signature in `mos_js_function` says which types the bytes are.
 
-**Async functions.** Functions in C and Rust are ordinary ones that run on another thread. Everything that such a call needs is in a block of its own, which starts with a `mos_foreign_call`, and so with a `mos_work` of `mosaic.h`:
+**Async functions.** Functions in C and Rust are ordinary ones that run on another thread, and one waits there for those in Swift. Everything that such a call needs is in a block of its own, which starts with a `mos_foreign_call`, and so with a `mos_work` of `mosaic.h`:
 
 ```c
 static void take_run(mos_work *work) {   // on another thread: it touches only the block, and counts no owners

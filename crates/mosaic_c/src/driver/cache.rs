@@ -91,7 +91,8 @@ impl Cache {
             let is_gone = if path.is_file() {
                 std::fs::remove_file(&path).is_ok()
             } else {
-                path.extension().is_some_and(|suffix| suffix == "rust")
+                path.extension()
+                    .is_some_and(|suffix| suffix == "rust" || suffix == "swift")
                     && std::fs::remove_dir_all(&path).is_ok()
             };
             size -= if is_gone { bytes } else { 0 };

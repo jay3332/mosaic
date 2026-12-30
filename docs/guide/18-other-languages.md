@@ -1,6 +1,6 @@
 # 18 Other languages
 
-There is much code in the world that you don't want to write again. Mosaic can call functions in C, Rust and JavaScript, and programs in these languages can show interfaces written in Mosaic. You can skip this chapter until you need it.
+There is much code in the world that you don't want to write again. Mosaic can call functions in C, Rust, Swift and JavaScript, and programs in these languages can show interfaces written in Mosaic. You can skip this chapter until you need it.
 
 `mosaic check` reads the programs of this chapter, but doesn't look into the libraries. `mosaic build` does: packages from npm become a part of a page, and libraries in C and Rust a part of a program for the system that you are on. `mosaic bind` writes the declarations for you, from a header or a package. `mosaic build --lib` is for the other direction.
 
@@ -71,6 +71,53 @@ sources = ["vendor/zlib/crc32.c"]
 Without `sources`, the library of the system is used. C works everywhere except in a browser. If your program calls it there, `mosaic build` says so: name the `targets` of your app without `web`, or ask `system.platform()` before the call.
 
 For Rust it is the same with `extern rust "image" version "0.25"`, and Mosaic builds the package for you.
+
+What a package brings in C, Rust or Swift is code of a stranger that runs while you build or in your program, so only take packages from people whom you trust.
+
+## Swift
+
+On iPhones, iPads and Macs, much of the system can only be reached from Swift. Write a file with what you need, and put it next to the module:
+
+```swift src/power.swift
+import Foundation
+
+func isSaving() -> Bool {
+    ProcessInfo.processInfo.isLowPowerModeEnabled
+}
+
+func size(of path: String) throws -> Int64 {
+    let about = try FileManager.default.attributesOfItem(atPath: path)
+    return (about[.size] as? Int64) ?? 0
+}
+```
+
+```mosaic src/main.mos
+extern swift "./power.swift" {
+  func is_saving() -> bool = "isSaving"
+  func size_of(path: string) -> Result<int64, string> = "size(of:)"
+}
+
+func saves_power() -> bool needs { system } {
+  return system.platform() == "ios" && is_saving()
+}
+
+export app Power {
+  targets { ios, web }
+
+  state answer = ""
+
+  Column(pad: space.xl, gap: space.lg) {
+    Button("Does it save power?", on_press: () => { answer = if saves_power() { "Yes" } else { "No" } })
+    Text(answer)
+  }
+}
+```
+
+`= "size(of:)"` is the name in Swift with its labels. A function of the system needs no file: `extern swift "UIKit"` takes the name of the module. Numbers have a size there: `int` is `Int32`, and `float` is `Double`. `Bytes` is `[UInt8]`, `T?` is `T?`, and a struct has the same name and the same fields on both sides. A function that throws can give a `Result<T, string>`, with the text of the error. Without one, the program stops with that text. Functions, handles and enums can't go to Swift yet.
+
+An `async` function in Swift is one here, too, so a function of the system that calls back later becomes one with `withCheckedContinuation`. What it gives is the only thing that comes back: Swift can't call anything of your program. It runs on another thread, and with `@MainActor` on the one that shows windows. A function without `async` runs on the thread of your program, which waits for it. With an `async` one, your program needs iOS 15 or macOS 12 instead of iOS 14 or macOS 11, because older ones have nothing of it. `mosaic build` says so.
+
+`swiftc` comes with Xcode, so you need a Mac. A mistake in the file is shown with its line there. If a function goes over the end of an array, your program stops and names the function, as it does for Rust.
 
 ## Show something that is already there
 

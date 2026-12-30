@@ -1,8 +1,8 @@
 //! Functions of libraries in other languages. See chapter 18 of the specification.
 //!
-//! [`c`] calls C as C does. [`packed`] is for Rust and JavaScript, which get their arguments in a block of bytes; what Rust does with it is made
-//! by [`rust`]. [`later`] is for async functions of all three, [`callback`] for function
-//! values that a library can call, and [`called`] for what C needs for that.
+//! [`c`] calls C as C does. [`packed`] is for Rust, Swift and JavaScript, which get their arguments in a block of bytes; what Rust and Swift do with
+//! it is made by [`rust`] and [`swift`]. [`later`] is for async functions of all of them, [`callback`] for function values that a library can call,
+//! and [`called`] for what C needs for that.
 
 pub(crate) mod c;
 mod callback;
@@ -10,6 +10,7 @@ pub(crate) mod called;
 mod later;
 mod packed;
 mod rust;
+mod swift;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -25,16 +26,18 @@ use crate::items::Item;
 /// A foreign library that a program needs.
 #[derive(Clone, Debug)]
 pub struct Library {
-    /// `c`, `rust` or `js`.
+    /// `c`, `rust`, `swift` or `js`.
     pub lang: String,
-    /// The header, the crate or the package.
+    /// The header, the crate, the module or the package.
     pub source: String,
     /// Where it is, when it is a file of the program: `./` is replaced by the folder of the module.
     pub local: Option<String>,
     /// `link`, `version` and other options.
     pub options: Vec<(String, String)>,
-    /// The file that calls it, in C or Rust. Without text for JavaScript, where an engine does it.
+    /// The file that calls it, in C, Rust or Swift. Without text for JavaScript, where an engine does it.
     pub file: File,
+    /// Whether one of its functions that are called is `async`.
+    pub has_async: bool,
     /// Where it is declared.
     pub span: mosaic_base::Span,
 }
@@ -59,8 +62,12 @@ impl Cx<'_> {
         )
     }
 
-    fn library_with(&self, id: ExternId, file: File) -> Library {
+    fn library_with(&self, id: ExternId, funcs: &BTreeSet<u32>, file: File) -> Library {
         let library = &self.program.externs[id];
+        let has_async = funcs.iter().any(|index| {
+            let func = library.funcs[*index as usize].func;
+            self.program.funcs[func].is_async
+        });
         let options = library
             .options
             .iter()
@@ -72,6 +79,7 @@ impl Cx<'_> {
             local: self.local_path(id),
             options,
             file,
+            has_async,
             span: library.span,
         }
     }
@@ -84,8 +92,10 @@ impl Cx<'_> {
         {
             "c" => self.c_library(*id, funcs),
             "rust" => self.rust_library(*id, funcs),
+            "swift" => self.swift_library(*id, funcs),
             _ => self.library_with(
                 *id,
+                funcs,
                 File {
                     name: String::new(),
                     text: String::new(),
@@ -174,15 +184,15 @@ impl<'p> Fun<'_, 'p> {
         let (lang, fits) = match of.lang.as_str() {
             "c" => ("C", self.cx.fits_c(library, index)),
             "rust" => ("Rust", self.cx.fits_packed(library, index)),
+            "swift" => ("Swift", self.cx.fits_packed(library, index)),
             "js" => ("JavaScript", self.cx.fits_packed(library, index)),
             other => {
                 let other = match other {
-                    "swift" => "Swift",
                     "kotlin" => "Kotlin",
                     "wasm" => "WebAssembly",
                     other => other,
                 };
-                self.problem(e.span, format!("`{name}` is a {other} function of {:?}. Programs in C can call C, Rust and JavaScript", of.source));
+                self.problem(e.span, format!("`{name}` is a {other} function of {:?}. Programs in C can call C, Rust, Swift and JavaScript", of.source));
                 return false;
             }
         };

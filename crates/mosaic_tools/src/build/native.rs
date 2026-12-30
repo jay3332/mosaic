@@ -137,6 +137,7 @@ pub fn build(
     let mut programs = Vec::new();
     let mut card = None;
     let (mut has_kernels, mut has_space, mut has_sound) = (false, false, false);
+    let mut tasks = None;
     for goal in &goals {
         let place_of_one = match &work {
             Some(work) => work.join(goal.rust_name()),
@@ -187,6 +188,7 @@ pub fn build(
                 has_kernels |= built.kernels;
                 has_space |= built.space;
                 has_sound |= !built.sound.is_empty();
+                tasks = tasks.or(built.tasks_in_swift);
             }
             Err(error) => {
                 _ = list.iter().try_for_each(fs::remove_file);
@@ -250,6 +252,12 @@ pub fn build(
             &mut folder,
             &mut content,
         )?;
+    }
+    if let Some((source, version)) = tasks {
+        let system = if target == "ios" { "iOS" } else { "macOS" };
+        content.notes.push(format!(
+            "The program needs {system} {version} or a later one, because {source:?} uses tasks of Swift, as each `async` function does."
+        ));
     }
     content.files = folder.finish()?;
     Ok(Ok(content))

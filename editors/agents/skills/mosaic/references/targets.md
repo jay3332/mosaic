@@ -36,6 +36,7 @@ The cases of an `enum` in a block for C are constants or macros of the header, w
 
 - `keep` stands in front of a text, `Bytes`, a list of numbers or a function that C still uses after the call. The program holds it until the handle of the call is closed. Forgetting it for a text is an error that nobody notices.
 - A function for C stands for two parameters: the pointer to it, and right behind it the `void *` that C gives back. It may give a number, `bool`, `char` or an optional handle, but not with `keep` or in an `async` call. If the header has no `void *` there, write a small function in C and add it with `sources`.
+- For iOS and macOS, a package brings files in Swift: `extern swift "./unlock.swift" { async func ask(reason: string) -> Result<bool, string> }`, or `= "ask(for:)"` for a name with labels. `int` is `Int32` there. Functions, handles and enums can't cross. An `async` function waits for a callback of the system with `withCheckedContinuation`, and makes the program need iOS 15 or macOS 12. It is built with Xcode.
 - `cancel:` names the function that ends a running `async` call when its task is cancelled. The program can't call it itself.
 
 Put foreign code behind a `service` with a few functions and types of your own: tests can replace it, and C isn't there on the web. Bytes in a text from C that aren't UTF-8 become U+FFFD.

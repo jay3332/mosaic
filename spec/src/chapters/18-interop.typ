@@ -40,7 +40,7 @@ func open(path: string) -> Database? needs { files } {
 )
 
 If the name of the library starts with `./`, it is a file, relative to the module. Without `= "…"`, the foreign name is the declared one. So functions and structs keep the names of the library, such as `addDays`, by which people look them up.
-In an expression for `js`, each export of the package is known by its name, and the package as `module`: `= "module.default"`, `= "(map, zoom) => map.setZoom(zoom)"`. In one for `rust`, the names at the top of the crate are known.
+In an expression for `js`, each export of the package is known by its name, and the package as `module`: `= "module.default"`, `= "(map, zoom) => map.setZoom(zoom)"`. In one for `rust`, the names at the top of the crate are known. A file in `swift` is compiled as a module of its own, and all of its names that aren't `private` are known.
 
 #table(
   columns: (auto, auto, 1fr),
@@ -148,7 +148,7 @@ In `js`, a function can also give a function, on its own, in `T?` or in `Result<
 - In C, a result or an `out` value that is `Bytes` or a list needs a count, as #sec("interop-memory") says. `?` works for these too, and is null.
 - A dimension is the number that is stored for it: milliseconds for `Duration`, 0.5 for `50%`.
 - A refinement type crosses like its base.
-- Swift and Kotlin have the types of these languages that correspond to the ones of Rust. `wasm` has numbers, dimensions and `bool`, but no handles; its `string` and `Bytes` are an address and a count, in memory that is given by the exported function `alloc(count)` and freed by the foreign code.
+- Swift and Kotlin have the types of these languages that correspond to the ones of Rust. In Swift, `int` is `Int32`, `char` is `Unicode.Scalar`, `Color` is `UInt32`, `Bytes` is `[UInt8]`, and a function that throws gives a `Result<T, string>`. `wasm` has numbers, dimensions and `bool`, but no handles; its `string` and `Bytes` are an address and a count, in memory that is given by the exported function `alloc(count)` and freed by the foreign code.
 - A `struct` in an extern block has the name, the fields and the order of fields of the foreign one. Its fields have types from this table. In Mosaic it is like any other struct. It has no type parameters, and a struct with type arguments can't cross the border.
 - An `enum` in a block for `c` gives names to numbers of the header. `enum Answer = "int" { case ok = "SQLITE_OK" }` crosses as an `int`, and `ok` is the value of the constant expression `SQLITE_OK` there, which can be a macro. Without a text in quotes, the name in Mosaic is the one in the header. If two cases have the same number, a result with this number is the first of them. In Mosaic it is like any other enum without payloads, but it has no `number` and no `from`. It has nothing but cases, and `extend` can add functions to it.
 - A result, an `out` value or a field from C that has a number which no case has is `none` if its type is an optional, and otherwise not a value of the type (#sec("interop-checks")). An optional enum is only for results, `out` values and what C gives to a function.
@@ -258,7 +258,7 @@ What foreign code gives is checked before Mosaic code sees it: results, `out` pa
 - the condition of a refinement type is true.
 
 #stop-rule("extern.result")[Foreign code gives a value that isn't one of the declared type. The message has the function, the type and the value.]
-#stop-rule("extern.failed")[A foreign function throws an exception or panics, or its promise is rejected, and its result type isn't a `Result<T, string>`. With such a type, the call gives `.error(m)` with the message $m$ of the exception.]
+#stop-rule("extern.failed")[A foreign function throws an exception, panics or makes a mistake that would end a program in its language, or its promise is rejected, and its result type isn't a `Result<T, string>`. With such a type, the call gives `.error(m)` with the message $m$ of the exception.]
 
 Since everything is checked, proofs can rely on the types of foreign results. They can't rely on anything else: for a proof, each call can give any value of its type.
 

@@ -1,6 +1,7 @@
 //! Async functions of libraries. The program calls a function that puts everything into a block for the call and gives a `mos_task *`.
 //!
-//! In C and Rust the foreign function is an ordinary one, which runs on another thread: `f_run` calls it there and uses nothing but the block.
+//! In C and Rust the foreign function is an ordinary one, which runs on another thread: `f_run` calls it there and uses nothing but the block. In
+//! Swift it is `async`, and that thread waits for it.
 //! `f_done` runs on the thread of the program again: it ends the block, checks the result, and gives it to the task that waits, or drops it if
 //! none waits any more. A function in JavaScript starts at once, and its engine calls `f_done` when the promise has a value.
 
@@ -245,7 +246,7 @@ impl Cx<'_> {
         ));
     }
 
-    /// For a function in Rust or JavaScript.
+    /// For a function in Rust, Swift or JavaScript.
     pub(super) fn define_packed_later(
         &self,
         out: &mut Pieces,
@@ -255,7 +256,7 @@ impl Cx<'_> {
     ) {
         let f = &self.program.funcs[func];
         let name = &self.funcs[func];
-        let is_rust = self.is_rust(library);
+        let is_linked = self.is_linked(library);
         let link = self.packed_name(library, func);
         let mut needs = Needs::default();
         let mut kept = Kept::default();
@@ -296,9 +297,13 @@ impl Cx<'_> {
             "  mos_answer answer = c->answer;\n  if (!op && answer.state != MOS_GIVEN) {{\n{unwanted}    return;\n  }}\n{taken}{end}{finish}"
         );
         let kind = self.operation(&mut needs, func);
-        let (run, run_name, lend, start) = if is_rust {
+        let (run, run_name, lend, start) = if is_linked {
+            let call = format!("  {link}(c->args.at, c->args.count, &c->answer);\n");
             (
-                format!("  {link}(c->args.at, c->args.count, &c->answer);\n"),
+                match self.is_swift(library) {
+                    true => format!("  mos_swift_waits(1);\n{call}  mos_swift_waits(-1);\n"),
+                    false => call,
+                },
                 format!("{name}_run"),
                 "  p->call = &c->call;\n",
                 // Another thread can't call them in this turn.

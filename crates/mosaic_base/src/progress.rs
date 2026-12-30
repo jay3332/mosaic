@@ -51,6 +51,8 @@ pub enum What {
     Compiling,
     /// Cargo, for libraries in Rust that a program calls.
     CompilingRust,
+    /// The compiler of Swift, for the same.
+    CompilingSwift,
     /// The linker.
     Linking,
     /// Fonts, pictures and other files that a program takes along.
@@ -79,6 +81,7 @@ impl What {
             Self::Runtime => "compiling the runtime",
             Self::Compiling => "compiling C",
             Self::CompilingRust => "compiling Rust",
+            Self::CompilingSwift => "compiling Swift",
             Self::Linking => "linking",
             Self::Assets => "fonts and files",
             Self::Packing => "packing",

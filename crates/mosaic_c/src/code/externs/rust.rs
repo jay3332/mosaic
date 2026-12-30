@@ -150,24 +150,22 @@ impl Cx<'_> {
     }
 
     /// The structs in a type, those inside of others first.
-    fn rust_structs(&self, ty: TyId, found: &mut Vec<StructId>) {
+    pub(super) fn structs_in(&self, ty: TyId, found: &mut Vec<StructId>) {
         match &self.layouts.get(self.layouts.base(ty)).repr {
             Repr::List(of) | Repr::OptPointer(of) | Repr::OptBox(of) | Repr::Opt(of) => {
-                self.rust_structs(*of, found)
+                self.structs_in(*of, found)
             }
-            Repr::Tuple(parts) => parts
-                .iter()
-                .for_each(|part| self.rust_structs(*part, found)),
+            Repr::Tuple(parts) => parts.iter().for_each(|part| self.structs_in(*part, found)),
             Repr::Fn { params, ret, .. } => params
                 .iter()
                 .chain([ret])
-                .for_each(|part| self.rust_structs(*part, found)),
+                .for_each(|part| self.structs_in(*part, found)),
             Repr::Struct(id) if !found.contains(id) => {
                 found.push(*id);
                 self.program.structs[*id]
                     .fields
                     .iter()
-                    .for_each(|f| self.rust_structs(f.ty, found));
+                    .for_each(|f| self.structs_in(f.ty, found));
             }
             _ => {}
         }
@@ -235,7 +233,7 @@ impl Cx<'_> {
                 .map(|p| f.locals[LocalId(f.captures + p)].ty)
                 .chain([ret])
             {
-                self.rust_structs(ty, &mut structs);
+                self.structs_in(ty, &mut structs);
                 handles.extend(self.handles(ty));
             }
         }
@@ -274,6 +272,7 @@ impl Cx<'_> {
         }
         self.library_with(
             id,
+            funcs,
             File {
                 name: format!("rust{n}.rs"),
                 text,

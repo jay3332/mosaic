@@ -82,7 +82,7 @@ MOS_NORETURN MOS_COLD void mos_stop_result(const char *function, const char *val
 // The same for a message that has several parts.
 MOS_NORETURN MOS_COLD void mos_stop_parts(const char *code, const char *const *parts, size_t count, mos_at at);
 
-// Rust and JavaScript -------------------------------------------------------------------------------------------------
+// Rust, Swift and JavaScript ------------------------------------------------------------------------------------------
 // Arguments and results cross the border packed: one after the other in a block of bytes, without gaps, in the byte order of the processor.
 //
 //   numbers, bool    as they are in C
@@ -154,8 +154,12 @@ MOS_INLINE void mos_answer_end(mos_answer *answer) {
   if (answer->free) answer->free(answer);
 }
 
+// A function in Swift that can't go on, as after an index out of range, ends the program with a signal. These make a stop of it.
+void mos_swift_calls(const char *function, mos_at at); // this thread calls it from now on, or none if it is null
+void mos_swift_waits(int32_t more); // so many more async ones run, on threads that nobody knows
+
 // Async functions ------------------------------------------------------------------------------------------------------
-// Those of C and Rust run on another thread. Each call has a block of its own, which starts with a mos_foreign_call, with what the function
+// Those of C and Rust run on another thread, and one waits for those of Swift. Each call has a block of its own, which starts with a mos_foreign_call, with what the function
 // needs and what it gives. It is one more owner of the counted values among the arguments, so nobody changes them meanwhile.
 //
 //   take_call *c = (take_call *)mos_foreign_call_new(sizeof *c, take_run, take_done, at);

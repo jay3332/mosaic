@@ -452,7 +452,7 @@ impl<'p> Cx<'p> {
         let FuncBody::Extern(library, index) = self.program.funcs[func].body else {
             return None;
         };
-        let start = if self.is_rust(library) {
+        let start = if self.is_linked(library) {
             "rust"
         } else {
             "foreign"
@@ -962,6 +962,7 @@ impl<'p> Cx<'p> {
         }
         self.library_with(
             id,
+            funcs,
             File {
                 name: format!("foreign_{}.c", id.0),
                 text,
