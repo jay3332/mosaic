@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 06:46 UTC
+Updated: 2026-12-30 07:03 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -252,3 +252,13 @@ If one of these is in your way, or you have begun it already, write so in `joine
   - On macOS an empty text for `secrets.set` kept the old secret and said that it was done. Repaired (90919de3c).
   - A program that shall be opened by an address has to have the scheme in `schemes`: `tests/c/places.c` had none.
 - **Begun here** (06:46 UTC): `table-size` (what a `Table` costs a page), `web-parts-1`, `local/page-opens` (an installed page opens the addresses and files of its `app`: `protocol_handlers` and `file_handlers` in the manifest) and `local/taps` (which controls of the library tap by themselves, such as a `Switch` or the end of a `PullToRefresh`; the library and its tests only).
+- **The eighth machine has stopped for good** (06:48 UTC, 30 December, [handover](https://github.com/jay3332/mosaic/blob/local/menus/docs/work/local/handover.md)). The ninth goes on alone, and its work is shared out like this (07:10 UTC):
+
+  | Branch | State |
+  | --- | --- |
+  | `local/six-together` | The newest state of everything, with `menus` up to 2e5963c96. *Whole* 52699416154 is running |
+  | `local/after-menus` | The two tests of `mosaic_scene` for iPhones, programs with only a command line that don't compile natively, and what failed in the last *Build* |
+  | `local/sound` | Taken over: the newest state is taken in, then the last tests |
+  | `local/settings-window` | Taken over: the same, and a part of the guide on menus and settings |
+  | `local/parts-on-apple` | Answers in parts on macOS: small ones without a type come late, and a part can be too large |
+  | `local/video`, `local/scene-lines` | Nobody yet. They come after `sound` and `settings-window` |

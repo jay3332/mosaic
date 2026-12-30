@@ -1,7 +1,7 @@
 # From the ninth machine: what needs a decision, and what changes for programs
 
 Status: working
-Updated: 2026-12-30 06:10 UTC
+Updated: 2026-12-30 07:03 UTC
 Paths: none
 
 Each question has the answer that is built now or that I recommend. If you write nothing, it stays like that.
@@ -71,3 +71,20 @@ All were answered on 30 December.
 On 30 December, 58 old branches were deleted: 27 that were named here (runs that nobody joins, saved states of work that was finished later, reports), and 31 of the ninth machine that are completely contained in `local/both`. Their last commits are kept in the clone of the ninth machine.
 
 **Still there although they are old:** `cards`, `command-line`, `prover-library`, `space`, `space-3d`, `space-size`, `live-2`, all that begin with `race`, `whole` and `join` (the same commit), `agents-2-saved`, `attack-2-3-check-rest`, `nvidia-rounds`, and those of the eighth machine.
+
+## New: what the eighth machine wanted to ask
+
+It has stopped, and these were still open. Without an answer the recommendation counts, and each can be changed later.
+
+| | Question | Recommendation |
+| --- | --- | --- |
+| A | Phones: should text follow the size that the person has set in the system, without a setting in the `app`? Today it needs `text_scale = system.text_scale`. | Yes, with a way to turn it off. Apple and Google expect it, and so does WCAG 1.4.4 |
+| B | Phones: `Select` as a sheet from the bottom, and a swipe from the edge to go back? | Yes to both |
+| C | Phones: buttons that look like those of the system? | No. A program looks the same everywhere, as its theme says |
+| D | Recordings of the microphone are WAV with 24 kHz. Is that right? | Yes for speech, and it is small. Another quality can be a setting later |
+| E | A program with `impl gpu` takes 100 MB more memory once the graphics card is open. | Accept it, because only such programs pay |
+| F | `--quick` builds without a C compiler take 6.5 MB more in the command. Should a linker come with it, too? | The 6.5 MB yes. The linker later, when somebody without developer tools wants to build natively |
+| G | A program without `targets` that shows a 3D scene fails in `mosaic build`, because it is built for the web, too. | Leave out such a target with a note, and fail only if nothing is left |
+| H | The exit code after a panic: 1 or 70? | 70, so that scripts can tell a mistake in the program from an error that it reports |
+
+Somebody has to listen to the sounds once on each real system, and to look at the menu bar on a Mac.
