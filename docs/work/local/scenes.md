@@ -6,13 +6,7 @@ Paths: `std/ui/scene3d.mos`, `crates/mosaic_space`, `crates/mosaic_scene/src/spa
 
 ## Where it stopped, 2026-12-30 06:48 UTC
 
-**Step 7 of [space](../../design/space.md) on `local/scene-lines`, made from `local/menus`: `Line` is written.** `Line(points:, color:, width: = 2px)` in `std/ui/scene3d.mos` is made of the private `Stroke` (property `path`, a width and places). Neither painter knows about it: `mosaic_3d/src/line.rs` lays a ribbon toward the viewer in `Scene::prepare`, before each picture. `View.scale` and `Shot.scale` say how many pixels a px has. `MOS_INTERFACE` is 60 there.
-
-- Passed: all of `mosaic_3d` with `gpu` (on the processor and on a card), `mosaic_space`, `mosaic_abi`, the cases `space` of the checker, and `lines_are_as_wide_from_everywhere` in `mosaic_interp`.
-- Not run yet: the whole workspace, golden files of `mosaic_c` and `mosaic_js`, `spec/properties.py` (changed, not run), documents and skill files (`editors/agents/make.py`), the other tests of scenes after the last change, native programs with a line.
-- Then: land, `surface`, and scenes on the web and in terminals.
-
-Whoever goes on: read [the handover](https://github.com/jay3332/mosaic/blob/local/menus/docs/work/local/handover.md) first.
+Step 7 of [space](../../design/space.md) is begun: lines are in [scene-lines](scene-lines.md). Then come land, `surface`, and scenes on the web and in terminals.
 
 By the eighth machine, on `local/scenes`. Builds [space.md](../../design/space.md) step by step. Steps 1 and 2 were made on 24 and 25 December and stood on branches of their own.
 
@@ -72,7 +66,7 @@ By the eighth machine, on `local/scenes`. Builds [space.md](../../design/space.m
 
 ## What isn't there yet
 
-- Step 7: lines and `surface`.
+- The rest of step 7: land with a function for its material, and `surface`.
 - The window doesn't take the picture of a scene from the card directly, see *Different from the design*.
 - Terminals and pages. A build for one of them says so, also when a program only calls `ModelData.read`.
 - A drawing (SVG) as a `picture` has the pixels of its own size, however large the thing is.

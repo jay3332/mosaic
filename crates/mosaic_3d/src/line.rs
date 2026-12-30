@@ -102,25 +102,27 @@ impl Line {
             half,
             is_wide,
         };
-        // Where the last piece went, unless there is a gap after it. And how the first one began, if it is at the first point.
+        // Where the last piece went, unless there is a gap after it. And how the first one began, if
+        // that is at the place of the first point.
         let mut before: Option<[f32; 2]> = None;
         let mut first: Option<[f32; 2]> = None;
-        for (i, ends) in places.windows(2).enumerate() {
+        let mut is_first = true;
+        for ends in places.windows(2) {
             let [mut a, mut b] = [ends[0], ends[1]];
             if !(a.is_finite() && b.is_finite()) {
-                before = None;
+                (before, is_first) = (None, false);
                 continue;
             }
             let mut goes_on = true;
             if is_wide {
                 let (da, db) = (-a.z, -b.z);
                 if da <= nearest && db <= nearest {
-                    before = None;
+                    (before, is_first) = (None, false);
                     continue;
                 }
                 if da < nearest {
                     a = a + (b - a) * ((nearest - da) / (db - da));
-                    before = None;
+                    (before, is_first) = (None, false);
                 } else if db < nearest {
                     b = b + (a - b) * ((nearest - db) / (da - db));
                     goes_on = false;
@@ -136,9 +138,10 @@ impl Line {
             let way = [x / length, y / length];
             if let Some(before) = before {
                 ribbon.corner(&from, before, way);
-            } else if i == 0 {
+            } else if is_first {
                 first = Some(way);
             }
+            is_first = false;
             ribbon.piece(&from, &to, way);
             before = goes_on.then_some(way);
         }
@@ -162,8 +165,7 @@ impl Line {
             indices: ribbon.indices,
             ..Parts::default()
         };
-        // One with places that are no numbers isn't there.
-        Mesh::new(parts).unwrap_or_else(|_| Mesh::nothing())
+        Mesh::for_one_view(parts)
     }
 }
 
@@ -354,6 +356,7 @@ mod tests {
             laid(&[a, b, c, a], 8.0) - 6,
             laid(&[a, b, c, a, b], 8.0) - 8
         );
+        assert_eq!(laid(&[a, a, b, c, a], 8.0), laid(&[a, b, c, a], 8.0));
         assert_eq!(laid(&[a], 8.0) + laid(&[], 8.0) + laid(&[a, a], 8.0), 0);
         assert_eq!(laid(&[a, Vec3::splat(f32::NAN), b], 8.0), 0);
     }

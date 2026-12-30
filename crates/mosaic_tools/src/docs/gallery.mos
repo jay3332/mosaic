@@ -2,7 +2,7 @@
 //! ends at the next empty line.
 
 import markdown.{Markdown}
-import scene3d.{Camera, Group, Light, Mesh, Model, ModelPart, Pin, Scene3D}
+import scene3d.{Camera, Group, Light, Line, Mesh, Model, ModelPart, Pin, Scene3D}
 
 struct Person {
   name: string
@@ -310,13 +310,14 @@ component Gallery {
     // UnsavedChanges
     UnsavedChanges(when: people != [], on save => people = [])
 
-    // Scene3D, Group, Mesh, Light, Pin
+    // Scene3D, Group, Mesh, Line, Light, Pin
     Scene3D("Guests on three days", height: 240px, camera: Camera(turn: 30deg)) {
       Group(at: float3(-2, 0, 0)) {
         for (i, count) in [3, 5, 4].enumerated() {
           Mesh(.box(0.8, count, 0.8), at: float3(i * 2, 0, 0), origin: .bottom)
         }
       }
+      Line([float3(-3, 0, 0.6), float3(3, 0, 0.6)], color: color.line_strong)
       Pin(at: float3(0, 5.5, 0), origin: .bottom) { "5 guests on Saturday" }
       Light(.point(reach: 6), at: float3(3, 6, 3))
     }

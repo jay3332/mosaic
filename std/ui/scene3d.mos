@@ -665,13 +665,14 @@ intrinsic component Lamp {
   property material: Material
 }
 
-/// A line, as wide from afar as from near, and in exactly its color: for the axes of a chart, a route, or what belongs together. Of what
-/// things accept it has `at`, `animate`, `enter`, `exit` and `id`. Presses go through it.
+/// A line, as wide from afar as from near, and in exactly its color: for axes, a route, or what belongs together. Of what things accept it
+/// has `at`, `animate`, `enter`, `exit` and `id`. Presses go through it.
 export component Line {
   /// It goes from one to the next. If the last one is the first one again, its ends are joined.
   property points: List<float3>
+  /// Exactly so, whatever light there is. What is behind it is seen through one with an opacity.
   property color: Color
-  /// In the picture. For a thickness in space there is [Shape.rod].
+  /// In the picture, from everywhere. A line with a body is a `Mesh` with the shape `.rod`.
   property width: px = 2px
 
   Stroke(path: (width, points), material: Material(color))

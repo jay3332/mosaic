@@ -92,6 +92,9 @@ pub struct Mesh {
     /// Whether its vertices have colors.
     #[cfg(feature = "gpu")]
     colored: bool,
+    /// Made for one view, so another picture may have another one instead.
+    #[cfg(feature = "gpu")]
+    passing: bool,
     tree: OnceLock<Tree>,
     closed: OnceLock<bool>,
 }
@@ -397,6 +400,15 @@ impl Mesh {
         Self::from_whole(Parts::default())
     }
 
+    /// For what looks different from everywhere. Nothing, if some of its places are no numbers.
+    pub(crate) fn for_one_view(parts: Parts) -> Self {
+        Self {
+            #[cfg(feature = "gpu")]
+            passing: true,
+            ..Self::new(parts).unwrap_or_else(|_| Self::nothing())
+        }
+    }
+
     /// From parts that fit together and have normals.
     fn from_whole(parts: Parts) -> Self {
         let whole = |v: f32| (v.clamp(0.0, 1.0) * f32::from(Vertex::FULL) + 0.5) as u16;
@@ -439,6 +451,8 @@ impl Mesh {
             forms: parts.forms,
             #[cfg(feature = "gpu")]
             colored: !parts.colors.is_empty(),
+            #[cfg(feature = "gpu")]
+            passing: false,
             recipe: None,
             smaller: Default::default(),
             bulges: false,

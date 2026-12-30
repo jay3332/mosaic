@@ -22,6 +22,7 @@ const MODEL: &str = include_str!("space/model.mos");
 const PRODUCT: &str = include_str!("space/product.mos");
 const PREVIEW: &str = include_str!("space/preview.mos");
 const CHART: &str = include_str!("space/chart.mos");
+const WALK: &str = include_str!("space/walk.mos");
 /// The first page of a product, from the design.
 const LANDING: &str = include_str!("space/landing.mos");
 
@@ -106,6 +107,12 @@ fn a_landing_page_looks_the_same_every_time() {
 #[test]
 fn things_can_be_reached() {
     passes("reach.mos", REACH, 9);
+}
+
+/// Lines go through what can be pressed, come and go, and end where the program says.
+#[test]
+fn a_walk_is_drawn_with_lines() {
+    passes("walk.mos", WALK, 2);
 }
 
 /// The programs of the design, with their own tests.
