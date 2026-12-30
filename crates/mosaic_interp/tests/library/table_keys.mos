@@ -355,52 +355,58 @@ component Channels {
     channels = channels.map(c => if c.id == id { change(c) } else { c })
   }
 
-  func toggle(c: Channel) -> View =
-    Switch(
-      label: "On ${c.id}",
-      hide_label: true,
-      value: c.on,
-      on change(on) => put(c.id, old => old.with(on: on)),
-    )
+  func toggle(c: Channel) -> View = Switch(
+    label: "On ${c.id}",
+    hide_label: true,
+    value: c.on,
+    on change(on) => put(c.id, old => old.with(on: on)),
+  )
 
-  func sizes(c: Channel) -> View =
-    Segments(
-      label: "Size ${c.id}",
-      options: [Size.small, .medium, .large],
-      name: s => match s {
-        case small => "Small ${c.id}"
-        case medium => "Medium ${c.id}"
-        case large => "Large ${c.id}"
-      },
-      value: c.size,
-      on change(size) => put(c.id, old => old.with(size: size)),
-    )
+  func sizes(c: Channel) -> View = Segments(
+    label: "Size ${c.id}",
+    options: [Size.small, .medium, .large],
+    name: s => match s {
+      case small => "Small ${c.id}"
+      case medium => "Medium ${c.id}"
+      case large => "Large ${c.id}"
+    },
+    value: c.size,
+    on change(size) => put(c.id, old => old.with(size: size)),
+  )
 
-  func level(c: Channel) -> View =
-    Slider(
-      label: "Level ${c.id}",
-      hide_label: true,
-      value: c.level,
-      on change(level) => put(c.id, old => old.with(level: level)),
-    )
+  func level(c: Channel) -> View = Slider(
+    label: "Level ${c.id}",
+    hide_label: true,
+    value: c.level,
+    on change(level) => put(c.id, old => old.with(level: level)),
+  )
 
   Column {
     Button(on click {}) { "before" }
     if in_list {
-      RowList(label: "Channels", items: channels, key: c => c.id, on select(c) => open(c.id), row: c =>
-        ListRow(title: "Channel ${c.id}") {
+      RowList(
+        label: "Channels",
+        items: channels,
+        key: c => c.id,
+        on select(c) => open(c.id),
+        row: c => ListRow(title: "Channel ${c.id}") {
           toggle(c)
           sizes(c)
           level(c)
-        }
+        },
       )
     } else {
-      Table(label: "Channels", rows: channels, key: c => c.id, columns: [
-        TableColumn("Channel", width: 90px, text: c => c.id),
-        TableColumn("On", width: 60px, text: _ => "", view: toggle),
-        TableColumn("Size", width: 320px, text: _ => "", view: sizes),
-        TableColumn("Level", text: _ => "", view: level),
-      ])
+      Table(
+        label: "Channels",
+        rows: channels,
+        key: c => c.id,
+        columns: [
+          TableColumn("Channel", width: 90px, text: c => c.id),
+          TableColumn("On", width: 60px, text: _ => "", view: toggle),
+          TableColumn("Size", width: 320px, text: _ => "", view: sizes),
+          TableColumn("Level", text: _ => "", view: level),
+        ],
+      )
     }
     Button(on click {}) { "after" }
     Text(channels.map(c => "${c.id} ${c.on} ${c.size.name} ${c.level}").join(", "))
@@ -429,8 +435,7 @@ test "Enter leads into what takes the arrow keys itself, and Escape out of it" {
   let view = render Channels(on open(_) {}) at (900px, 600px)
   view.find(.switch, "On a").focus()
   // A switch leaves the arrow keys to the table.
-  expect spots(view, [.down, .up, .escape, .right, .enter])
-    == ["On b", "On a", "cell 1", "cell 2", "Small a"]
+  expect spots(view, [.down, .up, .escape, .right, .enter]) == ["On b", "On a", "cell 1", "cell 2", "Small a"]
   // The arrow keys choose, and at the end they go on.
   expect spots(view, [.right, .right]) == ["Medium a", "Large a"]
   expect view.text.contains("a false large 50")

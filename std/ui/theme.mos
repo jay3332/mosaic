@@ -545,16 +545,17 @@ test "the colors of charts can be told apart and seen" {
 /// Says which parts of controls and which words can't be seen well enough in the theme around it, and nothing if all is well.
 component Contrasts {
   computed surfaces = [
-    ("surface", color.surface), ("surface_raised", color.surface_raised), ("surface_sunken", color.surface_sunken),
+    ("surface", color.surface),
+    ("surface_raised", color.surface_raised),
+    ("surface_sunken", color.surface_sunken),
   ]
   computed quiet = [("accent_soft", color.accent_soft)]
   /// Rows that are open, wells and bubbles.
   computed filled = surfaces.map(one => ("fill on ${one.0}", one.1.covered(color.fill)))
 
-  func low(name: string, front: Color, behind: List<(string, Color)>, least: float) -> List<string> =
-    behind
-      .filter(one => one.1.contrast(front) < least)
-      .map(one => "$name on ${one.0}: ${one.1.contrast(front)}")
+  func low(name: string, front: Color, behind: List<(string, Color)>, least: float) -> List<string> = behind
+    .filter(one => one.1.contrast(front) < least)
+    .map(one => "$name on ${one.0}: ${one.1.contrast(front)}")
 
   computed parts = low("line_strong", color.line_strong, surfaces.concat(quiet).concat(filled), 3.0)
     .concat(low("text_danger", color.text_danger, surfaces.concat(quiet).concat(filled), 3.0))
@@ -562,7 +563,12 @@ component Contrasts {
     .concat(low("danger", color.danger, surfaces, 3.0))
     .concat(low("focus", color.focus, surfaces.concat(quiet).concat(filled), 3.0))
     // The check in a box, and the knob of a switch.
-    .concat(low("on_accent", color.on_accent, [("accent", color.accent), ("line_strong", color.line_strong)], 3.0))
+    .concat(low(
+      "on_accent",
+      color.on_accent,
+      [("accent", color.accent), ("line_strong", color.line_strong)],
+      3.0,
+    ))
   computed words = low("text", color.text, surfaces.concat(quiet).concat(filled), 4.5)
     .concat(low("text_muted", color.text_muted, surfaces.concat(quiet).concat(filled), 4.5))
     .concat(low("text_accent", color.text_accent, surfaces, 4.5))
@@ -573,14 +579,24 @@ component Contrasts {
     .concat(low("on_accent_soft", color.on_accent_soft, quiet, 4.5))
     .concat(low("on_chosen", color.on_chosen, [("chosen", color.chosen)], 4.5))
     .concat(low("on_danger", color.on_danger, [("danger", color.danger)], 4.5))
-  Column { for one in parts.concat(words) { Text(one) } }
+  Column {
+    for one in parts.concat(words) { Text(one) }
+  }
 }
 
 /// The accents that are hardest to see on their own soft background.
-theme Violet: Base { look { hue = 303.0, vividness = 2.0 } }
-theme Leaf: Base { look { hue = 144.0, vividness = 1.5, tint = 3.0 } }
-theme Sand: Base { look { hue = 80.0, vividness = 0.4 } }
-theme Stone: Base { look { vividness = 0.0, tint = 0.0 } }
+theme Violet: Base {
+  look { hue = 303.0, vividness = 2.0 }
+}
+theme Leaf: Base {
+  look { hue = 144.0, vividness = 1.5, tint = 3.0 }
+}
+theme Sand: Base {
+  look { hue = 80.0, vividness = 0.4 }
+}
+theme Stone: Base {
+  look { vividness = 0.0, tint = 0.0 }
+}
 
 test "controls and words can be seen on whatever they stand, in light and dark" {
   for dark in [false, true] {

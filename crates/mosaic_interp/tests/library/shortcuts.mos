@@ -356,12 +356,25 @@ component Entry {
   state log: List<string> = []
   func named(name: string, keys: Shortcut) -> Command = Command(name, keys: keys, run: () => log.push(name))
 
-  Column(commands: [
-    named("one", .types("1")), named("ask", .types("?")), named("letter", .types("e")), named("space", .key(.space)),
-    named("save", Shortcut("s")), named("digit", Shortcut("1")), named("all", Shortcut("a")), named("paste", Shortcut("v")),
-    named("undo", Shortcut("z")), named("home", .key(.home)), named("left", .key(.left)), named("back", .key(.backspace)),
-    named("enter", .key(.enter)), named("reload", .key(.f5)), named("escape", .key(.escape)),
-  ]) {
+  Column(
+    commands: [
+      named("one", .types("1")),
+      named("ask", .types("?")),
+      named("letter", .types("e")),
+      named("space", .key(.space)),
+      named("save", Shortcut("s")),
+      named("digit", Shortcut("1")),
+      named("all", Shortcut("a")),
+      named("paste", Shortcut("v")),
+      named("undo", Shortcut("z")),
+      named("home", .key(.home)),
+      named("left", .key(.left)),
+      named("back", .key(.backspace)),
+      named("enter", .key(.enter)),
+      named("reload", .key(.f5)),
+      named("escape", .key(.escape)),
+    ],
+  ) {
     CodeField("Code", value: bind code, on finish(it) => log.push("sent $it"))
     Text(log.join(", "), id: "log")
   }
@@ -446,12 +459,8 @@ component Storing {
     keys: Shortcut("s"),
     run: () => log.push("${at?.hour ?? 0}:${at?.minute ?? 0} ${fruit ?? "-"} ${tags.join("+")}"),
   )
-  computed send = Command(
-    "Send",
-    keys: Shortcut("j"),
-    disabled: name == "",
-    run: () => log.push("send $name"),
-  )
+  computed send =
+    Command("Send", keys: Shortcut("j"), disabled: name == "", run: () => log.push("send $name"))
   computed ask = Command("Ask", keys: Shortcut("d"), run: () => is_asking = true)
   Column(commands: [ask]) {
     TimeField(label: "Time", value: at, on change(new) => at = new)
@@ -462,13 +471,7 @@ component Storing {
       value: fruit,
       on change(new) => fruit = new,
     )
-    ChipField(
-      label: "Tags",
-      value: tags,
-      options: ["new", "old"],
-      name: t => t,
-      on change(new) => tags = new,
-    )
+    ChipField(label: "Tags", value: tags, options: ["new", "old"], name: t => t, on change(new) => tags = new)
     TextInput(
       draft,
       label: "Name",
@@ -479,9 +482,7 @@ component Storing {
     Button(command: save)
     Button(command: send)
     if is_asking {
-      Dialog(title: "Sure?", on close => is_asking = false) {
-        Button("Yes", on click => is_asking = false)
-      }
+      Dialog(title: "Sure?", on close => is_asking = false) { Button("Yes", on click => is_asking = false) }
     }
     Text(log.join(", "), id: "log")
   }
