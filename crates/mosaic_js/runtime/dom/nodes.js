@@ -220,6 +220,8 @@ const beside = (n, way) => {
   do n = n[way]; while (n && n.nodeType !== 1);
   return n;
 };
+/** How often something was shown over the page. */
+let opened = 0;
 const HTML = 'http://www.w3.org/1999/xhtml', FOCUSABLE = parse('button,input,textarea,select,a[href],[tabindex]'), NATIVE = parse('button,input,textarea,select,a[href]');
 export class Element extends Node {
   attributes = new Map;
@@ -310,7 +312,8 @@ export class Element extends Node {
   }
   /** A dialog takes the focus with it, as in a browser. */
   showPopover() {
-    this.isOpen = true;
+    // Later ones lie in front.
+    this.isOpen = ++opened;
     changed();
     if (this.localName !== 'dialog') return;
     const all = select(this, FOCUSABLE).filter(el => el.checkVisibility() && !el.closest(':disabled,[inert]')), first = all.find(el => el.autofocus) || all[0];
@@ -318,7 +321,7 @@ export class Element extends Node {
     else leave(state.focus, null);
   }
   hidePopover() {
-    this.isOpen = false;
+    this.isOpen = 0;
     changed();
     if (state.focus && this.contains(state.focus)) leave(state.focus, null);
   }

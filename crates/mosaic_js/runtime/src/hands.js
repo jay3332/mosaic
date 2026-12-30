@@ -549,7 +549,11 @@ export const reach = (el, spot) => {
   el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   rest();
   let { left, right, top, bottom } = el.getBoundingClientRect();
-  if (!document.elementFromPoint) return [...spot ? spotIn(el, spot) : [(left + right) / 2, (top + bottom) / 2], el];
+  if (!document.elementFromPoint) {
+    // Places are not exact there, but what is behind a modal layer is reached nowhere.
+    if (behind()(el)) unreachable(el, "is behind a modal layer, so it can't be reached");
+    return [...spot ? spotIn(el, spot) : [(left + right) / 2, (top + bottom) / 2], el];
+  }
   if (left >= right || top >= bottom) unreachable(el, 'has no size, so nothing of it can be reached');
   for (let n = el; n && n !== document.documentElement; n = n._layer ? null : n.parentElement) if (n !== el && getComputedStyle(n).overflow !== 'visible') {
     const r = n.getBoundingClientRect();

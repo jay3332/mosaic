@@ -1,0 +1,25 @@
+// What is behind a modal layer can't be reached. Pages in Node, which don't know places exactly, let a test do it all the same.
+
+component App {
+  state is_open = false
+  Column {
+    Box(id: "behind", width: .fill, height: 40px)
+    Button(on click => is_open = true) { "open" }
+    if is_open {
+      Layer(anchor: .window_end, modal: true, on dismiss => is_open = false) {
+        Column(width: 140px, height: 128px) {
+          Button(on click => print("inside")) { "inside" }
+        }
+      }
+    }
+  }
+}
+
+test "script" {
+  let view = render App()
+  view.by_id("behind").hover()
+  view.find(.button, "open").click()
+  view.find(.button, "inside").click()
+  view.by_id("behind").hover()
+  print("not reached")
+}

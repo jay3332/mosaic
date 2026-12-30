@@ -142,7 +142,8 @@ const elementNearPoint = (x, y) => {
   return there;
 };
 const lookAt = (x, y) => {
-  const { body, documentElement } = state.window.document, front = [...body.querySelectorAll('*')].filter(el => valuesOf(el).position === 'fixed').reverse();
+  const { body, documentElement } = state.window.document, front = [...body.querySelectorAll('*')].filter(el => valuesOf(el).position === 'fixed')
+    .sort((a, b) => (a.isOpen || 0) - (b.isOpen || 0)).reverse();
   for (const el of front) {
     if (!isShown(el) || el.closest('[inert]')) continue;
     const hit = hitIn(el, x, y);
