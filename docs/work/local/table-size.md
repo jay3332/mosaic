@@ -1,7 +1,7 @@
 # What a table costs a page
 
 Status: ready
-Updated: 2026-12-30 06:50 UTC
+Updated: 2026-12-30 06:51 UTC
 Paths: `std/ui/lists.mos`, `std/core/collections.mos`, `crates/mosaic_ir/src/opt*`, `crates/mosaic_js/src/code/in_step.rs`, `crates/mosaic_js/src/first/`, `crates/mosaic_js/runtime/src/scroll.js`, `crates/mosaic_tools/src/build/spare.rs`, `crates/mosaic_interp/src/runtime.rs`, `docs/design/cores.md` (section 12)
 
 A page pays only for what its tables use. **Nothing here was compiled.** The sizes marked "by hand" come from an older command with this `lists.mos`, in which the constants that the compiler should find were written by hand. They show what is possible, not what was built.
@@ -38,7 +38,7 @@ For comparison: a page with a list, a button and no `Table` has 4.8 kB. In the s
 - *Without any name* it is a stop without a role, as Chrome and Firefox make one by themselves. A made-up name such as "Scrolls sideways" would be in the wrong language or say nothing. The guide says to give it a `label`. Nothing in `mosaic check` or `mosaic audit` asks for one yet.
 - Where a list, a table or a row is the nearest role around it, it gets no role either, because only their entries may stand in these.
 - It is left out only where there is nothing in the `Scroll`, or where it is `hidden` or `inert`. Whether the contents fit depends on the window and the fonts, and the generator has no layout. So a table that fits is a stop, too.
-- *With a script* nothing has changed, and that isn't a stop: `onScrollKey` scrolls what is around the focus or in it, or else the first view of the page that can still move, for each key that nobody has used. It does nothing where all fits.
+- *With a script* nothing has changed, but there is no stop, also none that comes and goes. `onScrollKey` scrolls what is around the focus or in it. Only if nothing has the focus, it takes the first view of the page that can still move. So in Safari, once a button beside a wide table has the focus, the arrow keys don't get to the table. Chrome and Firefox have their own stop there. See the first question.
 
 **The rule for long tables**
 
@@ -73,7 +73,8 @@ Untested, because it needs a run:
 
 ## Questions
 
-Should `mosaic check` ask for a `label` at a `Scroll` that only goes sideways and has none? Without that, `mosaic audit` can promise that the keyboard gets to it, but not that it has a name (4.1.2).
+1. Should the runtime give such a view a stop in Safari, too, as long as it can be scrolled? Then `mosaic audit` could promise 2.1.1 for pages with a script. It needs a look at sizes, so it costs something in every page with a `Scroll`.
+2. Should `mosaic check` ask for a `label` at a `Scroll` that only goes sideways and has none? Without that, `mosaic audit` can promise that the keyboard gets to it, but not that it has a name (4.1.2).
 
 ## For others
 
