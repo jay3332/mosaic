@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { named } from './content.mjs';
 import { looked_for } from './layout.mjs';
 import { inlines } from './markdown.mjs';
+import { table } from './packages.mjs';
 import { picture } from './pictures.mjs';
 import { goes_on } from './render.mjs';
 import { is, parse, walk } from '../spec/tree.mjs';
@@ -139,6 +140,7 @@ function writer(page, { site, target, highlight, root }) {
       case 'files': return { files: b.files.map(f => ({ name: f.name, to: f.path ? place(f.path, '') : place(page.path, f.id), lines: f.lines })) };
       case 'preview': return b.looks ? { looks: { says: b.alt, all: looks(join(root, 'site/files'), b) } } : { preview: preview(join(root, 'site/files'), b) };
       case 'icons': return { icons: b.list };
+      case 'packages': return block(table(b.list));
       case 'shots': return { shots: { name: b.name, title: page.title } };
       case 'html': return blocksOf(parse(b.html.replace(/(<[a-z][^>]*?) class=([\w-]+)/g, '$1 class="$2"')), href => (/^[a-z]+:/.test(href) ? href : at(href, page.path)));
     }

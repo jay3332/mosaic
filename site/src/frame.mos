@@ -126,6 +126,7 @@ component Menu {
               when is_below(path, roots) { set color = color.text_accent },
             )
           }
+          Text("Packages", href: "/packages", use Line)
           Text("What works", href: "/status", use Line)
           Text("GitHub", href: repository, use Line)
         }
@@ -188,6 +189,7 @@ component BottomBar {
       Remark("This page as Markdown", href: "$site$path.md")
       Remark("Its source on GitHub", href: "$repository/blob/main/$source")
     }
+    Remark("Packages", href: "/packages")
     Remark("What works", href: "/status")
     Remark("MIT license", href: "$repository/blob/main/LICENSE")
   }
