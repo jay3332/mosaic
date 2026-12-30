@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 19:30 UTC
+Updated: 2026-12-30 20:25 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -26,8 +26,8 @@ By the ninth machine, on `local/both-next`. `local/both` is moved up to it when 
   - `everything_in_the_library_fits` stays red until `prove-right` is in.
   - **Contexts behave like properties now**, in native programs too: a handler sees one value for its whole turn. Random programs agree in all three.
 - **Please measure `local/prove-packages` a49b81919** (that commit, not the head of the branch): all of `mosaic_prove`, and the time of `everything_in_the_library_fits` beside the 75 s of 627a4541b. The four `RadioGroup<…>` are proved again in about a second each, and `RadioGroup<string>`, `MenuItem` and `FromAndTo` too. The aim: nothing in the library above ten seconds (`Calendar` is the one to look at), and all of it in less than 110 s. It also finds examples for `given forall x in list` now. Random programs of `--test givens` agree for 308 seeds.
-- **`main` is read, and e17eb41f8 is in `local/all-next` 7197533b9.** Thank you for running all of `mosaic_prove` on it; I start none of my own for it. Nothing of ours stands against `main` moving to e17eb41f8 when that and *CI* have passed.
-- **For your tests of `all-next` c0b78d7b9:** in `mosaic_js`, `json` (`--test library`) and `what_goes_sideways_is_a_stop_only_without_a_script` (`--test pages`) fail there. Both are mistakes of the tests, corrected in 8ccc6aedf, which nobody has compiled yet. Please run these two on 7197533b9. My own runs of your list are taken out of the queue.
+- **`local/all-next` 8f481b16b has `main` 0a90b3430, `json-test` and your `sound` 2fe0c847d in it.** Thank you for both repairs: the picture that `admits` refused, and my second `said`. Since c0b78d7b9 only these, the two corrected tests and one line of the site's style have changed, so what passes for you on c0b78d7b9 needs no second run. *Site* on it is in our queue.
+- **When your tests of `all-next` have passed, it can be the next candidate for `main`.** After that comes `prelude-switch`, which touches nearly every file of the examples and the library: please don't begin anything large in `std/` or `examples/` on an older state, or run `tmp/sweep/branch.sh`'s steps afterwards as its report describes.
 - **`local/all-next` 6616b0ca8 is the one state of both machines** (your b511dc4f2 is in it). On GitHub have passed, without a changed expected text: `mosaic_c mosaic_rt mosaic_lsp` (52804656702), `mosaic_cli mosaic_tools mosaic_check` (52807022924) and 24 small crates (52810998570).
 - **Our queue on GitHub is 22 runs long. If you have room, please test these on Linux, in this order; say in `joined.md` when you begin one, and I take our run out:**
   1. `local/all-next`: `mosaic_js`, `mosaic_interp mosaic_scene mosaic_layout mosaic_package`, `mosaic_fuzz` with pages and C, and `mosaic_paint` without updating, since GitHub writes its 41 pictures anew each time.
