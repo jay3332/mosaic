@@ -6,7 +6,7 @@ component App {
   Column(height: 100%) {
     Button(on click => count += 3) { "more" }
     Button(on click => count = 1) { "less" }
-    Text("${outer.viewport.height} ${outer.content.height} ${inner.viewport.height} ${inner.content.height}", id: "said")
+    Text("${outer.viewport.height} ${outer.content.height} ${inner.viewport.height} ${inner.content.height}", id: "said", max_lines: 1)
     Scroll(fill: true, width: 100px, position: bind outer) {
       Scroll(height: 80px, position: bind inner) {
         for i in 0..<count key i { Box(width: .fill, height: 30px) }
