@@ -674,7 +674,7 @@ fn what_is_scaled_has_the_same_contrast() {
 fn blank_text_has_no_contrast() {
     for (words, expected) in [
         ("\u{a0}\u{a0}", &[][..]),
-        ("  ", &[]),
+        ("  ", &[(Kind::Empty, "  ")]),
         ("\u{a0}a", &[(Kind::Contrast, "\u{a0}a")]),
     ] {
         let words = text(words).color(0xf0d0_a0ff);
