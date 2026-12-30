@@ -167,7 +167,7 @@ const USES: &[Use] = {
         },
         Use {
             name: "focus and keys",
-            parts: &[FOCUS, BACK, GROUP, STEPS, RELEASE],
+            parts: &[FOCUS, BACK, GROUP, SOMETIMES, STEPS, RELEASE],
             functions: &["keyData"],
             modules: &["focus"],
             ..NO_USE

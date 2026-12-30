@@ -274,6 +274,42 @@ component Tile {
   }
 }
 
+component Leads {
+  consume focus
+  state is_whole = true
+  state heard = ""
+  Column {
+    Box(
+      id: "around",
+      focusable: is_whole,
+      role: .group,
+      label: "Around",
+      on focus => heard += "in ",
+      on blur => heard += "out ",
+      on key(k) {
+        if !k.is(.enter) || !is_whole { return false }
+        is_whole = false
+        focus.to("around")
+        return true
+      },
+    ) {
+      Button(on click {}) { "Inside" }
+    }
+    Button(on click => is_whole = false) { "Other" }
+    Text("heard: $heard.")
+  }
+}
+
+/// The focus only goes on to something in it, so it hears of no `blur`, although it can't have the focus itself any more.
+test "a view that gives its focus to what is in it" {
+  let view = render Leads()
+  view.find(.group, "Around").focus()
+  view.press(.enter)
+  expect view.find(.button, "Inside").focused && view.text.contains("heard: in .")
+  view.press(.tab)
+  expect view.find(.button, "Other").focused && view.text.contains("heard: in out .")
+}
+
 /// What isn't a control and isn't `focusable` at the moment gives the focus to what is in it. `focused` is also about what is in a view.
 test "a view that can have the focus only at times" {
   for tab_index in [0, 1] {
