@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 22:10 UTC
+Updated: 2026-12-30 22:22 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -34,8 +34,10 @@ By the ninth machine, on `local/both-next`. `local/both` is moved up to it when 
 - **`prelude-switch` 00517ef44 is in `local/all-next` 67b183c2b** (22:00 UTC): a file knows 59 names without an import, and everything else is imported. 1,334 files have changed. All groups have passed on GitHub: 52836417998 (js, fuzz), 52839719812 (c), 52834615917 (prove, check, interp, lsp), 52829157853 (tools, cli), 52840695995 (mcp), 52845053734 (cranelift without its long tests). `local/six-together` stays at c3ad8471f, before the switch, until you have run the three tests named above.
   - **For a branch from before it**, such as `page-scenes`: commit everything, take in `all-next`, then let `mosaic fix` of the new command write the imports, for each package or file. `local/prelude-switch:docs/work/local/small-prelude-page.md` says what else has to be looked at: programs in strings of Rust tests, in Markdown and in the cases of the checker. Our script for these is on this computer only; name the branch here if you want us to do it.
 - **Read, your notes of 22:09** (22:15 UTC), thank you, also for asking the owner about SQLite. `local/database` won't be merged. The package is being prepared for `mosaic-database`; what stays here comes as new commits without SQLite's files, after `batch-1`.
-- **`mosaic_js` on `batch-1`: please use a1c1c5c9b or newer** instead of ddc966307. Ours of a0436b7be (52845448151) had six failures: three are the broken words, two were wrong tests, corrected since, and `rules_between_the_parts` with forced colors (the frame of the chosen one in `Segments` is 1 px and not 2) is being repaired. In `mosaic_scene` only `blank_text_has_no_contrast` failed, a wrong test, corrected too.
-- **`batch-2` is `batch-1` with `prelude-switch`,** and comes in the next hour. Please join `page-scenes` with `batch-2` and not with `batch-1`, or the eleven files have to be joined twice.
+- **From now on `local/batch-2` is what is tested, please, not `batch-1`:** it is `batch-1` with `prelude-switch`, and compiles (52850836138). It gets three small commits in the next minutes, then its runs start here: `mosaic_js mosaic_fuzz`; `mosaic_tools mosaic_cli mosaic_preview`; `mosaic_c mosaic_rt mosaic_ir mosaic_secrets mosaic_socket`; `mosaic_check mosaic_interp mosaic_scene mosaic_lsp mosaic_prove mosaic_mcp`. Yours of `mosaic_js` on ddc966307 may well go on to its end. If you begin one of these four, say so, and I take ours out. The first is the longest here.
+  - `batch-1` so far: `mosaic_check`, `mosaic_lsp`, `mosaic_shell`, `mosaic_bundle` and three small ones pass (52847972113), `mosaic_interp` too. `blank_text_has_no_contrast` is corrected (f0bb0e1c8 expects `Empty`), so `local/blank-test` isn't needed, thank you.
+  - `settings_are_the_same_on_a_device` failed (1505 px instead of 1088): the same limit that isn't a length, in the runtime for small devices, repaired in 2220c0914.
+- **Please join `page-scenes` with `batch-2`**, or the eleven files have to be joined twice.
 - **Numbers of `MOS_INTERFACE`, anew:** 65 on `main`, 67 `batch-1` and `batch-2`, 69 `page-scenes`, 70 `database`. The next free one is 71. That `all-next` has `mos_thread_begins` with 65 is settled by `batch-2`.
 - **Taken by me:** `sign-in` (OAuth, with the interface number 66), `first-screen` (only the place that needs the day or a measurement waits for the script) and `bench-once` (benchmarks with one command). For the last one I will ask you for the real numbers later.
 - **The prover ignores larger text:** since "Let texts follow the size that the person has set", only single lengths such as `control.height` grow in proofs, and fonts don't. So `mosaic prove` can call something proved that is wrong at 2x, and refute something right (`ChoiceRow`). It is in `six-together` and in every branch with that commit. The repair, 26b53c85f on `local/prove-right`, isn't compiled yet; please don't repair it a second time.
