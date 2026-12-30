@@ -1,6 +1,6 @@
-//! What a program for Android has to say about itself.
+//! What a program for phones and macOS has to say about itself.
 
-use mosaic_base::Symbol;
+use mosaic_base::{ASKS, Ask, Symbol};
 use mosaic_check::Checked;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
@@ -8,7 +8,7 @@ use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{Const, Expr, ExprKind, FuncBody, FuncId, Optimize, PageFact, Program, TyId};
 
 /// What a program has to say because something in it that isn't left out uses it.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub struct Uses {
     /// It sends requests, has connections, or shows pictures that may be somewhere else, for which it has to have the permission.
     pub network: bool,
@@ -16,13 +16,15 @@ pub struct Uses {
     pub voices: bool,
     /// It puts pictures on the clipboard.
     pub pictures: bool,
+    /// What people are asked for before the program gets it.
+    pub asks: Vec<&'static Ask>,
 }
 
 impl Uses {
-    /// Looks at the whole program.
-    pub fn of(checked: &Checked, is_library: bool) -> Self {
+    /// Looks at the whole program, as it is on the target.
+    pub fn of(checked: &Checked, target: &str, is_library: bool) -> Self {
         let only = MonoOptions {
-            target: Some(Symbol::new("android")),
+            target: Some(Symbol::new(target)),
             exported: is_library,
             ..MonoOptions::app()
         };
@@ -38,9 +40,17 @@ impl Uses {
                 uses.voices |= name == "speech.utter";
                 uses.pictures |= name == "clipboard.write_picture";
                 has_addresses |= name == ADDRESS;
+                let asked = ASKS.iter().find(|ask| ask.has(name));
+                // Nobody tells a program in another one where the device is.
+                let asked = asked.filter(|ask| !is_library || ask.service != "location");
+                uses.asks.extend(asked);
             }
         }
-        uses.network = uses.network || has_addresses && loads_pictures(program);
+        uses.asks.sort_by_key(|ask| ask.service);
+        uses.asks.dedup();
+        // Only Android wants to know that.
+        uses.network =
+            uses.network || target == "android" && has_addresses && loads_pictures(program);
         uses
     }
 }
@@ -92,6 +102,8 @@ impl Visitor for Addresses<'_> {
 
 #[cfg(test)]
 mod tests {
+    use mosaic_check::{Project, check, reasons};
+
     use super::*;
     use crate::testing::TestFolder;
     use crate::workspace::Workspace;
@@ -102,7 +114,7 @@ mod tests {
         let workspace = Workspace::open(folder.path()).expect("a package");
         let checked = super::super::checked(&workspace);
         let checked = checked.unwrap_or_else(|wrong| panic!("{wrong:?}"));
-        Uses::of(&checked, false).network
+        Uses::of(&checked, "android", false).network
     }
 
     #[test]
@@ -135,6 +147,53 @@ mod tests {
     fn the_picture_for_links_to_a_page_is_not_loaded() {
         assert!(!asks(PAGE));
     }
+
+    #[test]
+    fn only_who_asks_needs_a_reason() {
+        let unsaid = |text: &str, target| {
+            let project = Project::single("main.mos", text);
+            let checked = check(&project);
+            let wrong: Vec<_> = checked.diagnostics.iter().map(|d| &d.message).collect();
+            assert!(wrong.is_empty(), "{wrong:?}");
+            let asks = Uses::of(&checked, target, false).asks;
+            let found = reasons(&project, &checked.program, target, &asks);
+            found.into_iter().map(|d| d.message).collect::<Vec<_>>()
+        };
+        let message = ["`Around` uses `location`, and doesn't say why"];
+        assert_eq!(unsaid(WHERE, "ios"), message);
+        assert_eq!(unsaid(WHERE, "macos"), message);
+        // It only asks elsewhere.
+        assert!(unsaid(WHERE, "android").is_empty());
+        let said = WHERE.replace(
+            "app Around {",
+            "app Around {\n  location_reason = \"To show how exact it is.\"",
+        );
+        assert!(unsaid(&said, "ios").is_empty());
+    }
+
+    #[test]
+    fn a_library_finds_no_place() {
+        let checked = check(&Project::single("main.mos", WHERE));
+        assert!(Uses::of(&checked, "ios", true).asks.is_empty());
+    }
+
+    const WHERE: &str = r#"import std.location.{location}
+
+export component Here {
+  consume location, system
+  state note = ""
+  Text(note)
+  mount {
+    if system.platform() != "android" {
+      note = if let ok(place) = await location.now() { "Within ${place.accuracy} m" } else { "?" }
+    }
+  }
+}
+
+app Around {
+  window Main { Here() }
+}
+"#;
 
     const REQUEST: &str = r#"component Home {
   consume http

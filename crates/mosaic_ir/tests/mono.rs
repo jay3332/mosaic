@@ -467,6 +467,7 @@ fn contexts_of_the_app() {
         schemes: Vec::new(),
         file_types: Vec::new(),
         once: None,
+        reasons: Vec::new(),
         provides: vec![],
         contexts: vec![(context, Code::constant(int(3)))],
         on_stop: None,

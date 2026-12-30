@@ -423,6 +423,22 @@ impl Shell {
         platform::keep_awake(&mut *self.backend, on);
     }
 
+    /// Asks the person whether the program may know where the device is, if nobody has asked yet and the system asks at all.
+    /// [`Notice::LocationAllowed`](crate::Notice::LocationAllowed) is the answer. Only one question at a time.
+    ///
+    /// Without `exact`, a few kilometers are enough. `reason` says why the program wants it. Android shows it to somebody who has said no before; Apple's
+    /// systems take theirs from the bundle, and others have no place for it.
+    pub fn ask_location(&mut self, exact: bool, reason: &str) {
+        platform::ask_location(&mut *self.backend, exact, reason);
+    }
+
+    /// Lets the device measure where it is, exactly or not, or doesn't any more. [`Notice::Location`](crate::Notice::Location) tells what it finds.
+    ///
+    /// It needs a yes after [`ask_location`](Self::ask_location), and costs a phone much of its battery, so end it when nobody can see the program.
+    pub fn locate(&mut self, exact: Option<bool>) {
+        platform::locate(&mut *self.backend, exact);
+    }
+
     /// What the user prefers. [`Notice::Appearance`](crate::Notice::Appearance) tells when it changes.
     pub fn appearance(&self) -> Appearance {
         self.backend.appearance()

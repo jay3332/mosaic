@@ -7,10 +7,12 @@
 
 mod address;
 mod day;
+mod location;
 mod space;
 
 pub use address::Address;
 pub use day::Day;
+pub use location::{NoLocation, Place};
 pub use space::{Around, Between, File, Kept, Met, Pixels, Shot, Space, Spot, Take};
 
 /// Declares a C-like enum with names, lookup by name, and lookup by number.

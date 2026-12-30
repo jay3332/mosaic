@@ -125,7 +125,7 @@ const fn is_comparison(op: BinaryOp) -> bool {
     )
 }
 
-/// A function of `TestClock`, `TestGamepad`, `TestRandom`, `TestHttp`, `TestSocket` or `TestSpeech`, whose state the library keeps for each instance.
+/// A function of `TestClock`, `TestGamepad`, `TestRandom`, `TestHttp`, `TestLocation`, `TestSocket` or `TestSpeech`, whose state the library keeps for each instance.
 pub(super) fn service_function(
     cx: &Cx,
     shape: &Shape,
@@ -160,9 +160,11 @@ pub(super) fn service_function(
         "testclock.leap" => format!("  mos_test_clock_skip({of}, {}, {at});\n", names[0]),
         "testclock.sleep" => start(&format!("mos_test_clock_sleep(op, {of}, {})", names[0])),
         "testclock.frame" => start(&format!("mos_test_clock_frame(op, {of})")),
-        "testgamepad.settle" | "testhttp.settle" | "testsocket.settle" | "testspeech.settle" => {
-            "  MOS_UNUSED(self);\n  mos_test_follow();\n".to_owned()
-        }
+        "testgamepad.settle"
+        | "testhttp.settle"
+        | "testlocation.settle"
+        | "testsocket.settle"
+        | "testspeech.settle" => "  MOS_UNUSED(self);\n  mos_test_follow();\n".to_owned(),
         "testnotifications.lead" => {
             format!("  MOS_UNUSED(self);\n  mos_test_lead({});\n", names[0])
         }

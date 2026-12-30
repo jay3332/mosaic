@@ -112,6 +112,10 @@ pub(super) const TABLE: &Table = &[
         Now(|cx, _| cx.settle_now().map(|()| Value::Void)),
     ),
     (
+        "testlocation.settle",
+        Now(|cx, _| cx.settle_now().map(|()| Value::Void)),
+    ),
+    (
         "testspeech.settle",
         Now(|cx, _| cx.settle_now().map(|()| Value::Void)),
     ),

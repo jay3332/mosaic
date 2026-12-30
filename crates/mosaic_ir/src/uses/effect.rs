@@ -325,6 +325,7 @@ fn intrinsic(name: &str) -> Effect {
         "focus.",
         "haptics.",
         "http.",
+        "location.",
         "log.",
         "notifications.",
         "print",

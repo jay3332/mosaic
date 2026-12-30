@@ -15,7 +15,7 @@ mod socket;
 mod storage;
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::hash::{BuildHasher, RandomState};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -66,7 +66,7 @@ pub enum Wish {
     Paste(OperationId),
     /// Something that the front end shows, or answers with "no".
     Ask(OperationId, Request),
-    /// The screen needn't stay on any more for this [`Request::KeepAwake`].
+    /// Nobody waits any more for this [`Request::KeepAwake`] or [`Request::Location`], so the screen needn't stay on, and nothing has to be measured.
     Sleep(OperationId),
     /// A message of the system that somebody can click. Only for front ends that show them: [`Around::shows_messages`].
     Message(Message),
@@ -215,8 +215,8 @@ pub struct System {
     plans: HashMap<String, Arc<AtomicBool>>,
     questions: Questions,
     shows_messages: bool,
-    /// Those for which the screen stays on.
-    awake: HashSet<OperationId>,
+    /// Whether the desk was asked for something that it does until nobody waits for it any more.
+    is_lasting: bool,
 }
 
 impl std::fmt::Debug for System {
@@ -323,7 +323,7 @@ impl System {
             plans: HashMap::new(),
             questions: Questions::default(),
             shows_messages: around.shows_messages,
-            awake: HashSet::new(),
+            is_lasting: false,
         }
     }
 
@@ -667,8 +667,8 @@ impl Platform for System {
             Request::Picture(call) => {
                 self.on_thread(Some(id), move || Found::Converted(call.work()));
             }
-            Request::KeepAwake { .. } => {
-                self.awake.insert(id);
+            Request::KeepAwake { .. } | Request::Location(_) => {
+                self.is_lasting = true;
                 self.desk.wish(Wish::Ask(id, request));
             }
             Request::Speak { text, language } => {
@@ -809,7 +809,7 @@ impl Platform for System {
         if let Some(pads) = &self.pads {
             pads.give_up(id.0);
         }
-        if self.awake.remove(&id) {
+        if self.is_lasting {
             self.desk.wish(Wish::Sleep(id));
         }
         if self.questions.remove(id) {

@@ -3,6 +3,7 @@
 //! The functions of the services in the standard library end here, except for the clock, whose time comes with every call of the
 //! [`Runtime`](crate::Runtime).
 
+mod location;
 mod memory;
 mod pad;
 mod pictures;
@@ -19,7 +20,9 @@ use mosaic_scene::{ImageRef, Picture, Str};
 
 pub use mosaic_scene::FileEntry;
 
+pub use location::{Located, LocationCall};
 pub use memory::{Files, Memory};
+pub use mosaic_abi::NoLocation;
 pub use mosaic_abi::Spoken;
 pub use mosaic_secrets::{Ask as SecretAsk, Told as SecretTold};
 pub use pad::{PadAxes, PadNews};
@@ -399,6 +402,8 @@ pub enum Request {
         /// An address, or empty.
         url: Str,
     },
+    /// Something about where the device is. The answer is [`Answer::Location`].
+    Location(LocationCall),
     /// Reads the clipboard. The answer is [`Answer::Text`].
     ReadClipboard,
     /// Reads the picture on the clipboard as a PNG file. The answer is [`Answer::Bytes`], and any failure means that there is none.
@@ -461,6 +466,8 @@ pub enum Answer {
     Chosen(Chosen),
     /// Text, if there is some.
     Text(Option<Str>),
+    /// Where the device is.
+    Location(Located),
     /// What has happened to a connection.
     Socket(SocketNews),
     /// What has happened to a gamepad.

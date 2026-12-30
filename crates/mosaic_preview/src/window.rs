@@ -9,10 +9,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use mosaic_interp::platform::{Answer, FileFailure, NotAwake, OperationId, Request};
+use mosaic_interp::platform::{
+    Answer, FileFailure, Located, LocationCall, NotAwake, OperationId, Request,
+};
 use mosaic_interp::{Look, Str};
 use mosaic_paint::{IRect, Order, Renderer};
-use mosaic_scene::{Ask, DropItem, Frame, Input, Size};
+use mosaic_scene::{Ask, DropItem, Frame, Input, Locator, Size};
 use mosaic_shell::accesskit::TreeUpdate;
 use mosaic_shell::{
     App, Content, Damage, Dialog, DialogKind, Event, Form, Notice, Options, PixelFormat, PxRect,
@@ -86,6 +88,7 @@ pub fn run(show: Show, source: Source) -> Result<Result<Exit, Failure>, Failure>
         awake: Vec::new(),
         messages: Messages::default(),
         is_awake: false,
+        locator: Locator::default(),
         renderer: Renderer::new(),
         is_first: true,
         has_begun: has_begun.clone(),
@@ -144,6 +147,8 @@ struct Windows {
     /// What keeps the screen on, each with the number of its window.
     awake: Vec<(OperationId, u32)>,
     is_awake: bool,
+    /// What wants to know where the device is.
+    locator: Locator<OperationId>,
     messages: Messages,
     renderer: Renderer,
     /// Nobody has seen anything yet.
@@ -212,6 +217,7 @@ impl Windows {
             self.waiting.clear();
             self.filling.clear();
             self.awake.clear();
+            self.locator.forget(|_| true);
             self.messages.clear(cx);
         }
         match result {
@@ -346,6 +352,14 @@ impl Windows {
             .any(|(_, number)| shown.use_window(*number) && shown.can_be_seen());
         if std::mem::replace(&mut self.is_awake, wanted) != wanted {
             cx.keep_awake(wanted);
+        }
+        let mut windows = self.views.iter();
+        let is_seen = windows.any(|view| shown.use_window(view.number) && shown.can_be_seen());
+        if let Some((exact, reason)) = self.locator.question() {
+            cx.ask_location(exact, reason);
+        }
+        if let Some(exact) = self.locator.change(is_seen) {
+            cx.locate(exact);
         }
         let has_tool = shown.has_tool();
         for view in &mut self.views {
@@ -507,9 +521,22 @@ impl Windows {
                 self.fill_screen(cx, id, window, on);
             }
             Wish::Ask(id, Request::KeepAwake { window }) => self.awake.push((id, window)),
+            Wish::Sleep(id) => {
+                self.awake.retain(|(other, _)| *other != id);
+                self.locator.forget(|other| *other == id);
+            }
+            Wish::Ask(id, Request::Location(LocationCall::Allowed { exact, reason })) => {
+                self.locator.ask(id, exact, reason.to_string());
+            }
+            Wish::Ask(id, Request::Location(LocationCall::Measured { exact, since })) => {
+                let known = self.locator.wait(id, exact, since);
+                let now = cx.now();
+                if let (Some(place), Some(shown)) = (known, &mut self.shown) {
+                    shown.answer(id, Answer::Location(Located::At(place)), now);
+                }
+            }
             Wish::Message(message) => self.messages.show(cx, message),
             Wish::TakeBack(which) => self.messages.take_back(cx, &which),
-            Wish::Sleep(id) => self.awake.retain(|(other, _)| *other != id),
             Wish::Ask(id, Request::SaveAs(name, data)) => {
                 let dialog = Dialog {
                     kind: DialogKind::Save,
@@ -805,6 +832,22 @@ impl App for Windows {
             Notice::ClipboardForms(request, forms) => self.found_forms(cx, request, &forms),
             Notice::ClipboardContent(request, content) => self.pasted(request, content, now),
             Notice::Dialog(request, paths) => self.answered(request, None, &paths, now),
+            Notice::LocationAllowed(answer) => {
+                let answer = answer.map_or_else(Located::Not, |()| Located::Allowed);
+                for asked in self.locator.answered() {
+                    if let Some(shown) = &mut self.shown {
+                        shown.answer(asked, Answer::Location(answer), now);
+                    }
+                }
+            }
+            Notice::Location(found) => {
+                for asked in self.locator.found(found) {
+                    if let Some(shown) = &mut self.shown {
+                        let located = found.map_or_else(Located::Not, Located::At);
+                        shown.answer(asked, Answer::Location(located), now);
+                    }
+                }
+            }
             Notice::Notification(request, event) => {
                 let first = self.views.first().map(|view| view.window);
                 if let (Some(told), Some(shown)) =

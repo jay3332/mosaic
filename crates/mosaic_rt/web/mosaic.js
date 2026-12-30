@@ -140,6 +140,8 @@ export async function start(canvas, source) {
   // The number of the last wish to keep the screen on or not, and what the browser gives for it.
   let awake = 0;
   let lock = null;
+  // The watch of the browser for where the device is.
+  let watch = 0;
   // What stops a text that is read aloud, by its request.
   const spoken = new Map();
   const mayNotify = async () => {
@@ -345,6 +347,28 @@ export async function start(canvas, source) {
       } catch {
         end(true);
       }
+    },
+    ask_location: async () => {
+      await null;
+      if (!isSecureContext || !navigator.geolocation) return wasm.mos_page_may_locate(2);
+      // The browser only asks for a place, so this wants any that it has already, or none in no time.
+      navigator.geolocation.getCurrentPosition(
+        () => wasm.mos_page_may_locate(0),
+        (e) => wasm.mos_page_may_locate(e.code === 1 ? 1 : 0),
+        { maximumAge: Infinity, timeout: 0 },
+      );
+    },
+    locate: (how) => {
+      navigator.geolocation?.clearWatch(watch);
+      if (!how) return;
+      const own = (watch = navigator.geolocation.watchPosition(
+        ({ coords, timestamp }) => wasm.mos_page_located(0, coords.latitude, coords.longitude, coords.accuracy, timestamp),
+        (e) => {
+          navigator.geolocation.clearWatch(own);
+          wasm.mos_page_located(e.code === 1 ? 1 : 3, 0, 0, 0, 0);
+        },
+        { enableHighAccuracy: how === 2, maximumAge: 10000 },
+      ));
     },
     ask_to_notify: async (request) => wasm.mos_page_done(request, await mayNotify()),
     notify_user: async (request, title, titleLength, at, length) => {

@@ -287,6 +287,7 @@ impl Reach<'_, '_> {
                     "image.",
                     "layer.",
                     "locale.",
+                    "location.",
                     "log.",
                     "notifications.",
                     "random.",

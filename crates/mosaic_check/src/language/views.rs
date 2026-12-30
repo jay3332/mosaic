@@ -88,6 +88,10 @@ impl<'c, 'a> Flow<'c, 'a> {
                 flow.instance(id, comp);
             }
         }
+        // Before the contexts of the app, which can have a reason too.
+        for title in &c.notes.titles {
+            flow.code(&title.code, &To::words(Role::Title(title.what)));
+        }
         if let Some(app) = &c.program.app {
             for (_, provided) in &app.provides {
                 flow.properties(provided.comp, &provided.props);
@@ -102,9 +106,6 @@ impl<'c, 'a> Flow<'c, 'a> {
                     flow.give(value, &To::default());
                 }
             }
-        }
-        for title in &c.notes.titles {
-            flow.code(&title.code, &To::words(Role::Title(title.what)));
         }
         // Whatever else was made, such as handlers of a gesture.
         for (id, _) in c.program.funcs.iter_enumerated() {

@@ -88,7 +88,7 @@ mod unmet;
 mod unused;
 mod used;
 
-pub use apps::{Exports, exports, start};
+pub use apps::{Exports, exports, reasons, start};
 pub use assets::{Asset, Seen, is_picture};
 pub use checker::{Checked, check};
 pub use first::first_look;

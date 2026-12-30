@@ -745,6 +745,55 @@ An implementation shows `•••` in place of a text that was given to `set`, 
 
 In a test, `secrets` is empty at first and works. `TestSecrets` of `std.test` is one that can fail (#sec("tests-running")).
 
+== Where the device is <async-location>
+
+The service `location` of the module `std.location` finds out where the device is. It only does so for a program that somebody uses, so there is nothing for the time when it isn't seen.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Member][Meaning],
+  [`now(precision)`], [Gives a place that was measured in the last 10 s, or the newest one while other calls let the device measure. Otherwise waits for a new one, for 30 s at most],
+  [`follow(precision, moved)`], [Calls `moved` with the place, and with each new one after that. It only ends if nothing more comes, and gives the reason],
+)
+
+A `Place` has a `latitude` from -90 to 90 and a `longitude` from -180 to 180, in degrees of WGS 84, an `accuracy`, and the moment `at` which it was measured. The accuracy is the radius in meters of a circle around the place in which the device most likely is.
+The `precision` is what the program needs. With `.rough`, which is the default, that is a few kilometers. With `.exact` it is the best that the device can. A place can be more or less exact than that, since the person decides too.
+
+- The person is asked by the first call, and never at the start of the program. Where the system shows no reason itself, which is only so on Android, the program shows the `location_reason` of its `app` (#sec("apps-declaration")) if the person has said no before.
+- The device measures only while a call waits for a place and a window of the program is visible. When the instance that has called is removed, the call is cancelled.
+- After `.unavailable`, `follow` tries again every 10 s if it has had a place before.
+- A web page is only told a place if it comes with `https` or from the same device. A browser may forget the answer of the person when the page is closed.
+- An implementation writes no place into a log, a message about an error or a recording, and its tools show the numbers of a place as those of a password.
+
+The errors are `LocationError`s:
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Error][When],
+  [`refused`], [The person has said no, or the system doesn't allow it. No further question appears until they change that in the settings],
+  [`unsupported`], [Nothing there knows a place: in a terminal, without a window, in a page without `https`, and in a program that is part of another one],
+  [`unavailable`], [No place was found, or the person has switched it off for the whole device],
+)
+
+In a test, `TestLocation()` of `std.test` is the device. `move(latitude, longitude, accuracy)` says where it is, and `fail(why)` gives an error until the next `move`. `is_followed` is whether the program waits for a place. After these functions the program runs until it is idle.
+
+#example[
+```mosaic
+import std.location.{LocationError, Place, location}
+
+component Here {
+  consume location
+  state place: Place? = none
+  state problem: LocationError? = none
+  mount { problem = await location.follow(.exact, new => place = new) }
+  if let problem = problem {
+    Text(problem.message)
+  } else if let place = place {
+    Text("Within ${place.accuracy.round()} m")
+  }
+}
+```]
+
 == Addresses <async-addresses>
 
 `Url` is a struct of the library with the parts of an address. `Url.parse(s)` gives them as the URL Standard of the WHATWG says for the text $s$ without a base, and `none` where its parser fails. `u.text()` is the way back, so `Url.parse(s)?.text()` is the address in the form that browsers give it.

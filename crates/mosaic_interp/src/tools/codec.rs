@@ -1,6 +1,6 @@
 //! Recordings as JSON. Numbers are exact.
 
-use mosaic_abi::Role;
+use mosaic_abi::{NoLocation, Place, Role};
 use mosaic_base::json::Json;
 use mosaic_base::{Symbol, obj};
 use mosaic_scene::{
@@ -16,8 +16,8 @@ use super::session::{Given, Setup};
 use crate::data::{Data, from_hex, hex};
 use crate::intrinsics::KEYS;
 use crate::platform::{
-    Answer, Chosen, Converted, FileFailure, HttpFailure, HttpResponse, NotAwake, PadAxes, PadNews,
-    PictureFailure, Scheduled, SecretTold, Sharing, SocketNews, Spoken, StorageProblem,
+    Answer, Chosen, Converted, FileFailure, HttpFailure, HttpResponse, Located, NotAwake, PadAxes,
+    PadNews, PictureFailure, Scheduled, SecretTold, Sharing, SocketNews, Spoken, StorageProblem,
 };
 use crate::runtime::{CellRole, CellState, HIDDEN, InstanceState, Snapshot};
 use crate::{Code, Look, Trap, Value};

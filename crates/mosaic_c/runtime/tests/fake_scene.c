@@ -941,6 +941,8 @@ void mos_http_open(mos_op *op, int32_t line, const mos_request *r) { MOS_UNUSED(
 bool mos_http_is_there(int32_t line) { MOS_UNUSED(line); return false; }
 void mos_http_hear(mos_op *op, int32_t line, double timeout) { MOS_UNUSED(op), MOS_UNUSED(line), MOS_UNUSED(timeout); }
 void mos_http_close(int32_t line) { MOS_UNUSED(line); }
+void mos_location_allowed(mos_op *op, bool is_exact, mos_str reason) { MOS_UNUSED(op), MOS_UNUSED(is_exact), MOS_UNUSED(reason); }
+void mos_location_measured(mos_op *op, bool is_exact, double since) { MOS_UNUSED(op), MOS_UNUSED(is_exact), MOS_UNUSED(since); }
 int32_t mos_http_left(int32_t line) { MOS_UNUSED(line); return 0; }
 void mos_secrets_get(mos_op *op, mos_str name) { MOS_UNUSED(op), MOS_UNUSED(name); }
 void mos_secrets_set(mos_op *op, mos_str name, mos_str value) { MOS_UNUSED(op), MOS_UNUSED(name), MOS_UNUSED(value); }

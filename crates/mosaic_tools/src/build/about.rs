@@ -67,6 +67,14 @@ pub fn about(
     about.permissions = permissions
         .filter_map(|(name, reason)| Some((permission(name)?, reason.clone())))
         .collect();
+    for reason in &app.reasons {
+        let permission = Permission::Ask(reason.ask);
+        let others = reason.others.iter();
+        about.permissions.push((permission, reason.text.clone()));
+        about
+            .reasons
+            .extend(others.map(|(tag, text)| (tag.as_str().to_owned(), permission, text.clone())));
+    }
     Ok(about)
 }
 
@@ -110,10 +118,7 @@ fn permission(name: &str) -> Option<Permission> {
     Some(match name {
         "bluetooth" => Permission::Bluetooth,
         "calendars" => Permission::Calendars,
-        "camera" => Permission::Camera,
         "contacts" => Permission::Contacts,
-        "location" => Permission::Location,
-        "microphone" => Permission::Microphone,
         "notifications" => Permission::Notifications,
         "photos" => Permission::Photos,
         _ => return None,

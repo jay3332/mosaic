@@ -51,6 +51,14 @@ pub fn build(
     if in_terminal && let Some(found) = scene_in(&checked.program, &only, what) {
         return Ok(Err(vec![found]));
     }
+    let uses = match target {
+        "ios" | "macos" | "android" if !in_terminal => Uses::of(checked, target, false),
+        _ => Uses::default(),
+    };
+    let unsaid = mosaic_check::reasons(workspace.project(), &checked.program, target, &uses.asks);
+    if !unsaid.is_empty() {
+        return Ok(Err(unsaid));
+    }
     let cache = Loader::default().cache.join("build");
     let optimize = options.optimize.as_deref().map_or(app.optimize, level);
     let shown = if in_terminal || options.develop {
@@ -90,7 +98,6 @@ pub fn build(
     let mut about = about(workspace, checked, app)?;
     let goals = goals(target, options.develop);
     if target == "android" {
-        let uses = Uses::of(checked, false);
         if uses.network {
             about
                 .permissions

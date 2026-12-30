@@ -96,6 +96,8 @@ const LATER: &[(&str, &str, &str)] = &[
     ("http.exchange", "mos_http_send", "mos_http_result"),
     ("http.hear", "mos_http_hear", "mos_http_part"),
     ("http.open", "mos_http_open", "mos_http_result"),
+    ("location.allowed", "mos_location_allowed", "int32_t"),
+    ("location.measured", "mos_location_measured", "mos_found"),
     ("next_turn", "mos_next_turn", "uint8_t"),
     (
         "notifications.question",

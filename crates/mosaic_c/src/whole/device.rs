@@ -121,6 +121,7 @@ fn why_not(name: &str, called: &str) -> String {
         "http" => "network",
         "files" => "files",
         "clipboard" => "clipboard",
+        "location" => "way to find out where it is",
         "notifications" => "notifications",
         "share" => "other apps to share with",
         "speech" => "voice",

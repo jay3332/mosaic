@@ -60,7 +60,7 @@ pub mod view;
 pub mod visit;
 
 use mosaic_base::index::IndexVec;
-use mosaic_base::{Span, Symbol, define_index};
+use mosaic_base::{Ask, Span, Symbol, define_index};
 
 pub use expr::*;
 pub use scenes::first_scene;
@@ -644,6 +644,8 @@ pub struct App {
     pub file_types: Vec<FileType>,
     /// Whether starting it again shows the one that runs, if the program says so. See [`App::is_once`].
     pub once: Option<bool>,
+    /// Why it wants what the system asks people about, as far as it says so.
+    pub reasons: Vec<Reason>,
     /// Service implementations for the whole app, as calls that make instances.
     pub provides: Vec<(ServiceId, Provided)>,
     /// Values for contexts wherever nothing nearer provides them. Tests go without them. There are none after [`crate::mono`], which puts them in
@@ -672,6 +674,17 @@ impl App {
         let place = mosaic_abi::Address::of_program(address, schemes)?;
         Some(format!("/{place}"))
     }
+}
+
+/// `location_reason = "To show the weather where you are."`
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reason {
+    /// What it is about.
+    pub ask: &'static Ask,
+    /// The sentence for people.
+    pub text: String,
+    /// The same in other languages of the program, by their tags, where it is another one.
+    pub others: Vec<(Symbol, String)>,
 }
 
 /// `FileType("To-do list", endings: ["todo"], mime: "application/x-todo")`: a kind of file that a program opens.

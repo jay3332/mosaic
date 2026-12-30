@@ -27,6 +27,7 @@ mod core;
 mod drawing;
 mod lanes;
 mod locale;
+mod location;
 mod look;
 mod numbers;
 mod pads;
@@ -102,6 +103,7 @@ const TABLES: &[&Table] = &[
     crate::kernel::TABLE,
     lanes::TABLE,
     locale::TABLE,
+    location::TABLE,
     look::TABLE,
     numbers::TABLE,
     pads::TABLE,

@@ -900,6 +900,21 @@ pub struct SocketNews {
     pub data: *mut List<u8>,
 }
 
+/// `mos_found`
+#[repr(C)]
+pub struct Found {
+    /// 0 for a place, 1 refused, 2 unsupported, 3 unavailable.
+    pub what: i32,
+    /// Degrees to the north.
+    pub latitude: f64,
+    /// Degrees to the east.
+    pub longitude: f64,
+    /// Meters around it.
+    pub accuracy: f64,
+    /// When it was measured, in ms since 1970.
+    pub at: f64,
+}
+
 /// `mos_pad_news`
 #[repr(C)]
 pub struct PadNews {

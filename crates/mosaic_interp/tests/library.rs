@@ -854,6 +854,11 @@ fn sockets() {
 }
 
 #[test]
+fn location() {
+    check("location.mos", include_str!("library/location.mos"), "");
+}
+
+#[test]
 fn secrets() {
     check("secrets.mos", include_str!("library/secrets.mos"), "");
     let source = include_str!("library/secrets_printed.mos");

@@ -15,7 +15,7 @@ macro_rules! modules {
 }
 modules! {
     "stop" "number" "text" "value" "bytes" "color" "json" "moment" "tree" "block" "task" "work" "apart" "card" "watch" "env" "event" "state" "focus" "layer" "command" "field" "scroll" "motion" "carry" "style" "router"
-    "canvas" "shader" "effect" "ruler" "arrange" "service" "answers" "files" "socket" "gamepad" "pixels" "outside" "test" "hands" "extern" "locale" "again"
+    "canvas" "shader" "effect" "ruler" "arrange" "service" "answers" "files" "socket" "gamepad" "location" "pixels" "outside" "test" "hands" "extern" "locale" "again"
 }
 
 macro_rules! parts {

@@ -7,7 +7,7 @@
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int};
 
-use mosaic_abi::{Spoken, Tap};
+use mosaic_abi::{NoLocation, Place, Spoken, Tap};
 use mosaic_scene::{
     Ask, Button, Input, Key, Modifiers, NamedKey, Point, PointerAction, PointerKind, Scene, Size,
     Str,
@@ -72,6 +72,9 @@ unsafe extern "C" {
     fn ask_to_notify(request: u32);
     fn fill_screen(request: u32, on: bool);
     fn keep_awake(on: bool);
+    fn ask_location();
+    /// 0 doesn't any more, 1 is rough and 2 exact.
+    fn locate(how: u32);
     fn tap(number: u32);
     fn speak(
         request: u32,
@@ -170,6 +173,33 @@ struct Page {
     lines: RefCell<Vec<i32>>,
     /// Files that are on their way, for the call that comes after them.
     files: RefCell<Vec<Entry>>,
+}
+
+/// What the page says about the place of the device.
+enum Heard {
+    Allowed(Result<(), NoLocation>),
+    Located(Result<Place, NoLocation>),
+}
+
+/// Follows what the program wants to know about that place, after something that the page has said.
+type Finder = fn(Option<Heard>);
+
+/// Only programs that can ask for it have the code.
+static FINDER: Main<Cell<Option<Finder>>> = Main::new(Cell::new(None));
+
+/// The program has `location`.
+pub(crate) fn may_locate() {
+    FINDER.set(Some(|heard| {
+        match heard {
+            Some(Heard::Allowed(answer)) => services::location::answered(answer),
+            Some(Heard::Located(found)) => services::location::found(found),
+            None => {}
+        }
+        services::location::follow(
+            |_, _| page!(ask_location()),
+            |exact| page!(locate(exact.map_or(0, |exact| 1 + u32::from(exact)))),
+        );
+    }));
 }
 
 static PAGE: Main<std::cell::LazyCell<Page>> = Main::new(std::cell::LazyCell::new(Page::default));
@@ -454,6 +484,9 @@ fn after() {
     let wanted = services::wants_awake();
     if PAGE.is_awake.replace(wanted) != wanted {
         page!(keep_awake(wanted));
+    }
+    if let Some(find) = FINDER.get() {
+        find(None);
     }
     let now = page!(now());
     let is_due = PAGE.next.get().is_some_and(|next| next <= now);
@@ -929,6 +962,42 @@ extern "C" fn mos_page_not_awake(is_refused: bool) {
         } else {
             NotAwake::Unsupported
         });
+        true
+    });
+}
+
+/// Why there is no place: a number of `problem_of` in `std/core/location.mos`.
+fn no_location(why: u32) -> Option<NoLocation> {
+    Some(match why {
+        0 => return None,
+        1 => NoLocation::Refused,
+        2 => NoLocation::Unsupported,
+        _ => NoLocation::Unavailable,
+    })
+}
+
+/// The person has said whether the page may know where the device is. 0 is a yes.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_may_locate(why: u32) {
+    event(|| {
+        if let Some(find) = FINDER.get() {
+            find(Some(Heard::Allowed(no_location(why).map_or(Ok(()), Err))));
+        }
+        true
+    });
+}
+
+/// The device is here, or `why` says that nobody knows.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_located(why: u32, latitude: f64, longitude: f64, accuracy: f64, at: f64) {
+    event(|| {
+        let found = match no_location(why) {
+            Some(why) => Some(Err(why)),
+            None => Place::checked(latitude, longitude, accuracy, at).map(Ok),
+        };
+        if let (Some(find), Some(found)) = (FINDER.get(), found) {
+            find(Some(Heard::Located(found)));
+        }
         true
     });
 }

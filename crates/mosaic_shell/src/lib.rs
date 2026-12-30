@@ -87,7 +87,7 @@ pub use shell::{Error, RawWindow, Shell, Waker};
 
 #[cfg(feature = "accessibility")]
 pub use accesskit;
-pub use mosaic_abi::Tap;
+pub use mosaic_abi::{NoLocation, Place, Tap};
 pub use raw_window_handle;
 
 /// Runs a program until its last window is closed or it asks to end. Must be called on the main thread.

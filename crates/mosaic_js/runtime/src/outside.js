@@ -161,4 +161,5 @@ export function* testCopyPicture(data) {
 export const testSend = request => stop('test.outside', `${methods[request.$method]} ${request.$url} needs the network, which isn't there. Give \`http\` a service that answers itself`);
 export const testOpen = (line, request) => testSend(request);
 export const testSocket = (line, url) => stop('test.outside', `a socket for ${url} needs the network, which isn't there. Give \`socket\` a service that answers itself, for example with \`with { socket: TestSocket() }\``);
+export const testPlace = () => stop('test.outside', "nobody knows where a test is. Give `location` a service that says it, for example with `with { location: TestLocation() }`");
 export const testLanguage = () => 'en-US';

@@ -13,7 +13,8 @@ use windows_sys::Win32::System::Registry::{
 use windows_sys::core::{GUID, HRESULT, IUnknown_Vtbl, PCWSTR};
 
 use super::com::is_same;
-use super::notes::{AGILE, Shared, UNKNOWN, clicked};
+use super::handler::{AGILE, UNKNOWN};
+use super::notes::{Shared, clicked};
 use super::{from_wide, wide};
 
 const FACTORY: GUID = GUID::from_u128(0x00000001_0000_0000_c000_000000000046);

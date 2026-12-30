@@ -1,4 +1,5 @@
-//! What is typed into fields for passwords. The program has it, but nobody else hears of it: neither tools nor whoever reads what they say.
+//! What is typed into fields for passwords, and where the device is. The program has it, but nobody else hears of it: neither tools nor whoever
+//! reads what they say.
 //!
 //! What is hidden is found by what it is and not by where it is, because a password goes on from its field: into a state, an event, a request or
 //! a line that is printed. So the runtime remembers what was in such a field, and [`Secrets::hide`] takes it out of every text that leaves the
@@ -12,10 +13,11 @@
 
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
 use mosaic_abi::{InputKind, NodeKind, PropId};
+use mosaic_ir::const_intrinsics::float_to_string;
 use mosaic_ir::{BlockId, CellId, CompId, Ty, TyId};
 use mosaic_scene::{NodeId, Scene, Str, Value as SceneValue};
 use mosaic_secrets::Kept as Given;
@@ -35,6 +37,9 @@ const DEEP: usize = 4;
 
 /// So many texts are remembered. Every key that somebody presses in such a field makes one.
 const MOST: usize = 2000;
+
+/// So many numbers of places are remembered, by themselves, because a device that is followed has a new place each second.
+const PLACES: usize = 200;
 
 /// Whether what is typed into a view is a secret, also while its field shows it because somebody has asked for that.
 pub(crate) fn is_secret(scene: &Scene, node: NodeId) -> bool {
@@ -56,7 +61,9 @@ pub(crate) struct Keeper {
     /// What was there on the way to something longer or to nothing: `hun` for `hunter2`. Many of these are words, so they are only hidden where
     /// they stand by themselves.
     parts: Vec<Rc<str>>,
-    /// All of these, each with whether it is hidden wherever it is.
+    /// Where the device was, in degrees. Hidden wherever they are.
+    places: VecDeque<Rc<str>>,
+    /// All of `whole` and `parts`, each with whether it is hidden wherever it is.
     known: HashSet<(Rc<str>, bool)>,
     /// What is in each field now, by its window.
     fields: HashMap<(u32, NodeId), Str>,
@@ -120,7 +127,7 @@ impl Keeper {
     }
 
     fn secrets(&self) -> Secrets {
-        let whole = self.whole.iter().map(|text| &**text);
+        let whole = self.whole.iter().chain(&self.places).map(|text| &**text);
         let parts = self.parts.iter().map(|text| &**text);
         Secrets::new(
             whole.chain(self.given.texts(true)),
@@ -134,6 +141,21 @@ impl Runtime {
     pub(super) fn typed(&self, window: u32, node: NodeId, text: &Str) {
         if self.is_secret(window, node) {
             self.secrets.borrow_mut().is_in_field((window, node), text);
+        }
+    }
+
+    /// The device is here. The numbers are about a person, so nobody else hears of them.
+    pub(crate) fn hide_place(&self, latitude: f64, longitude: f64) {
+        let places = &mut self.secrets.borrow_mut().places;
+        for degrees in [latitude, longitude] {
+            // Without a sign, so that `2.35° W` is hidden too.
+            let text = float_to_string(degrees.abs());
+            if !places.iter().any(|known| **known == *text) {
+                places.push_back(text.into());
+            }
+        }
+        while places.len() > PLACES {
+            places.pop_front();
         }
     }
 
@@ -265,6 +287,7 @@ impl Runtime {
         let new = self.secrets.take();
         new.whole.iter().for_each(|text| before.add(text, true));
         new.parts.iter().for_each(|text| before.add(text, false));
+        before.places.extend(new.places);
         before.given.add_all(&new.given);
         self.secrets.replace(Keeper {
             fields: new.fields,

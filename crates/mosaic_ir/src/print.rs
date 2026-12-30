@@ -566,6 +566,15 @@ impl<'a> Printer<'a> {
             self.line();
             put!(self, "title in {tag} = {title:?}");
         }
+        for reason in &app.reasons {
+            let setting = reason.ask.setting;
+            self.line();
+            put!(self, "{setting} = {:?}", reason.text);
+            for (tag, text) in &reason.others {
+                self.line();
+                put!(self, "{setting} in {tag} = {text:?}");
+            }
+        }
         if let Some(icon) = &app.icon {
             self.line();
             put!(self, "icon = {icon:?}");

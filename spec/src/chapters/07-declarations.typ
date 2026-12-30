@@ -142,6 +142,7 @@ The #term[prelude] is what every module knows without an import: the exported it
 - `std.speech` is `core/speech.mos`, with `SpeechError` and the service `speech` (#sec("async-builtin")).
 - `std.secrets` is `core/secrets.mos`, with `SecretError` and the service `secrets` (#sec("async-secrets")).
 - `std.sockets` is `core/sockets.mos`, with `Socket`, `SocketError` and the service `socket` (#sec("async-sockets")).
+- `std.location` is `core/location.mos`, with `Place`, `Precision`, `LocationError` and the service `location` (#sec("async-location")).
 - `std.gamepad` is `core/gamepad.mos`, with the service `gamepad` and its types (#sec("async-gamepads")).
 - `std.tasks` is `core/tasks.mos`. Its functions `first`, `within` and `until` have to be imported (#sec("async-first")).
 - `std.binary`, `std.compression`, `std.csv`, `std.facts`, `std.feed`, `std.hash`, `std.num` and `std.paths` are the files of these names in `core`, such as `core/csv.mos`. All of their items have to be imported, with `import std.csv` for `csv.decode(text)`, or `import std.csv.{decode}`.

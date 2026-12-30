@@ -382,6 +382,51 @@ test "it reads step by step, and stops at once" {
 - A second `say` waits for the first.
 - It isn't for screen readers. Whoever uses one hears your program already, and would hear two voices at once. [For everybody](09-input.md#for-everybody) says what helps them.
 
+## Where the device is
+
+The weather here, the way home, the shops near by: `location` knows where the device is.
+
+```mosaic
+import std.location.{LocationError, Place, location}
+import std.test.{TestLocation}
+
+export component Shops {
+  consume location
+  state place: Place? = none
+  state problem: LocationError? = none
+
+  Column(pad: space.xl, gap: space.md) {
+    Button(
+      "Shops near me",
+      on click => match await location.now() {
+        case ok(found) => place = found
+        case error(why) => problem = why
+      },
+    )
+    if let place = place {
+      Text("I look within ${(place.accuracy / 1000).round() + 5} km.")
+    }
+    if let problem = problem { Text(problem.message) }
+  }
+}
+
+test "the shops are looked for where the device is" {
+  let device = TestLocation()
+  let view = render Shops() with { location: device }
+  view.find(.button, "Shops near me").click()
+  device.move(59.33, 18.07, accuracy: 2000)
+  expect view.text.contains("within 7 km")
+}
+```
+
+- The person is asked at the first call. So call it when they press something that needs it, and not when the program opens: who doesn't know what it is for says no.
+- `now()` finds a rough place, within a few kilometers. That is enough for the weather and for shops, and more people allow it. Only a map that shows the way needs `now(.exact)`.
+- To follow the device, let a component wait: `mount { problem = await location.follow(.exact, new => place = new) }`. It ends with the component, and nothing is measured while nobody can see the program.
+- For phones and the Mac, your `app` says why you want to know, as `location_reason = "To show the shops near you."`. The person reads that when they are asked. Without it, Mosaic doesn't build the app for them, and tells you the line to write.
+- Always have another way, such as a field for the name of a town. Some people say no, and some devices don't know it.
+
+Where somebody is says a lot about them. Keep only the place that you need now, and no list of places. Send it to a server only if the person expects that, in a body and not in an address, because addresses are written into logs. Mosaic helps: its tools and recordings show `•••` instead of the numbers.
+
 ## What comes from outside
 
 A program can rely on what it has calculated itself. A file that somebody chose, an answer of a server and a text in a field can hold anything. Some of that would stop the program: a division of whole numbers by zero, a position that a list doesn't have, a sum that is larger than an `int`. So look at such values where they come in, and once:

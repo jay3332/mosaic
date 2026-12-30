@@ -12,6 +12,7 @@ use ios as system;
 
 mod frames;
 mod keys;
+mod location;
 mod notes;
 mod run_loop;
 mod surface;
@@ -19,6 +20,7 @@ mod types;
 
 use objc2_foundation::{NSLocale, NSRange};
 
+pub(crate) use location::{ask_location, locate};
 pub(crate) use notes::{
     hear_places, plan_notification, show_notification, withdraw_notification, withdraw_planned,
 };

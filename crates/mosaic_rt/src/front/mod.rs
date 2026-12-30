@@ -79,6 +79,11 @@ pub(crate) fn has_own_window() -> bool {
     !has_cells() && FRONT.get() != Front::Library
 }
 
+/// Whether somebody here can say where the device is.
+pub(crate) fn knows_place() -> bool {
+    matches!(FRONT.get(), Front::Desktop | Front::Web)
+}
+
 /// Whether nobody is there: a script plays the person, or a test.
 pub(crate) fn is_headless() -> bool {
     FRONT.get() == Front::Headless

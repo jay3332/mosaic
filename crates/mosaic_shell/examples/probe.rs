@@ -23,8 +23,9 @@
 //!   `title text`, `write text` into the text field, `choose title` for a dialog,
 //!   `limits 300x200 400x300`, `notify title|text|button|button` for a notification, `renotify 3 title|text` for another one in the place of
 //!   number 3, `withdraw 3`, `plan name 2000 title|text` and `unplan name` for one in 2000 ms, `place /chats/7` for the place of all that come
-//!   after it, `awake on` and `awake off` for the screen, or one of the letters below. `\0` stands for a zero byte. On macOS `play sleep`,
-//!   `play wake` and `play logout` do what the system does. On phones these lines are addresses: `mosaic:tell/notify+title%7Ctext%0Awithdraw+1`.
+//!   after it, `awake on` and `awake off` for the screen, `whereabouts exact`, `locate exact` and `locate off` for the place of the device, or
+//!   one of the letters below. `\0` stands for a zero byte. On macOS `play sleep`, `play wake` and `play logout` do what the system does. On
+//!   phones these lines are addresses: `mosaic:tell/notify+title%7Ctext%0Awithdraw+1`.
 //! - `PROBE_LOG=file`: write the log there, too.
 //! - `PROBE_EXTERNAL=1`: don't draw, only print the window handle.
 //! - `PROBE_GPU=1`: draw with a graphics processor if there is one, which needs the feature `gpu`. `PROBE_GPU=2` opens windows as if there was one.
@@ -481,6 +482,9 @@ impl Probe {
                 let request = RequestId(request.parse().unwrap());
                 cx.replace_notification(request, self.notification(text));
             }
+            // `whereabouts rough` or `whereabouts exact` asks, and `locate` with the same or `off` measures.
+            "whereabouts" => cx.ask_location(rest == "exact", "Shows it"),
+            "locate" => cx.locate((rest != "off").then_some(rest == "exact")),
             // `place /chats/7`, for all notifications after it.
             "place" => self.place = rest.into(),
             // `awake on`, `awake off`
@@ -872,6 +876,10 @@ impl App for Probe {
                     std::fs::write(file, bytes).unwrap();
                     log!("kept");
                 }
+            }
+            // Nothing prints a place by itself, so this one says it.
+            Notice::Location(Ok(at)) => {
+                log!("place {} {} {}", at.latitude, at.longitude, at.accuracy);
             }
             // Into the text field, where tests see it that can't read the log.
             Notice::Open(addresses) => {

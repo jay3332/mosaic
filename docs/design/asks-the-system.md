@@ -269,6 +269,112 @@ If two wait for the same path, the one that has waited longest gets it, and only
 | `app.setting` | A scheme with other signs than a-z, 0-9, `+`, `-` and `.`, one that belongs to others (`https`, `file`, `javascript` …), or `todo:` with the colon. A `FileType` without an ending |
 | `app.files_unasked` | A warning: `file_types`, and nothing mentions `arrivals.opened` |
 
+## Why the program asks
+
+**Being built** on `local/location`, for `location`, `microphone` and `camera` alike.
+
+Before a program gets one of these, the system asks the person. iOS and macOS show a sentence of the program with the question, and Android wants a permission in the manifest. The compiler sees that `location` is used and writes the entry. But only a person can write why, once, in the `app`:
+
+```mosaic
+app Weather {
+  id = "com.example.weather"
+  location_reason = "To show the weather where you are."
+  window Main { Forecast() }
+}
+```
+
+`location_reason`, `microphone_reason` and `camera_reason` are settings like `title`: constant texts, which translators get with the other texts of the program.
+
+**The ways compared**
+
+| | For | Against |
+| --- | --- | --- |
+| **A setting of the `app`** | Beside `title` and `icon`, which people read in the same dialog. A fix writes one line. Translated like `title`. Works in a program of a single file | Three more settings |
+| An argument, `location.now(reason: …)`, or a context without a default as in [additions 16](additions.md#16-later-steps) | Stands where it is used | It has to be known while building, so it can't depend on anything, though it looks as if it could. Two calls can say two things, and the systems take one sentence. A context would be missing in tests and pages too, where nobody needs it |
+| `[publish.permissions]` in `mosaic.toml`, as it is today | There already | Another file, which small programs don't have. Its texts aren't translated. The message would have to explain the file first |
+
+**Without a reason**, a build for iOS, macOS or Android is an error, before anything is compiled:
+
+```
+error[app.reason]: `Weather` uses `location`, and doesn't say why
+  --> src/main.mos:3:5
+ 3 | app Weather {
+   |     ^^^^^^^
+14 |     match await location.now() {
+   |                 ------------ used here
+note: iOS shows the reason when it asks the person
+fix: add `location_reason = ""`, and say in it what the person gets from it, such as "To show the weather where you are."
+```
+
+- The fix is never made by `mosaic fix` alone, because the sentence is still missing. An empty reason is the same error at its line, wherever the program is checked. So nothing invented gets into a store.
+- `mosaic run`, `check`, tests, pages, Windows, Linux and terminals need none.
+- Only what the program reaches on that system counts. Behind `if system.platform() == "web"` it asks for nothing.
+- Android shows no sentence of its own. There the program shows it before it asks a second time, as [Google recommends](https://developer.android.com/training/permissions/requesting#explain).
+- With `--lib` the other program has the `Info.plist`. The build says which entries it needs, and the manifest of the Android library has the permission.
+- A reason counts without the service as well, for a function in Swift or Java that takes pictures. So these three names leave `[publish.permissions]`, whose message then names the setting. What has no service yet, such as `contacts`, stays there.
+
+**One table**, `ASKS` in `mosaic_base`, which the checker, the build and the packages read:
+
+| Service | Setting | `Info.plist` | Entitlement on macOS | `android.permission.` |
+| --- | --- | --- | --- | --- |
+| `location` | `location_reason` | `NSLocationWhenInUseUsageDescription`, `NSLocationUsageDescription` | `personal-information.location` | `ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION` |
+| `microphone` | `microphone_reason` | `NSMicrophoneUsageDescription` | `device.audio-input` | `RECORD_AUDIO` |
+| `camera` | `camera_reason` | `NSCameraUsageDescription` | `device.camera` | `CAMERA` |
+
+Each has the code `app.reason`. A service is used if something reaches an `intrinsic` function whose name begins with `location.`, so whoever builds `microphone` or `camera` calls them `microphone.…` and `camera.…`, and has nothing else to do for this.
+
+## Where the device is
+
+**Being built** on `local/location`, after the reason.
+
+```mosaic
+import std.location.{LocationError, Place, location}
+
+component Here {
+  consume location
+  state place: Place? = none
+  state problem: LocationError? = none
+  mount { problem = await location.follow(.exact, new => place = new) }
+  if let place = place {
+    Text("${place.latitude}, ${place.longitude}, within ${place.accuracy.round()} m")
+  } else if let problem = problem {
+    Text(problem.message)
+  }
+}
+```
+
+| | |
+| --- | --- |
+| `await location.now(precision = .rough) -> Result<Place, LocationError>` | Once. A place from the last 10 seconds counts. It asks the person if nobody has yet, and gives up 30 seconds after they have said yes |
+| `await location.follow(precision = .rough, moved) -> LocationError` | Calls `moved` with the place and with each new one, as long as it waits, so it ends with its component. That it ends by itself means that nothing more comes |
+| `Place` | `latitude` and `longitude` in degrees (WGS 84), `accuracy` in meters, and `at`, the moment when it was measured |
+| `Precision` | `.rough` for the weather or the next shop, about 1 to 5 km, and `.exact` for a map. It says what is enough: the system can give more or less, and the person can have allowed only a rough place |
+| `LocationError` | `.refused`: the person or the system has said no. `.unsupported`: there is nothing here that knows. `.unavailable`: nothing was found, such as indoors, or it is switched off. Each has a `message` |
+| `TestLocation()` in tests | `move(latitude, longitude, accuracy: 10)`, `fail(.refused)`, and `is_followed`, whether the program wants to know now |
+
+**Only while somebody looks.** While no window of the program can be seen, nothing is measured, and `follow` goes on waiting. Any window counts, not only the one with the component. Nothing goes on in the background, and there is no way to ask for that. When the last call ends, the device stops measuring.
+
+**The position of a person is private**
+
+- It stands in no line of the log, no message about an error, and no recording. Tools that show the states of a running program write `Place(•••)`. A recording keeps that there was an answer, and gives another place when it is played.
+- What the program does with it is up to the program. So the documentation says: ask when somebody presses something that needs it, take `.rough` if that is enough, don't keep a list of places, and send it to a server only if the person expects that.
+
+**On each system**
+
+| | What answers | What to know |
+| --- | --- | --- |
+| iOS, macOS | Core Location, with "while using the app" and `kCLLocationAccuracyThreeKilometers` for `.rough` | A program on macOS outside of a bundle, as with `mosaic run`, gets `.unsupported` |
+| Android | `LocationManager`, without Google's services: the network and the satellites, whichever is there | `.rough` asks only for the approximate place |
+| Windows | `Geolocator`, with `PositionAccuracy.High` for `.exact` | The person switches it on in the settings, for all programs of the desktop at once |
+| Linux | [GeoClue](https://gitlab.freedesktop.org/geoclue/geoclue) over the bus of the system | `.unsupported` without the service. The portal is only used in a sandbox: outside of one it asks nobody, so a no could be got around. GNOME refuses a program without a desktop file named like its `id`, as with `mosaic run` |
+| Pages | `navigator.geolocation` | Only with `https` or on the own computer, otherwise `.unsupported`. A page in another one needs `allow="geolocation"` |
+| Terminal | Nothing | `.unsupported` |
+| Library in another program | Nothing | `.unsupported`, so it needs no permission and no reason. The app around it can ask itself |
+
+**What crosses into the runtimes** is two calls of an internal service: `location.allowed(exact, reason)`, which asks, and `location.measured(exact, since)`, which waits for a place that was measured later than that moment. All rules above are Mosaic code in `std/core/location.mos`, the same everywhere. `MOS_INTERFACE` is 55.
+
+**Left out.** Distances: on a sphere they are wrong by up to 0.5 %, and the exact way takes a hundred lines. Height, speed and direction: many devices don't have them. Places in the background and "tell me when somebody comes near": they need other permissions and another review by the stores.
+
 ## Several forms on the clipboard
 
 ```mosaic
@@ -335,6 +441,7 @@ A test keeps this so: `hello` has the same operations and calls none of these fu
 | --- | --- |
 | `app.setting` | `accent` or `text_scale` reads something else than `system`. There already, for other settings |
 | `event.unknown` | An `on` in an `app` for something else. The list has the three new ones now |
+| `app.reason` | A build for iOS, macOS or Android with `location`, `microphone` or `camera`, and without a sentence that says why. Everywhere, when the sentence is empty |
 | `app.leave_alone` | A warning: `on leave` without `on sleep`, for phones or pages. The fix writes `on sleep` with the same block |
 | `notification.buttons` | More than three buttons in a list that is written out |
 | `notification.request` | `notifications.ask()` without anything: it was the question for permission once. The fix writes `request` |

@@ -3,6 +3,8 @@
 use std::ops::Range;
 use std::path::PathBuf;
 
+use mosaic_abi::{NoLocation, Place};
+
 use crate::clipboard::{Content, Form};
 use crate::geometry::{Metrics, Point};
 use crate::key::{Modifiers, NamedKey, Physical};
@@ -292,6 +294,11 @@ pub enum Notice {
     Resumed,
     /// Memory is short: free what can be made again.
     LowMemory,
+    /// The answer to [`Shell::ask_location`](crate::Shell::ask_location).
+    LocationAllowed(Result<(), NoLocation>),
+    /// Where the device is, from [`Shell::locate`](crate::Shell::locate) on: the first place, and each new one. After an error nothing more comes, and nothing
+    /// tries again by itself.
+    Location(Result<Place, NoLocation>),
     /// The screen doesn't stay on, or not any longer, after [`Shell::keep_awake`](crate::Shell::keep_awake). Nothing tries again by itself.
     NotAwake(NotAwake),
     /// The computer goes to sleep: save what matters, now and in this call. It sleeps when the call returns, or when the patience of the system ends:

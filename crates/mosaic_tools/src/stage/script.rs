@@ -548,6 +548,7 @@ fn use_theme(program: &mut Program, around: &Surroundings) {
         schemes: Vec::new(),
         file_types: Vec::new(),
         once: None,
+        reasons: Vec::new(),
         on_stop: None,
         is_command: false,
         span: Default::default(),

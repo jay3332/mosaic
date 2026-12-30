@@ -12,6 +12,7 @@ pub(crate) mod folder;
 pub(crate) mod gamepad;
 pub(crate) mod http;
 pub(crate) mod later;
+pub(crate) mod location;
 #[cfg_attr(not(feature = "desktop"), allow(dead_code))]
 pub(crate) mod messages;
 pub(crate) mod pictures;

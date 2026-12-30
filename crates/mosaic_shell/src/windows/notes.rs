@@ -7,23 +7,22 @@ use std::cell::RefCell;
 use std::ffi::c_void;
 use std::fmt::Write as _;
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime};
 
-use windows_sys::Win32::Foundation::{E_NOINTERFACE, E_POINTER, S_OK};
 use windows_sys::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegSetKeyValueW};
-use windows_sys::core::{GUID, HRESULT, IUnknown_Vtbl};
+use windows_sys::core::GUID;
 
 use super::com::{
     Com, IScheduledToastNotification, IScheduledToastNotification2,
     IScheduledToastNotificationFactory, IToastActivatedEventArgs, IToastDismissedEventArgs,
     IToastNotification, IToastNotification2, IToastNotificationFactory, IToastNotificationHistory,
     IToastNotificationManagerStatics, IToastNotificationManagerStatics2, IToastNotifier,
-    IVectorView, IXmlDocument, IXmlDocumentIO, Runtime, is_same,
+    IVectorView, IXmlDocument, IXmlDocumentIO, Runtime,
 };
+use super::handler::handler;
 use super::{Delivery, Wake, places, state, wide};
 use crate::event::{Notice, NotificationEvent, RequestId};
 use crate::options::{Notification, Options};
@@ -356,8 +355,7 @@ impl Service {
         new: &Notification,
     ) -> Option<Com<IToastNotification>> {
         let runtime = &self.runtime;
-        // SAFETY: each method gets what it wants, and what it gives back is checked. Handlers are given back here, and live as long as the system
-        // has them.
+        // SAFETY: each method gets what it wants, and what it gives back is checked. Handlers live as long as the system has them.
         unsafe {
             let toast = self.toast(new, &it.0.0.to_string(), run(), it.1)?;
             let handlers = [
@@ -366,9 +364,13 @@ impl Service {
                 (toast.Failed, What::Failed),
             ];
             for (add, what) in handlers {
-                let handler = Handler::create(what, it, runtime.clone(), shared.clone());
-                add(toast.this(), handler, &mut 0);
-                release(handler);
+                let (runtime, shared) = (runtime.clone(), shared.clone());
+                let handler = handler(what.id(), move |more| {
+                    if let Some(event) = what.event(&runtime, more) {
+                        shared.end(it, event);
+                    }
+                });
+                add(toast.this(), handler.this(), &mut 0);
             }
             ((self.notifier.Show)(self.notifier.this(), toast.this()) >= 0).then_some(toast)
         }
@@ -584,150 +586,47 @@ enum What {
     Failed,
 }
 
-pub(super) const UNKNOWN: GUID = GUID::from_u128(0x00000000_0000_0000_c000_000000000046);
-/// Says that an object may be called on any thread.
-pub(super) const AGILE: GUID = GUID::from_u128(0x94ea2b94_e9cc_49e0_c0ff_ee64ca8f5b90);
-
 impl What {
     /// `TypedEventHandler<ToastNotification, …>`, whose ids are made from those of its parts.
-    fn id(self) -> GUID {
-        GUID::from_u128(match self {
+    fn id(self) -> u128 {
+        match self {
             Self::Activated => 0xab54de2d_97d9_5528_b6ad_105afe156530,
             Self::Dismissed => 0x61c2402f_0ed0_5a18_ab69_59f4aa99a368,
             Self::Failed => 0x95e3e803_c969_5e3a_9753_ea2ad22a9a33,
-        })
-    }
-}
-
-/// Our object that the system calls when something happens to a notification, on any thread.
-#[repr(C)]
-struct Handler {
-    methods: &'static Methods,
-    references: AtomicU32,
-    what: What,
-    it: (RequestId, u32),
-    runtime: Runtime,
-    shared: Arc<Shared>,
-}
-
-#[repr(C)]
-struct Methods {
-    base: IUnknown_Vtbl,
-    invoke: unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void) -> HRESULT,
-}
-
-static METHODS: Methods = Methods {
-    base: IUnknown_Vtbl {
-        QueryInterface: query,
-        AddRef: add_reference,
-        Release: release,
-    },
-    invoke,
-};
-
-impl Handler {
-    /// With one reference, which the caller has to give back.
-    fn create(
-        what: What,
-        it: (RequestId, u32),
-        runtime: Runtime,
-        shared: Arc<Shared>,
-    ) -> *mut c_void {
-        Box::into_raw(Box::new(Self {
-            methods: &METHODS,
-            references: AtomicU32::new(1),
-            what,
-            it,
-            runtime,
-            shared,
-        }))
-        .cast()
-    }
-}
-
-/// # Safety
-/// `this` must come from `Handler::create`, and not be freed yet. All methods below are only called with such objects.
-unsafe fn this<'a>(this: *mut c_void) -> &'a Handler {
-    // SAFETY: promised by the caller.
-    unsafe { &*this.cast::<Handler>() }
-}
-
-unsafe extern "system" fn query(
-    object: *mut c_void,
-    id: *const GUID,
-    result: *mut *mut c_void,
-) -> HRESULT {
-    if result.is_null() {
-        return E_POINTER;
-    }
-    // SAFETY: the caller gives valid pointers.
-    unsafe {
-        let own = this(object).what.id();
-        if ![&UNKNOWN, &AGILE, &own]
-            .iter()
-            .any(|own| is_same(&*id, own))
-        {
-            *result = null_mut();
-            return E_NOINTERFACE;
         }
-        add_reference(object);
-        *result = object;
     }
-    S_OK
-}
 
-unsafe extern "system" fn add_reference(object: *mut c_void) -> u32 {
-    // SAFETY: a valid object.
-    unsafe { this(object) }
-        .references
-        .fetch_add(1, Ordering::Relaxed)
-        + 1
-}
-
-unsafe extern "system" fn release(object: *mut c_void) -> u32 {
-    // SAFETY: a valid object. It was made by `Box`, and this is the last reference when there are none left.
-    unsafe {
-        let left = this(object).references.fetch_sub(1, Ordering::AcqRel) - 1;
-        if left == 0 {
-            drop(Box::from_raw(object.cast::<Handler>()));
+    /// What the program hears of it.
+    ///
+    /// # Safety
+    /// `more` must be what the event brings along.
+    unsafe fn event(self, runtime: &Runtime, more: *mut c_void) -> Option<NotificationEvent> {
+        // SAFETY: promised by the caller.
+        unsafe {
+            Some(match self {
+                Self::Activated => {
+                    let words = Com::<IToastActivatedEventArgs>::ask(more).and_then(|more| {
+                        let mut text = null_mut();
+                        let result = (more.Arguments)(more.this(), &raw mut text);
+                        (result >= 0).then(|| runtime.take(text))
+                    });
+                    let words = words.unwrap_or_default();
+                    event_of(words.split('|').next().unwrap_or_default())
+                }
+                Self::Dismissed => {
+                    let mut reason = USER_CANCELED;
+                    if let Some(more) = Com::<IToastDismissedEventArgs>::ask(more) {
+                        (more.Reason)(more.this(), &raw mut reason);
+                    }
+                    if reason != USER_CANCELED {
+                        return None;
+                    }
+                    NotificationEvent::Closed
+                }
+                Self::Failed => NotificationEvent::Refused,
+            })
         }
-        left
     }
-}
-
-unsafe extern "system" fn invoke(
-    object: *mut c_void,
-    _toast: *mut c_void,
-    more: *mut c_void,
-) -> HRESULT {
-    // SAFETY: a valid object, and what the event brings along lives until the end of this call.
-    unsafe {
-        let handler = this(object);
-        let event = match handler.what {
-            What::Activated => {
-                let words = Com::<IToastActivatedEventArgs>::ask(more).and_then(|more| {
-                    let mut text = null_mut();
-                    let result = (more.Arguments)(more.this(), &raw mut text);
-                    (result >= 0).then(|| handler.runtime.take(text))
-                });
-                let words = words.unwrap_or_default();
-                event_of(words.split('|').next().unwrap_or_default())
-            }
-            What::Dismissed => {
-                let mut reason = USER_CANCELED;
-                if let Some(more) = Com::<IToastDismissedEventArgs>::ask(more) {
-                    (more.Reason)(more.this(), &raw mut reason);
-                }
-                if reason != USER_CANCELED {
-                    return S_OK;
-                }
-                NotificationEvent::Closed
-            }
-            What::Failed => NotificationEvent::Refused,
-        };
-        handler.shared.end(handler.it, event);
-    }
-    S_OK
 }
 
 #[cfg(test)]
