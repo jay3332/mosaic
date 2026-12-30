@@ -1,0 +1,46 @@
+import { Theme } from "../theme.slint";
+import { BodyText } from "body-text.slint";
+
+/// A box to tick, with its text.
+export component CheckLine {
+    in property <string> text;
+    in property <bool> checked;
+    callback toggled(checked: bool);
+
+    accessible-role: checkbox;
+    accessible-label: text;
+    accessible-checkable: true;
+    accessible-checked: checked;
+    accessible-action-default => { area.clicked(); }
+
+    height: 28px;
+
+    HorizontalLayout {
+        cross-axis-alignment: center;
+        spacing: 8px;
+
+        Rectangle {
+            background: root.checked ? Theme.accent : Theme.surface-raised;
+            border-color: root.checked ? Theme.accent : Theme.line-strong;
+            border-radius: 4px;
+            border-width: 1px;
+            height: 16px;
+            width: 16px;
+
+            if root.checked : Text {
+                color: Theme.on-accent;
+                font-size: 12px;
+                text: "✓";
+            }
+        }
+
+        BodyText {
+            horizontal-stretch: 1;
+            text: root.text;
+        }
+    }
+
+    area := TouchArea {
+        clicked => { root.toggled(!root.checked); }
+    }
+}

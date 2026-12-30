@@ -1,0 +1,8 @@
+/// The first letters of a name in a circle.
+export component Initials {
+  property text: string
+
+  Box(width: 28px, height: 28px, radius: radius.full, background: color.accent_soft, align: .center) {
+    Text(text, font: font.caption.semibold, color: color.on_accent_soft)
+  }
+}

@@ -1,0 +1,8 @@
+/// A field for words to look for.
+export component SearchBox {
+  property hint: string
+  property value: string
+  event edited(value: string)
+
+  TextField(label: hint, hide_label: true, placeholder: hint, value: value, on change(text) => edited(text))
+}

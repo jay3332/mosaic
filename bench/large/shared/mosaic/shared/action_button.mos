@@ -1,0 +1,26 @@
+/// A button with a word on it.
+export component ActionButton {
+  property text: string
+  property primary: bool = false
+  property enabled: bool = true
+  event clicked()
+
+  computed ground = if primary { color.accent } else { color.surface_raised }
+
+  Row(
+    height: 32px,
+    pad_x: space.md,
+    justify: .center,
+    radius: radius.sm,
+    background: ground,
+    border: if primary { color.accent } else { color.line_strong },
+    opacity: if enabled { 100% } else { 50% },
+    role: .button,
+    disabled: !enabled,
+    on click => clicked(),
+    when hovered && primary { set background = color.accent_strong },
+    when hovered && !primary { set background = color.surface_sunken },
+  ) {
+    Text(text, font: font.label, color: if primary { color.on_accent } else { color.text })
+  }
+}

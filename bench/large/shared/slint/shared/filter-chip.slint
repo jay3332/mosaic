@@ -1,0 +1,34 @@
+import { Theme } from "../theme.slint";
+
+/// One of a few choices next to each other.
+export component FilterChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked <=> area.clicked;
+
+    accessible-role: radio-button;
+    accessible-label: text;
+    accessible-checkable: true;
+    accessible-checked: active;
+    accessible-action-default => { area.clicked(); }
+
+    background: active ? Theme.accent-soft : area.has-hover ? Theme.surface-sunken : Theme.surface-raised;
+    border-color: active ? Theme.accent : Theme.line;
+    border-radius: 14px;
+    border-width: 1px;
+    height: 28px;
+
+    HorizontalLayout {
+        padding-left: 13px;
+        padding-right: 13px;
+
+        Text {
+            color: root.active ? Theme.on-accent-soft : Theme.text-muted;
+            font-size: 12px;
+            text: root.text;
+            vertical-alignment: center;
+        }
+    }
+
+    area := TouchArea { }
+}

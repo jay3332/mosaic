@@ -1,0 +1,28 @@
+import shared.caption.{Caption}
+import shared.panel_title.{PanelTitle}
+import shared.pill.{Signal}
+import shared.signal_dot.{SignalDot}
+
+/// One number that matters, with its name and a word about it.
+export component Figure {
+  property name: string
+  property value: string
+  property note: string
+  property signal: Signal = .plain
+
+  Column(
+    width: .fill,
+    pad: space.md,
+    gap: space.xs,
+    radius: radius.md,
+    background: color.surface_raised,
+    border: color.line,
+  ) {
+    Caption(name)
+    PanelTitle(value)
+    Row(gap: space.sm) {
+      SignalDot(signal)
+      Caption(note)
+    }
+  }
+}

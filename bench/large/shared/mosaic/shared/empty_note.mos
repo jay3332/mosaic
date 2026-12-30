@@ -1,0 +1,13 @@
+import shared.body_text.{BodyText}
+import shared.caption.{Caption}
+
+/// What stands in a list that has nothing to show.
+export component EmptyNote {
+  property title: string
+  property hint: string
+
+  Column(width: .fill, pad: space.xl, gap: space.xs, align: .center) {
+    BodyText(title, strong: true)
+    Caption(hint)
+  }
+}

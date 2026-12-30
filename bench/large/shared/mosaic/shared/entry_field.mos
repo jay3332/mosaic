@@ -1,0 +1,17 @@
+import shared.caption.{Caption}
+
+/// A field for one line of text, with its name above it.
+export component EntryField {
+  property name: string
+  property value: string
+  property wrong: string = ""
+  event edited(value: string)
+
+  Column(width: .fill, gap: space.xs) {
+    Caption(name)
+    TextField(label: name, hide_label: true, value: value, on change(text) => edited(text))
+    if wrong != "" {
+      Text(wrong, font: font.caption, color: color.text_danger, overflow: .ellipsis)
+    }
+  }
+}

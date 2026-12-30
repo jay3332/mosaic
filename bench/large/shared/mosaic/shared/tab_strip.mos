@@ -1,0 +1,21 @@
+/// Names of pages, of which one is shown.
+export component TabStrip {
+  property titles: List<string>
+  property current: int
+  event changed(index: int)
+
+  Row(width: .fill, height: 40px, gap: space.xl, pad_x: space.xl, border_bottom: color.line) {
+    for (index, title) in titles.enumerated() {
+      Column(
+        height: .fill,
+        justify: .center,
+        border_bottom: if index == current { Border(color.accent, 2px) } else { Border(.clear, 2px) },
+        role: .tab,
+        checked: index == current,
+        on click => changed(index),
+      ) {
+        Text(title, font: font.label, color: if index == current { color.text } else { color.text_muted })
+      }
+    }
+  }
+}

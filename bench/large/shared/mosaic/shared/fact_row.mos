@@ -1,0 +1,13 @@
+import shared.body_text.{BodyText}
+import shared.caption.{Caption}
+
+/// The name of a fact, and the fact.
+export component FactRow {
+  property name: string
+  property value: string
+
+  Row(width: .fill, height: 24px, gap: space.md) {
+    Row(width: 88px) { Caption(name) }
+    Row(fill: true) { BodyText(value) }
+  }
+}

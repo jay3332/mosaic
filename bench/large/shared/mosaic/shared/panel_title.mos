@@ -1,0 +1,6 @@
+/// The name of a part of a page.
+export component PanelTitle {
+  property text: string
+
+  Text(text, font: font.body.semibold, color: color.text, overflow: .ellipsis)
+}

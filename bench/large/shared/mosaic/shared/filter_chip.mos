@@ -1,0 +1,20 @@
+/// One of a few choices next to each other.
+export component FilterChip {
+  property text: string
+  property active: bool
+  event clicked()
+
+  Row(
+    height: 28px,
+    pad_x: space.md,
+    radius: radius.full,
+    background: if active { color.accent_soft } else { color.surface_raised },
+    border: if active { color.accent } else { color.line },
+    role: .radio,
+    checked: active,
+    on click => clicked(),
+    when hovered && !active { set background = color.surface_sunken },
+  ) {
+    Text(text, font: font.caption, color: if active { color.on_accent_soft } else { color.text_muted })
+  }
+}

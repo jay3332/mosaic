@@ -1,0 +1,25 @@
+import shared.caption.{Caption}
+
+/// One bar of a chart, with its name and its value.
+export component ValueBar {
+  property name: string
+  property value: int
+  property most: int
+  property active: bool = false
+  event clicked()
+
+  computed share = float(value) / float(max(most, 1)) * 100%
+
+  Row(width: .fill, height: 24px, gap: space.md, label: name, on click => clicked()) {
+    Row(width: 40px) { Caption(name, strong: active) }
+    Row(fill: true, height: 12px) {
+      Box(
+        width: share,
+        height: 12px,
+        radius: radius.xs,
+        background: if active { color.accent } else { color.line_strong },
+      )
+    }
+    Row(width: 40px, justify: .end) { Caption("$value", strong: active) }
+  }
+}

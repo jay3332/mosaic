@@ -1,0 +1,13 @@
+import { Theme } from "../theme.slint";
+
+/// One line of ordinary text, which is cut where there is no room.
+export component BodyText inherits Text {
+    in property <bool> strong;
+
+    color: Theme.text;
+    font-size: 14px;
+    font-weight: strong ? 600 : 400;
+    height: 20px;
+    overflow: elide;
+    vertical-alignment: center;
+}

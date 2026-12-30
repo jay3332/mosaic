@@ -1,0 +1,27 @@
+/// How good or bad something is.
+export enum Signal { case plain  case info  case good  case careful  case bad }
+
+/// One word about the state of a thing, on a quiet ground.
+export component Pill {
+  property text: string
+  property signal: Signal = .plain
+
+  computed ground = match signal {
+    case plain => color.surface_sunken
+    case info => color.accent_soft
+    case good => color.success_soft
+    case careful => color.warning_soft
+    case bad => color.danger_soft
+  }
+  computed ink = match signal {
+    case plain => color.text_muted
+    case info => color.on_accent_soft
+    case good => color.on_success_soft
+    case careful => color.on_warning_soft
+    case bad => color.on_danger_soft
+  }
+
+  Row(height: 20px, pad_x: space.sm, radius: radius.full, background: ground) {
+    Text(text, font: font.caption, color: ink)
+  }
+}

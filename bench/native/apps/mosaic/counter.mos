@@ -1,0 +1,28 @@
+//! A number, a button that takes one off and a button that adds one.
+
+app CounterApp {
+  id = "dev.mosaic.bench.counter"
+  title = "Counter"
+  window Main(title: "Counter", width: 800px, height: 600px) { Counter() }
+}
+
+component Counter {
+  state count = 0
+
+  Column(width: .fill, height: .fill, align: .center, justify: .center, gap: space.lg) {
+    Text("$count", font: font.body.with(size: 40px, line: 48px), live: .polite)
+    Row(gap: space.sm) {
+      Button(disabled: count == 0, on click => count -= 1) { "Less" }
+      Button(on click => count += 1) { "More" }
+    }
+  }
+}
+
+test "counts up and down, but not below zero" {
+  let view = render Counter()
+  expect view.find(.button, "Less").disabled
+  view.find(.button, "More").click()
+  view.find(.button, "More").click()
+  view.find(.button, "Less").click()
+  expect view.text.contains("1")
+}

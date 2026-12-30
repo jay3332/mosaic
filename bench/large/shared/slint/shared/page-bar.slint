@@ -1,0 +1,35 @@
+import { Theme } from "../theme.slint";
+import { Caption } from "caption.slint";
+
+/// The top of a page: its name, a line about it, and what can be done.
+export component PageBar {
+    in property <string> title;
+    in property <string> note;
+
+    height: 48px;
+
+    HorizontalLayout {
+        cross-axis-alignment: center;
+        spacing: 12px;
+
+        VerticalLayout {
+            alignment: start;
+            horizontal-stretch: 1;
+
+            Text {
+                color: Theme.text;
+                font-size: 20px;
+                font-weight: 600;
+                height: 28px;
+                letter-spacing: -0.25px;
+                overflow: elide;
+                text: root.title;
+                vertical-alignment: center;
+            }
+
+            Caption { text: root.note; }
+        }
+
+        @children
+    }
+}

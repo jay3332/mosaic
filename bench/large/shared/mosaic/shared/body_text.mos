@@ -1,0 +1,12 @@
+/// One line of ordinary text, which is cut where there is no room.
+export component BodyText {
+  property text: string
+  property strong: bool = false
+
+  Text(
+    text,
+    font: if strong { font.small.semibold } else { font.small },
+    color: color.text,
+    overflow: .ellipsis,
+  )
+}

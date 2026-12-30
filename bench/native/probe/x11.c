@@ -40,7 +40,7 @@ enum { CARET = 100, MOST_PICTURES = 400, MOST_FRAMES = 100000 };
 // Everything that is drawn within this time after the last drawing belongs to the same frame.
 static const double SAME_FRAME = 0.002;
 // The input that is the same for every program.
-enum { SCROLL_FRAMES = 600, POINTS = 100, REFRESH = 60, KEYS = 10 };
+enum { SCROLL_FRAMES = 600, POINTS = 100, REFRESH = 60, KEYS = 10, NOTCHES = 6 };
 static const char *const TEXT = "red chair";
 
 typedef struct { int x, y, w, h; } Box;
@@ -407,45 +407,58 @@ static void start(char **command) {
     for (int i = 0; i < count; i++) free(pictures[i].pixels);
 }
 
-/// Turns the wheel by single notches, down and up again, and returns how many points one is.
-static double measure_notch(void) {
-    int distances[6];
-    for (int i = 0; i < 6; i++) {
+/// Some moment within a refresh of the display, the same ones for every toolkit. Input at even distances would come at the same moment of
+/// each refresh, and the time to a picture would only say which moment that was by chance.
+static double some_moment(void) {
+    return drand48() / REFRESH;
+}
+
+/// Turns the wheel by single notches, down and up again, and returns how many points one is. `first` gets the times from each of them until
+/// the picture begins to move, in milliseconds.
+static double measure_notch(double first[NOTCHES]) {
+    int distances[NOTCHES];
+    for (int i = 0; i < NOTCHES; i++) {
         static Pixels before;
         memcpy(before, last, sizeof last);
+        listen(now() + some_moment(), false);
+        drawn = false;
+        double sent = now();
         button(i % 2 ? 4 : 5);
-        if (!settle(now(), 0.3).changes || !take_picture()) fail("the list doesn't move");
+        Changes c = settle(sent, 0.3);
+        if (!c.changes || !take_picture()) fail("the list doesn't move");
+        first[i] = (c.first - sent) * 1e3;
         distances[i] = abs(shift(before));
     }
-    for (int i = 1; i < 6; i++)
+    for (int i = 1; i < NOTCHES; i++)
         for (int j = i; j && distances[j] < distances[j - 1]; j--) {
             int other = distances[j];
             distances[j] = distances[j - 1], distances[j - 1] = other;
         }
-    return (distances[2] + distances[3]) / 2.0;
+    return (distances[NOTCHES / 2 - 1] + distances[NOTCHES / 2]) / 2.0;
 }
 
 /// Turns the wheel as if there was one event per refresh of a display with 60 Hz, each for 100 points. A notch isn't 100
-/// points, but another distance in every toolkit, so there are more or fewer of them, evenly spread over the same time.
+/// points, but another distance in every toolkit, so there are more or fewer of them, spread over the same time.
 static void scroll(void) {
     look = LIST;
     move(LIST.x + 300, LIST.y + LIST.h / 2);
     settle(now(), 0.3);
     if (take_picture()) keep(last);
-    double notch = measure_notch();
+    double first[NOTCHES], notch = measure_notch(first);
     if (notch < 1) fail("the list doesn't move");
     static double processor[SCROLL_FRAMES], turned[SCROLL_FRAMES * POINTS];
     pid_t ids[MOST_PROCESSES];
     int processes_there = processes(ids), notches = (int)(SCROLL_FRAMES * POINTS / notch), sent = 0;
     listen(now(), false);
     frame_count = 0;
-    double from = now(), used = processor_time_of(ids, processes_there);
+    double from = now(), used = processor_time_of(ids, processes_there), share = notch / POINTS / REFRESH, next = from + drand48() * share;
     for (int i = 0; i < SCROLL_FRAMES; i++) {
         double until = from + (double)(i + 1) / REFRESH;
-        for (double next; sent < notches && (next = from + sent * notch / POINTS / REFRESH) < until; sent++) {
+        while (sent < notches && next < until) {
             listen(next, false);
-            turned[sent] = now();
+            turned[sent++] = now();
             button(5);
+            next = from + (sent + drand48()) * share;
         }
         listen(until, false);
         double time = processor_time_of(ids, processes_there);
@@ -453,18 +466,17 @@ static void scroll(void) {
     }
     double to = now();
     while (now() - (frame_count ? frames[frame_count - 1] : to) < 0.3 && now() - to < 20) listen(now() + 0.3, false);
-    // The time from each notch to the next picture. It is late if a picture could have come before.
+    // Nobody can see from outside which notches a picture has in it. But without a picture for a while after one, something came late.
     int late = 0;
     for (int i = 0, f = 0; i < notches; i++) {
         while (f < frame_count && frames[f] < turned[i]) f++;
-        turned[i] = f < frame_count ? (frames[f] - turned[i]) * 1e3 : -1;
-        late += turned[i] < 0 || turned[i] > 1.5e3 / REFRESH;
+        late += f == frame_count || frames[f] - turned[i] > 1.5 / REFRESH;
     }
     for (int i = 0; i < frame_count; i++) frames[i] = (frames[i] - from) * 1e3;
     say("scroll");
     printf(", \"ms\": %.3f, \"interval\": %.3f, \"notch\": %.1f, \"late\": %d, \"of\": %d", (to - from) * 1e3, 1e3 / REFRESH, notch, late, notches);
     say_times("process", processor, SCROLL_FRAMES);
-    say_times("shown", turned, notches);
+    say_times("first", first, NOTCHES);
     say_times("pictures", frames, frame_count);
     end();
 }
@@ -482,7 +494,9 @@ static void type(void) {
     listen(now() + 0.7, false);
     double from = now(), used = processor_time();
     for (int i = 0; i < all; i++) {
-        double sent = now(), until = from + (double)(i + 1) / KEYS;
+        double until = from + (double)(i + 1) / KEYS;
+        listen(now() + some_moment(), false);
+        double sent = now();
         int at = i % (2 * length);
         key(at < length ? (KeySym)(unsigned char)TEXT[at] : XK_BackSpace);
         shown[i] = -1;

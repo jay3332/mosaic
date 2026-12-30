@@ -1,0 +1,19 @@
+/// A small square button with one sign on it.
+export component GlyphButton {
+  property glyph: string
+  property name: string
+  event clicked()
+
+  Box(
+    width: 28px,
+    height: 28px,
+    align: .center,
+    radius: radius.sm,
+    background: color.surface_raised,
+    border: color.line_strong,
+    role: .button,
+    label: name,
+    on click => clicked(),
+    when hovered { set background = color.surface_sunken },
+  ) { Text(glyph, font: font.small, color: color.text) }
+}

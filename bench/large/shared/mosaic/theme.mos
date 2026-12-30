@@ -1,0 +1,32 @@
+//! The colors and the font that all parts share.
+
+export theme Ledger {
+  look { font = "DejaVu Sans" }
+
+  color {
+    surface = if look.dark { #0f172a } else { #f8fafc }
+    surface_raised = if look.dark { #1e293b } else { #ffffff }
+    surface_sunken = if look.dark { #0b1120 } else { #eef2f7 }
+    text = if look.dark { #f1f5f9 } else { #0f172a }
+    text_muted = if look.dark { #a9b6c9 } else { #475569 }
+    line = if look.dark { #334155 } else { #dbe2ea }
+    line_strong = #7a899e
+    hover = if look.dark { #f1f5f914 } else { #0f172a0d }
+    accent = #2563eb
+    on_accent = #ffffff
+    accent_strong = #1d4ed8
+    on_accent_strong = #ffffff
+    accent_soft = if look.dark { #1e3a8a } else { #dbeafe }
+    on_accent_soft = if look.dark { #dbeafe } else { #1e40af }
+    success = #16a34a
+    success_soft = if look.dark { #14532d } else { #dcfce7 }
+    on_success_soft = if look.dark { #dcfce7 } else { #166534 }
+    warning = #d97706
+    warning_soft = if look.dark { #713f12 } else { #fef3c7 }
+    on_warning_soft = if look.dark { #fef3c7 } else { #92400e }
+    danger = #dc2626
+    on_danger = #ffffff
+    danger_soft = if look.dark { #7f1d1d } else { #fee2e2 }
+    on_danger_soft = if look.dark { #fee2e2 } else { #991b1b }
+  }
+}

@@ -1,0 +1,46 @@
+import { Theme } from "../theme.slint";
+import { BodyText } from "body-text.slint";
+
+/// Something that is on or off, and changes at once.
+export component ToggleSwitch {
+    in property <string> text;
+    in property <bool> on;
+    callback toggled(on: bool);
+
+    accessible-role: switch;
+    accessible-label: text;
+    accessible-checkable: true;
+    accessible-checked: on;
+    accessible-action-default => { area.clicked(); }
+
+    height: 32px;
+
+    HorizontalLayout {
+        cross-axis-alignment: center;
+        spacing: 12px;
+
+        Rectangle {
+            background: root.on ? Theme.accent : Theme.line-strong;
+            border-radius: 10px;
+            height: 20px;
+            width: 36px;
+
+            Rectangle {
+                background: Theme.on-accent;
+                border-radius: 8px;
+                height: 16px;
+                width: 16px;
+                x: root.on ? 18px : 2px;
+            }
+        }
+
+        BodyText {
+            horizontal-stretch: 1;
+            text: root.text;
+        }
+    }
+
+    area := TouchArea {
+        clicked => { root.toggled(!root.on); }
+    }
+}

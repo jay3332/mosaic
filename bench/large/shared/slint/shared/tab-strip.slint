@@ -1,0 +1,52 @@
+import { Theme } from "../theme.slint";
+
+/// Names of pages, of which one is shown.
+export component TabStrip inherits Rectangle {
+    in property <[string]> titles;
+    in property <int> current;
+    callback changed(index: int);
+
+    height: 40px;
+
+    Rectangle {
+        background: Theme.line;
+        height: 1px;
+        y: parent.height - self.height;
+    }
+
+    HorizontalLayout {
+        alignment: start;
+        padding-left: 24px;
+        padding-right: 24px;
+        spacing: 24px;
+
+        for title[index] in root.titles : Rectangle {
+            accessible-role: tab;
+            accessible-label: title;
+            accessible-checked: index == root.current;
+            accessible-action-default => { area.clicked(); }
+
+            HorizontalLayout {
+                padding-bottom: 3px;
+
+                Text {
+                    color: index == root.current ? Theme.text : Theme.text-muted;
+                    font-size: 14px;
+                    font-weight: 500;
+                    text: title;
+                    vertical-alignment: center;
+                }
+            }
+
+            Rectangle {
+                background: index == root.current ? Theme.accent : transparent;
+                height: 2px;
+                y: parent.height - self.height - 1px;
+            }
+
+            area := TouchArea {
+                clicked => { root.changed(index); }
+            }
+        }
+    }
+}

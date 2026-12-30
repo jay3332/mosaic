@@ -1,0 +1,36 @@
+import { Theme } from "../theme.slint";
+import { BodyText } from "body-text.slint";
+import { Caption } from "caption.slint";
+
+/// An area of the program in the list at the side.
+export component SideEntry inherits Rectangle {
+    in property <string> name;
+    in property <int> count;
+    in property <bool> active;
+    callback clicked <=> area.clicked;
+
+    accessible-role: button;
+    accessible-label: name;
+    accessible-action-default => { area.clicked(); }
+
+    background: active ? Theme.accent-soft : area.has-hover ? Theme.hover : transparent;
+    border-radius: 6px;
+    height: 36px;
+
+    HorizontalLayout {
+        cross-axis-alignment: center;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+
+        BodyText {
+            horizontal-stretch: 1;
+            strong: root.active;
+            text: root.name;
+        }
+
+        if root.count > 0 : Caption { text: root.count; }
+    }
+
+    area := TouchArea { }
+}

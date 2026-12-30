@@ -1,0 +1,16 @@
+import shared.caption.{Caption}
+
+/// The top of a page: its name, a line about it, and what can be done.
+export component PageBar {
+  property title: string
+  property note: string
+  property children: View
+
+  Row(width: .fill, height: 48px, gap: space.md) {
+    Column(fill: true) {
+      Text(title, font: font.heading, color: color.text, overflow: .ellipsis)
+      Caption(note)
+    }
+    children
+  }
+}

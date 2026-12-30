@@ -74,11 +74,35 @@ function deliver(executable, program, to) {
 
 // ---- Languages
 
-function cargo(toolkit) {
+/** What Rust calls this computer. Only if it is named, flags for the compiler stay away from build scripts and macros. */
+const host = () => /^host: (.*)$/m.exec(ask('rustc', '-vV'))[1];
+
+function cargo(toolkit, { features = [], env, flags } = {}) {
   return (program, to) => {
-    const target = join(work, toolkit);
-    run('cargo', ['build', '--release', '--locked', ...parallel(), '--manifest-path', join(apps, toolkit, 'Cargo.toml'), '--target-dir', target, '--bin', program], { cwd: join(apps, toolkit) });
-    deliver(join(target, 'release', program), program, to);
+    const folder = join(work, toolkit), chosen = features.length ? ['--no-default-features', '--features', features.join()] : [], target = flags ? host() : '';
+    run('cargo', ['build', '--release', '--locked', ...parallel(), '--manifest-path', join(apps, toolkit, 'Cargo.toml'), '--target-dir', folder, '--bin', program, ...chosen, ...flags ? ['--target', target] : []],
+      { cwd: join(apps, toolkit), env: { ...env, ...flags ? { RUSTFLAGS: flags } : {} } });
+    deliver(join(folder, target, 'release', program), program, to);
+  };
+}
+
+/** `mosaic build` from this repository makes them. What somebody has put into apps/mosaic/<program>/ goes first. */
+function mosaic(title, optimize) {
+  const own = program => join(apps, 'mosaic', program);
+  return {
+    title,
+    systems: ['linux', 'darwin'],
+    needs: [needs.cargo, needs.python],
+    version: () => existsSync(own('version')) ? read(own('version')).trim() : ask('git', '-C', join(here, '../..'), 'log', '-1', '--format=%h', '--', 'crates', 'std', 'Cargo.lock') || 'unknown',
+    build(program, to) {
+      if (existsSync(own(program))) return cpSync(own(program), to, { recursive: true, verbatimSymlinks: true });
+      const at = join(work, 'mosaic'), out = join(at, optimize, program);
+      run('cargo', ['run', '--release', '--locked', ...parallel(), '--manifest-path', join(here, '../../crates/mosaic_cli/Cargo.toml'), '--',
+        'build', own(`${program}.mos`), '--target', mac ? 'macos' : 'linux', '--optimize', optimize, '--offline', '--out', out], { env: { CARGO_TARGET_DIR: join(at, 'target'), MOSAIC_CACHE: join(at, 'cache') } });
+      // Beside it are the licenses, and packages of the same program. The programs of the other toolkits are without theirs too.
+      const made = readdirSync(out).find(name => mac ? name.endsWith('.app') : !/^\.|\.(txt|AppImage|deb)$/.test(name));
+      cpSync(join(out, made), join(to, mac ? made : program), { recursive: true, verbatimSymlinks: true });
+    },
   };
 }
 
@@ -134,6 +158,7 @@ function installPackages(toolkit) {
 const has = (command, ...args) => ask(command, ...args) !== null;
 const needs = {
   cargo: { there: () => has('cargo', '--version'), install: { linux: 'https://rustup.rs', darwin: 'https://rustup.rs' } },
+  python: { there: () => has('python3', '--version'), install: { linux: 'apt install python3', darwin: 'xcode-select --install' } },
   npm: { there: () => has('npm', '--version'), install: { linux: 'apt install npm', darwin: 'brew install node' } },
   xcode: { there: () => has('xcrun', '--find', 'swiftc'), install: { darwin: 'xcode-select --install' } },
   appleSilicon: { there: () => process.arch === 'arm64' && parseInt(ask('sw_vers', '-productVersion')) >= 15, install: { darwin: "a Mac with Apple's processor and macOS 15" } },
@@ -144,15 +169,7 @@ const qmake = () => ['qmake6', '/usr/lib/qt6/bin/qmake', 'qmake'].find(name => a
 const flutter = () => [process.env.FLUTTER_ROOT && join(process.env.FLUTTER_ROOT, 'bin/flutter'), 'flutter', join(homedir(), 'flutter/bin/flutter')].find(name => name && has(name, '--version', '--machine', '--suppress-analytics'));
 
 export const toolkits = {
-  mosaic: {
-    title: 'Mosaic',
-    systems: ['linux', 'darwin'],
-    needs: [{ there: () => Object.keys(programs).some(program => existsSync(join(apps, 'mosaic', program))), install: { linux: 'programs in apps/mosaic', darwin: 'programs in apps/mosaic' } }],
-    version: () => existsSync(join(apps, 'mosaic/version')) ? read(join(apps, 'mosaic/version')).trim() : 'unknown',
-    /** Programs of Mosaic are made elsewhere and only copied. See apps/mosaic/README.md. */
-    has: program => existsSync(join(apps, 'mosaic', program)),
-    build: (program, to) => cpSync(join(apps, 'mosaic', program), to, { recursive: true, verbatimSymlinks: true }),
-  },
+  mosaic: mosaic('Mosaic', 'balanced'),
   swiftui: apple('swiftui', 'SwiftUI'),
   appkit: apple('appkit', 'AppKit'),
   gtk: {
@@ -277,6 +294,25 @@ export const toolkits = {
   iced: { title: 'Iced', systems: ['linux', 'darwin'], needs: [needs.cargo], version: () => pinned('iced/Cargo.toml', 'iced'), build: cargo('iced') },
 };
 
+// The same toolkits in other ways that they offer. They are only measured if somebody names them.
+for (const level of ['speed', 'size']) toolkits[`mosaic-${level}`] = { ...mosaic(`Mosaic, for ${level}`, level), isVariant: true };
+// Slint with one renderer instead of two, in each style, without some of what a desktop needs, and made for size instead of
+// speed. apps/slint/Cargo.toml says what is in each of them.
+for (const renderer of ['femtovg', 'skia', 'skia-software', 'software']) {
+  for (const style of ['fluent', 'material', 'cupertino', 'cosmic']) {
+    for (const system of ['desktop', 'x11', 'least']) {
+      for (const level of ['', 's', 'z']) {
+        const ways = [renderer, style === 'fluent' ? '' : style, system === 'desktop' ? '' : system, level].filter(Boolean);
+        const title = `Slint, ${ways.join(', ')}`.replace('x11', 'only X11').replace('least', 'only X11, without accessibility and tables for unwinding').replace(/, ([sz])$/, ', opt-level "$1"');
+        const env = { SLINT_STYLE: style, ...level ? { CARGO_PROFILE_RELEASE_OPT_LEVEL: level } : {} };
+        // Mosaic's library has no tables for unwinding either (crates/mosaic_rt/tools/build.py). Systems other than Linux need them for other things.
+        const flags = system === 'least' && process.platform === 'linux' ? '-Cforce-unwind-tables=no' : undefined;
+        toolkits[['slint', ...ways].join('-')] = { ...toolkits.slint, title, build: cargo('slint', { features: [renderer, system], env, flags }), isVariant: true };
+      }
+    }
+  }
+}
+
 /** Why a toolkit can't be measured on this machine, or null. */
 export function missing(name) {
   const { systems, needs } = toolkits[name];
@@ -287,12 +323,19 @@ export function missing(name) {
 
 export const folder = (toolkit, program) => join(here, 'dist', toolkit, program);
 
-/** Builds a program into its folder. */
+/** Builds a program into its folder, and notes beside it which version of the toolkit it is made with. */
 export async function build(toolkit, program) {
   const to = folder(toolkit, program);
   rmSync(to, { recursive: true, force: true });
   mkdirSync(to, { recursive: true });
   await toolkits[toolkit].build(program, to);
+  writeFileSync(`${to}.version`, `${toolkits[toolkit].version() ?? 'unknown'}\n`);
+}
+
+/** The version that a program was built with, which can be older than the one that is here now. */
+export function version(toolkit, program) {
+  const at = `${folder(toolkit, program)}.version`;
+  return existsSync(at) ? read(at).trim() : toolkits[toolkit].version();
 }
 
 /** The command that starts a program that was built, or null. */

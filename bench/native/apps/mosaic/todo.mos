@@ -1,0 +1,136 @@
+//! A list of things to do, with a filter.
+
+app TodoApp {
+  id = "dev.mosaic.bench.todo"
+  title = "To do"
+  window Main(title: "To do", width: 800px, height: 600px) { Todo() }
+}
+
+struct Item {
+  id: int
+  text: string
+  done: bool = false
+}
+
+enum Show {
+  case all
+  case open
+  case done
+
+  computed title: string = match self { case all => "All"  case open => "Open"  case done => "Done" }
+  func accepts(item: Item) -> bool = match self {
+    case all => true
+    case open => !item.done
+    case done => item.done
+  }
+}
+
+component Todo {
+  state items: List<Item> = []
+  state next_id = 1
+  state draft = ""
+  state show: Show = .all
+  computed shown = items.filter(item => show.accepts(item))
+  computed left = items.count_where(item => !item.done)
+
+  func add() {
+    let text = draft.trim()
+    if text == "" { return }
+    items.push(Item(id: next_id, text: text))
+    next_id += 1
+    draft = ""
+  }
+  func toggle(id: int) {
+    for (i, item) in items.enumerated() {
+      if item.id == id { items[i].done = !item.done }
+    }
+  }
+  func save(id: int, text: string) {
+    if text.trim() == "" { return remove(id) }
+    for (i, item) in items.enumerated() {
+      if item.id == id { items[i].text = text.trim() }
+    }
+  }
+  func remove(id: int) { items.remove_where(item => item.id == id) }
+
+  Scroll(width: .fill, height: .fill) {
+    Column(width: .fill, max_width: 552px, align_self: .center, pad: space.lg, gap: space.md) {
+      Heading("To do", level: 1)
+      Row(gap: space.sm) {
+        TextField(
+          label: "New item",
+          hide_label: true,
+          placeholder: "What needs doing?",
+          value: bind draft,
+          fill: true,
+          on submit => add(),
+        )
+        Button(use Primary, disabled: draft.trim() == "", on click => add()) { "Add" }
+      }
+      Row {
+        Segments(label: "Show", options: Show.cases, name: s => s.title, value: bind show)
+      }
+      Text("$left left", live: .polite)
+      if shown.is_empty {
+        Text("Nothing here", color: color.text_muted)
+      } else {
+        Column(role: .list) {
+          for item in shown key item.id {
+            ItemRow(
+              item: item,
+              on toggle => toggle(item.id),
+              on save(text) => save(item.id, text),
+              on remove => remove(item.id),
+            )
+          }
+        }
+      }
+      if items.any(item => item.done) {
+        Row {
+          Button(on click => items.remove_where(item => item.done)) { "Clear done" }
+        }
+      }
+    }
+  }
+}
+
+component ItemRow {
+  property item: Item
+  event toggle()
+  event save(text: string)
+  event remove()
+  state draft: string? = none
+
+  Row(role: .list_item, min_height: 40px, gap: space.sm) {
+    if let text = draft {
+      TextField(
+        label: "Edit item",
+        hide_label: true,
+        value: text,
+        autofocus: true,
+        fill: true,
+        on change(typed) => draft = typed,
+        on submit {
+          draft = none
+          save(text)
+        },
+        on key(k) {
+          if k.is(.escape) {
+            draft = none
+            return true
+          }
+          return false
+        },
+        on blur => draft = none,
+      )
+    } else {
+      // The label of a `Checkbox` can't be struck through, so it stands beside it.
+      Row(fill: true, gap: space.sm, tab_index: -1, on click => toggle()) {
+        Checkbox(label: item.text, hide_label: true, value: item.done, on change(_) => toggle())
+        Text(item.text, strikethrough: item.done, opacity: if item.done { 60% } else { 100% })
+      }
+      Button(use Small, on click => draft = item.text) { "Edit" }
+      Button(use Small, on click => remove()) { "Delete" }
+    }
+  }
+}
