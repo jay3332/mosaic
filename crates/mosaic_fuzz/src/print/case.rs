@@ -49,11 +49,10 @@ fn watched(program: &Program, app: usize, script: &[Action], watch: Watch) -> St
     let is_moving = watch == Watch::Moving;
     let app = program.name(program.parts[app].name);
     let mut out = String::from("test \"script\" {\n");
-    let has_clock = is_moving
-        || script.iter().any(|a| {
-            matches!(a, Action::Advance(_))
-                || matches!(a, Action::Raw(text) | Action::Given(_, text) if text.contains("clock."))
-        });
+    let has_clock = is_moving || script.iter().any(|a| {
+        matches!(a, Action::Advance(_))
+            || matches!(a, Action::Raw(text) | Action::Given(_, text) if text.contains("clock."))
+    });
     let has_view = watch != Watch::Nothing
         || script
             .iter()
