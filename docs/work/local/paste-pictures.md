@@ -1,7 +1,7 @@
 # Pictures on the clipboard
 
 Status: working
-Updated: 2026-12-30 04:26 UTC
+Updated: 2026-12-30 04:33 UTC
 Paths: std/core/{services,input,test}.mos, std/ui/views.mos (`on paste`), crates/mosaic_scene/src/input/keys.rs, crates/mosaic_rt/src/front/desktop.rs, crates/mosaic_js/runtime/src/{focus,service}.js, crates/mosaic_bundle/src/android/mod.rs
 
 The design is [Pictures first](../../design/asks-the-system.md#pictures-first). `MOS_INTERFACE` is 46, together with the other branches.
@@ -55,7 +55,7 @@ None.
 
 ## For others
 
-- In the test of a page, `await until(() => view.by_id("a").text == "b")` seems to go round forever, from reading the code: each look at a view asks for one more turn (`viewOf`, `untilIdle`), and each turn asks `until` again. Waiting for a state is fine.
+- In a test, `await until(() => view.by_id("a").text == "b")` went round forever, everywhere. `local/input-gaps` repairs it.
 - `EventId` has 32 events now, which are all bits of the masks in `mosaic_scene` and `mosaic_ir::style::Events`. The next event needs 64.
 - In a page that `mosaic_rt` paints, files can't be pasted: browsers give them only to an event, and the program has used the key by then. Text and pictures work.
 - **Pages refuse a gesture with `on wheel`.** The checker allows it and windows run it, but `gesture` in `mosaic_js/src/code/view/attached.rs` only takes events with `Kind::Property`, and `Wheel` is `Kind::Call("onWheel")`: "this event in a gesture" is missing, and nothing is built.

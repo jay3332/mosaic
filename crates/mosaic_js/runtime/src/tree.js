@@ -226,6 +226,7 @@ export const now = {
   _auto: undefined,     //?FOCUS
   _clock: undefined,    //?TASKS
   _freed: 0,            //?UNTIL
+  _isTest: false,       //?UNTIL
   _time: -Infinity,     //?TIME
   _timed: false,        //?TIME
 };

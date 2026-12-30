@@ -87,6 +87,7 @@ unsafe extern "C" {
     fn mos_test_is_settled() -> bool;
     fn mos_test_start(run: unsafe extern "C" fn() -> *mut c_void);
     fn mos_test_is_over() -> bool;
+    fn mos_test_let_go() -> bool;
     fn mos_test_go_on() -> bool;
     fn mos_test_clock_of(window: *const Frame) -> *const Inst;
     fn mos_test_clock_for(window: *mut Frame) -> *const Inst;
@@ -231,6 +232,13 @@ fn busy<R>(f: impl FnOnce() -> R) -> R {
     result
 }
 
+/// Whether the code of a test has changed nothing that the program has to follow. This asks what tasks of the program wait for with `until`, and that
+/// can't be about views.
+fn is_settled() -> bool {
+    // SAFETY: only looks.
+    busy(|| unsafe { mos_test_is_settled() })
+}
+
 /// The code of a test is about to do something with the program, which first follows what that code has changed.
 fn leave_test() -> Result<(), Trap> {
     if state(|state| state.is_busy) {
@@ -239,8 +247,7 @@ fn leave_test() -> Result<(), Trap> {
             "this can only be called by the code of a test itself",
         ));
     }
-    // SAFETY: only looks.
-    if !unsafe { mos_test_is_settled() } {
+    if !is_settled() {
         // SAFETY: no turn runs.
         busy(|| unsafe { mos_settle() });
         crate::host::turn_is_over();
@@ -250,8 +257,7 @@ fn leave_test() -> Result<(), Trap> {
 
 /// A test looks at the program, which first follows what the test has changed itself, such as the state of a service.
 fn follow_test() -> Result<(), Trap> {
-    // SAFETY: only looks.
-    if state(|state| state.is_busy) || unsafe { mos_test_is_settled() } {
+    if state(|state| state.is_busy) || is_settled() {
         return Ok(());
     }
     do_what_is_left().map(drop)
@@ -431,7 +437,7 @@ fn run_body(test: &Test) -> Result<(), Trap> {
     // SAFETY: as before.
     while !unsafe { mos_test_is_over() } {
         // SAFETY: as before.
-        if unsafe { mos_test_go_on() } || do_what_is_left()? {
+        if unsafe { mos_test_go_on() } || do_what_is_left()? || unsafe { mos_test_let_go() } {
             continue;
         }
         // SAFETY: as before.

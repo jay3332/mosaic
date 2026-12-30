@@ -1,0 +1,59 @@
+// Chapter 15, "Until something holds": what the code of a test waits for can be about views. Such a condition was asked again and again while it was asked.
+import std.tasks.{until, within}
+
+service work {
+  state is_done = false
+  func start() { finish() }
+  async func finish() {
+    await until(() => is_done)
+    print("the work goes on")
+  }
+  func end() { is_done = true }
+}
+
+component App {
+  consume work
+  state count = 0
+  Column {
+    Button("more", on click => count += 1)
+    Text("$count", id: "count")
+    if work.is_done { Text("done", id: "done") }
+  }
+}
+
+test "script" {
+  let view = render App()
+  await until(() => view.by_id("count").text == "0")
+  print("at once")
+  let reads = async (wanted: string) => {
+    await until(() => view.by_id("count").text == wanted)
+    print("reads $wanted")
+  }
+  let presses = async () => {
+    for n in [1, 2] {
+      view.find(.button, "more").click()
+      print("pressed $n")
+    }
+  }
+  await (reads("2"), presses())
+  print("both")
+  work.start()
+  let ends = async () => {
+    work.end()
+    print("ended")
+  }
+  await (until(() => view.text.contains("done")), ends())
+  print(view.by_id("done").text)
+  print("${await within(5ms, async () => { await until(() => view.by_id("count").text == "2"); return 7 }) ?? 0}")
+}
+
+// prints "at once"
+// prints "pressed 1"
+// prints "pressed 2"
+// prints "reads 2"
+// prints "both"
+// prints "ended"
+// prints "the work goes on"
+// prints "done"
+// prints "7"
+// ends
