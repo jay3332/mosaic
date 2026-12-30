@@ -541,7 +541,7 @@ pub enum Verify {
 pub struct Test {
     /// Its name.
     pub name: String,
-    /// An async function without parameters.
+    /// An async function. Its parameters are what stands in for services: the implementations of those in `services` that have the same type.
     pub func: FuncId,
     /// What `with` gives in place of services, evaluated once before the function is called: those that the function uses itself, and those
     /// of what it renders.

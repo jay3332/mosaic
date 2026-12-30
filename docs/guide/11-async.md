@@ -265,6 +265,7 @@ test "goes on after a break" {
 }
 ```
 
+- In the test, `server` and `clock` are what the page gets, and what you move. For functions without a view, write them behind the name of the test: `test "…" with { clock: TestClock() } { … }`.
 - The pauses get longer, from 1 second to 30, or are as long as the server wants them. So a server that is gone isn't asked all the time.
 - It ends when the server says so: with the status 204, or with an error such as 404. All others can get better.
 - `problem` is for people: it gets the error, and `none` when the connection is there again.

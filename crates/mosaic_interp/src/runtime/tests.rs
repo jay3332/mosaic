@@ -228,8 +228,16 @@ impl Runtime {
     }
 
     fn run_body(&mut self, func: FuncId) -> Result<(), Trap> {
-        self.is_body = self.program.funcs[func].is_async;
-        let Some(task) = self.call_func(func, None, &mut [])? else {
+        let program = self.program.clone();
+        let of = &program.funcs[func];
+        self.is_body = of.is_async;
+        let mut stand_ins = Vec::with_capacity(of.params as usize);
+        for param in of.locals.iter().take(of.params as usize) {
+            if let mosaic_ir::Ty::Service(service, _) = *program.types.get(param.ty) {
+                stand_ins.push(Value::Service(self.service_for(None, service)?));
+            }
+        }
+        let Some(task) = self.call_func(func, None, &mut stand_ins)? else {
             return Ok(());
         };
         while !task.is_done() {
