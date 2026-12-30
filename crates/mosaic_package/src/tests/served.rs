@@ -121,7 +121,7 @@ fn serve(answers: Answers) -> (String, Arc<Mutex<Answers>>, Arc<Mutex<Vec<String
     let (answers, asked) = (Arc::new(Mutex::new(answers)), Arc::default());
     let shared: (_, Arc<Mutex<Vec<String>>>) = (Arc::clone(&answers), Arc::clone(&asked));
     let answer = move |mut stream: TcpStream| {
-        let (mut head, mut part) = (Vec::new(), [0; 1024]);
+        let (mut head, mut part) = (Vec::<u8>::new(), [0; 1024]);
         while !head.ends_with(b"\r\n\r\n") {
             match stream.read(&mut part) {
                 Ok(count @ 1..) => head.extend(&part[..count]),
