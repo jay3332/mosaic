@@ -15,6 +15,7 @@ More than forty branches were tested together as `local/all-next`. Where one of 
 | 52765160229, 52774728520 | `mosaic_scene mosaic_layout mosaic_ir mosaic_prove` | cc402cfa2, d04059173 | Only `everything_in_the_library_fits` |
 | 52775061806 | `mosaic_lsp mosaic_cli mosaic_fuzz mosaic_check` | d04059173 | One, in `mosaic_lsp`: 48714cafe. It hasn't run since |
 | 52771263863 | Android 14, 15 and 16 | 3be62c5ee | Passed |
+| 52788684980 | Windows, input and what programs contain, on Linux | 9064f38a6 | Passed |
 | 52785094387 | The site in three browsers, and the playground | 13bcf41db | Passed |
 
 ## How it was tested
