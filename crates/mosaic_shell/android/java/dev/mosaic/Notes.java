@@ -22,7 +22,7 @@ import java.util.List;
  * <p>From Android 13 on the user has to allow them, which the manifest has to say: {@code <uses-permission
  * android:name="android.permission.POST_NOTIFICATIONS"/>}. The question comes with the first one.
  */
-final class Notes extends BroadcastReceiver {
+final class Notes extends BroadcastReceiver implements Part {
     // What happened to one, for native code. Buttons are the numbers from ACTION on.
     private static final int SHOWN = 0;
     private static final int REFUSED = 1;
@@ -34,8 +34,8 @@ final class Notes extends BroadcastReceiver {
 
     private static final String PERMISSION = "android.permission.POST_NOTIFICATIONS";
     private static final String CHANNEL = "mosaic";
-    /** The action of the intents that say what the user did, and the scheme of their addresses: {@code mosaic-notification:run/number/event}. */
-    private static final String USED = "dev.mosaic.NOTIFICATION";
+    private static final String USED = MosaicActivity.NOTIFICATION;
+    /** The scheme of the addresses of those intents: {@code mosaic-notification:run/number/event}. */
     private static final String SCHEME = "mosaic-notification";
     /** The scheme of the addresses of those at a time: {@code mosaic-planned:name}. They are also their tags. */
     private static final String LATER = "mosaic-planned";
@@ -76,8 +76,9 @@ final class Notes extends BroadcastReceiver {
         }
     }
 
-    /** The activity is gone. The notifications stay. */
-    void end() {
+    /** The notifications stay. */
+    @Override
+    public void end() {
         activity.unregisterReceiver(this);
     }
 
@@ -208,8 +209,8 @@ final class Notes extends BroadcastReceiver {
         }
     }
 
-    /** The user has decided. False when it was about something else. */
-    boolean onAnswer(int question) {
+    @Override
+    public boolean onAnswer(int question) {
         if (question != QUESTION) {
             return false;
         }
@@ -290,7 +291,7 @@ final class Notes extends BroadcastReceiver {
     }
 
     /** The place of a notification of another run, or of one at a time, that the user has clicked. Null if there is none. */
-    static String placeOf(Context context, Intent intent) {
+    private static String placeOf(Context context, Intent intent) {
         String place = intent.getStringExtra(PLACE);
         // Whoever opens the program again from the list of the last ones has clicked nothing.
         if (place == null || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) {
@@ -315,12 +316,17 @@ final class Notes extends BroadcastReceiver {
         onUsed(intent);
     }
 
-    static boolean isAbout(Intent intent) {
-        return USED.equals(intent.getAction());
+    /** One of another run starts the program, and says where to. */
+    @Override
+    public void onIntent(Intent intent) {
+        String place = onUsed(intent) ? null : placeOf(activity, intent);
+        if (place != null) {
+            activity.place(place);
+        }
     }
 
     /** The user did something with one. False if it isn't of this run. */
-    boolean onUsed(Intent intent) {
+    private boolean onUsed(Intent intent) {
         Uri address = intent.getData();
         String[] parts = address == null ? new String[0] : address.getSchemeSpecificPart().split("/");
         if (parts.length != 3 || !parts[0].equals(run)) {

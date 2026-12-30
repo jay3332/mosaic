@@ -4,8 +4,9 @@
 //! over. So nothing here is borrowed while code of the program runs: every function of the interface borrows for itself, with [`with`]. A
 //! scene that waits lends itself out: [`Window::now`] is the way to it for the time being.
 
-use std::cell::{RefCell, UnsafeCell};
+use std::cell::{Cell, RefCell, UnsafeCell};
 use std::collections::{BTreeSet, HashMap};
+use std::hint::black_box;
 use std::path::PathBuf;
 use std::ptr;
 
@@ -40,6 +41,34 @@ impl<T> std::ops::Deref for Main<T> {
     fn deref(&self) -> &T {
         // SAFETY: only shared references are made.
         unsafe { &*self.0.get() }
+    }
+}
+
+/// What only some programs have the code for. Whatever needs it sets this.
+///
+/// The optimizer sees the whole library. It would find that only one thing is ever set, put that into the place of each call, and every program would
+/// have the code. So it isn't told what is set.
+#[cfg_attr(
+    not(any(feature = "desktop", target_family = "wasm")),
+    allow(dead_code)
+)]
+pub(crate) struct Hook<T>(Main<Cell<Option<T>>>);
+
+#[cfg_attr(
+    not(any(feature = "desktop", target_family = "wasm")),
+    allow(dead_code)
+)]
+impl<T: Copy> Hook<T> {
+    pub const fn new() -> Self {
+        Self(Main::new(Cell::new(None)))
+    }
+
+    pub fn set(&self, value: T) {
+        self.0.set(Some(black_box(value)));
+    }
+
+    pub fn get(&self) -> Option<T> {
+        self.0.get()
     }
 }
 
