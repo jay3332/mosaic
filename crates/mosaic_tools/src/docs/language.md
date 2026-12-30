@@ -827,7 +827,7 @@ const most: ByteSize = 10mb
 
 ## image
 
-A picture: `asset("logo.png")` from the files of the package, `image.url("https://…")`, `image.bytes(data)` for the bytes of a file, or `image.pixels(data, width: 2)`. An `Image` shows it. `asset.text("notes.md")` is the text of a file of the package. `await image.decode(data)` gives the pixels of a file, and `await pixels.png()` makes one.
+A picture: `asset("logo.png")` from the package, `image.url("https://…")`, `image.bytes(data)` for the bytes of a file, or `image.pixels(data, width: 2)`. An `Image` shows it. `await image.decode(data)` gives the size and the pixels of a file, and `await pixels.png()` makes a file again. `asset.text("notes.md")` is the text of a file of the package.
 
 ```mosaic
 component Portrait {
