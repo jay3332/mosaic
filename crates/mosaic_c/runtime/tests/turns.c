@@ -779,6 +779,10 @@ static mos_frame *Lists_open(mos_node parent) {
   self->item->of = self, self->item->index = self->item->seen = 1;
   return &self->inst.frame;
 }
+static void says_why(mos_inst *i, void *into) {
+  MOS_UNUSED(i);
+  if (!into) mos_stop_str("program.panic", mos_str_ascii("nobody gets to know why", 23), 0);
+}
 static void put_off(void) {
   begin("a value that is missing until the views are updated", Lists_open);
   Lists *app = (Lists *)open_window();
@@ -788,6 +792,7 @@ static void put_off(void) {
   app->count = 1;
   mos_changed(&app->inst, 1, 0), mos_changed(&app->item->inst, 0, 0), mos_settle(), fake_layout();
   say("is there", app->item != NULL);
+  say("has a value", mos_has_value(&app->inst, says_why, NULL)); // and `finish` finds no message
   finish();
 }
 
