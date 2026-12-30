@@ -108,3 +108,13 @@ fn many_files() {
     assert_eq!(checked.assets.len(), 500);
     assert_eq!(checked.seen.len(), 501);
 }
+
+#[test]
+fn the_icon_of_an_app_comes_along() {
+    let package = Package::new(
+        "icon",
+        "app Tea {\n  icon = \"tea.svg\"\n  window Main { Text(\"Tea\") }\n}\n",
+    );
+    package.write("tea.svg", "<svg xmlns='http://www.w3.org/2000/svg'/>");
+    assert_eq!(shipped(&package.check()), ["tea.svg"]);
+}

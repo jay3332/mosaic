@@ -14,7 +14,7 @@ use objc2_foundation::{
     NSURLSessionWebSocketMessageType, NSURLSessionWebSocketTask,
 };
 
-use crate::protocol::{Address, BROKEN, LARGEST};
+use crate::protocol::{Address, BROKEN, LARGEST, WRONG};
 use crate::shared::{Leaving, Shared};
 use crate::{Call, Data, News, Tell};
 
@@ -194,6 +194,14 @@ fn end(task: &NSURLSessionWebSocketTask) -> News {
     let why = why.map_or_else(String::new, |why| {
         String::from_utf8_lossy(why.bytes()).into_owned()
     });
+    // The system closes the connection itself when the server breaks the rules, and only says so here: 100 is `EPROTO`.
+    // SAFETY: always possible.
+    let error = unsafe { task.error() };
+    if code == 0
+        && error.is_some_and(|e| e.code() == 100 && e.domain().to_string() == "NSPOSIXErrorDomain")
+    {
+        return News::Failed(WRONG.to_owned());
+    }
     // 0 is none.
     News::Closed(if code == 0 { BROKEN } else { code as u16 }, why)
 }

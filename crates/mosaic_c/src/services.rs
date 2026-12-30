@@ -263,6 +263,7 @@ const OF_INSTANCES: &[&str] = &[
     "window.close",
     "window.closing",
     "window.keep_awake",
+    "window.menu_choice",
     "window.set_full_screen",
 ];
 

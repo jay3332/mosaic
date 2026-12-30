@@ -69,7 +69,9 @@ pub fn refused(request: &Request) -> Answer {
             Answer::Agreed(false)
         }
         Request::ReadPicture => Answer::Bytes(Err(FileFailure::NotFound)),
-        Request::ReadClipboard | Request::ReadInput => Answer::Text(None),
+        Request::ReadClipboard | Request::ReadInput | Request::MenuChoice { .. } => {
+            Answer::Text(None)
+        }
         Request::Foreign { function, .. } => {
             Answer::Foreign(Err(function.missing(Code::Unsupported)))
         }

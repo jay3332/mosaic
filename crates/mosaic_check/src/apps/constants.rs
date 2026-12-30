@@ -4,7 +4,7 @@ use mosaic_base::{Diagnostic, FixStatus, Symbol};
 use mosaic_ir::opt::evaluate::Outcome;
 use mosaic_ir::{Code, Const, Expr, ExprKind, Fidelity, Optimize};
 
-use crate::assets::{Wanted, Written};
+use crate::assets::{Wanted, Written, shipped};
 use crate::checker::Checker;
 use crate::effects::Effect;
 
@@ -123,6 +123,8 @@ impl Checker<'_> {
                     self.report(wrong);
                     return;
                 }
+                // Pages and packages of apps take it from there, whether a view shows it or not.
+                shipped(self.project, package, &text, &mut self.assets);
                 None
             }
             _ => None,

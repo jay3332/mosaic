@@ -8,6 +8,10 @@ use crate::Call;
 
 /// The code that no server sends: the connection broke.
 pub(crate) const BROKEN: u16 = 1006;
+/// What a program is told when the server breaks the rules and the system doesn't say which.
+#[cfg(any(windows, target_vendor = "apple"))]
+pub(crate) const WRONG: &str =
+    "The connection was closed because of the server: it sent something that isn't allowed";
 /// The largest message that is taken. A server could fill the memory with one that never ends.
 pub(crate) const LARGEST: usize = 64 << 20;
 /// The largest answer of a server before the first message.

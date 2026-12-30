@@ -379,6 +379,24 @@ pub extern "C" fn mos_window_keep_awake(op: *mut Op, inside: Number) {
     with(|rt| rt.ops.add_awake(op, window));
 }
 
+/// `window.menu_choice`
+///
+/// # Safety
+/// `menus` is a string of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_window_menu_choice(op: *mut Op, menus: TextRef, inside: Number) {
+    #[cfg(all(feature = "desktop", target_os = "macos"))]
+    if crate::front::has_own_window() {
+        crate::front::desktop::may_have_menus();
+        // SAFETY: the caller promises it.
+        let menus = unsafe { borrow(menus) }.to_owned();
+        let window = window_of(inside);
+        return with(|rt| rt.ops.add_menus(op, window, menus));
+    }
+    let _ = (menus, inside);
+    crate::ops::answer_later(op, Answer::Text(None));
+}
+
 /// Whether the screen has to stay on now: something waits with `window.keep_awake()` in a window that can be seen.
 #[cfg(any(feature = "desktop", target_family = "wasm"))]
 pub(crate) fn wants_awake() -> bool {

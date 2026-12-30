@@ -1169,5 +1169,4 @@ component Main {
 >>   note: here it is written as `value: bind chosen`
 >>   note: `bind` reads a `state` and changes it: `value: bind chosen`.
 >> component.unknown_argument 10:16 `selection`: `Text` has no property `selection`
->>   note: here it is written as `value: bind chosen`
->>   note: `bind` reads a `state` and changes it: `value: bind chosen`.
+>>   note: it has `text`, `children`, `overflow`, `max_lines`, `wrap`, `text_direction`, `underline`, `strikethrough`, `selectable`, and the arguments that every view takes, such as `width` and `pad`
