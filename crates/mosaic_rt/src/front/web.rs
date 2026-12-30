@@ -587,6 +587,8 @@ pub(super) fn feel(what: Tap) {
 fn fulfill(wish: Wish) {
     match wish {
         Wish::Title(_, title) => page!(set_title(title.as_ptr(), title.len())),
+        // A page is one window.
+        Wish::Window(_) => {}
         Wish::Close(_) => close(),
         Wish::OpenUrl(url) => page!(open_url(url.as_ptr(), url.len())),
         Wish::Tap(_) => {}

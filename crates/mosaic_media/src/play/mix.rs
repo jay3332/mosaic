@@ -439,11 +439,7 @@ impl Mixer {
         };
         // When it runs dry, the last that is there fades out, and it goes on when there is enough again.
         if ring.is_ready() && !ring.is_complete() && ring.filled() < fade + block.len() {
-            ring.set_ready(false);
-            // Something may have come since the look, but then it's ready soon.
-            if ring.is_complete() {
-                ring.set_ready(true);
-            }
+            ring.run_dry();
         }
         if ring.is_over() && lane.is_running {
             ring.add_silence(block.len());

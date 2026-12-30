@@ -13,12 +13,12 @@ import { turn } from './tree.js';
 export const EDITION = 'stage-xxxxxx';
 /** Kinds of views, and properties, by their numbers in `mosaic_abi`. */
 export const SCENE = 15;
-export const PIN = 19;
-export const BACKDROP = 20;
-export const FIGURE = 21;
+export const PIN = 20;
+export const BACKDROP = 21;
+export const FIGURE = 22;
 export const ORIGIN = 136;
-export const PICTURE = 144;
-export const IN_FRONT = 146;
+export const PICTURE = 145;
+export const IN_FRONT = 147;
 /** The largest pictures, as everywhere: of a scene in pixels, and along one side of what lies on a thing. */
 export const MOST_PIXELS = 16e6;
 export const LONGEST = 4096;
@@ -363,14 +363,14 @@ export const measureScene = n => {
   turn(n._measure, seen);
   return true;
 };
-/** The size of the picture in pixels, which covers the box inside of the border, and the part of it that the camera looks at. */
+/** The size of the picture in pixels, which covers the box inside of the border, the part of it that the camera looks at, and how many pixels a px has. */
 export const shotOf = n => {
   const scale = devicePixelRatio, [w, h] = n._box, borders = n._borders.map(v => Math.round(v * scale));
   const width = Math.max(Math.round(w * scale) - borders[1] - borders[3], 0), height = Math.max(Math.round(h * scale) - borders[0] - borders[2], 0);
   const share = Math.min(Math.sqrt(MOST_PIXELS / Math.max(width * height, 1)), 1), pixels = v => Math.max(Math.round(v * share), 0);
   const [top, right, bottom, left] = n._pads.map((pad, i) => pixels(Math.round((n._borders[i] + pad) * scale) - borders[i])), all = [pixels(width), pixels(height)];
   const x = Math.min(left, all[0]), y = Math.min(top, all[1]);
-  return [...all, x, y, Math.max(all[0] - x - right, 0), Math.max(all[1] - y - bottom, 0)];
+  return [...all, x, y, Math.max(all[0] - x - right, 0), Math.max(all[1] - y - bottom, 0), scale * share];
 };
 /** Whether there is a new picture. */
 export const paintScene = n => {

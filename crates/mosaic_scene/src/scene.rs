@@ -982,16 +982,18 @@ impl Scene {
         self.pictures.get(image)
     }
 
-    /// Gives a picture to all views that show it, or takes it away.
-    pub fn set_image(&mut self, image: ImageRef, picture: Option<Picture>) {
+    /// Gives a picture to all views that show it, or takes it away. Says whether there is such a view.
+    pub fn set_image(&mut self, image: ImageRef, picture: Option<Picture>) -> bool {
         let before = self.pictures.size(image);
         self.pictures.set(image, picture);
         self.image_came(image);
         let resized = before != self.pictures.size(image);
         let nodes: Vec<u32> = self.nodes.alive().collect();
+        let mut is_shown = false;
         for ix in nodes {
             let node = &self.nodes[ix];
             if node.picture_on() == Some(image) {
+                is_shown = true;
                 self.in_space(Step::Cover(ix));
                 continue;
             }
@@ -1003,12 +1005,15 @@ impl Scene {
             let look = &self.nodes[ix].look;
             if fill::shows(&look.scrim, image) {
                 // That is more than what is behind the node.
+                is_shown = true;
                 self.damage.all();
             }
             if own || drawn || fill::shows(&look.background, image) {
+                is_shown = true;
                 self.mark_paint(ix, Flags::REPAINT);
             }
         }
+        is_shown
     }
 
     /// Calls a function with every picture that a view shows, or was given for one of its states. Those that are written in styles and

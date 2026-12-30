@@ -1,8 +1,12 @@
 # Things in space, in the joined state
 
-Status: working
-Updated: 2026-12-30 03:46 UTC
+Status: stopped
+Updated: 2026-12-30 06:48 UTC
 Paths: `std/ui/scene3d.mos`, `crates/mosaic_space`, `crates/mosaic_scene/src/space`, `crates/mosaic_abi/src/space.rs`, `crates/mosaic_check/src/body/view/space.rs`, chapter 21
+
+## Where it stopped, 2026-12-30 06:48 UTC
+
+Step 7 of [space](../../design/space.md) is begun: lines are in [scene-lines](scene-lines.md). Then come land, `surface`, and scenes on the web and in terminals.
 
 By the eighth machine, on `local/scenes`. Builds [space.md](../../design/space.md) step by step. Steps 1 and 2 were made on 24 and 25 December and stood on branches of their own.
 
@@ -62,7 +66,7 @@ By the eighth machine, on `local/scenes`. Builds [space.md](../../design/space.m
 
 ## What isn't there yet
 
-- Step 7: lines and `surface`.
+- The rest of step 7: land with a function for its material, and `surface`.
 - The window doesn't take the picture of a scene from the card directly, see *Different from the design*.
 - Terminals. A build for one says so, also when a program only calls `ModelData.read`. Pages show scenes, see [the report](page-scenes.md).
 - A drawing (SVG) as a `picture` has the pixels of its own size, however large the thing is.

@@ -9,7 +9,7 @@ use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
 use mosaic_interp::platform::{
     Alteration, Answer, LocationCall, OperationId, PadAxes, PictureCall, Platform, Request,
-    SecretAsk, SocketCall, StorageProblem,
+    SecretAsk, SocketCall, StorageProblem, TapeCall,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap, Value};
@@ -74,6 +74,11 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
             SocketCall::SendBytes(_, data) => ("sent", format!("{} bytes to a socket", data.len())),
             SocketCall::Online => ("waits for", "the network".to_owned()),
         },
+        Request::NewsOfTape(_) => ("waits for", "news of a player".to_owned()),
+        Request::PlaceOfTape(_) => (asked, "where a player is".to_owned()),
+        Request::NewsOfCamera(_) => ("waits for", "news of the camera".to_owned()),
+        Request::Photo(_) => (asked, "a photo".to_owned()),
+        Request::NewsOfMicrophone(_) => ("waits for", "news of the microphone".to_owned()),
         Request::Pad => ("waits for", "a gamepad".to_owned()),
         // Never the text itself.
         Request::Secret(name, ask) => match ask {
@@ -261,6 +266,22 @@ impl<P: Platform> Platform for Watched<P> {
         self.inner.set_title(window, title);
     }
 
+    fn tape(&mut self, call: TapeCall) {
+        match &call {
+            TapeCall::Load { address, .. } if !address.is_empty() => {
+                self.trace.note("plays", || format!("{address:?}"));
+            }
+            TapeCall::Begin { address, .. } => {
+                self.trace.note("sounded", || format!("{address:?}"));
+            }
+            TapeCall::Record(..) => self
+                .trace
+                .note("records", || "with the microphone".to_owned()),
+            _ => {}
+        }
+        self.inner.tape(call);
+    }
+
     fn close_socket(&mut self, line: i32) {
         self.inner.close_socket(line);
     }
@@ -279,6 +300,10 @@ impl<P: Platform> Platform for Watched<P> {
 
     fn http_left(&mut self, line: i32) -> i32 {
         self.inner.http_left(line)
+    }
+
+    fn open_window(&mut self, window: u32) -> bool {
+        self.inner.open_window(window)
     }
 
     fn close_window(&mut self, window: u32) {

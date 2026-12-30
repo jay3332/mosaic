@@ -1,0 +1,323 @@
+/// Players and sounds that aren't there. A test says what becomes of them.
+service FakeTape for tape {
+  property can_be_loud: bool = true
+  /// What was asked for, in order.
+  state log: List<string> = []
+  /// What a player has to tell, with its number.
+  state news_of: List<(int, News)> = []
+  /// Where all of them are.
+  state now_at: Duration = 0ms
+  /// What a lock screen shows.
+  state shown = ""
+
+  /// Something happens to the recording with this number, in the player with this one.
+  func tell(line: int, what: What, number: int = 0, place: Duration = 0ms, text: string = "") {
+    news_of.push((line, News(what, number, place, text: text)))
+  }
+  func reach(place: Duration) { now_at = place }
+  /// What was asked for since the last time.
+  func said() -> string {
+    let all = log.join("; ")
+    log = []
+    return all
+  }
+
+  func has_volume() -> bool = can_be_loud
+  func load(line: int, number: int, address: string, place: Duration, runs: bool) {
+    log.push("$line load $number '$address' ${place} $runs")
+  }
+  func follow(line: int, number: int, address: string) { log.push("$line then $number '$address'") }
+  func run(line: int, runs: bool) { log.push("$line run $runs") }
+  func move(line: int, place: Duration) { log.push("$line move ${place}") }
+  func adjust(line: int, volume: float, speed: float) { log.push("$line adjust $volume $speed") }
+  func close(line: int) { log.push("$line close") }
+  async func news(line: int) -> News {
+    await until(() => news_of.any(n => n.0 == line))
+    let index = news_of.find_index(n => n.0 == line) ?? 0
+    return news_of.remove(index).1
+  }
+  async func place(line: int) -> Duration = now_at
+
+  func begin(sound: int, address: string, volume: float, speed: float, side: float, moment: float) {
+    log.push("sound $sound '$address' $volume $speed $side $moment")
+  }
+  func end(sound: int, fade: Duration) { log.push("end $sound ${fade}") }
+  func loudness(volume: float) { log.push("loudness $volume") }
+  func hold(address: string, data: Bytes) { log.push("hold '$address' ${data.count}") }
+  func show(
+    line: int,
+    title: string,
+    by: string,
+    album: string,
+    cover: image?,
+    length: Duration,
+    place: Duration,
+    speed: float,
+    runs: bool,
+    has_next: bool,
+  ) { shown = "$line '$title' $runs $has_next" }
+  func show_nothing(line: int) {
+    if shown.starts_with("$line ") { shown = "" }
+  }
+}
+
+const a = Media("a", length: 10s)
+const b = Media("b", length: 20s)
+const c = Media("c")
+
+component Panel {
+  consume player
+  Column {
+    Button("A", on click => player.play(a))
+    Button("All", on click => player.play_all([a, b, c]))
+    Button("From b", on click => player.play_all([a, b, c], from: 1))
+    Button("Without a", on click => player.set_queue([b, c]))
+    Button("Moved", on click => player.set_queue([c, b, a.with(title: "A")]))
+    Button("Empty", on click => player.set_queue([]))
+    Button("Toggle", on click => player.toggle())
+    Button("Next", on click => player.next())
+    Button("Previous", on click => player.previous())
+    Button("To 5 s", on click => player.seek(5s))
+    Button("To 1 h", on click => player.seek(1h))
+    Button("Stop", on click => player.stop())
+    Button("All again", on click => player.set_repeat(.all))
+    Button("One again", on click => player.set_repeat(.one))
+    Button("Mute", on click => player.set_muted(!player.muted))
+    Button("Softer", on click => player.set_volume(25%))
+    Button("Faster", on click => player.set_speed(9.0))
+    Text("${player.media?.address ?? "nothing"} ${if player.playing { "plays" } else { "rests" }}${if player.waiting { ", waits" } else { "" }}${if player.ended { ", ended" } else { "" }}${if player.blocked { ", blocked" } else { "" }} at ${player.position} of ${if let all = player.length { "$all" } else { "?" }}")
+    Text("problem: ${player.problem?.message ?? "none"}")
+  }
+}
+
+component Two {
+  state is_shown = true
+  Column {
+    Button("Close", on click => is_shown = false)
+    Panel()
+    if is_shown { provide player = Player() { Second() } }
+    provide player = Player(mix: true) { Third() }
+  }
+}
+
+component Second {
+  consume player
+  Column {
+    Button("Second", on click => player.play(b))
+    Text(if player.playing { "second plays" } else { "second rests" })
+  }
+}
+
+component Third {
+  consume player
+  Column {
+    Button("Rain", on click => player.play(c))
+    Text(if player.playing { "it rains" } else { "it is dry" })
+  }
+}
+
+test "one recording from its beginning to its end" {
+  let clock = TestClock()
+  let tape = FakeTape()
+  let view = render Panel() with { clock, tape }
+  // Nothing is asked of a system that nobody needs.
+  expect tape.said() == ""
+  view.find(.button, "A").click()
+  expect tape.said() == "1 adjust 1 1; 1 load 1 'a' 0ms true; 1 run true; 1 then 2 ''"
+  expect view.text.contains("a plays, waits at 0ms of 10000ms")
+  tape.tell(1, .ready, 1, 10040ms)
+  expect view.text.contains("a plays at 0ms of 10040ms")
+  tape.reach(300ms)
+  clock.advance(100ms)
+  expect view.text.contains("a plays at 300ms of 10040ms")
+  tape.tell(1, .waits, 1)
+  expect view.text.contains("a plays, waits at 300ms")
+  tape.tell(1, .ready, 1, 10040ms)
+  tape.tell(1, .ended, 1)
+  expect view.text.contains("a rests, ended at 10040ms of 10040ms")
+  // Then the same one begins again.
+  expect tape.said() == ""
+  view.find(.button, "Toggle").click()
+  expect tape.said() == "1 adjust 1 1; 1 load 2 'a' 0ms true; 1 run true; 1 then 3 ''"
+}
+
+test "lock screens and the keys for media" {
+  let clock = TestClock()
+  let tape = FakeTape()
+  let view = render Two() with { clock, tape }
+  expect tape.shown == ""
+  view.find(.button, "All").click()
+  tape.tell(1, .ready, 1, 10s)
+  expect view.text.contains("a plays at") && tape.shown == "1 '' true true"
+  tape.tell(1, .pause)
+  expect view.text.contains("a rests") && tape.shown == "1 '' false true"
+  tape.tell(1, .toggle)
+  expect view.text.contains("a plays")
+  tape.tell(1, .seek, place: 4s)
+  expect view.text.contains("at 4000ms")
+  tape.tell(1, .next)
+  expect view.text.contains("b plays")
+  tape.tell(1, .previous)
+  expect view.text.contains("a plays")
+  // Rain in the background doesn't take them, and another player does.
+  view.find(.button, "Rain").click()
+  expect tape.shown.starts_with("1 ")
+  view.find(.button, "Second").click()
+  expect !tape.shown.starts_with("1 ")
+}
+
+test "pausing, moving and changing" {
+  let clock = TestClock()
+  let tape = FakeTape()
+  let view = render Panel() with { clock, tape }
+  view.find(.button, "A").click()
+  tape.tell(1, .ready, 1, 10s)
+  expect tape.said() != ""
+  view.find(.button, "Toggle").click()
+  expect tape.said() == "1 run false" && view.text.contains("a rests")
+  tape.reach(5s)
+  view.find(.button, "To 5 s").click()
+  expect tape.said() == "1 move 5000ms" && view.text.contains("at 5000ms")
+  tape.reach(10s)
+  view.find(.button, "To 1 h").click()
+  expect tape.said() == "1 move 10000ms" && view.text.contains("at 10000ms")
+  view.find(.button, "Softer").click()
+  expect tape.said() == "1 adjust 0.25 1"
+  view.find(.button, "Mute").click()
+  expect tape.said() == "1 adjust 0 1"
+  view.find(.button, "Faster").click()
+  expect tape.said() == "1 adjust 0 4"
+  view.find(.button, "Toggle").click()
+  expect tape.said() == "1 run true"
+  view.find(.button, "Stop").click()
+  expect tape.said().contains("1 load 2 '' 0ms false") && view.text.contains("nothing rests")
+}
+
+test "one after the other, without a gap" {
+  let tape = FakeTape()
+  let clock = TestClock()
+  let view = render Panel() with { clock, tape }
+  view.find(.button, "All").click()
+  expect tape.said() == "1 adjust 1 1; 1 load 1 'a' 0ms true; 1 run true; 1 then 2 'b'"
+  tape.tell(1, .ready, 1, 10s)
+  tape.tell(1, .followed, 2)
+  expect view.text.contains("b plays at 0ms of 20000ms") && tape.said() == "1 then 3 'c'"
+  tape.tell(1, .ready, 2, 21s)
+  expect view.text.contains("b plays at 0ms of 21000ms")
+  // Late news about another one don't count.
+  tape.tell(1, .failed, 1, text: "late")
+  expect view.text.contains("b plays") && view.text.contains("problem: none")
+  // Where the platform can't do that, one ends and the next begins.
+  tape.tell(1, .ended, 2)
+  expect view.text.contains("c plays, waits at 0ms of ?")
+  expect tape.said() == "1 adjust 1 1; 1 load 3 'c' 0ms true; 1 then 4 ''"
+}
+
+test "next and previous" {
+  let tape = FakeTape()
+  let clock = TestClock()
+  let view = render Panel() with { clock, tape }
+  view.find(.button, "From b").click()
+  tape.tell(1, .ready, 1, 20s)
+  view.find(.button, "Next").click()
+  expect view.text.contains("c plays")
+  // After the last there is nothing.
+  view.find(.button, "Next").click()
+  expect view.text.contains("c plays")
+  view.find(.button, "All again").click()
+  view.find(.button, "Next").click()
+  expect view.text.contains("a plays")
+  view.find(.button, "Next").click()
+  view.find(.button, "Previous").click()
+  expect view.text.contains("a plays")
+  view.find(.button, "Next").click()
+  tape.tell(1, .ready, 6, 20s)
+  tape.reach(3s)
+  clock.advance(100ms)
+  // Whoever hears it for longer wants its beginning.
+  view.find(.button, "Previous").click()
+  expect view.text.contains("b plays at 0ms")
+  view.find(.button, "One again").click()
+  expect tape.said().ends_with("1 then 7 'b'")
+  tape.tell(1, .followed, 7)
+  expect view.text.contains("b plays at 0ms") && tape.said() == "1 then 8 'b'"
+}
+
+test "another queue doesn't break what plays" {
+  let tape = FakeTape()
+  let clock = TestClock()
+  let view = render Panel() with { clock, tape }
+  view.find(.button, "All").click()
+  tape.tell(1, .ready, 1, 10s)
+  expect tape.said() != ""
+  view.find(.button, "Moved").click()
+  expect tape.said() == "1 then 2 ''" && view.text.contains("a plays at 0ms")
+  // What isn't in it any more ends, and the one in its place begins.
+  view.find(.button, "Without a").click()
+  expect tape.said() == "1 adjust 1 1; 1 load 2 'c' 0ms true; 1 then 3 ''"
+  view.find(.button, "Empty").click()
+  expect view.text.contains("nothing rests")
+}
+
+test "problems, and a browser that wants a press" {
+  let tape = FakeTape()
+  let clock = TestClock()
+  let view = render Panel() with { clock, tape }
+  view.find(.button, "A").click()
+  tape.tell(1, .offline, 1)
+  expect view.text.contains("a rests") && view.text.contains("problem: No connection")
+  expect tape.said() != ""
+  view.find(.button, "Toggle").click()
+  expect tape.said() == "1 adjust 1 1; 1 load 2 'a' 0ms true; 1 run true; 1 then 3 ''"
+  expect view.text.contains("a plays, waits") && view.text.contains("problem: none")
+  tape.tell(1, .failed, 2, text: "It is broken")
+  expect view.text.contains("problem: It is broken")
+  view.find(.button, "Toggle").click()
+  tape.tell(1, .blocked, 3)
+  expect view.text.contains("a rests, blocked")
+  expect tape.said().ends_with("1 run false")
+  view.find(.button, "Toggle").click()
+  expect tape.said() == "1 run true" && view.text.contains("a plays at")
+}
+
+test "a lock screen" {
+  let tape = FakeTape()
+  let clock = TestClock()
+  let view = render Panel() with { clock, tape }
+  view.find(.button, "All").click()
+  tape.tell(1, .ready, 1, 10s)
+  tape.tell(1, .pause)
+  expect view.text.contains("a rests")
+  tape.tell(1, .toggle)
+  expect view.text.contains("a plays")
+  tape.tell(1, .next)
+  expect view.text.contains("b plays")
+  tape.tell(1, .previous)
+  tape.tell(1, .seek, place: 4s)
+  tape.reach(4s)
+  expect view.text.contains("a plays, waits at 4000ms")
+  tape.tell(1, .stop)
+  expect view.text.contains("a rests")
+}
+
+test "only one is heard" {
+  let tape = FakeTape()
+  let clock = TestClock()
+  let view = render Two() with { clock, tape }
+  view.find(.button, "A").click()
+  view.find(.button, "Second").click()
+  expect view.text.contains("a rests") && view.text.contains("second plays")
+  // Rain goes with everything.
+  view.find(.button, "Rain").click()
+  expect view.text.contains("second plays") && view.text.contains("it rains")
+  view.find(.button, "Toggle").click()
+  expect view.text.contains("a plays") && view.text.contains("second rests")
+  expect view.text.contains("it rains")
+  // One that is muted takes nothing away.
+  view.find(.button, "Mute").click()
+  view.find(.button, "Second").click()
+  expect view.text.contains("a plays") && view.text.contains("second plays")
+  expect tape.said() != ""
+  view.find(.button, "Close").click()
+  expect tape.said() == "2 close"
+}

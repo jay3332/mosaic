@@ -370,7 +370,15 @@ fn needs_frame(window: usize) -> bool {
 fn give_answer() -> bool {
     loop {
         answer_wishes();
-        let first = state(|state| state.time.first_other());
+        let first = state(|state| {
+            state.arrived.extend(ops::arrivals());
+            let arrived = &state.arrived;
+            let has_come = |ticket| {
+                (arrived.iter())
+                    .any(|came| matches!(came, Arrival::Answer(other, _) if *other == ticket))
+            };
+            state.time.first_other(has_come)
+        });
         let came = state(|state| {
             state.arrived.extend(ops::arrivals());
             let is_next = |arrival: &Arrival| match arrival {
@@ -394,6 +402,8 @@ fn give_answer() -> bool {
             }
             Some(Arrival::Called(ticket, block)) => crate::foreign::finish(ticket, block),
             Some(Arrival::Picture(number, made)) => crate::images::came(number, made),
+            #[cfg(any(feature = "picture", feature = "camera"))]
+            Some(Arrival::Frame(..)) => {}
             Some(Arrival::StorageProblem) => turns::storage_problem(),
             #[cfg(feature = "desktop")]
             Some(Arrival::Drop(..) | Arrival::Paste(..)) => {}
@@ -412,6 +422,7 @@ fn answer_wishes() {
     for wish in services::wishes() {
         let (ticket, answer) = match wish {
             Wish::Title(..)
+            | Wish::Window(_)
             | Wish::Close(_)
             | Wish::OpenUrl(_)
             | Wish::Tap(_)

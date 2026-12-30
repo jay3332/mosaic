@@ -95,8 +95,18 @@ impl Ring {
 
     /// Nothing more is written after this.
     pub fn complete(&self) {
-        self.is_complete.store(true, Ordering::Release);
-        self.set_ready(true);
+        // In one order for both threads, as in `run_dry`. Otherwise each can miss what the other has just written, and the end is never heard.
+        self.is_complete.store(true, Ordering::SeqCst);
+        self.is_ready.store(true, Ordering::SeqCst);
+    }
+
+    /// There is too little to go on, so the reader waits until there is enough again. Only for the thread that reads.
+    pub fn run_dry(&self) {
+        self.is_ready.store(false, Ordering::SeqCst);
+        // The last frames may have come since the look, and then nobody says any more that it is ready.
+        if self.is_complete.load(Ordering::SeqCst) {
+            self.set_ready(true);
+        }
     }
 
     /// Whether everything was read.
@@ -137,7 +147,38 @@ impl Ring {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicUsize;
+
     use super::*;
+
+    /// Both at the same moment, many times: the reader runs dry while the writer brings the last frames.
+    #[test]
+    fn what_is_complete_stays_ready() {
+        const ROUNDS: usize = 200_000;
+        let rings: Vec<Ring> = (0..ROUNDS).map(|_| Ring::new(1, true)).collect();
+        let round = [AtomicUsize::new(0), AtomicUsize::new(0)];
+        let meet = |who: usize, at: usize| {
+            round[who].store(at + 1, Ordering::SeqCst);
+            while round[1 - who].load(Ordering::SeqCst) <= at {
+                std::hint::spin_loop();
+            }
+        };
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                for (at, ring) in rings.iter().enumerate() {
+                    meet(0, at);
+                    ring.complete();
+                }
+            });
+            for (at, ring) in rings.iter().enumerate() {
+                ring.set_ready(true);
+                meet(1, at);
+                ring.run_dry();
+            }
+        });
+        let lost = rings.iter().filter(|ring| !ring.is_ready()).count();
+        assert_eq!(lost, 0, "of {ROUNDS}");
+    }
 
     #[test]
     fn everything_arrives_in_order() {

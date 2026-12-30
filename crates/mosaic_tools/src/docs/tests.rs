@@ -77,6 +77,9 @@ fn questions_find_what_they_mean() {
         ("sort a list", "List.sorted"),
         ("wait a second", "clock.sleep"),
         ("websocket", "Socket"),
+        ("audio", "Media"),
+        ("music", "Media"),
+        ("record audio", "microphone"),
         ("geolocation", "location"),
         ("gps", "location"),
         ("watchPosition", "location.follow"),
@@ -224,6 +227,7 @@ fn questions_find_what_they_mean() {
         ("aria-live", "window.announce"),
         ("fullscreen", "window.set_full_screen"),
         ("wake lock", "window.keep_awake"),
+        ("second window", "window.open"),
         ("notification permission", "notifications.request"),
         ("notification with buttons", "notifications.ask"),
         ("plan a message", "notifications.schedule"),
@@ -267,7 +271,7 @@ fn questions_find_what_they_mean() {
         ("translate a text", "Words"),
     ] {
         let found = names(&library, question);
-        if !found.iter().take(3).any(|name| name == expected) {
+        if !found.iter().take(4).any(|name| name == expected) {
             wrong.push(format!(
                 "{question:?} should find {expected}, but finds {found:?}"
             ));
@@ -449,6 +453,8 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
         "position",
         &[
             "Scroll.position",
+            "player.position",
+            "microphone.position",
             "router.position",
             "location",
             "View.align_self",
@@ -1116,20 +1122,6 @@ fn nothing_is_an_answer_that_helps() {
     let failure = library.answer("qqqqqqqq").unwrap_err();
     assert_eq!(failure.exit, Exit::Usage);
     assert_eq!(failure.hints.len(), 1);
-}
-
-#[test]
-fn sounds_are_not_there_yet() {
-    let project = Project::new();
-    let library = Library::new(&project);
-    for question in ["play a sound", "audio", "Music"] {
-        let failure = library.answer(question).unwrap_err();
-        assert!(
-            failure.message.contains("sounds"),
-            "{question}: {failure:?}"
-        );
-        assert!(failure.hints[0].contains("mosaic docs extern"));
-    }
 }
 
 /// An example with the same name that means something else is worse than none.

@@ -15,7 +15,7 @@ mod mp3;
 #[cfg(feature = "vorbis")]
 mod ogg;
 #[cfg(feature = "system")]
-mod system;
+pub(crate) mod system;
 #[cfg(feature = "vorbis")]
 mod vorbis;
 #[cfg(feature = "wav")]
@@ -172,6 +172,38 @@ impl Decoder {
         })
     }
 
+    /// Nothing to be heard for as long as a video lasts that has no sound. So it goes by the same clock as all others.
+    #[cfg(feature = "picture")]
+    pub(crate) fn silent(input: Box<dyn Input>) -> Result<Self, Error> {
+        const RATE: u32 = 8000;
+        let mut frames = crate::picture::open(input)?;
+        // The length may be known only when something was decoded.
+        let has_pictures = frames.next(&mut |_, _| {})?;
+        let length = frames.length().filter(|_| has_pictures);
+        let length = length.ok_or(Error::Unsupported)?;
+        let count = (length.as_secs_f64() * f64::from(RATE)).round() as u64;
+        Ok(Self {
+            reader: Reader::new(Box::new(&[][..])),
+            stream: Stream {
+                info: Info {
+                    format: Format::Other,
+                    rate: RATE,
+                    channels: 1,
+                    frames: Some(count),
+                },
+                delay: 0,
+                is_exact: true,
+                decode: Box::new(Silence),
+            },
+            ready: Vec::new(),
+            used: 0,
+            all: Vec::new(),
+            skip: 0,
+            position: 0,
+            is_at_end: false,
+        })
+    }
+
     /// What is in the file.
     pub fn info(&self) -> Info {
         let mut info = self.stream.info;
@@ -255,6 +287,22 @@ impl Decoder {
         self.skip = wanted.saturating_sub(found);
         self.position = found.max(wanted).saturating_sub(self.stream.delay);
         Ok(())
+    }
+}
+
+/// Samples without an end, all of them 0. Its [`Info`] says when it is over.
+#[cfg(feature = "picture")]
+struct Silence;
+
+#[cfg(feature = "picture")]
+impl Decode for Silence {
+    fn next(&mut self, _: &mut Reader, out: &mut Vec<f32>) -> Result<bool, Error> {
+        out.resize(out.len() + 800, 0.0);
+        Ok(true)
+    }
+
+    fn seek(&mut self, _: &mut Reader, frame: u64) -> Result<u64, Error> {
+        Ok(frame)
     }
 }
 

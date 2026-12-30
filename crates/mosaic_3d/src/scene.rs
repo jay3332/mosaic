@@ -7,6 +7,7 @@ use mosaic_paint::Rect;
 use crate::environment::Environment;
 use crate::hit::{Prepared, Ray, Tree};
 use crate::light::Light;
+use crate::line::{LaidFor, Line};
 use crate::material::{Cover, Material};
 use crate::math::{Bounds, Matrix, Place, Turn, Vec3, order, vec3};
 use crate::mesh::{Mesh, Vertex, new_id};
@@ -33,6 +34,8 @@ pub enum Thing {
     Many(Arc<Many>),
     /// A light.
     Light(Light),
+    /// A line, whose width doesn't depend on how far away it is.
+    Line(Arc<Line>),
     /// A model, and how it is shown.
     Model(Arc<Model>, Stand),
     /// Many small things that move, and how many seconds ago the first of them appeared. Rays go through them.
@@ -150,6 +153,10 @@ struct Object {
     /// Where the thing is in the object.
     own_place: Place,
     opacity: f32,
+    /// How much there is of a line, for the last view.
+    part: f32,
+    /// For what a line was laid, since it was changed.
+    laid: Option<LaidFor>,
     visible: bool,
     parent: Option<u32>,
     /// The ones before and after it in the same object.
@@ -328,6 +335,8 @@ impl Scene {
             place,
             own_place: Place::ORIGIN,
             opacity: 1.0,
+            part: 1.0,
+            laid: None,
             visible: true,
             parent,
             previous,
@@ -446,6 +455,7 @@ impl Scene {
     pub fn set_thing(&mut self, id: Id, thing: impl Into<Thing>) {
         if let Some(object) = self.get_mut(id) {
             object.thing = thing.into();
+            object.part = 1.0;
             object.new = true;
             self.touch();
         }
@@ -566,9 +576,10 @@ impl Scene {
             let object = slot.object.as_mut().expect("it was there");
             open.push((object.next, parent, moved, fade));
             object.fade = fade;
-            if object.opacity < 1.0 {
+            let opacity = object.opacity * object.part;
+            if opacity < 1.0 {
                 object.fade = Fade {
-                    part: fade.part * object.opacity,
+                    part: fade.part * opacity,
                     layer: self.layers.len() as u32,
                 };
                 self.layers.push(fade.layer);
@@ -580,6 +591,7 @@ impl Scene {
             }
             object.new = false;
             if new || moved {
+                object.laid = None;
                 let thing = object.world * object.own_place.matrix();
                 let model = held.map_or(thing, |(model, _)| model);
                 for item in &mut object.items {
@@ -588,6 +600,34 @@ impl Scene {
             }
             let children = (object.children.first, object.world, moved, object.fade);
             open.push(children);
+        }
+    }
+
+    /// The same for a picture: lines get the triangles that they have in this view.
+    pub(crate) fn prepare(&mut self, view: &View) {
+        for slot in &mut self.slots {
+            if let Some(object) = &mut slot.object
+                && let Thing::Line(line) = &object.thing
+            {
+                let part = line.part(view);
+                self.changed |= object.part != part;
+                object.part = part;
+            }
+        }
+        self.update();
+        for slot in &mut self.slots {
+            if let Some(object) = &mut slot.object
+                && let Thing::Line(line) = &object.thing
+                && let Some(item) = object.items.first_mut()
+            {
+                let world = object.world * object.own_place.matrix();
+                let wanted = LaidFor::new(view, &world);
+                if object.laid.as_ref() != Some(&wanted) {
+                    item.mesh = Arc::new(line.lay(view, &world));
+                    (item.world, item.bounds) = (Matrix::IDENTITY, item.mesh.bounds());
+                    object.laid = Some(wanted);
+                }
+            }
         }
     }
 
@@ -1125,6 +1165,10 @@ impl Scene {
             Thing::Group => {}
             Thing::Light(light) => object.lights.push((*light, Matrix::IDENTITY)),
             Thing::Mesh(mesh, material) => object.items.push(item(mesh, material)),
+            Thing::Line(line) => object.items.push(Item {
+                passable: true,
+                ..item(&Arc::new(Mesh::nothing()), &Arc::new(line.material()))
+            }),
             Thing::Many(many) => object.items.push(Item {
                 stamps: Some(many.places.iter().map(|(p, c)| (p.matrix(), *c)).collect()),
                 facing: many.facing,

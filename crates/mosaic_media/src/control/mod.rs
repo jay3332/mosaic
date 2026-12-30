@@ -86,7 +86,7 @@ pub struct Program<'a> {
     pub name: &'a str,
     /// Its identifier, such as `com.example.needle`.
     pub id: &'a str,
-    /// On Windows the handle of its window, without which there are no controls. Elsewhere nothing is needed.
+    /// On Windows the handle of its window. Without it, the first one that the calling thread has is taken. Elsewhere nothing is needed.
     pub window: Option<*mut c_void>,
 }
 
@@ -181,6 +181,7 @@ fn panel(program: Program<'_>, ask: Ask) -> Box<dyn Panel> {
     #[cfg(windows)]
     if let Some(transport) = program
         .window
+        .or_else(windows::own_window)
         .and_then(|window| windows::Transport::new(window, &ask))
     {
         return Box::new(transport);

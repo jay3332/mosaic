@@ -337,6 +337,18 @@ fn structs_are_the_same_in_c() {
     );
     same!(
         out,
+        abi::TapeNews,
+        "mos_tape_news",
+        what,
+        number,
+        place,
+        width,
+        height,
+        text
+    );
+    same!(out, abi::Heard, "mos_heard", what, level, place, data, text);
+    same!(
+        out,
         abi::Located,
         "mos_located",
         what,
@@ -439,7 +451,8 @@ fn structs_are_the_same_in_c() {
         travelled,
         right_to_left,
         size_themes,
-        step_back
+        step_back,
+        films
     );
     same!(
         out,

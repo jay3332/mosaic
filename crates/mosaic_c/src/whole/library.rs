@@ -43,23 +43,31 @@ pub enum Library<'a> {
 
 /// The crates that the library is made of.
 const CRATES: &[&str] = &[
-    "3d", "abi", "base", "compute", "gpu", "image", "ir", "layout", "locale", "paint", "rt",
-    "scene", "shell", "space", "text", "tui", "vulkan",
+    "3d", "abi", "base", "compute", "gpu", "image", "ir", "layout", "locale", "media", "paint",
+    "rt", "scene", "shell", "space", "text", "tui", "vulkan",
 ];
 
 /// The large parts of the library that only some programs need.
 #[derive(Clone, Copy, Default)]
-pub(super) struct Has {
+pub(super) struct Has<'a> {
     /// The renderer for graphics cards.
     pub card: bool,
     /// What computes kernels on them.
     pub kernels: bool,
     /// Scenes in space.
     pub space: bool,
+    /// What sounds, the decoders for its files, videos and the camera.
+    pub sound: &'a [&'static str],
 }
 
 /// What the library is made with. Everything else that it can do isn't in it.
-fn features(system: System, fronts: &[Front], has: Has, tests: bool, is_library: bool) -> String {
+fn features(
+    system: System,
+    fronts: &[Front],
+    has: Has<'_>,
+    tests: bool,
+    is_library: bool,
+) -> String {
     if tests {
         return ["test,shaping,images", ",space"][..1 + usize::from(has.space)].concat();
     }
@@ -67,7 +75,13 @@ fn features(system: System, fronts: &[Front], has: Has, tests: bool, is_library:
         return "runtime,bundled-fonts".to_owned();
     }
     if fronts == [Front::Line] && !is_library {
-        return ["command-line", ",kernels"][..1 + usize::from(has.kernels)].concat();
+        let kernels = has.kernels.then_some("kernels");
+        let parts = kernels.iter().chain(has.sound).copied();
+        return ["command-line"]
+            .into_iter()
+            .chain(parts)
+            .collect::<Vec<_>>()
+            .join(",");
     }
     let mut all = vec!["images"];
     // A terminal has fonts and shapes text itself, and nothing else has any use for them.
@@ -108,8 +122,23 @@ fn features(system: System, fronts: &[Front], has: Has, tests: bool, is_library:
     if has.space {
         all.push("space");
     }
+    all.extend(has.sound);
     all.join(",")
 }
+
+/// All that a program can have of sound.
+#[cfg(test)]
+const EVERY_SOUND: [&str; 9] = [
+    "camera",
+    "microphone",
+    "picture",
+    "sound",
+    "flac",
+    "mp3",
+    "system-sound",
+    "vorbis",
+    "wav",
+];
 
 #[test]
 fn installed_libraries_have_what_programs_need() {
@@ -132,6 +161,7 @@ fn installed_libraries_have_what_programs_need() {
             kernels,
             space: front == Front::Window,
             card: false,
+            sound: &EVERY_SOUND,
         };
         let plain = features(system, &[front], has, false, false);
         if front == Front::Window {
@@ -141,12 +171,8 @@ fn installed_libraries_have_what_programs_need() {
                 ..has
             };
             let with_card = features(system, &[front], has, false, false);
-            let without = plain.replace(",kernels,space", "");
-            assert_eq!(
-                with_card,
-                format!("{without},gpu,space"),
-                "as the script writes it"
-            );
+            let without = plain.replace(",kernels,space", ",gpu,space");
+            assert_eq!(with_card, without, "as the script writes it");
         }
         let line = format!("\n{name} = \"{plain}\"\n");
         assert!(script.contains(&line), "tools/libraries.py has no{line}");
@@ -162,10 +188,15 @@ fn it_compiles_for_every_front() {
         card: true,
         kernels: true,
         space: true,
+        sound: &EVERY_SOUND,
     };
     let plain = Has::default();
-    let sets: [(&[Front], Has, bool); 7] = [
+    let only = |sound| Has { sound, ..plain };
+    let sets: [(&[Front], Has<'_>, bool); 10] = [
         (&[Front::Line], plain, false),
+        (&[Front::Line], only(&EVERY_SOUND), false),
+        (&[Front::Window], only(&["sound", "wav"]), false),
+        (&[Front::Window], only(&["microphone"]), false),
         (&[Front::Asks], plain, false),
         (&[Front::Terminal], plain, false),
         (&[Front::Window], plain, false),
@@ -195,10 +226,41 @@ fn it_compiles_for_every_front() {
 }
 
 /// What the linker needs besides the library.
-pub(super) fn needs(system: System, has_card: bool) -> impl Iterator<Item = &'static str> {
+pub(super) fn needs(system: System, has: Has<'_>) -> impl Iterator<Item = &'static str> {
     let is_apple = matches!(system, System::MacOs | System::Ios { .. });
-    let metal = (has_card && is_apple).then_some("-Wl,-framework,Metal");
-    of_all(system).iter().copied().chain(metal)
+    let metal = ((has.card || has.kernels) && is_apple).then_some("-Wl,-framework,Metal");
+    let sound: &[&str] = match system {
+        _ if has.sound.is_empty() => &[],
+        System::MacOs => &[
+            "-Wl,-framework,AudioToolbox",
+            "-Wl,-framework,CoreAudio",
+            "-Wl,-framework,MediaPlayer",
+        ],
+        System::Ios { .. } => &[
+            "-Wl,-framework,AudioToolbox",
+            "-Wl,-framework,AVFoundation",
+            "-Wl,-framework,MediaPlayer",
+        ],
+        _ => &[],
+    };
+    let is_seen = is_apple
+        && ["picture", "camera"]
+            .iter()
+            .any(|part| has.sound.contains(part));
+    let pictures: &[&str] = if is_seen {
+        &["-Wl,-framework,CoreMedia", "-Wl,-framework,CoreVideo"]
+    } else {
+        &[]
+    };
+    // On a Mac, only this has the question whether a program may record, and what reads videos.
+    let asks = (system == System::MacOs && (is_seen || has.sound.contains(&"microphone")))
+        .then_some("-Wl,-framework,AVFoundation");
+    (of_all(system).iter())
+        .chain(sound)
+        .chain(pictures)
+        .copied()
+        .chain(asks)
+        .chain(metal)
 }
 
 fn of_all(system: System) -> &'static [&'static str] {
@@ -250,7 +312,7 @@ impl Library<'_> {
         target: Target,
         level: Optimize,
         fronts: &[Front],
-        has: Has,
+        has: Has<'_>,
         options: &Options,
         cache: &Path,
     ) -> Result<PathBuf, Error> {

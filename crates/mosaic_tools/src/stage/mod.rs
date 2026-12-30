@@ -94,7 +94,7 @@ use mosaic_interp::tools::{
 use mosaic_interp::{Code, Look, Options};
 use mosaic_live::{Act, Lost, Moment, Pixels, Program, Question, Refused, Stop, Wait, Waited};
 use mosaic_paint::Pixmap;
-use mosaic_scene::Size;
+use mosaic_scene::{Input, Size};
 
 pub use fonts::OwnFonts;
 pub use logged::Lines;
@@ -206,6 +206,39 @@ impl Stage {
         }
         stage.prepare()?;
         Ok(stage)
+    }
+
+    /// The same for whoever only looks: the app has all of its windows open, also those that nobody has asked for yet. After steps it has what
+    /// these lead to.
+    pub fn to_look_at(play: Play) -> Result<Self, Failure> {
+        let mut stage = Self::of(play)?;
+        if matches!(stage.play.subject, Subject::App(_)) && stage.play.around.after.is_empty() {
+            stage.session.open_windows();
+            stage.fit();
+            stage.fit_others();
+        }
+        Ok(stage)
+    }
+
+    /// Gives each window but the first the size that it has in the `app`, unless somebody has said how large all of them are.
+    fn fit_others(&mut self) {
+        if self.play.around.size.is_some() || self.play.is_in_cells() {
+            return;
+        }
+        let first = self.session.window();
+        let scale = self.session.setup().scale;
+        for window in self.session.windows() {
+            if window != first {
+                let Extent { width, height } = self.play.size_of_window(window as usize);
+                self.session.use_window(window);
+                self.session.input(Input::Resize {
+                    size: Size::new(width, height.unwrap_or(HIGH)),
+                    scale,
+                    insets: [0.0; 4],
+                });
+            }
+        }
+        self.session.use_window(first);
     }
 
     /// Whether this is the end of a test.

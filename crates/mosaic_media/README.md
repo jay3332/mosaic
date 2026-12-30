@@ -1,6 +1,6 @@
 # mosaic_media
 
-Sound for programs: decodes files, mixes short sounds, plays long ones, and shows them on lock screens. It knows nothing of Mosaic.
+Sound for programs: decodes files, mixes short sounds, plays long ones, shows them on lock screens, and records with the microphone. It knows nothing of Mosaic.
 
 ```rust
 use mosaic_media::{Controls, How, Output, Program, Shown, Sound, Source, Track};
@@ -60,6 +60,39 @@ When a device goes or the person chooses another, the sound goes on there from t
 On phones, a player with `Controls` takes the sound from other programs, and gives it back. A player that shall be heard together with others has none.
 
 `Output::Memory` is for tests. `memory.hear(48_000)` lets one second pass and gives what was heard, always the same.
+
+## What a microphone hears
+
+```rust
+let recording = Recording::begin("Needle", Microphone::System, Duration::from_secs(120), |news| tell(news));
+recording.stop();  // `Captured::Done` has a WAV file. Without this, `drop` closes the device and nothing is kept.
+```
+
+With the feature `record`, and with one channel of 24 000 samples a second, which every system can give: PulseAudio, PipeWire or ALSA; WASAPI; a queue of CoreAudio; AAudio. On Apple's systems and on Android the person is asked first. A program for Android gives the function that asks to `ask_with`, because that needs its activity.
+
+`tools/pretend.py` tries it on Linux with a PulseAudio, a PipeWire and an ALSA that have a tone in place of a device. No microphone is opened.
+
+## Pictures of videos and cameras
+
+With the feature `picture`, a `Deck` that was made `with_pictures` gives the pictures of what its players play. A thread for each video decodes ahead and waits for the sound. Nothing is decoded while nobody sees it. With the feature `camera` there is a `Camera`:
+
+```rust
+let mut camera = Camera::new(|ticket, seen| tell(ticket, seen), || wake());
+camera.start(1, Lens::System, false);
+camera.show(true);                   // Pictures are only made while somebody sees them.
+let picture = camera.frame(None);    // After `wake`, with pixels as painters have them.
+camera.shoot(1, 7);                  // The answer has a JPEG file.
+camera.stop(1);
+```
+
+| System | Videos | Cameras |
+| --- | --- | --- |
+| Linux | GStreamer | Video4Linux says what there is, and GStreamer reads it, with `v4l2src` of its "good" plugins |
+| Windows | `IMFSourceReader` | `MFEnumDeviceSources` and the same reader |
+| Apple's | `AVAssetReader`. What isn't a file on the disk is written to a temporary one | `AVCaptureSession` |
+| Android | `AMediaExtractor` and `AMediaCodec`, from Android 9 on | Camera2 in C, from Android 7 on |
+
+All of them give brightness and color, and `picture/convert.rs` makes the pixels of them, the same on every system. On Apple's systems and on Android the person is asked first. A program for Android gives `ask_for_camera_with` what needs its activity.
 
 ## How it works
 

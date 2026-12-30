@@ -85,8 +85,8 @@ pub(crate) struct Explored<'p> {
     pub(super) proof_steps: usize,
     /// Outcomes by options and turn.
     known: HashMap<(Vec<u8>, usize), Vec<usize>>,
-    /// The solver gave up somewhere.
-    is_too_hard: bool,
+    /// The turn at which the solver gave up first.
+    hard_at: Option<usize>,
 }
 
 /// There are too many classes.
@@ -178,7 +178,7 @@ impl<'p> Explored<'p> {
             may_stop: Vec::new(),
             proof_steps: 0,
             known: HashMap::new(),
-            is_too_hard: false,
+            hard_at: None,
         }
     }
 
@@ -256,8 +256,9 @@ impl<'p> Explored<'p> {
                 }
             }
         }
-        if self.is_too_hard {
-            self.leave_open(Span::default(), Why::TooHard);
+        if let Some(turn) = self.hard_at {
+            self.leave_open(self.turns.all[turn].span, Why::TooHard);
+            self.name_limits(turn);
         }
         self.m().g.cx.at_most(u64::MAX);
         Ok(())
@@ -342,16 +343,16 @@ impl<'p> Explored<'p> {
                 Outcome::Sat(model) => model,
                 Outcome::Unsat(_) => break,
                 Outcome::Unknown(_) => {
-                    self.give_up();
+                    self.give_up(turn);
                     break;
                 }
             };
             if found.len() == MOST_OUTCOMES {
-                self.give_up();
+                self.give_up(turn);
                 break;
             }
             let Some(outcome) = self.outcome_in(&model, turn, options) else {
-                self.give_up();
+                self.give_up(turn);
                 break;
             };
             let other = !self.has_outcome(turn, &outcome);
@@ -401,9 +402,21 @@ impl<'p> Explored<'p> {
     }
 
     /// Not everything will be known. What is left is only good for finding examples, so it may take less time.
-    fn give_up(&mut self) {
-        self.is_too_hard = true;
+    fn give_up(&mut self, turn: usize) {
+        self.hard_at.get_or_insert(turn);
         self.m().g.cx.at_most(MOST_STEPS);
+    }
+
+    /// To know more about what a turn depends on could make it easy.
+    fn name_limits(&mut self, turn: usize) {
+        let mut all = self.happens(turn);
+        all.extend(self.after[turn].iter().flatten().cloned());
+        let cx = &self.m().g.cx;
+        let loose = cx.loose_in(&all).into_iter();
+        let loose: Vec<_> = loose.map(|id| cx.loose[id.0 as usize].clone()).collect();
+        for loose in loose {
+            self.leave_open(loose.span, Why::Loose(loose.what));
+        }
     }
 
     pub(super) fn leave_open(&mut self, span: Span, why: Why) {

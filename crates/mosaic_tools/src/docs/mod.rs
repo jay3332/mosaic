@@ -11,6 +11,7 @@ mod words;
 
 use mosaic_base::diagnostic::closest;
 use mosaic_base::{FileId, SourceMap};
+use mosaic_check::library::is_inside;
 use mosaic_check::{Project, Reach, reach};
 
 use crate::answer::Failure;
@@ -197,6 +198,9 @@ impl<'a> Library<'a> {
                     continue;
                 }
                 if found.kind == Kind::Extend && hidden.contains(&found.name) {
+                    continue;
+                }
+                if package.is_none() && is_inside(&found.name) {
                     continue;
                 }
                 if !is_open && found.parts.iter().any(|part| part.is_private) {
@@ -625,15 +629,6 @@ impl<'a> Library<'a> {
             return Ok(Docs::tokens(self));
         }
         let found = self.search(question);
-        if named.is_empty()
-            && let Some(sound) = sound_in(question)
-            && !found
-                .iter()
-                .any(|topic| self.name(*topic).to_lowercase().contains(&sound))
-        {
-            return Err(Failure::usage("there is nothing for sounds yet")
-                .hint("On the web, a function in JavaScript can play one: `mosaic docs extern`."));
-        }
         if named.is_empty() && found.is_empty() {
             let failure = Failure::usage(format!("nothing is documented about `{question}`"));
             let language = self.language.iter().flat_map(|entry| &entry.names);
@@ -648,13 +643,6 @@ impl<'a> Library<'a> {
         }
         Ok(Docs::found(self, question, named, found))
     }
-}
-
-/// The word of a question that asks for sounds.
-fn sound_in(question: &str) -> Option<String> {
-    let sounds = ["sound", "sounds", "audio", "music", "mp3", "wav"];
-    let mut words = question.split_whitespace().map(str::to_lowercase);
-    words.find(|word| sounds.contains(&&**word))
 }
 
 /// What the name of a function begins with if it is only found through something else.

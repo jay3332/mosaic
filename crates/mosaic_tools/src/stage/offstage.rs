@@ -8,7 +8,7 @@ use mosaic_abi::Tap;
 use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
 use mosaic_interp::platform::{
-    Answer, Memory, OperationId, PadAxes, Platform, Request, SocketCall, StorageProblem,
+    Answer, Memory, OperationId, PadAxes, Platform, Request, SocketCall, StorageProblem, TapeCall,
     decode_picture, has_same_picture,
 };
 use mosaic_interp::value::Image;
@@ -155,6 +155,10 @@ impl Platform for Offstage {
         self.memory.cancel(id);
     }
 
+    fn tape(&mut self, call: TapeCall) {
+        self.memory.tape(call);
+    }
+
     fn close_socket(&mut self, line: i32) {
         self.memory.close_socket(line);
     }
@@ -193,6 +197,10 @@ impl Platform for Offstage {
 
     fn set_title(&mut self, window: u32, title: &str) {
         self.memory.set_title(window, title);
+    }
+
+    fn open_window(&mut self, window: u32) -> bool {
+        self.memory.open_window(window)
     }
 
     fn close_window(&mut self, window: u32) {

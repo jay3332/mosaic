@@ -468,13 +468,7 @@ impl Walk<'_, '_> {
                 value: Shown::Text(world.given.language.clone()),
             });
         }
-        if let Some(size @ 1..) = Some(world.given.text_size) {
-            let size = mosaic_abi::TEXT_SIZES[usize::from(size)];
-            inputs.push(Input {
-                path: "system.text_scale".into(),
-                value: Shown::Number(size, None),
-            });
-        }
+        inputs.extend(Input::text_size(world.given.text_size));
         for (name, is_set, usual) in [
             ("dark", world.given.dark, false),
             ("reduced_motion", world.given.reduced_motion, false),

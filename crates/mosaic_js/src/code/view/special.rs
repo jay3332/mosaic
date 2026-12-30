@@ -71,6 +71,7 @@ impl<'p> Gen<'p> {
     ) {
         match node.kind {
             NodeKind::TextInput => self.field(style, layer, host, elements),
+            NodeKind::Image if host.element.is_live => self.live_picture(style, layer, host),
             NodeKind::Image => {
                 let element = elements.last_mut().expect("a picture has an element");
                 match self.found(style, layer, PropId::Source) {
@@ -135,6 +136,32 @@ impl<'p> Gen<'p> {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// A picture that can move, in an element that stays.
+    fn live_picture(&mut self, style: &Style, layer: &Layer<'p>, host: &Host) {
+        let Some(found) = self.found(style, layer, PropId::Source) else {
+            return;
+        };
+        let (stmts, value, bits) = found.parts();
+        let n = self.node_var(&host.outer);
+        let show = self.of_runtime(if host.is_over {
+            "showLive"
+        } else {
+            "paintLive"
+        });
+        self.set_when_new(stmts, value, bits, None, |value| {
+            js::Expr::call(show, vec![n.clone(), value], Span::default())
+        });
+        if host.is_over {
+            // The element with the frames is that of the player, whose sound may go on without the view.
+            let owner = self.frame().owner;
+            self.frame().is_owner = true;
+            let leave = self.call("leaveView", vec![n], Span::default());
+            let leave = js::Func::arrow(Vec::new(), vec![Stmt::expr(leave)]);
+            let undo = self.call("undo", vec![owner.into(), leave.into()], Span::default());
+            self.once_owned(vec![Stmt::expr(undo)]);
         }
     }
 

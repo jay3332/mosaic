@@ -584,7 +584,7 @@ After each one everything works. `mosaic_` is left out of the names of crates.
 | 4 | Hits, pins, hands, focus, screen readers, tests | `std`, `space`, `scene`, `interp`, `tools`, `play` | The chart and the game |
 | 5 | Models, clips, poses and parts | `std`, `3d`, `check`, `space`, `scene`, `interp` | The product and the preview |
 | 6 | The card (built another way, see [the report](../work/local/scenes.md)). It can be built beside the fifth | `gpu`, `paint`, `space`, `scene` | All of these in a window at full speed |
-| 7 | Lines, then land, then `surface` | `std`, `3d`, `space`, `shader`, `check`, `interp` | The map |
+| 7 | Lines (built, see [the report](../work/local/scene-lines.md)), then land, then `surface` | `std`, `3d`, `space`, `shader`, `check`, `interp` | The map |
 | 8 | Native programs (built, see [the report](../work/local/scenes.md)), pages (built, see [the report](../work/local/page-scenes.md)) and terminals | `rt`, `js`, `stage`, `tui` | What the generators need |
 
 **`mosaic_c` needs** the values above as structs, a hit and a drag for `mos_event`, a call at the start of programs with a scene, and for each `surface` a pointer to the function, its two texts and its numbers, as for `pixel`. Native programs have no `pixel` yet, so until then a `surface` is an error of the build there. **`mosaic_js` has** the renderer as WebAssembly, the crate `mosaic_stage`, which a page loads when its first scene comes into sight. There is one WebGL context for all scenes. Each thing is an element, and those with a name have a box around their picture. Pins are moved with `transform`.

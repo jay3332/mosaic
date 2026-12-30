@@ -94,7 +94,7 @@ impl<'p> Plan<'p> {
             .collect()
     }
 
-    pub(super) fn decide_elements(&mut self) {
+    pub(super) fn decide_elements(&mut self, live: &HashSet<usize>) {
         let mut facts = IndexVec::new();
         for (id, of) in self.nodes.iter_enumerated() {
             let calls = of
@@ -210,10 +210,12 @@ impl<'p> Plan<'p> {
             }
         }
         for id in self.nodes.indices() {
+            let node = super::address(self.nodes[id].node);
             let element = &mut self.nodes[id].element;
             element.picks = picks[id];
             element.focus_inside = has_focus[id.index()];
             element.has_leaving = (children[id].iter()).any(|child| facts[*child].has_exit);
+            element.is_live = live.contains(&node);
         }
     }
 }

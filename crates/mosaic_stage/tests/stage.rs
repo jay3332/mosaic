@@ -9,6 +9,7 @@ const SHOT: Shot = Shot {
     width: 100,
     height: 100,
     room: [0, 0, 100, 100],
+    scale: 1.0,
 };
 
 fn kind(kind: NodeKind) -> f32 {

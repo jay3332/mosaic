@@ -69,6 +69,11 @@ fn a_chart_tells_its_numbers() {
 }
 
 #[test]
+fn lines_are_no_place_to_press() {
+    passes("walk", 2);
+}
+
+#[test]
 fn a_tower_can_be_built() {
     passes("tower", 1);
 }
@@ -272,6 +277,7 @@ fn programs_look_the_same() {
     for (name, component, size) in [
         ("chart", "RainChart", (700.0, 420.0)),
         ("themes", "Lamps", (300.0, 350.0)),
+        ("walk", "Walk", (300.0, 300.0)),
     ] {
         let of = common::app::repository().join("crates/mosaic_interp/tests/space");
         let source = std::fs::read_to_string(of.join(format!("{name}.mos"))).expect("a file");
@@ -410,8 +416,22 @@ impl Dice {
         let places = [self.place(8), self.place(8)];
         let [here, there] = places;
         let mut args = vec![format!("at: {}", self.maybe(here, there))];
-        let kind = self.below(8);
-        if kind == 0 {
+        let kind = self.below(9);
+        if kind == 8 {
+            let [a, b] = [0; 2].map(|_| {
+                let points: Vec<String> = (0..2 + self.below(3)).map(|_| self.place(8)).collect();
+                format!("[{}]", points.join(", "))
+            });
+            args.insert(0, self.maybe(a, b));
+            let (color, width) = (self.color(), 1 + self.below(9));
+            args.push(format!("color: {color}, width: {width}px"));
+            for more in ["animate: linear(300ms)", "enter: .fade", "exit: .fade"] {
+                if self.one_in(4) {
+                    args.push(more.into());
+                }
+            }
+            *out += &format!("{indent}Line({})\n", args.join(", "));
+        } else if kind == 0 {
             let origin = self.pick(&[".center", ".bottom", ".top_start", ".end"]);
             let front = self.one_in(3);
             let inside = self.flat();
@@ -511,7 +531,7 @@ impl Dice {
         ]);
         let zooms = self.one_in(2);
         format!(
-            r#"import scene3d.{{Camera, Group, Material, Mesh, Pin, Scene3D}}
+            r#"import scene3d.{{Camera, Group, Line, Material, Mesh, Pin, Scene3D}}
 
 component Key {{
   property name: string

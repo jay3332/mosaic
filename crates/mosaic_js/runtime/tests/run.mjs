@@ -64,11 +64,15 @@ if (inBrowser.length) {
       });
     } else if (page === 'pictures') {
       answer.writeHead(200, { 'content-type': 'application/octet-stream' }).end(readFileSync(join(here, '../../../mosaic_image/tests/data', basename(rest))));
+    } else if (page === 'films') {
+      answer.writeHead(200, { 'content-type': 'video/webm' }).end(readFileSync(join(here, '../../../mosaic_media/tests/files', basename(rest))));
     } else answer.writeHead(200, { 'content-type': 'text/html' }).end(pages.get(page) || pages.get(request.headers.referer?.split('/')[3]) || '');
   });
   sockets(server);
   await new Promise(done => server.listen(0, '127.0.0.1', done));
-  const browser = await chromium.launch();
+  // Without a window it would let everything play at once, which it does nowhere else.
+  // Its microphone beeps, and is never the one of this computer.
+  const browser = await chromium.launch({ args: ['--autoplay-policy=document-user-activation-required', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
   for (const f of inBrowser) for (const small of [false, true]) {
     watch.postMessage([f]);
     const [first] = readFileSync(join(here, f), 'utf8').split('\n'), without = /without ([A-Z, ]+)/.exec(first)?.[1].split(/, */) || (first.includes('with DEV') ? [] : ['DEV']);

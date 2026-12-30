@@ -16,6 +16,8 @@ const MOST: i32 = 297;
 pub(crate) struct Shown {
     /// The picture, and where all of it goes relative to its first cell and how round it is, in 1/8 px.
     key: (u64, [i32; 8]),
+    /// The number of [`Image::live`](mosaic_paint::Image::live). The next one takes the place of this one.
+    live: Option<u64>,
     pub columns: i32,
     pub rows: i32,
     /// Its pixels on the screen.
@@ -99,11 +101,21 @@ impl Pictures {
         );
         let shown = Shown {
             key,
+            live: picture.picture.image.live_number(),
             columns,
             rows,
             pixels,
             sent: false,
         };
+        let is_before = |s: &Shown| {
+            let is_there = s.key.1 == key.1 && s.columns == columns && s.rows == rows;
+            s.live.is_some() && s.live == shown.live && is_there
+        };
+        if let Some(at) = self.shown.iter().position(is_before) {
+            self.shown[at] = shown;
+            self.changed.push(at as u8);
+            return Some(at as u8);
+        }
         if self.shown.len() < 255 {
             self.shown.push(shown);
             return Some(self.shown.len() as u8 - 1);

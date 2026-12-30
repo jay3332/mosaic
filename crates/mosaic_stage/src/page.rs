@@ -98,10 +98,10 @@ exports! {
         page.stage.has_changed(scene)
     }
 
-    /// Paints a scene: how large the picture is, and the part of it that the camera looks at. The answer is where it begins on the
-    /// canvas. False if the context is lost.
-    fn paint(page, scene: u32, width: u32, height: u32, x: u32, y: u32, w: u32, h: u32) -> bool {
-        let shot = Shot { width, height, room: [x, y, w, h] };
+    /// Paints a scene: how large the picture is, the part of it that the camera looks at, and how many pixels a px has. The answer is
+    /// where it begins on the canvas. False if the context is lost.
+    fn paint(page, scene: u32, width: u32, height: u32, x: u32, y: u32, w: u32, h: u32, scale: f32) -> bool {
+        let shot = Shot { width, height, room: [x, y, w, h], scale };
         let Some(painter) = &mut page.painter else {
             return false;
         };
@@ -111,8 +111,8 @@ exports! {
     }
 
     /// See [`Stage::look`]: for tests, where nobody sees a picture.
-    fn look(page, scene: u32, width: u32, height: u32, x: u32, y: u32, w: u32, h: u32) {
-        page.stage.look(scene, &Shot { width, height, room: [x, y, w, h] });
+    fn look(page, scene: u32, width: u32, height: u32, x: u32, y: u32, w: u32, h: u32, scale: f32) {
+        page.stage.look(scene, &Shot { width, height, room: [x, y, w, h], scale });
     }
 
     /// See [`Stage::around`].
