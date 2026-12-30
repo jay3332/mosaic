@@ -1047,3 +1047,15 @@ Where the pattern leaves a choice:
 - **For screen readers it is a `grid` if rows can be pressed or chosen**, because then the keys are for the program. Otherwise it stays a `table`, also with buttons in it: people read it with the keys of their screen reader, and those find the buttons.
 
 A `RowList` has a stop for each row that has controls, as before. The list that a `Table` with a `row` becomes in a narrow window is one.
+
+## 23 A `Select` for a finger is a sheet
+
+A list that opens below its field has little room on a phone: the field is often in the lower half, the hand covers the names, and with the keyboard open there is no room at all. Phones show such a list at the bottom, over the whole width. So does `Select` now, without a word in the program.
+
+- **When.** A finger has opened it, and the window is narrower than 600px, which is where a `Sheet` comes from the bottom, too. A mouse, a pen and the keyboard get the list below the field as before, also in a narrow window. So does an `Assistive` press, whose list needs no room for a finger. It is decided anew each time that it opens.
+- **What it is.** The `Sheet` of the library with the `label` as its title, and in it the same entries: a `.list_box` with an `.option` for each, `selected` for the chosen one. Around it is the `.dialog` of the sheet. A test that looks for `.combo_box` and `.option` finds them as before, and what `view.find(…).click()` does is a mouse.
+- **An entry is 44px high** or more, which a finger hits. "Clear" is a button at the end of the sheet.
+- **It closes** with a choice, the cross, Escape or a press beside it, and the field gets the focus back.
+- **The same on every target**, also on pages. A `<select>` of the browser would open the list of the system, but can't have a `row`.
+
+`Combobox`, `DateField` and `Menu` stay as they are: the first two need the field while they are open, and a menu belongs to its button.

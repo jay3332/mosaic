@@ -157,7 +157,8 @@ component App {
     }
 }
 
-/// The mark of the arrow keys in a list that opens is there for a mouse and for keys. After a finger has opened it, it comes with the first key.
+/// The mark of the arrow keys in a list that opens is there for a mouse and for keys. After a finger has opened it, it comes with the first key. In a
+/// narrow window, a finger gets the list as a sheet, which has a button that closes it.
 #[test]
 fn a_list_that_a_finger_opens_marks_nothing() {
     let source = r#"
@@ -197,6 +198,11 @@ component App {
         shown.pointer(0, Down, id, 30.0, 18.0);
         shown.pointer(0, Up, id, 30.0, 18.0);
         assert_eq!(are_equal(&mut shown), is_unmarked, "{id}");
+        let has = |shown: &mut Shown, name: &str| {
+            let all = items(shown.rt.window_scene(0));
+            all.iter().any(|item| item.label == name)
+        };
+        assert_eq!(has(&mut shown, "Close"), is_unmarked, "{id}");
         let key = Key {
             named: NamedKey::Down,
             ..Key::default()
@@ -209,5 +215,24 @@ component App {
             },
         );
         assert!(!are_equal(&mut shown), "{id}");
+        // The marked one is chosen, and the list is gone.
+        let enter = Key {
+            named: NamedKey::Enter,
+            ..Key::default()
+        };
+        shown.rt.input(
+            0,
+            Input::Key {
+                time: shown.now,
+                key: enter,
+            },
+        );
+        for _ in 0..60 {
+            shown.frame(16.0);
+        }
+        assert!(
+            !has(&mut shown, "Oslo") && !has(&mut shown, "Close"),
+            "{id}"
+        );
     }
 }
