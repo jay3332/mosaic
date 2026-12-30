@@ -21,7 +21,7 @@ TABLES = {
     """,
     "OfInstance": """
         vkEnumeratePhysicalDevices vkGetPhysicalDeviceProperties2 vkGetPhysicalDeviceQueueFamilyProperties vkGetPhysicalDeviceMemoryProperties
-        vkEnumerateDeviceExtensionProperties vkCreateDevice vkGetDeviceProcAddr
+        vkEnumerateDeviceExtensionProperties vkCreateDevice vkGetDeviceProcAddr vkDestroyInstance
     """,
     "OfDevice": """
         vkDestroyDevice vkGetDeviceQueue vkQueueSubmit
@@ -43,7 +43,7 @@ TABLES = {
         vkCmdBindVertexBuffers vkCmdBindIndexBuffer vkCmdDraw vkCmdDrawIndexed
         vkCmdCopyImage vkCmdBlitImage vkCmdCopyBufferToImage vkCmdCopyImageToBuffer
     """,
-    "OfDebugUtils": "vkCreateDebugUtilsMessengerEXT",
+    "OfDebugUtils": "vkCreateDebugUtilsMessengerEXT vkDestroyDebugUtilsMessengerEXT",
 }
 # Structures that no function names, because they go behind others.
 STRUCTURES = """

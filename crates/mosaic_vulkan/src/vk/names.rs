@@ -470,6 +470,7 @@ tables! {
         vkEnumerateDeviceExtensionProperties(PhysicalDevice, *const c_char, *mut u32, *mut ExtensionProperties) -> i32;
         vkCreateDevice(PhysicalDevice, *const DeviceCreateInfo, *const c_void, *mut Device) -> i32;
         vkGetDeviceProcAddr(Device, *const c_char) -> *const c_void;
+        vkDestroyInstance(Instance, *const c_void);
     }
     OfDevice {
         vkDestroyDevice(Device, *const c_void);
@@ -543,5 +544,6 @@ tables! {
     }
     OfDebugUtils {
         vkCreateDebugUtilsMessengerEXT(Instance, *const DebugUtilsMessengerCreateInfoEXT, *const c_void, *mut DebugUtilsMessengerEXT) -> i32;
+        vkDestroyDebugUtilsMessengerEXT(Instance, DebugUtilsMessengerEXT, *const c_void);
     }
 }

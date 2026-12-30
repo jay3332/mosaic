@@ -21,6 +21,9 @@ const AWAKE: Duration = Duration::from_micros(100);
 /// imitates one was perhaps stopped, too.
 const MOST: Duration = Duration::from_secs(1);
 
+/// How long something may take on a card, and on a processor that imitates one. That can need a minute for a large picture.
+const PATIENCE: [Duration; 2] = [Duration::from_secs(10), Duration::from_secs(600)];
+
 /// Commands that are started together.
 struct Batch {
     pool: vk::CommandPool,
@@ -85,7 +88,7 @@ impl Device {
             submitted: 0,
             asked: None,
             waited: Duration::ZERO,
-            patience: Duration::from_secs(10),
+            patience: PATIENCE[usize::from(card.is_software)],
             idle: Vec::new(),
             freed: VecDeque::new(),
         }

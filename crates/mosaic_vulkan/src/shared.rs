@@ -4,7 +4,7 @@ use std::ffi::c_char;
 use std::ptr::null;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
-use crate::card::{FLOAT_CONTROLS, Instance};
+use crate::card::FLOAT_CONTROLS;
 use crate::{Card, Error, vk};
 
 /// A card that is open for painting, or for kernels. Everybody in a program who does the same shares it, because opening one takes a tenth of a
@@ -55,7 +55,6 @@ impl Shared {
 
     /// Opens a card for some work.
     pub(crate) fn new(card: &Card, work: u32) -> Result<Self, Error> {
-        let instance = Instance::get().map_err(Error::Refused)?;
         let kind = card.queue(work);
         let kind = kind.ok_or_else(|| Error::Refused("the card has no queue for this".into()))?;
         let paints = work & vk::QUEUE_GRAPHICS_BIT != 0;
@@ -98,7 +97,7 @@ impl Shared {
             ..Default::default()
         };
         let mut handle = vk::Device::NULL;
-        let of = &instance.vk;
+        let of = &card.instance.vk;
         // SAFETY: the card belongs to the instance, and everything that the structures point to lives until the call returns.
         Error::check(unsafe {
             (of.vkCreateDevice)(card.handle, &raw const info, null(), &raw mut handle)
@@ -135,7 +134,7 @@ impl Shared {
     /// # Errors
     /// If the card wasn't opened for painting.
     pub fn painting(&self) -> Result<vk::OfPainting, Error> {
-        let of = &Instance::get().map_err(Error::Refused)?.vk;
+        let of = &self.card.instance.vk;
         // SAFETY: the functions are only used as long as there is this device.
         let found = unsafe {
             vk::OfPainting::load(&mut |name| (of.vkGetDeviceProcAddr)(self.handle, name.as_ptr()))
@@ -176,10 +175,12 @@ impl Shared {
 
 impl Drop for Shared {
     fn drop(&mut self) {
-        // If the card is lost, nobody knows what it still uses. Then everything stays until the program ends.
         if self.lost.get().is_none() {
             // SAFETY: everybody who used it is gone, and has waited for the card and destroyed everything before.
             unsafe { (self.vk.vkDestroyDevice)(self.handle, null()) };
+        } else {
+            // Nobody knows what a lost card still uses. So everything stays until the program ends, also Vulkan itself.
+            std::mem::forget(self.card.instance.clone());
         }
         #[cfg(feature = "check")]
         crate::check::assert_silent();

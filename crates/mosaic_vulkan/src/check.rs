@@ -185,6 +185,23 @@ unsafe extern "system" fn note(
     0
 }
 
+/// What the layer says goes through this.
+pub(crate) struct Listener {
+    vk: vk::OfDebugUtils,
+    handle: vk::DebugUtilsMessengerEXT,
+}
+
+impl Listener {
+    /// Stops listening, except to what the layer says about the end of the instance.
+    ///
+    /// # Safety
+    /// It has to belong to the instance.
+    pub unsafe fn destroy(&self, instance: vk::Instance) {
+        // SAFETY: the caller promises it.
+        unsafe { (self.vk.vkDestroyDebugUtilsMessengerEXT)(instance, self.handle, null()) };
+    }
+}
+
 /// Makes an instance with the layer, or without it if it isn't installed.
 ///
 /// # Panics
@@ -192,7 +209,7 @@ unsafe extern "system" fn note(
 pub(crate) fn create(
     global: &vk::Global,
     find: unsafe extern "system" fn(vk::Instance, *const c_char) -> *const c_void,
-) -> Result<vk::Instance, String> {
+) -> Result<(vk::Instance, Option<Listener>), String> {
     // SAFETY: there is room for as many as announced.
     let layers =
         list(|count, out| unsafe { (global.vkEnumerateInstanceLayerProperties)(count, out) });
@@ -202,7 +219,7 @@ pub(crate) fn create(
         .any(|layer| text(&layer.layer_name).as_bytes() == LAYER.to_bytes())
     {
         eprintln!("without the validation layer");
-        return Instance::create(global, &[], &[], null());
+        return Ok((Instance::create(global, &[], &[], null())?, None));
     }
     let listener = vk::DebugUtilsMessengerCreateInfoEXT {
         message_severity: vk::DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT
@@ -236,16 +253,17 @@ pub(crate) fn create(
         without
     })?;
     IS_ON.store(true, Ordering::Relaxed);
-    let mut messenger = vk::DebugUtilsMessengerEXT::NULL;
-    // SAFETY: the instance has this extension, and stays.
-    unsafe {
+    let mut handle = vk::DebugUtilsMessengerEXT::NULL;
+    // SAFETY: the instance has this extension, and the functions are only used as long as it is there.
+    let vk = unsafe {
         let vk = vk::OfDebugUtils::load(&mut |name| find(instance, name.as_ptr()))?;
         (vk.vkCreateDebugUtilsMessengerEXT)(
             instance,
             &raw const listener,
             null(),
-            &raw mut messenger,
+            &raw mut handle,
         );
-    }
-    Ok(instance)
+        vk
+    };
+    Ok((instance, Some(Listener { vk, handle })))
 }

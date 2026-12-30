@@ -9,7 +9,7 @@ const NAMES: &[&CStr] = if cfg!(windows) {
     &[c"libvulkan.so.1", c"libvulkan.so"]
 };
 
-/// The library, which stays loaded until the program ends: drivers don't like to be unloaded.
+/// The library, which stays loaded until the program ends.
 #[derive(Clone, Copy)]
 pub struct Library(*mut c_void);
 

@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::ffi::{CStr, c_char, c_void};
 use std::ptr::null;
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use crate::library::Library;
 use crate::{Error, vk};
@@ -18,21 +18,29 @@ const fn version(major: u32, minor: u32) -> u32 {
 
 type GetInstanceProcAddr = unsafe extern "system" fn(vk::Instance, *const c_char) -> *const c_void;
 
-/// Vulkan with its drivers. There is one for the whole program, which stays until that ends: drivers don't like to be unloaded, and loading them
-/// takes a tenth of a second.
+/// Vulkan with its drivers. All cards of a program share it, because loading the drivers takes a tenth of a second, and it goes away with the last of
+/// them. It can't stay until the program ends: if OpenGL is open then, too, the driver of NVIDIA (seen with 580.159.04) ruins the memory of the
+/// program, which the system ends with an error.
 pub(crate) struct Instance {
     handle: vk::Instance,
     pub vk: vk::OfInstance,
+    #[cfg(feature = "check")]
+    listener: Option<crate::check::Listener>,
 }
 
+/// The one that there is. Whoever makes or destroys one has the lock.
+static OPEN: Mutex<Weak<Instance>> = Mutex::new(Weak::new());
+
 impl Instance {
-    /// Loads Vulkan when it is needed for the first time.
-    pub fn get() -> Result<&'static Self, String> {
-        static INSTANCE: OnceLock<Result<Instance, String>> = OnceLock::new();
-        INSTANCE
-            .get_or_init(Self::new)
-            .as_ref()
-            .map_err(String::clone)
+    /// Loads Vulkan, if nobody has a card yet.
+    fn get() -> Result<Arc<Self>, String> {
+        let mut open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(instance) = open.upgrade() {
+            return Ok(instance);
+        }
+        let new = Arc::new(Self::new()?);
+        *open = Arc::downgrade(&new);
+        Ok(new)
     }
 
     fn new() -> Result<Self, String> {
@@ -64,12 +72,17 @@ impl Instance {
             return Err("Vulkan is too old".into());
         }
         #[cfg(feature = "check")]
-        let handle = crate::check::create(&global, find)?;
+        let (handle, listener) = crate::check::create(&global, find)?;
         #[cfg(not(feature = "check"))]
         let handle = Self::create(&global, &[], &[], null())?;
-        // SAFETY: the instance was made a moment ago, and is never destroyed.
+        // SAFETY: the instance was made a moment ago, and the functions are only used as long as it is there.
         let vk = unsafe { vk::OfInstance::load(&mut |name| find(handle, name.as_ptr())) }?;
-        Ok(Self { handle, vk })
+        Ok(Self {
+            handle,
+            vk,
+            #[cfg(feature = "check")]
+            listener,
+        })
     }
 
     /// Makes an instance.
@@ -104,6 +117,23 @@ impl Instance {
     }
 }
 
+impl Drop for Instance {
+    fn drop(&mut self) {
+        let open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
+        // SAFETY: nobody has a card any more, so everything that was made with this is gone.
+        unsafe {
+            #[cfg(feature = "check")]
+            if let Some(listener) = &self.listener {
+                listener.destroy(self.handle);
+            }
+            (self.vk.vkDestroyInstance)(self.handle, null());
+        }
+        drop(open);
+        #[cfg(feature = "check")]
+        crate::check::assert_silent();
+    }
+}
+
 /// Asks for a list of things, which can grow between two calls: first for their number, and then for them.
 pub(crate) fn list<T: Clone + Default>(
     mut ask: impl FnMut(*mut u32, *mut T) -> i32,
@@ -128,6 +158,7 @@ pub(crate) fn text(chars: &[c_char]) -> String {
 /// A graphics card, or a program that does the work of one.
 #[derive(Clone)]
 pub struct Card {
+    pub(crate) instance: Arc<Instance>,
     pub(crate) handle: vk::PhysicalDevice,
     /// What it is called, with its driver and the version of that.
     pub name: String,
@@ -171,7 +202,7 @@ pub(crate) const FLOAT_CONTROLS: &CStr = c"VK_KHR_shader_float_controls";
 impl Card {
     /// All cards with at least Vulkan 1.1, in the order of the drivers, in which the best usually comes first.
     ///
-    /// The first call loads the drivers, which may take a tenth of a second.
+    /// This loads the drivers, which may take a tenth of a second, unless there are cards from before.
     ///
     /// # Errors
     /// If there is no Vulkan, or no driver for it.
@@ -184,11 +215,14 @@ impl Card {
         });
         let handles = handles.map_err(|error| error.to_string())?;
         // A driver that can't say what its card can do is as good as none, and the others still work.
-        let cards = handles.into_iter().flat_map(|handle| Self::new(vk, handle));
+        let cards = handles
+            .into_iter()
+            .flat_map(|handle| Self::new(&instance, handle));
         Ok(cards.filter(|card| card.version >= (1, 1)).collect())
     }
 
-    fn new(vk: &vk::OfInstance, handle: vk::PhysicalDevice) -> Result<Self, Error> {
+    fn new(instance: &Arc<Instance>, handle: vk::PhysicalDevice) -> Result<Self, Error> {
+        let vk = &instance.vk;
         // SAFETY: the card belongs to the instance, and there is room for as many as announced.
         let extensions = list(|count, out| unsafe {
             (vk.vkEnumerateDeviceExtensionProperties)(handle, null(), count, out)
@@ -234,6 +268,7 @@ impl Card {
             (name, version) => format!("{name} {version}"),
         };
         Ok(Self {
+            instance: instance.clone(),
             handle,
             name: format!("{}, {version}", text(&about.device_name)),
             is_software: about.device_type == vk::PHYSICAL_DEVICE_TYPE_CPU,
