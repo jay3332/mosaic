@@ -74,6 +74,9 @@ def main():
     if has_source:
         env["RUSTC_BOOTSTRAP"] = "1"
         command += ["-Zbuild-std=std,panic_abort", "-Zbuild-std-features="]
+        if target.endswith("windows-gnu"):
+            # As on all other systems. Otherwise a linker keeps all functions of a crate if it needs one.
+            flags.append("-Zfunction-sections=yes")
     elif options.optimize == "size":
         sys.exit("the sources of the standard library are missing: rustup component add rust-src")
     elif not is_quick:

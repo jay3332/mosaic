@@ -1,7 +1,7 @@
 # Packages have only what the program uses
 
-Status: ready
-Updated: 2026-12-30 16:21 UTC
+Status: working
+Updated: 2026-12-30 16:22 UTC
 Paths: `crates/mosaic_rt/src/{runtime.rs,front,services}`, `crates/mosaic_rt/android`, `crates/mosaic_shell/android`, `crates/mosaic_shell/src/{android,apple}`, `crates/mosaic_bundle/src/android`, `crates/mosaic_tools/src/build`, `crates/mosaic_secrets/src/system/apple.rs`, `crates/mosaic_c/src/whole/library.rs`, `crates/mosaic_cli/tests/examples/only_used.py`, `.github/workflows/shell.yml`
 
 ## What reached a package without being used
@@ -54,6 +54,10 @@ The program with a text, in bytes, optimized as `mosaic build` does it.
 - **Android:** `Services.java` is split: `Web` has requests, `Voice` reads aloud, `Messages` asks and shows. The activity finds `Notes` and `Position` by their names, through the interface `Part`. `uses.rs` says which parts a program needs, and a release gets only their files. Libraries (`.aar`) get only `Voice` and `Web` when they use them. `mosaic run` keeps all.
 - `only_used.py` builds a program with a text and 13 with one service each, and looks for the names. `shell.yml` runs it by hand for `linux`, `apple` and `phones`; with `look=true` it only writes down what is there.
 - No new features of `mosaic_rt`, so there are no new sets that have to compile.
+
+## Being tested
+
+Everything up to the commit before this one is ready. The newest one keeps the functions apart in programs for Windows that are made with MinGW (`-Zfunction-sections=yes` in `build.py`). `made_elsewhere.py` makes two on Linux and starts them on Windows: one with a text, and one that stores something, keeps a secret and asks a server. If that fails, the flag goes away again.
 
 ## How it was tested
 
