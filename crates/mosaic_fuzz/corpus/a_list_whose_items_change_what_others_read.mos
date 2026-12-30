@@ -1,0 +1,24 @@
+// The number of items of a list that is written out is known, whatever its items change. The checker forgot it.
+
+func run<T>(f: () -> T) -> T = f()
+
+struct Box { has: List<int> = [] }
+
+extend Box {
+  mutating func add(n: int) -> int {
+    has.push(n)
+    return has.count
+  }
+}
+
+func one() -> int needs {} = 1
+
+func main() {
+  var box = Box()
+  let three: int[3] = [run(() => 9), one(), 0]
+  let pairs: int[2][2] = [[box.add(1), box.has.count], [box.has.count, box.add(2)]]
+  print(three.concat(pairs.flat_map(pair => pair)).map(n => "$n").join(" "))
+}
+
+// prints "9 1 0 1 1 1 2"
+// ends

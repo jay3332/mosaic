@@ -399,3 +399,40 @@ func right(start: int, first: List<int>, b: bool) -> int {
 >> refine.unproved 24:46 `ws`: nothing here shows that this is a `Filled`, which is only for `self.count > 0`
 >>   note: an `if` with the condition shows it, and `Filled.from(ws)` gives a `Filled?`, which is `none` for other values
 >>   note: what stands in front of this can change `zs`, so what was known about it before doesn't hold here
+
+## counts of a list that is written out, whatever its items change
+struct Box { has: List<int> = [] }
+extend Box {
+  mutating func add(n: int) -> int { has.push(n); return has.count }
+}
+func run<T>(f: () -> T) -> T = f()
+func one() -> int needs { } = 1
+func a() -> int[3] = [run(() => 9), one(), 0]
+func b() -> int[2][2] {
+  var box = Box()
+  let pairs: int[2][2] = [[box.add(1), box.has.count], [box.has.count, box.add(2)]]
+  return pairs
+}
+
+## counts of a list that is written out, and has others or can have
+struct Box { has: List<int> = [] }
+extend Box {
+  mutating func add(n: int) -> int { has.push(n); return has.count }
+}
+func c() -> int[3] {
+  var box = Box()
+  let wrong: int[3] = [box.add(1), box.add(2)]
+  return wrong
+}
+func d(n: int) -> int[2] {
+  var box = Box([1, 2])
+  if box.has.count == 2 {
+    let has: int[2] = [box.has, [box.add(3)]][0]
+    return has
+  }
+  return [0, 0]
+}
+>> refine.unproved 7:23 `[box.add(1), box.add(2)]`: this is never an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `let list = [box.add(1), box.add(2)]`, and then `if list.count == 3 { … }`
+>> refine.unproved 13:23 `[box.has, [box.add(3)]][0]`: nothing here shows that this is an `int[2]`, which is only for `self.count == 2`
+>>   note: an `if` with the condition shows it: `let list = [box.has, [box.add(3)]][0]`, and then `if list.count == 2 { … }`
