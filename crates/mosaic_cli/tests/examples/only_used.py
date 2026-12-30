@@ -62,7 +62,8 @@ app Plain {
 NAMES = {
     "linux": {
         "gamepad": ["/dev/input"],
-        "location": ["GeoClue2", "portal.Location"],
+        # Not `org.freedesktop.GeoClue2.Manager`: linkers keep constants of 32 bytes together, also those that nobody uses.
+        "location": ["GeoClue2.Client", "portal.Location"],
         "notifications": ["org.freedesktop.Notifications"],
         "secrets": ["org.freedesktop.secrets", "Secret.Collection"],
         "speech": ["speechd", "speech-dispatcher"],
