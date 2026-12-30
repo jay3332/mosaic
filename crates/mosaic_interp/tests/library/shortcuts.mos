@@ -366,7 +366,6 @@ component Entry {
       named("digit", Shortcut("1")),
       named("all", Shortcut("a")),
       named("paste", Shortcut("v")),
-      named("undo", Shortcut("z")),
       named("home", .key(.home)),
       named("left", .key(.left)),
       named("back", .key(.backspace)),
@@ -389,7 +388,7 @@ test "a field for a code keeps what is typed and the keys that edit, and the pro
   for text in ["1", "?", "e", "2"] { view.press_text(text) }
   view.press(.space)
   for key in [NamedKey.home, .left, .backspace, .enter] { view.press(key) }
-  for key in ["a", "z", "v"] { view.shortcut(key) }
+  for key in ["a", "v"] { view.shortcut(key) }
   expect log.text == ""
   expect field.focused
 

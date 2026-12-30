@@ -600,6 +600,7 @@ test('a cell that can only have the focus at times hears nothing while keys lead
   document.getElementById('c').focus();
   for (const key of ['Enter', 'F2', 'Escape', 'F2', 'F2', 'Escape']) await input('press', key), went.push(document.activeElement.id);
   same([went, taken()], [['a', 'b', 'c', 'a', 'b', 'c'], ['focus']]);
+  document.activeElement.blur(), taken();
 });
 test('a switch that is on is not the chosen one', async () => {
   listen();
