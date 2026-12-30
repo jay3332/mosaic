@@ -40,6 +40,8 @@ export const checkDeclared = text => {
   for (const [, name] of text.matchAll(/&([^\s&;<>"']+);/g)) added += sizes.get(name) || 0;
   if (isLarge || added > 8 * text.length) throw Error('not supported: declarations with this much text');
 };
+/** Where an element of an SVG refers to. */
+export const addressIn = element => (element.getAttribute('href') ?? element.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ?? '').trim();
 /** Stops an SVG whose elements are nested too deeply, or that draws too many by using some again and again. */
 export const checkUses = page => {
   const counts = new Map, count = (element, depth) => {
@@ -50,7 +52,7 @@ export const checkUses = page => {
     let all = 1, used;
     for (let child = element.firstElementChild; child; child = child.nextElementSibling) all += count(child, depth + 1);
     if (element.localName === 'use') {
-      const id = (element.getAttribute('href') ?? element.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ?? '').trim();
+      const id = addressIn(element);
       if (id[0] === '#' && (used = page.getElementById(id.slice(1)))) all += count(used, depth + 1);
     }
     counts.set(element, all);
@@ -60,7 +62,7 @@ export const checkUses = page => {
 };
 /**
  * An SVG with its size, which it then says itself: browsers have different ones for those that don't. Nothing if the file is no SVG. Neither this nor an
- * <img> loads anything that it refers to.
+ * <img> loads anything that it refers to. A picture that isn't in the file itself is left out, because browsers paint a sign for a missing one there.
  */
 export const drawingIn = file => {
   const read = bytes => new TextDecoder(bytes[0] === 255 ? 'utf-16le' : bytes[0] === 254 ? 'utf-16be' : 'utf-8').decode(bytes);
@@ -74,6 +76,7 @@ export const drawingIn = file => {
   }
   if (root.localName !== 'svg') return;
   checkUses(page);
+  for (const el of page.querySelectorAll('*|image, *|img')) if (!/^data:/i.test(addressIn(el) || el.getAttribute('src')?.trim())) el.remove();
   const side = name => {
     const [, value, unit] = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)([a-z]*|%)/i.exec(root.getAttribute(name)) || [];
     return unit !== '%' && value > 0 ? value * (unitsOfDrawing[unit] || 1) : undefined;
