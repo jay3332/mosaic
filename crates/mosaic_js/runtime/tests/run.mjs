@@ -44,7 +44,8 @@ if (inBrowser.length) {
   sockets(server);
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   // Without a window it would let everything play at once, which it does nowhere else.
-  const browser = await chromium.launch({ args: ['--autoplay-policy=document-user-activation-required'] });
+  // Its microphone beeps, and is never the one of this computer.
+  const browser = await chromium.launch({ args: ['--autoplay-policy=document-user-activation-required', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
   for (const f of inBrowser) for (const small of [false, true]) {
     const [first] = readFileSync(join(here, f), 'utf8').split('\n'), without = /without ([A-Z, ]+)/.exec(first)?.[1].split(/, */) || ['DEV'];
     const sheet = first.includes('with the real sheet') ? `@layer { ${css} ${layout} }`

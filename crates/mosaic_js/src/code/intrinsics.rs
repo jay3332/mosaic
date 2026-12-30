@@ -600,6 +600,9 @@ fn in_test(name: &str) -> Option<&'static str> {
         "tape.load" => "testLoad",
         "tape.news" => "testNews",
         "tape.place" => "testPlace",
+        "microphone.open" | "microphone.close" | "tape.hold" | "tape.show"
+        | "tape.show_nothing" => "idle",
+        "microphone.news" => "testMicrophone",
         "tape.follow" | "tape.run" | "tape.move" | "tape.adjust" | "tape.close" | "tape.begin"
         | "tape.end" | "tape.loudness" => "idle",
         "wire.open" => "testSocket",
@@ -700,6 +703,12 @@ fn direct(name: &str) -> Option<&'static str> {
         "tape.news" => "newsOfTape",
         "tape.place" => "placeOfTape",
         "tape.begin" => "beginSound",
+        "tape.hold" => "holdRecording",
+        "tape.show" => "showTape",
+        "tape.show_nothing" => "showNoTape",
+        "microphone.open" => "openMicrophone",
+        "microphone.close" => "closeMicrophone",
+        "microphone.news" => "newsOfMicrophone",
         "tape.end" => "endSound",
         "tape.loudness" => "soundVolume",
         "wire.open" => "openLine",

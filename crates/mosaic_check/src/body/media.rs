@@ -29,7 +29,7 @@ impl Body<'_, '_> {
             }
         };
         let parts = self.c.parts_of(ty);
-        let [address, title, by, album, cover, length, size] = parts[..] else {
+        let [address, title, by, album, cover, length, size, data] = parts[..] else {
             return None;
         };
         let new = |kind, ty| Expr::new(kind, ty, call);
@@ -71,6 +71,7 @@ impl Body<'_, '_> {
             nothing(cover),
             lasts,
             shown,
+            nothing(data),
         ];
         Some(new(ExprKind::Struct(fields), ty))
     }

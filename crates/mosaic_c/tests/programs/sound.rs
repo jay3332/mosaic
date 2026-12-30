@@ -98,6 +98,43 @@ tree",
     assert_eq!(said, wanted, "{text}");
 }
 
+/// The microphone is a file, too: what it hears is played back.
+#[test]
+fn a_program_records() {
+    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("records");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    // It has twice as many samples in a second as a microphone gives, so this lasts for a second there.
+    level(&folder, "voice.wav", 500, 0.5);
+    let case = Case::new(&root().join("crates/mosaic_c/tests/programs/records.mos"));
+    let source = case.read().expect("it is right");
+    let made = Native::new(&root()).build_with(&source, Kind::Checked);
+    let made = made.expect("it can be built");
+    let script = "click Record
+finish
+wait 100
+tree
+click Play
+wait 400
+click Record briefly
+finish
+wait 100
+tree";
+    let (text, frames) = made.hear_and_say(script, Some(&folder.join("voice.wav")));
+    assert!(text.contains("1000ms, 48044 bytes, 90%"), "{text}");
+    assert!(text.contains("250ms, 12044 bytes, 90%"), "{text}");
+    let frames = heard_at(&frames, &text);
+    assert_eq!(frames(50), [0.0, 0.0], "{text}");
+    assert_eq!(frames(300), [0.5, 0.5], "{text}");
+    // Who plays is quiet when somebody speaks.
+    assert_eq!(frames(550), [0.0, 0.0], "{text}");
+    // Without a microphone, the person hears why.
+    let (text, _) = made.hear_and_say(
+        "click Record\nfinish\nwait 100\ntree",
+        Some(Path::new("/none.wav")),
+    );
+    assert!(text.contains("There is no microphone"), "{text}");
+}
+
 /// The frame at a time in ms, rounded, because decoding and mixing count with floats.
 fn heard_at(path: &Path, text: &str) -> impl Fn(usize) -> [f32; 2] {
     let frames = heard(path, text);

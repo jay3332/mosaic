@@ -147,7 +147,15 @@ fn installed_libraries_have_what_programs_need() {
             kernels,
             space: front == Front::Window,
             card: false,
-            sound: &["sound", "flac", "mp3", "system-sound", "vorbis", "wav"],
+            sound: &[
+                "microphone",
+                "sound",
+                "flac",
+                "mp3",
+                "system-sound",
+                "vorbis",
+                "wav",
+            ],
         };
         let plain = features(system, &[front], has, false, false);
         if front == Front::Window {
@@ -183,7 +191,14 @@ pub(super) fn needs(system: System, has: Has<'_>) -> impl Iterator<Item = &'stat
         ],
         _ => &[],
     };
-    (of_all(system).iter()).chain(sound).copied().chain(metal)
+    // On a Mac, only this has the question whether a program may record.
+    let asks = (system == System::MacOs && has.sound.contains(&"microphone"))
+        .then_some("-Wl,-framework,AVFoundation");
+    (of_all(system).iter())
+        .chain(sound)
+        .copied()
+        .chain(asks)
+        .chain(metal)
 }
 
 fn of_all(system: System) -> &'static [&'static str] {

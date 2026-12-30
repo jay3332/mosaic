@@ -42,6 +42,7 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
         },
         Request::NewsOfTape(_) => ("waits for", "news of a player".to_owned()),
         Request::PlaceOfTape(_) => (asked, "where a player is".to_owned()),
+        Request::NewsOfMicrophone(_) => ("waits for", "news of the microphone".to_owned()),
         Request::ReadClipboard => ("read", "the clipboard".to_owned()),
         Request::ReadInput => ("read", "the input".to_owned()),
         Request::ShowAtPrompt => (asked, "an answer below the prompt".to_owned()),
@@ -218,6 +219,9 @@ impl<P: Platform> Platform for Watched<P> {
             TapeCall::Begin { address, .. } => {
                 self.trace.note("sounded", || format!("{address:?}"));
             }
+            TapeCall::Record(..) => self
+                .trace
+                .note("records", || "with the microphone".to_owned()),
             _ => {}
         }
         self.inner.tape(call);

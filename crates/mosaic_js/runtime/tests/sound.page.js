@@ -95,6 +95,42 @@ test('holding, places and speed', async () => {
   m.closeTape(3);
 });
 
+test('lock screens and the keys for media', async () => {
+  const { mediaSession } = navigator, set = mediaSession.setActionHandler.bind(mediaSession), acts = {}, states = [];
+  mediaSession.setActionHandler = (name, act) => { acts[name] = act, set(name, act) };
+  mediaSession.setPositionState = state => { states.push(state) };
+  const all = listen(5);
+  m.loadTape(5, 1, wave(5000), 0, false);
+  m.showTape(5, 'Rain', 'Somebody', 'Weather', 'data:image/png;base64,', 5000, 1000, 2, true, true);
+  const { title, artist, album, artwork } = mediaSession.metadata;
+  same([title, artist, album, artwork.length, mediaSession.playbackState], ['Rain', 'Somebody', 'Weather', 1, 'playing']);
+  same(states, [{ duration: 5, position: 1, playbackRate: 2 }]);
+  acts.nexttrack(), acts.previoustrack(), acts.stop(), acts.seekto({ seekTime: 3 });
+  await until(() => has(all, 15, 1));
+  same(['13', '14', '16'].every(what => has(all, +what, 1)), true);
+  same(all.find(news => news.what === 15).place, 3000);
+  m.showTape(5, '', '', '', undefined, 0, 0, 1, false, false);
+  same([mediaSession.metadata.title, mediaSession.playbackState, acts.nexttrack, acts.seekto], [document.title, 'paused', null, null]);
+  // Another player doesn't take it away.
+  m.showNoTape(4);
+  same(mediaSession.playbackState, 'paused');
+  m.closeTape(5);
+  same([mediaSession.metadata, mediaSession.playbackState, acts.play], [null, 'none', null]);
+  delete mediaSession.setActionHandler, delete mediaSession.setPositionState;
+});
+
+test('data in memory', async () => {
+  const data = new Uint8Array(await (await fetch(wave(600))).arrayBuffer()), all = listen(6);
+  m.holdRecording('mine', data);
+  m.loadTape(6, 1, 'mine', 0, true);
+  await until(() => has(all, 2, 1));
+  m.closeTape(6);
+  m.holdRecording('mine', data);
+  m.beginSound(50, 'mine', 1, 1, 0, 0);
+  await until(() => sounding._playing.get(50)?._source);
+  m.endSound(50, 0);
+});
+
 test('what can\'t be played', async () => {
   const all = listen(4);
   m.loadTape(4, 1, '/echo/404', 0, true);

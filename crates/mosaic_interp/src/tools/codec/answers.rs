@@ -301,6 +301,16 @@ fn answer(answer: &Answer) -> Json {
             ]),
         ),
         Answer::Place(place) => one("place", num(*place)),
+        Answer::Microphone(heard) => one(
+            "microphone",
+            list([
+                (heard.what as u32).into(),
+                num(heard.level),
+                num(heard.place),
+                hex(&heard.data).into(),
+                heard.text.as_str().into(),
+            ]),
+        ),
         Answer::Foreign(done) => one("foreign", result(done, value, trap)),
     }
 }
@@ -356,6 +366,16 @@ fn read_answer(json: &Json) -> Option<Answer> {
             _ => return None,
         },
         "place" => Answer::Place(read_num(value)?),
+        "microphone" => match value.as_arr()? {
+            [what, level, place, data, text] => Answer::Microphone(Heard {
+                what: *Sense::ALL.get(usize::try_from(what.as_i64()?).ok()?)?,
+                level: read_num(level)?,
+                place: read_num(place)?,
+                data: from_hex(data.as_str()?)?,
+                text: string(text)?,
+            }),
+            _ => return None,
+        },
         "foreign" => Answer::Foreign(read_result(value, read_value, read_trap)?),
         _ => return None,
     })

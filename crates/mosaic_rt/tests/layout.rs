@@ -333,6 +333,7 @@ fn structs_are_the_same_in_c() {
         height,
         text
     );
+    same!(out, abi::Heard, "mos_heard", what, level, place, data, text);
     same!(out, abi::FileError, "mos_file_error", tag, failed);
     same!(
         out,

@@ -149,4 +149,6 @@ export function* testNews(id) {
   }));
 }
 export function* testPlace() { return 0 }
+/** Nothing is recorded, and `microphone` is told so, with the case `silent` of `Sense`. Then it goes by the clock. */
+export function* testMicrophone() { return yield later({ $what: 8, $level: 0, $place: 0, $data: new Uint8Array, $text: '' }) }
 export const testLanguage = () => 'en-US';

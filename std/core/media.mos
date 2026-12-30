@@ -34,10 +34,30 @@ export struct Media {
   length: Duration? = none
   /// The size of its picture, if it is a video.
   size: Size? = none
+  /// All of it, if it is in memory: what `microphone.record` gives, or a file that somebody has chosen.
+  data: Bytes? = none
 
   /// A recording that isn't part of the program: `Media.url("https://radio.example/news.mp3")`.
   static func url(address: string) -> Media = Media(address)
+
+  /// A recording in memory: `Media.bytes(file.data)`. Equal data is the same recording.
+  static func bytes(data: Bytes) -> Media = Media(address_of(data), data: data)
 }
+
+/// Something that is the same for equal data only. It looks at some hundred places, because a recording can have millions.
+func address_of(data: Bytes) -> string {
+  let step = max(1, data.count / 400)
+  var sum: int64 = 7
+  var at = 0
+  while let byte = data.get(at) {
+    sum = (sum * 257 + int64(byte)) % 1000000007
+    at += step
+  }
+  return "memory:${data.count}-$sum"
+}
+
+/// The same for what a microphone has given. A native program sees by it that it needs nothing for other kinds of files.
+func wave_address(data: Bytes) -> string = address_of(data)
 
 /// Why something can't be played.
 export enum PlayError {
@@ -110,6 +130,7 @@ export service sounds {
     let number = tape.new_line()
     let moment = if let at = at { at.ms } else { 0.0 }
     let loudness = float(clamp(volume, 0%, 100%))
+    if let data = sound.data { tape.hold(sound.address, data) }
     tape.begin(number, sound.address, loudness, speed, clamp(side, -1.0, 1.0), moment)
     return Playing(number)
   }
@@ -352,6 +373,7 @@ export service player {
     problem = none
     waiting = true
     is_loaded = true
+    if let data = media.data { tape.hold(media.address, data) }
     tape.load(line, number, media.address, position, runs)
   }
   /// Now this one is heard, and no other.
@@ -374,12 +396,35 @@ export service player {
   watch (number, is_loaded, repeat, at, queue) {
     if is_loaded {
       let then = if repeat == .one { at } else { after ?? -1 }
-      tape.follow(line, number + 1, queue.get(then)?.address ?? "")
+      let next = queue.get(then)
+      if let data = next?.data { tape.hold(next?.address ?? "", data) }
+      tape.follow(line, number + 1, next?.address ?? "")
     }
   }
   mount {
     defer {
       if line != 0 { tape.close(line) }
+    }
+  }
+
+  /// Lock screens, the keys for media and the buttons of headphones belong to the one that is heard.
+  private computed has_keys: bool = line != 0 && !mix && tape.sounding == line && media != none
+  watch (has_keys, media, length, runs && !waiting, moves, speed, has_next) {
+    if has_keys, let media = media {
+      tape.show(
+        line,
+        media.title,
+        media.by,
+        media.album,
+        media.cover,
+        length ?? 0ms,
+        position,
+        speed,
+        runs && !waiting,
+        has_next,
+      )
+    } else if line != 0 {
+      tape.show_nothing(line)
     }
   }
 
@@ -538,6 +583,226 @@ struct News {
   text: string = ""
 }
 
+/// Why nothing was recorded.
+export enum MicrophoneError {
+  /// The person or the system has said no.
+  case refused
+  /// Nothing here can record, such as a page without HTTPS.
+  case unsupported
+  case not_found
+  /// `cancel` was called, or somebody else began to record.
+  case cancelled
+  /// Anything else, in words of the system.
+  case failed(message: string)
+
+  /// For people.
+  computed message: Words = match self {
+    case refused => "The microphone isn't allowed. You can change that in the settings"
+    case unsupported => "Nothing can be recorded here"
+    case not_found => "There is no microphone"
+    case cancelled => "Nothing was recorded"
+    case failed(m) => m
+  }
+}
+
+/// Records what somebody says. The person is asked by the system the first time, and the microphone is only open while `waiting` or `recording`.
+///
+/// ```mosaic
+/// import std.media.{Media, microphone}
+///
+/// component Memo {
+///   event recorded(memo: Media)
+///   consume microphone
+///   Button(
+///     on click {
+///       if microphone.recording { return microphone.stop() }
+///       if let memo = (await microphone.record(at_most: 2min)).ok { recorded(memo) }
+///     },
+///   ) { if microphone.recording { "Stop" } else { "Record" } }
+/// }
+/// ```
+///
+/// A program for iPhone, Mac or Android says why it asks with `microphone_reason` in its `app`.
+export service microphone {
+  consume clock
+  consume tape
+  /// Whether the system asks the person, or the device begins.
+  state waiting = false
+  /// Whether it is listening now.
+  state recording = false
+  /// How loud it is, new every 100ms: 0% is -60 dB and less, 100% as loud as possible.
+  state level: Ratio = 0%
+  /// How long the recording is.
+  state position: Duration = 0ms
+
+  /// Records until `stop`, or for `at_most`. It gives a WAV file with one channel, which `player` can play and whose `data` can be saved or sent. If the code
+  /// that waits for it is cancelled, nothing is kept. What a player plays pauses first.
+  async func record(at_most: Duration = 2min) -> Result<Media, MicrophoneError> {
+    cancel()
+    number += 1
+    let mine = number
+    tape.take(0)
+    waiting = true
+    position = 0ms
+    ending = .goes
+    defer {
+      close(mine, keep: false)
+      if number == mine {
+        waiting = false
+        recording = false
+        level = 0%
+      }
+    }
+    open(mine, max(at_most, 0ms))
+    while true {
+      let what = await news(mine)
+      match what.what {
+        case begun => begin()
+        case level {
+          level = 100% * what.level
+          position = what.place
+        }
+        case done => return .ok(recorded(what.data, what.place))
+        case refused => return .error(.refused)
+        case unsupported => return .error(.unsupported)
+        case not_found => return .error(.not_found)
+        case cancelled => return .error(.cancelled)
+        case failed => return .error(.failed(what.text))
+        case silent => return await pretend(mine, at_most)
+      }
+    }
+  }
+  /// Ends the recording, and `record` gives it. Before it has begun, nothing is recorded.
+  func stop() {
+    if waiting { return cancel() }
+    if !recording { return }
+    ending = .stops
+    close(number, keep: true)
+  }
+  /// Ends the recording, and `record` gives `.cancelled`.
+  func cancel() {
+    if !waiting && !recording { return }
+    ending = .is_cancelled
+    close(number, keep: false)
+  }
+
+  /// Counts the recordings, so that nothing happens for one that is over.
+  private state number = 0
+  /// How it ends in a test, where only the clock goes on.
+  private state ending: Ending = .goes
+  /// Why nothing can be recorded, and how loud somebody speaks: for `TestMicrophone`.
+  private func fault() -> MicrophoneError? = none
+  private func how_loud() -> Ratio = 0%
+
+  private func begin() {
+    waiting = false
+    recording = true
+  }
+  private func recorded(data: Bytes, length: Duration) -> Media {
+    position = length
+    return Media(wave_address(data), length: length, data: data)
+  }
+  private async func pretend(mine: int, at_most: Duration) -> Result<Media, MicrophoneError> {
+    if ending != .goes || number != mine { return .error(.cancelled) }
+    if let why = fault() { return .error(why) }
+    begin()
+    level = how_loud()
+    spawn tick(mine, at_most)
+    await until(() => ending != .goes || number != mine)
+    if ending != .stops || number != mine { return .error(.cancelled) }
+    return .ok(recorded(silence(position), position))
+  }
+  private async func tick(mine: int, at_most: Duration) {
+    let start = clock.now()
+    while recording && number == mine && ending == .goes {
+      if position >= at_most {
+        ending = .stops
+        return
+      }
+      await clock.sleep(min(100ms, at_most - position))
+      if recording && number == mine && ending == .goes { position = min(clock.now() - start, at_most) }
+    }
+  }
+
+  private intrinsic func open(number: int, at_most: Duration)
+  /// Ends it. With `keep`, what there is comes as `.done`, otherwise whoever waits hears that it is `.cancelled`.
+  private intrinsic func close(number: int, keep: bool)
+  private async intrinsic func news(number: int) -> Heard
+}
+
+/// Remembers nothing and hears nothing, in a test. A recording is silence, and as long as `record` was waiting by the `clock`. Every `microphone` in a test
+/// is like that. This one can also fail, or show how loud somebody speaks.
+///
+/// ```mosaic
+/// test "says what to do without a permission" {
+///   let view = render Memo() with { microphone: TestMicrophone(fails: .refused) }
+///   view.find(.button, "Record").click()
+///   expect view.text.contains("isn't allowed")
+/// }
+/// ```
+export service TestMicrophone for microphone {
+  /// Why nothing can be recorded.
+  property fails: MicrophoneError? = none
+  /// What `level` is while it records.
+  property loudness: Ratio = 0%
+  private func fault() -> MicrophoneError? = fails
+  private func how_loud() -> Ratio = loudness
+}
+
+enum Ending {
+  case goes
+  case stops
+  case is_cancelled
+}
+
+/// What has happened to a recording. (abi)
+enum Sense {
+  case begun
+  case level
+  case done
+  case refused
+  case unsupported
+  case not_found
+  case cancelled
+  case failed
+  /// Nothing here can record, and that is as it should be.
+  case silent
+}
+
+/// (abi)
+struct Heard {
+  what: Sense
+  /// From 0 to 1.
+  level: float = 0.0
+  /// How long it is.
+  place: Duration = 0ms
+  data: Bytes = []
+  text: string = ""
+}
+
+/// A WAV file in which nothing is heard, as a microphone gives it.
+func silence(length: Duration) -> Bytes {
+  let size = 2 * (length / 1ms * 24.0).round()
+  var file = "RIFF".to_bytes()
+  write(size + 36, bytes: 4, to: &file)
+  file.append("WAVEfmt ".to_bytes())
+  // Samples as they are and one channel, how many of them in a second, and how many bytes.
+  for (number, bytes) in [(16, 4), (1, 2), (1, 2), (24000, 4), (48000, 4), (2, 2), (16, 2)] {
+    write(number, bytes: bytes, to: &file)
+  }
+  file.append("data".to_bytes())
+  write(size, bytes: 4, to: &file)
+  file.append(List.filled(size, 0))
+  return file
+}
+func write(number: int, bytes: int, mutating to: Bytes) {
+  var rest = number
+  for _ in 0..<bytes {
+    to.push(uint8.from(rest % 256) ?? 0)
+    rest /= 256
+  }
+}
+
 /// What every platform can do: play single recordings, and short sounds. The program gives a number to each player, to each recording that it begins,
 /// and to each short sound.
 service tape {
@@ -552,6 +817,8 @@ service tape {
   func take(line: int) { sounding = line }
 
   intrinsic func has_volume() -> bool
+  /// The next call that names this address means this data.
+  intrinsic func hold(address: string, data: Bytes)
   /// Plays another recording in place of the one before, or nothing if there is no address.
   intrinsic func load(line: int, number: int, address: string, place: Duration, runs: bool)
   /// Says what comes after it, so that nobody hears a gap. Where that can't be, it does nothing.
@@ -569,4 +836,19 @@ service tape {
   /// Ends a short sound, or all of them for 0.
   intrinsic func end(sound: int, fade: Duration)
   intrinsic func loudness(volume: float)
+  /// What lock screens show, and that the keys for media are for this player now.
+  intrinsic func show(
+    line: int,
+    title: string,
+    by: string,
+    album: string,
+    cover: image?,
+    length: Duration,
+    place: Duration,
+    speed: float,
+    runs: bool,
+    has_next: bool,
+  )
+  /// They are for this player no more.
+  intrinsic func show_nothing(line: int)
 }

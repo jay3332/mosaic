@@ -21,7 +21,7 @@ pub use pictures::{
     compare_picture, decode_picture, has_same_picture, picture_from, picture_of_values,
 };
 pub use socket::{SocketCall, SocketNews};
-pub use tape::{Silence, TapeCall, TapeNews, TapeWhat};
+pub use tape::{Cover, Heard, Sense, Shown, Silence, TapeCall, TapeNews, TapeWhat};
 
 use crate::foreign::Name;
 use crate::value::Image;
@@ -82,7 +82,7 @@ pub trait Platform: Any {
         let _ = line;
     }
 
-    /// Does something with a player or a short sound. What becomes of it is asked for with [`Request::NewsOfTape`].
+    /// Does something with a player, a short sound or the microphone. What becomes of it is asked for with [`Request::NewsOfTape`].
     fn tape(&mut self, call: TapeCall) {
         let _ = call;
     }
@@ -275,6 +275,8 @@ pub enum Request {
     NewsOfTape(i32),
     /// Where this player is. The answer is [`Answer::Place`].
     PlaceOfTape(i32),
+    /// What happens next to the recording with this number. The answer is [`Answer::Microphone`].
+    NewsOfMicrophone(i32),
     /// Calls an `async` function of a foreign library. The answer is [`Answer::Foreign`].
     Foreign {
         /// Which one.
@@ -311,6 +313,8 @@ pub enum Answer {
     Tape(TapeNews),
     /// A place in a recording, in milliseconds.
     Place(f64),
+    /// What has happened to a recording with the microphone.
+    Microphone(Heard),
     /// What a foreign function gave, as for [`Platform::foreign`].
     Foreign(Result<Value, Trap>),
 }

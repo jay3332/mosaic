@@ -51,6 +51,107 @@ pub enum TapeCall {
     End(i32, f64),
     /// How loud all short sounds are, from 0 to 1.
     Loudness(f64),
+    /// The next call that names this address means this data.
+    Hold(Str, Vec<u8>),
+    /// What lock screens show, and that the keys for media are for this player.
+    Show(i32, Box<Shown>),
+    /// They are for this player no more.
+    ShowNothing(i32),
+    /// Records with the microphone, for so many milliseconds at most. What becomes of it is asked for with
+    /// [`Request::NewsOfMicrophone`](super::Request::NewsOfMicrophone).
+    Record(i32, f64),
+    /// Ends a recording. What there is becomes a file, or is thrown away.
+    EndRecording(i32, bool),
+}
+
+/// What lock screens show of a recording.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Shown {
+    /// What it is called.
+    pub title: Str,
+    /// Who made it.
+    pub by: Str,
+    /// What it is a part of.
+    pub album: Str,
+    /// Its picture.
+    pub cover: Option<Cover>,
+    /// How long it is in milliseconds, or 0.
+    pub length: f64,
+    /// Where it is, in milliseconds.
+    pub place: f64,
+    /// 1 as it is.
+    pub speed: f64,
+    /// Whether it plays.
+    pub runs: bool,
+    /// Whether something comes after it.
+    pub has_next: bool,
+}
+
+/// The picture of a recording.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Cover {
+    /// A file that comes with the program.
+    Asset(Str),
+    /// The content of a file.
+    Bytes(Vec<u8>),
+}
+
+/// What has happened to a recording with the microphone: the cases of the library's `Sense`, in their order.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(missing_docs)]
+pub enum Sense {
+    Begun,
+    Level,
+    Done,
+    Refused,
+    Unsupported,
+    NotFound,
+    Cancelled,
+    Failed,
+    Silent,
+}
+
+impl Sense {
+    /// All of them, by their numbers.
+    pub const ALL: [Self; 9] = [
+        Self::Begun,
+        Self::Level,
+        Self::Done,
+        Self::Refused,
+        Self::Unsupported,
+        Self::NotFound,
+        Self::Cancelled,
+        Self::Failed,
+        Self::Silent,
+    ];
+}
+
+/// The library's `Heard`.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Heard {
+    /// What.
+    pub what: Sense,
+    /// How loud it is, from 0 to 1.
+    pub level: f64,
+    /// How long it is, in milliseconds.
+    pub place: f64,
+    /// All of it, as a WAV file.
+    pub data: Vec<u8>,
+    /// In words of the system.
+    pub text: String,
+}
+
+impl Heard {
+    /// Nothing more than what has happened.
+    pub fn new(what: Sense) -> Self {
+        Self {
+            what,
+            level: 0.0,
+            place: 0.0,
+            data: Vec::new(),
+            text: String::new(),
+        }
+    }
 }
 
 /// What has happened to a recording: the cases of the library's `What`, in their order.

@@ -7,6 +7,7 @@ pub(crate) mod clock;
 pub(crate) mod files;
 pub(crate) mod folder;
 pub(crate) mod http;
+pub(crate) mod microphone;
 pub(crate) mod socket;
 pub(crate) mod storage;
 pub(crate) mod tape;

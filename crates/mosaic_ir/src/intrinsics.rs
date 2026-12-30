@@ -380,6 +380,7 @@ mod tests {
                     "http.",
                     "wire.",
                     "tape.",
+                    "microphone.",
                     "storage.",
                     "files.",
                     "clipboard.",

@@ -49,7 +49,12 @@ struct Heard {
     is_lost: AtomicBool,
 }
 
-unsafe extern "C" fn data(_: *mut c_void, heard: *mut c_void, place: *mut c_void, count: i32) -> i32 {
+unsafe extern "C" fn data(
+    _: *mut c_void,
+    heard: *mut c_void,
+    place: *mut c_void,
+    count: i32,
+) -> i32 {
     // SAFETY: this was given with the function, and lives until the stream is closed. Only this thread changes the field. There are so many samples.
     unsafe {
         let take = &mut (*heard.cast::<Heard>()).take;

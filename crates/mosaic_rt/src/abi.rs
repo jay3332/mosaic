@@ -882,6 +882,21 @@ pub struct TapeNews {
     pub text: TextRef,
 }
 
+/// `mos_heard`
+#[repr(C)]
+pub struct Heard {
+    /// A case of `Sense` of the library.
+    pub what: u8,
+    /// How loud it is, from 0 to 1.
+    pub level: f64,
+    /// How long it is, in ms.
+    pub place: f64,
+    /// All of it, as a WAV file.
+    pub data: *mut List<u8>,
+    /// In words of the system.
+    pub text: TextRef,
+}
+
 /// `mos_request`
 #[repr(C)]
 pub struct Request {

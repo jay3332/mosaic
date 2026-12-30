@@ -1,8 +1,16 @@
 // Sound, as `tape` in std/core/media.mos asks for it. A player is a media element that nobody sees, and short sounds are Web Audio. What happens to a player
 // is the library's `News`, whose `what` is a case of `What`: 0 ready, 1 waits, 2 ended, 4 blocked, 5 offline, 6 not found, 7 unsupported, 8 failed, 10 pause,
-// 11 resume.
+// 11 resume, 13 next, 14 previous, 15 seek, 16 stop.
 import { wait } from './task.js';
 
+/** Recordings in memory, by the address that the next call has for them. */
+const inMemory = new Map;
+export const holdRecording = (address, data) => { inMemory.set(address, new Blob([data])) };
+const takeRecording = address => {
+  const data = inMemory.get(address);
+  inMemory.delete(address);
+  return data;
+};
 /** Players by the numbers that the program has given them. */
 export const tapes = new Map;
 /** Whether a program can change how loud it is. On iPhone and iPad only the person can, and asking the element gives a wrong answer there. */
@@ -11,7 +19,7 @@ const tapeOf = id => {
   let tape = tapes.get(id);
   if (tape) return tape;
   const e = document.createElement('video');
-  tape = { _e: e, _number: 0, _runs: false, _news: [], _told: undefined };
+  tape = { _e: e, _number: 0, _runs: false, _news: [], _told: undefined, _data: '' };
   tapes.set(id, tape);
   // Otherwise an iPhone shows it over the whole screen.
   e.playsInline = true;
@@ -55,8 +63,10 @@ export const loadTape = (id, number, address, place, runs) => {
   tape._number = number;
   tape._runs = runs;
   tape._news = [];
+  URL.revokeObjectURL(tape._data);
   if (!address) return e.pause(), e.removeAttribute('src'), e.load();
-  e.src = address;
+  const data = takeRecording(address);
+  e.src = data ? tape._data = URL.createObjectURL(data) : address;
   if (place) e.currentTime = place / 1000;
   if (runs) playTape(tape);
 };
@@ -76,9 +86,11 @@ export const adjustTape = (id, volume, speed) => {
   e.defaultPlaybackRate = e.playbackRate = speed;
 };
 export const closeTape = id => {
-  const e = tapes.get(id)?._e;
+  const tape = tapes.get(id), e = tape?._e;
   if (!e) return;
   tapes.delete(id);
+  showNoTape(id);
+  URL.revokeObjectURL(tape._data);
   e.oncanplay = e.onplaying = e.onwaiting = e.onended = e.onerror = e.onpause = e.onplay = null;
   e.pause();
   e.removeAttribute('src');
@@ -96,6 +108,34 @@ export function* placeOfTape(id) {
   return (tapes.get(id)?._e.currentTime || 0) * 1000;
 }
 
+/** The player that lock screens show, and that the keys for media are for. */
+let shownTape = 0;
+/** `cover` is an address, if it is a picture that a browser can load. A session that knows less than an action leaves it out. */
+export const showTape = (id, title, artist, album, cover, length, place, speed, runs, hasNext) => {
+  const session = navigator.mediaSession;
+  if (!session) return;
+  const acts = (name, act) => { try { session.setActionHandler(name, act) } catch {} };
+  const tell = (what, place) => { const tape = tapes.get(shownTape); tape && tellTape(tape, what, place) };
+  shownTape = id;
+  session.metadata = new MediaMetadata({ title: title || document.title, artist, album, artwork: typeof cover === 'string' ? [{ src: cover }] : [] });
+  session.playbackState = runs ? 'playing' : 'paused';
+  acts('play', () => tell(11));
+  acts('pause', () => tell(10));
+  acts('stop', () => tell(16));
+  acts('previoustrack', () => tell(14));
+  acts('nexttrack', hasNext ? () => tell(13) : null);
+  acts('seekto', length ? e => tell(15, e.seekTime * 1000) : null);
+  session.setPositionState?.(length ? { duration: length / 1000, position: Math.min(place, length) / 1000, playbackRate: speed } : undefined);
+};
+export const showNoTape = id => {
+  const session = navigator.mediaSession;
+  if (shownTape !== id || !session) return;
+  shownTape = 0;
+  session.metadata = null;
+  session.playbackState = 'none';
+  for (const name of ['play', 'pause', 'stop', 'previoustrack', 'nexttrack', 'seekto']) try { session.setActionHandler(name, null) } catch {}
+};
+
 /**
  * The short sounds. `_audio` is there from the first one on, `_all` is how loud they are together, and `_recordings` has what was read, by its address.
  * `_playing` has those that sound or wait, by their numbers. `_apart` is how far the clocks of the page and of the device are from each other.
@@ -105,8 +145,9 @@ export const sounding = { _audio: undefined, _all: undefined, _volume: 1, _recor
 const recordingAt = address => {
   const all = sounding._recordings;
   let found = all.get(address);
+  const data = takeRecording(address);
   if (!found) {
-    all.set(address, found = fetch(address).then(answer => answer.arrayBuffer()).then(data => sounding._audio.decodeAudioData(data)));
+    all.set(address, found = (data ? Promise.resolve(new Response(data)) : fetch(address)).then(answer => answer.arrayBuffer()).then(data => sounding._audio.decodeAudioData(data)));
     found.catch(e => (all.delete(address), console.warn(`${address} can't be played: ${e.message}`)));
     // A program with more than this plays them once each.
     if (all.size > 100) all.delete(all.keys().next().value);

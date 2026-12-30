@@ -6,12 +6,13 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
+use crate::control::Wish;
 use crate::output::Output;
 use crate::play::{How, Player, Playing, Problem, Sound, State, Track};
 use crate::source::Source;
 
 /// What has happened to a recording.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct News {
     /// The number that the program has given to the recording.
     pub number: i32,
@@ -20,7 +21,7 @@ pub struct News {
 }
 
 /// What can happen.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub enum Told {
     /// It can be heard, and is this long.
     Ready(Option<Duration>),
@@ -32,6 +33,8 @@ pub enum Told {
     Followed,
     /// It can't be played.
     Failed(Problem),
+    /// Somebody wants this who isn't at the window: see [`Deck::asked`].
+    Wished(Wish),
 }
 
 /// Something that waits for news, as whoever has the deck calls it.
@@ -50,6 +53,8 @@ pub struct Deck {
     tell: Arc<Tell>,
     lines: HashMap<i32, Arc<Mutex<Line>>>,
     sounds: VecDeque<(i32, Playing)>,
+    /// Data that the next call with its address means.
+    held: Option<(String, Arc<[u8]>)>,
 }
 
 impl fmt::Debug for Deck {
@@ -138,6 +143,53 @@ impl Deck {
             tell,
             lines: HashMap::new(),
             sounds: VecDeque::new(),
+            held: None,
+        }
+    }
+
+    /// The next call that names this address means this data.
+    pub fn hold(&mut self, address: &str, data: Arc<[u8]>) {
+        self.held = Some((address.to_owned(), data));
+    }
+
+    fn source(&mut self, address: &str) -> Option<Source> {
+        if address.is_empty() {
+            return None;
+        }
+        Some(match self.held.take_if(|(held, _)| held == address) {
+            Some((_, data)) => Source::memory(address, data),
+            None => (self.open)(address),
+        })
+    }
+
+    /// Gives what somebody wants from outside the window to a player, among its news: for [`Controls`](crate::Controls).
+    pub fn asked(&mut self, line: i32) -> impl Fn(Wish) + Send + Sync + 'static {
+        if !self.lines.contains_key(&line) {
+            self.lines.insert(line, self.new_line());
+        }
+        let (line, tell) = (Arc::downgrade(&self.lines[&line]), Arc::clone(&self.tell));
+        move |wish| {
+            let Some(line) = line.upgrade() else { return };
+            let news = {
+                let mut line = lock(&line);
+                let place = line.player.state().position;
+                let wish = match wish {
+                    Wish::Skip(seconds) => {
+                        let to = place.as_secs_f64() + seconds;
+                        Wish::Seek(Duration::try_from_secs_f64(to).unwrap_or_default())
+                    }
+                    // A window isn't for a player.
+                    Wish::Raise => return,
+                    wish => wish,
+                };
+                let number = line.number.unwrap_or_default();
+                let what = Told::Wished(wish);
+                line.news.push_back(News { number, what });
+                line.hand_out()
+            };
+            if let Some((ticket, news)) = news {
+                tell(ticket, news);
+            }
         }
     }
 
@@ -177,7 +229,7 @@ impl Deck {
         if !self.lines.contains_key(&line) {
             self.lines.insert(line, self.new_line());
         }
-        let source = (!address.is_empty()).then(|| (self.open)(address));
+        let source = self.source(address);
         let Some(mut line) = self.line(line) else {
             return;
         };
@@ -202,7 +254,7 @@ impl Deck {
 
     /// What comes after it without a gap, or nothing if the address is empty.
     pub fn follow(&mut self, line: i32, number: i32, address: &str) {
-        let source = (!address.is_empty()).then(|| (self.open)(address));
+        let source = self.source(address);
         if let Some(mut line) = self.line(line) {
             line.next = source.is_some().then_some(number);
             let track = source.map(|source| Track {
@@ -270,7 +322,10 @@ impl Deck {
 
     /// Begins a short sound with a number of its own.
     pub fn begin(&mut self, sound: i32, address: &str, how: How) {
-        let playing = self.sound.play(&(self.open)(address), how);
+        let Some(source) = self.source(address) else {
+            return;
+        };
+        let playing = self.sound.play(&source, how);
         if self.sounds.len() == MOST_SOUNDS {
             self.sounds.pop_front();
         }
@@ -394,5 +449,31 @@ mod tests {
         assert!((loud(&memory) - 0.25).abs() < 0.01);
         deck.end(0, Duration::ZERO);
         assert_eq!(loud(&memory), 0.0);
+    }
+
+    #[test]
+    fn data_in_memory_and_keys() {
+        let (mut deck, memory, told) = deck();
+        deck.hold("mine", file(400));
+        // Another address doesn't take it.
+        deck.load(1, 1, "300", Duration::ZERO, false);
+        deck.load(1, 2, "mine", Duration::from_millis(100), false);
+        let news = |number, what| News { number, what };
+        let ready = Told::Ready(Some(Duration::from_millis(400)));
+        hear_until(&mut deck, &memory, &told, &news(2, ready));
+        let ask = deck.asked(1);
+        ask(Wish::Next);
+        ask(Wish::Skip(0.2));
+        hear_until(
+            &mut deck,
+            &memory,
+            &told,
+            &news(2, Told::Wished(Wish::Next)),
+        );
+        let to = Told::Wished(Wish::Seek(Duration::from_millis(300)));
+        hear_until(&mut deck, &memory, &told, &news(2, to));
+        deck.close(1);
+        ask(Wish::Pause);
+        assert!(told.try_recv().is_err());
     }
 }

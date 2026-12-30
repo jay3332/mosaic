@@ -524,6 +524,20 @@ void mos_tape_place(mos_op *op, int32_t line); // double
 void mos_tape_begin(int32_t sound, mos_str address, double volume, double speed, double side, double moment);
 void mos_tape_end(int32_t sound, double fade);
 void mos_tape_loudness(double volume);
+void mos_tape_hold(mos_str address, mos_bytes data); // what the next call with this address means
+void mos_tape_show(int32_t line, mos_str title, mos_str by, mos_str album, mos_image cover, double length, double place, double speed, bool runs, bool has_next); // `cover` can be null
+void mos_tape_show_nothing(int32_t line);
+
+// Recordings with the microphone. The program gives a number to each.
+typedef struct MOS_ALIASES mos_heard {
+  uint8_t what; // `Sense` of the library
+  double level, place;
+  mos_bytes data;
+  mos_str text;
+} mos_heard;
+void mos_microphone_open(int32_t number, double at_most);
+void mos_microphone_close(int32_t number, bool keep);
+void mos_microphone_news(mos_op *op, int32_t number); // mos_heard
 
 typedef struct MOS_ALIASES mos_file_error { uint8_t tag; mos_str failed; } mos_file_error; // not_found, denied, failed, already_exists
 typedef struct MOS_ALIASES mos_file_text { uint8_t tag; union { mos_str ok; mos_file_error error; } as; } mos_file_text;

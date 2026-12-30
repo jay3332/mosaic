@@ -114,6 +114,21 @@ pub(crate) fn ask() -> bool {
     .unwrap_or(false)
 }
 
+/// Whether the program may use the microphone. It asks the person and waits for the answer.
+#[cfg(feature = "microphone")]
+pub(crate) fn ask_to_record() -> bool {
+    java(|env, class| {
+        env.call_static_method(
+            class,
+            jni_str!("askToRecord"),
+            jni_sig!(() -> jboolean),
+            &[],
+        )?
+        .z()
+    })
+    .unwrap_or(false)
+}
+
 /// A file that comes with the program. It isn't in a folder: it is still in the package.
 pub(crate) fn read_asset(name: &str) -> Option<Vec<u8>> {
     java(|env, class| {

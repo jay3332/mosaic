@@ -70,6 +70,10 @@ impl Recordings<'_> {
                     self.kinds.push(SYSTEM);
                 }
             }
+            // What the microphone has given.
+            ExprKind::Call(func, ..) if self.program.funcs[*func].name == "wave_address" => {
+                self.kinds.push("wav");
+            }
             _ => self.add_all(),
         }
     }
@@ -104,8 +108,14 @@ pub(super) fn features(files: &[File], decoders: Vec<&'static str>) -> Vec<&'sta
             .iter()
             .any(|call| file.text.contains(call))
     };
-    if !files.iter().any(plays) {
-        return Vec::new();
+    let records = |file: &File| file.text.contains("mos_microphone_open(");
+    let mut all = Vec::new();
+    if files.iter().any(records) {
+        all.push("microphone");
     }
-    [vec!["sound"], decoders].concat()
+    if files.iter().any(plays) {
+        all.push("sound");
+        all.extend(decoders);
+    }
+    all
 }

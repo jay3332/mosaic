@@ -3,7 +3,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, PoisonError};
 
-use crate::abi::{Op, TapeNews, TextRef};
+use crate::abi::{Image, List, Op, TapeNews, TextRef};
 use crate::core::{borrow, give_new};
 use crate::ops::{Answer, Arrival, Give, Ticket, arrive, done};
 use crate::runtime::with;
@@ -26,6 +26,20 @@ mod what {
     #[cfg(feature = "sound")]
     pub const FAILED: u8 = 8;
     pub const SILENT: u8 = 9;
+    #[cfg(feature = "sound")]
+    pub const PAUSE: u8 = 10;
+    #[cfg(feature = "sound")]
+    pub const RESUME: u8 = 11;
+    #[cfg(feature = "sound")]
+    pub const TOGGLE: u8 = 12;
+    #[cfg(feature = "sound")]
+    pub const NEXT: u8 = 13;
+    #[cfg(feature = "sound")]
+    pub const PREVIOUS: u8 = 14;
+    #[cfg(feature = "sound")]
+    pub const SEEK: u8 = 15;
+    #[cfg(feature = "sound")]
+    pub const STOP: u8 = 16;
 }
 
 /// Whatever makes the sound of this program.
@@ -46,6 +60,8 @@ fn deck<R>(f: impl FnOnce(&mut Deck) -> R) -> R {
 /// Ends all sound, when the program does.
 #[cfg_attr(target_family = "wasm", allow(dead_code))]
 fn close() {
+    #[cfg(feature = "sound")]
+    heard::hide(None);
     let deck = DECK.lock().unwrap_or_else(PoisonError::into_inner).take();
     drop(deck);
 }
@@ -119,7 +135,11 @@ mod heard {
     use std::sync::Arc;
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-    use mosaic_media::{Deck, How, Input, News, Output, Problem, Source, Told};
+    use std::cell::RefCell;
+
+    use mosaic_media::{
+        Controls, Deck, How, Input, News, Output, Problem, Program, Shown, Source, Told, Wish,
+    };
 
     use super::{answer, what};
     use crate::abi::c_text;
@@ -198,8 +218,58 @@ mod heard {
             Told::Failed(Problem::NotFound) => (what::NOT_FOUND, 0.0, String::new()),
             Told::Failed(Problem::Unsupported) => (what::UNSUPPORTED, 0.0, String::new()),
             Told::Failed(Problem::Failed(why)) => (what::FAILED, 0.0, why),
+            Told::Wished(wish) => {
+                let (what, place) = match wish {
+                    Wish::Pause => (what::PAUSE, 0.0),
+                    Wish::Resume => (what::RESUME, 0.0),
+                    Wish::Toggle => (what::TOGGLE, 0.0),
+                    Wish::Next => (what::NEXT, 0.0),
+                    Wish::Previous => (what::PREVIOUS, 0.0),
+                    Wish::Seek(place) => (what::SEEK, ms(place)),
+                    Wish::Stop => (what::STOP, 0.0),
+                    Wish::Skip(_) | Wish::Raise => unreachable!("the deck keeps these"),
+                };
+                (what, place, String::new())
+            }
         };
         answer(ticket, what, number, place, text);
+    }
+
+    thread_local! {
+        /// What the system shows of a player, with its number. It belongs to the thread that has the windows, as the program does.
+        static CONTROLS: RefCell<Option<(i32, Controls)>> = const { RefCell::new(None) };
+    }
+
+    impl Heard {
+        pub fn show(&mut self, line: i32, shown: &Shown) {
+            // Nobody presses a key for a program that isn't seen.
+            #[cfg(feature = "headless")]
+            if self.kept.is_some() {
+                return;
+            }
+            CONTROLS.with_borrow_mut(|controls| {
+                controls.take_if(|(own, _)| *own != line);
+                let (_, controls) = controls.get_or_insert_with(|| {
+                    let app = with(|rt| rt.app);
+                    // SAFETY: the program has them as long as it runs.
+                    let (name, id) = unsafe { (c_text(app.title), c_text(app.id)) };
+                    let program = Program {
+                        name,
+                        id,
+                        window: None,
+                    };
+                    (line, Controls::new(program, self.deck.asked(line)))
+                });
+                controls.show(Some(shown));
+            });
+        }
+    }
+
+    /// Shows nothing of this player any more, or of none.
+    pub fn hide(line: Option<i32>) {
+        CONTROLS.with_borrow_mut(|controls| {
+            controls.take_if(|(own, _)| line.is_none_or(|line| *own == line));
+        });
     }
 
     pub fn time(ms: f64) -> Duration {
@@ -412,7 +482,10 @@ pub extern "C" fn mos_tape_close(line: i32) {
             silence.waiting.remove(&line);
         }
         #[cfg(feature = "sound")]
-        Deck::Heard(heard) => heard.deck.close(line),
+        Deck::Heard(heard) => {
+            heard.deck.close(line);
+            heard::hide(Some(line));
+        }
     });
 }
 
@@ -482,4 +555,73 @@ pub extern "C" fn mos_tape_end(sound: i32, fade: f64) {
 #[unsafe(no_mangle)]
 pub extern "C" fn mos_tape_loudness(volume: f64) {
     change!(volume, deck => deck.loudness(volume as f32));
+}
+
+/// `tape.hold`
+///
+/// # Safety
+/// `address` is a string of the program, and `data` a list of its bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_tape_hold(address: TextRef, data: *const List<u8>) {
+    // SAFETY: the caller promises it.
+    let (address, data) = unsafe { (borrow(address), List::items(data)) };
+    change!((address, data), deck => deck.hold(address, data.into()));
+}
+
+/// `tape.show`
+///
+/// # Safety
+/// The texts are strings of the program, and `cover` is one of its pictures or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_tape_show(
+    line: i32,
+    title: TextRef,
+    by: TextRef,
+    album: TextRef,
+    cover: *const Image,
+    length: f64,
+    place: f64,
+    speed: f64,
+    runs: bool,
+    has_next: bool,
+) {
+    #[cfg(feature = "sound")]
+    {
+        // SAFETY: the caller promises it.
+        let (texts, cover) = unsafe {
+            let texts = [title, by, album].map(|text| borrow(text).to_owned());
+            (texts, crate::convert::image(cover))
+        };
+        let [title, by, album] = texts;
+        let shown = mosaic_media::Shown {
+            title,
+            by,
+            album,
+            cover: with(|rt| rt.images.file_of(cover)).map(Into::into),
+            length: (length > 0.0).then(|| heard::time(length)),
+            position: heard::time(place),
+            speed,
+            is_running: runs,
+            has_next,
+            has_previous: true,
+        };
+        deck(|deck| {
+            if let Deck::Heard(heard) = deck {
+                heard.show(line, &shown);
+            }
+        });
+    }
+    #[cfg(not(feature = "sound"))]
+    let _ = (
+        line, title, by, album, cover, length, place, speed, runs, has_next,
+    );
+}
+
+/// `tape.show_nothing`
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_tape_show_nothing(line: i32) {
+    #[cfg(feature = "sound")]
+    heard::hide(Some(line));
+    #[cfg(not(feature = "sound"))]
+    let _ = line;
 }

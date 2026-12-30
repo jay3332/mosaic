@@ -213,6 +213,7 @@ fn gives(name: &str) -> Option<Gives> {
         | "files.write_bytes"
         | "http.send"
         | "json.decode"
+        | "microphone.news"
         | "storage.get"
         | "string.from_bytes"
         | "tape.news"

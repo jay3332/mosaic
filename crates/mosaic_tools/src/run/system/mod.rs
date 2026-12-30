@@ -21,8 +21,8 @@ use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use mosaic_interp::platform::{
-    Answer, HttpFailure, HttpResponse, OperationId, Platform, Request, Silence, StorageProblem,
-    TapeCall, decode_picture, picture_from, picture_of_values,
+    Answer, Heard, HttpFailure, HttpResponse, OperationId, Platform, Request, Sense, Silence,
+    StorageProblem, TapeCall, decode_picture, picture_from, picture_of_values,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap};
@@ -62,6 +62,8 @@ enum Found {
     Agreed(bool),
     Socket(News),
     Tape(mosaic_media::News),
+    Captured(mosaic_media::Captured),
+    Heard(Heard),
     /// Where a player is, in milliseconds.
     Place(f64),
     /// Somebody else has changed a file.
@@ -445,6 +447,16 @@ impl Platform for System {
                 Some(silence) => silence.wait(id, line),
                 None => self.tapes().news(id, line),
             },
+            Request::NewsOfMicrophone(number) => {
+                if self.silence.is_none() {
+                    self.tapes().news_of_microphone(id, number);
+                } else {
+                    // Like a place, below.
+                    let silent = Found::Heard(Heard::new(Sense::Silent));
+                    let _ = self.to_here.send((Some(id), silent));
+                    (self.wake)();
+                }
+            }
             Request::PlaceOfTape(line) => {
                 let place = self.tapes.as_ref().map_or(0.0, |tapes| tapes.place(line));
                 // It is an answer like any other, but nobody has to be woken for it: whoever starts something looks for answers next.
@@ -495,6 +507,8 @@ impl Platform for System {
                 Found::Socket(news) => Answer::Socket(told(news)),
                 Found::Tape(news) => Answer::Tape(tape::told(news)),
                 Found::Place(place) => Answer::Place(place),
+                Found::Captured(news) => Answer::Microphone(tape::captured(news)),
+                Found::Heard(heard) => Answer::Microphone(heard),
             };
             let Some(id) = id else { continue };
             self.requests.remove(&id);

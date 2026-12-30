@@ -8,8 +8,8 @@ use mosaic_paint::Pixmap;
 use mosaic_scene::{ImageRef, Picture, Str};
 
 use super::{
-    Answer, FileFailure, HttpFailure, HttpResponse, OperationId, Platform, Request, Sharing,
-    Silence, SocketCall, StorageProblem, TapeCall, decode_picture, made_picture,
+    Answer, FileFailure, Heard, HttpFailure, HttpResponse, OperationId, Platform, Request, Sense,
+    Sharing, Silence, SocketCall, StorageProblem, TapeCall, decode_picture, made_picture,
 };
 use crate::foreign::{Name, Table};
 use crate::random::Random;
@@ -296,6 +296,7 @@ impl Platform for Memory {
                 return Ok(());
             }
             Request::PlaceOfTape(_) => Answer::Place(0.0),
+            Request::NewsOfMicrophone(_) => Answer::Microphone(Heard::new(Sense::Silent)),
             Request::ReadClipboard => Answer::Text(self.clipboard.clone()),
             Request::ReadInput => Answer::Text(None),
             Request::ShowAtPrompt => Answer::Agreed(false),

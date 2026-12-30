@@ -36,6 +36,8 @@ accessibility = ["mosaic_shell?/accessibility", "mosaic_scene?/accesskit"]
 gpu = ["mosaic_shell?/gpu", "dep:mosaic_gpu"]
 # Kernels with `impl gpu` on the graphics card, for programs that have one in a work.
 kernels = ["runtime", "dep:mosaic_compute"]
+# Recordings with the microphone, for programs that make some.
+microphone = ["runtime", "dep:mosaic_media", "mosaic_media/record"]
 # Players and short sounds, for programs that play something. The next ones are the kinds of files.
 sound = ["runtime", "dep:mosaic_media"]
 wav = ["mosaic_media?/wav"]

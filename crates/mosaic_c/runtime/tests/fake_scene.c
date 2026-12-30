@@ -928,6 +928,14 @@ void mos_tape_begin(int32_t sound, mos_str address, double volume, double speed,
 }
 void mos_tape_end(int32_t sound, double fade) { MOS_UNUSED(sound), MOS_UNUSED(fade); }
 void mos_tape_loudness(double volume) { MOS_UNUSED(volume); }
+void mos_tape_hold(mos_str address, mos_bytes data) { MOS_UNUSED(address), MOS_UNUSED(data); }
+void mos_tape_show(int32_t line, mos_str title, mos_str by, mos_str album, mos_image cover, double length, double place, double speed, bool runs, bool has_next) {
+  MOS_UNUSED(line), MOS_UNUSED(title), MOS_UNUSED(by), MOS_UNUSED(album), MOS_UNUSED(cover), MOS_UNUSED(length), MOS_UNUSED(place), MOS_UNUSED(speed), MOS_UNUSED(runs), MOS_UNUSED(has_next);
+}
+void mos_tape_show_nothing(int32_t line) { MOS_UNUSED(line); }
+void mos_microphone_open(int32_t number, double at_most) { printf("  microphone %d: %g ms\n", (int)number, at_most); }
+void mos_microphone_close(int32_t number, bool keep) { MOS_UNUSED(number), MOS_UNUSED(keep); }
+void mos_microphone_news(mos_op *op, int32_t number) { MOS_UNUSED(op), MOS_UNUSED(number); }
 void mos_files_read(mos_op *op, mos_str path) { later(op, FILE_TEXT, path, NULL); }
 void mos_files_read_bytes(mos_op *op, mos_str path) { later(op, FILE_BYTES, path, NULL); }
 void mos_files_write(mos_op *op, mos_str path, mos_str text, bool overwrite) { dict(&files), later(op, overwrite || !mos_dict_get(files, path) ? FILE_WRITE : THERE, path, text); }

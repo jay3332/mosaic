@@ -192,25 +192,38 @@ final class Services implements Application.ActivityLifecycleCallbacks {
 
     /** Whether messages may be shown. Older systems don't ask anybody. */
     private static boolean mayShow() {
-        return Build.VERSION.SDK_INT < 33 || app.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED;
+        return Build.VERSION.SDK_INT < 33 || may(PERMISSION);
+    }
+
+    private static boolean may(String permission) {
+        return app.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
     }
 
     /** Lets the user decide whether messages may be shown, and waits for that. Not for the main thread. */
     static boolean ask() throws InterruptedException {
+        return mayShow() || ask(PERMISSION);
+    }
+
+    /** The same for the microphone. A program that doesn't name the permission in its manifest gets a no, without a question. */
+    static boolean askToRecord() throws InterruptedException {
+        return ask(android.Manifest.permission.RECORD_AUDIO);
+    }
+
+    private static boolean ask(String permission) throws InterruptedException {
         Activity current = activity;
-        if (mayShow() || current == null) {
-            return mayShow();
+        if (may(permission) || current == null) {
+            return may(permission);
         }
         long end = System.nanoTime() + 300_000_000_000L;
         synchronized (Services.class) {
             int before = resumed;
-            current.runOnUiThread(() -> current.requestPermissions(new String[] {PERMISSION}, 0x4d6f));
+            current.runOnUiThread(() -> current.requestPermissions(new String[] {permission}, 0x4d6f));
             // The question is in front of the activity, which comes back when it was answered.
-            while (resumed == before && !mayShow() && System.nanoTime() < end) {
+            while (resumed == before && !may(permission) && System.nanoTime() < end) {
                 Services.class.wait(1000);
             }
         }
-        return mayShow();
+        return may(permission);
     }
 
     /** Shows a message. Newer systems let the user decide first; then this one isn't shown yet. */

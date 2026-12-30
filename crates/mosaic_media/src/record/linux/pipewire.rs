@@ -125,7 +125,7 @@ unsafe extern "C" fn process(asked: *mut c_void) {
     unsafe {
         let asked = asked.cast::<Asked>();
         let (pipewire, stream) = ((*asked).pipewire, (*asked).stream);
-        (&(*asked).has_begun).store(true, Ordering::Relaxed);
+        (*asked).has_begun.store(true, Ordering::Relaxed);
         let buffer = (pipewire.pw_stream_dequeue_buffer)(stream);
         if buffer.is_null() {
             return;
@@ -140,7 +140,10 @@ unsafe extern "C" fn process(asked: *mut c_void) {
             if place.is_aligned()
                 && let Some(take) = &mut (*asked).take
             {
-                take(std::slice::from_raw_parts(place, size as usize / size_of::<f32>()));
+                take(std::slice::from_raw_parts(
+                    place,
+                    size as usize / size_of::<f32>(),
+                ));
             }
         }
         (pipewire.pw_stream_queue_buffer)(stream, buffer);
@@ -262,7 +265,10 @@ impl Device for Stream {
 impl Stream {
     /// Ends it, and gives back who takes the samples.
     fn close(&mut self) -> Option<Take> {
-        let (pipewire, asked) = (self.pipewire, std::mem::replace(&mut self.asked, null_mut()));
+        let (pipewire, asked) = (
+            self.pipewire,
+            std::mem::replace(&mut self.asked, null_mut()),
+        );
         if asked.is_null() {
             return None;
         }

@@ -7,15 +7,24 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use mosaic_interp::platform::{HttpFailure, OperationId, TapeCall, TapeNews, TapeWhat};
-use mosaic_media::{Deck, How, Input, News, Output, Problem, Source, Told};
+use mosaic_interp::platform::{
+    Cover, Heard, HttpFailure, OperationId, Sense, Shown, TapeCall, TapeNews, TapeWhat,
+};
+use mosaic_media::{
+    Captured, Controls, Deck, How, Input, Microphone, News, Output, Problem, Program, Recordings,
+    Refusal, Source, Told, Wish,
+};
 
 use super::http::{self, Call};
 use super::{Arrival, Found, Wake};
 
-/// The players and sounds of a program. They end when this is dropped.
+/// The players, sounds and recordings of a program. They end when this is dropped.
 pub(super) struct Tapes {
+    name: String,
     deck: Deck,
+    recordings: Recordings,
+    /// What the system shows of a player, with its number.
+    controls: Option<(i32, Controls)>,
     assets: Arc<Mutex<HashMap<String, PathBuf>>>,
 }
 
@@ -60,13 +69,14 @@ fn load(url: &str) -> io::Result<Box<dyn Input>> {
 impl Tapes {
     pub fn new(name: &str, output: Output, to_here: Sender<Arrival>, wake: Wake) -> Self {
         let to_here = Mutex::new(to_here);
-        let tell = move |ticket, news| {
+        let arrive = Arc::new(move |ticket, found| {
             let to_here = to_here.lock().unwrap_or_else(PoisonError::into_inner);
-            let arrival = (Some(OperationId(ticket)), Found::Tape(news));
-            if to_here.send(arrival).is_ok() {
+            if to_here.send((Some(OperationId(ticket)), found)).is_ok() {
                 wake();
             }
-        };
+        });
+        let heard = Arc::clone(&arrive);
+        let tell = move |ticket, news| arrive(ticket, Found::Tape(news));
         let assets: Arc<Mutex<HashMap<String, PathBuf>>> = Arc::default();
         let known = Arc::clone(&assets);
         let open = move |address: &str| {
@@ -78,7 +88,12 @@ impl Tapes {
             Source::new(address, move || load(&url))
         };
         Self {
+            name: name.to_owned(),
             deck: Deck::new(name, output, open, Arc::new(tell)),
+            recordings: Recordings::new(name, move |ticket, news| {
+                heard(ticket, Found::Captured(news));
+            }),
+            controls: None,
             assets,
         }
     }
@@ -105,7 +120,10 @@ impl Tapes {
             TapeCall::Run(line, runs) => deck.run(line, runs),
             TapeCall::Move(line, place) => deck.move_to(line, time(place)),
             TapeCall::Adjust(line, volume, speed) => deck.adjust(line, volume as f32, speed),
-            TapeCall::Close(line) => deck.close(line),
+            TapeCall::Close(line) => {
+                deck.close(line);
+                self.hide(line);
+            }
             TapeCall::Begin {
                 sound,
                 address,
@@ -134,7 +152,54 @@ impl Tapes {
             }
             TapeCall::End(sound, fade) => deck.end(sound, time(fade)),
             TapeCall::Loudness(volume) => deck.loudness(volume as f32),
+            TapeCall::Hold(address, data) => deck.hold(&address, data.into()),
+            TapeCall::Show(line, shown) => self.show(line, *shown),
+            TapeCall::ShowNothing(line) => self.hide(line),
+            TapeCall::Record(number, at_most) => {
+                (self.recordings).open(number, Microphone::System, time(at_most));
+            }
+            TapeCall::EndRecording(number, keep) => self.recordings.close(number, keep),
         }
+    }
+
+    fn show(&mut self, line: i32, shown: Shown) {
+        let cover = shown.cover.and_then(|cover| match cover {
+            Cover::Bytes(data) => Some(data),
+            Cover::Asset(name) => {
+                let assets = self.assets.lock().unwrap_or_else(PoisonError::into_inner);
+                std::fs::read(assets.get(&*name)?).ok()
+            }
+        });
+        let shown = mosaic_media::Shown {
+            title: shown.title.to_string(),
+            by: shown.by.to_string(),
+            album: shown.album.to_string(),
+            cover: cover.map(Arc::from),
+            length: (shown.length > 0.0).then(|| time(shown.length)),
+            position: time(shown.place),
+            speed: shown.speed,
+            is_running: shown.runs,
+            has_next: shown.has_next,
+            has_previous: true,
+        };
+        self.controls.take_if(|(own, _)| *own != line);
+        let (_, controls) = self.controls.get_or_insert_with(|| {
+            let program = Program {
+                name: &self.name,
+                id: "dev.mosaic.run",
+                window: None,
+            };
+            (line, Controls::new(program, self.deck.asked(line)))
+        });
+        controls.show(Some(&shown));
+    }
+
+    fn hide(&mut self, line: i32) {
+        self.controls.take_if(|(own, _)| *own == line);
+    }
+
+    pub fn news_of_microphone(&mut self, OperationId(ticket): OperationId, number: i32) {
+        self.recordings.news(number, ticket);
     }
 
     pub fn news(&mut self, OperationId(ticket): OperationId, line: i32) {
@@ -158,11 +223,48 @@ pub(super) fn told(news: News) -> TapeNews {
         Told::Failed(Problem::NotFound) => (TapeWhat::NotFound, 0.0, String::new()),
         Told::Failed(Problem::Unsupported) => (TapeWhat::Unsupported, 0.0, String::new()),
         Told::Failed(Problem::Failed(why)) => (TapeWhat::Failed, 0.0, why),
+        Told::Wished(wish) => {
+            let (what, place) = match wish {
+                Wish::Pause => (TapeWhat::Pause, 0.0),
+                Wish::Resume => (TapeWhat::Resume, 0.0),
+                Wish::Toggle => (TapeWhat::Toggle, 0.0),
+                Wish::Next => (TapeWhat::Next, 0.0),
+                Wish::Previous => (TapeWhat::Previous, 0.0),
+                Wish::Seek(place) => (TapeWhat::Seek, ms(place)),
+                Wish::Stop => (TapeWhat::Stop, 0.0),
+                Wish::Skip(_) | Wish::Raise => unreachable!("the deck keeps these"),
+            };
+            (what, place, String::new())
+        }
     };
     TapeNews {
         what,
         number,
         place,
         text,
+    }
+}
+
+pub(super) fn captured(news: Captured) -> Heard {
+    match news {
+        Captured::Begun => Heard::new(Sense::Begun),
+        Captured::Level(level, place) => Heard {
+            level: level.into(),
+            place: ms(place),
+            ..Heard::new(Sense::Level)
+        },
+        Captured::Done(data, place) => Heard {
+            place: ms(place),
+            data,
+            ..Heard::new(Sense::Done)
+        },
+        Captured::Failed(Refusal::Refused) => Heard::new(Sense::Refused),
+        Captured::Failed(Refusal::Unsupported) => Heard::new(Sense::Unsupported),
+        Captured::Failed(Refusal::NotFound) => Heard::new(Sense::NotFound),
+        Captured::Failed(Refusal::Failed(text)) => Heard {
+            text,
+            ..Heard::new(Sense::Failed)
+        },
+        Captured::Cancelled => Heard::new(Sense::Cancelled),
     }
 }

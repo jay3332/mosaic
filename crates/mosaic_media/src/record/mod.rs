@@ -12,11 +12,13 @@ mod linux;
 #[cfg(windows)]
 mod windows;
 
+use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use crate::deck::Ticket;
 use crate::threads;
 
 /// Samples in a second.
@@ -64,6 +66,8 @@ pub enum Captured {
     Done(Vec<u8>, Duration),
     /// There will be none.
     Failed(Refusal),
+    /// Nobody wants it any more: only [`Recordings`] say that.
+    Cancelled,
 }
 
 /// How the program asks the person on Android, which needs its activity: this waits for the answer, on a thread that may.
@@ -143,6 +147,100 @@ impl Drop for Recording {
     fn drop(&mut self) {
         // One that was stopped still gives what it has: nobody drops it before that but to cancel it.
         self.0.0.store(IS_CANCELLED, Ordering::Relaxed);
+    }
+}
+
+type Tell = dyn Fn(Ticket, Captured) + Send + Sync;
+
+/// What has happened to one of them, and who waits for that.
+#[derive(Default)]
+struct Told {
+    news: VecDeque<Captured>,
+    waits: Option<Ticket>,
+}
+
+impl Told {
+    fn hand_out(&mut self) -> Option<(Ticket, Captured)> {
+        self.waits?;
+        let news = self.news.pop_front()?;
+        Some((self.waits.take()?, news))
+    }
+}
+
+/// Recordings by number, for programs that keep nothing else of them: the service `microphone` in `std/core/media.mos`, as [`Deck`](crate::Deck) is for `tape`.
+pub struct Recordings {
+    name: String,
+    tell: Arc<Tell>,
+    all: HashMap<i32, (Recording, Arc<Mutex<Told>>)>,
+}
+
+impl fmt::Debug for Recordings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Recordings").field(&self.all.len()).finish()
+    }
+}
+
+impl Recordings {
+    /// `tell` answers to [`Self::news`], on any thread.
+    pub fn new(name: &str, tell: impl Fn(Ticket, Captured) + Send + Sync + 'static) -> Self {
+        Self {
+            name: name.to_owned(),
+            tell: Arc::new(tell),
+            all: HashMap::new(),
+        }
+    }
+
+    /// Begins one.
+    pub fn open(&mut self, number: i32, from: Microphone, at_most: Duration) {
+        let told: Arc<Mutex<Told>> = Arc::default();
+        let (theirs, tell) = (Arc::clone(&told), Arc::clone(&self.tell));
+        let recording = Recording::begin(&self.name, from, at_most, move |news| {
+            let next = {
+                let mut told = theirs.lock().unwrap_or_else(PoisonError::into_inner);
+                told.news.push_back(news);
+                told.hand_out()
+            };
+            if let Some((ticket, news)) = next {
+                tell(ticket, news);
+            }
+        });
+        self.all.insert(number, (recording, told));
+    }
+
+    /// Ends one. With `keep`, what there is comes with [`Captured::Done`], and otherwise [`Captured::Cancelled`] comes.
+    pub fn close(&mut self, number: i32, keep: bool) {
+        if keep {
+            if let Some((recording, _)) = self.all.get(&number) {
+                recording.stop();
+            }
+            return;
+        }
+        let Some((_, told)) = self.all.remove(&number) else {
+            return;
+        };
+        let waits = told
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .waits
+            .take();
+        if let Some(ticket) = waits {
+            (self.tell)(ticket, Captured::Cancelled);
+        }
+    }
+
+    /// Answers with what happens next to one. One that was closed is cancelled.
+    pub fn news(&mut self, number: i32, ticket: Ticket) {
+        let next = match self.all.get(&number) {
+            Some((_, told)) => {
+                let mut told = told.lock().unwrap_or_else(PoisonError::into_inner);
+                told.waits = Some(ticket);
+                told.hand_out()
+            }
+            None => Some((ticket, Captured::Cancelled)),
+        };
+        if let Some((ticket, news)) = next {
+            (self.tell)(ticket, news);
+        }
     }
 }
 
@@ -320,10 +418,10 @@ mod tests {
         let file: Arc<[u8]> = file.clone().into();
         #[cfg(feature = "wav")]
         {
-            let mut decoder = crate::Decoder::new(Box::new(file)).expect("a sound file");
+            let mut decoder = crate::Decoder::open(file).expect("a sound file");
             assert_eq!((decoder.info().rate, decoder.info().channels), (RATE, 1));
             assert_eq!(decoder.info().frames, Some(36_000));
-            let mut samples = [0.0; 100];
+            let mut samples = [0.0f32; 100];
             decoder.read(&mut samples).expect("samples");
             assert!(samples.iter().all(|x| (x - 0.1).abs() < 0.001));
         }
@@ -347,5 +445,28 @@ mod tests {
         let (_recording, told) = begin(from, Duration::from_secs(1));
         let all: Vec<Captured> = told.iter().collect();
         assert_eq!(all, [Captured::Failed(Refusal::Refused)]);
+    }
+
+    #[test]
+    fn by_number() {
+        let (tell, told) = channel();
+        let tell = Mutex::new(tell);
+        let mut all = Recordings::new("Test", move |ticket, news| {
+            let _ = tell.lock().unwrap().send((ticket, news));
+        });
+        all.open(1, speech(), Duration::from_secs(1));
+        let last = (0..).find(|ticket| {
+            all.news(1, *ticket);
+            let (of, news) = told.recv().expect("an answer");
+            assert_eq!(of, *ticket);
+            matches!(news, Captured::Done(..))
+        });
+        // It begins, has ten levels, and ends.
+        assert_eq!(last, Some(11));
+        all.news(1, 50);
+        all.close(1, false);
+        assert_eq!(told.recv(), Ok((50, Captured::Cancelled)));
+        all.news(1, 51);
+        assert_eq!(told.recv(), Ok((51, Captured::Cancelled)));
     }
 }

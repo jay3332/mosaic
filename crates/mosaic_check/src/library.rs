@@ -374,7 +374,7 @@ pub const MODULES: [Public; 32] = [
 ];
 
 /// The module of each name that isn't in the one of its file, and of those that the checker makes.
-const ELSEWHERE: [(&str, &str); 29] = [
+const ELSEWHERE: [(&str, &str); 30] = [
     // core.types
     ("Point", "drawing"),
     ("Size", "drawing"),
@@ -404,6 +404,7 @@ const ELSEWHERE: [(&str, &str); 29] = [
     // core.media
     ("TestSounds", "test"),
     ("TestPlayer", "test"),
+    ("TestMicrophone", "test"),
     // ui.pickers
     ("search", "text"),
     ("match_score", "text"),
