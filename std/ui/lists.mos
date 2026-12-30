@@ -1000,7 +1000,8 @@ service swiped_rows {
 /// true)]) { ListRow(mail.title) }`.
 ///
 /// A short swipe toward the start of the line shows the actions as buttons. A long one does the last of them, so give that one a way
-/// back, such as "Undo" in a message. Not everybody can swipe: a menu at the end of the row has the same actions.
+/// back, such as "Undo" in a message. Not everybody can swipe: a menu at the end of the row has the same actions. On a phone, the finger feels a
+/// tap when it has moved the row so far that letting go does the last action: see [control_taps].
 ///
 /// It stands in a `RowGroup`, or is the `row` of a `RowList`. A press on it still sends the `select` of the list, and a swipe doesn't. Several
 /// rows can be open at once, unless they have `closes_others: true`.
@@ -1015,7 +1016,7 @@ export component SwipeRow {
   property hide_menu: bool = false
   /// When a swipe opens it, all other rows that are open close.
   property closes_others: bool = false
-  consume in_row_group, swiped_rows
+  consume in_row_group, swiped_rows, control_taps, haptics, system
   state offset = 0px
   state held = false
   /// What `swiped_rows` has given it.
@@ -1046,9 +1047,11 @@ export component SwipeRow {
     use Sideways(
       from: offset,
       way: if direction is .right_to_left { -1.0 } else { 1.0 },
-      on move(to) {
+      on move(to, kind) {
         held = true
-        offset = if actions.is_empty { 0px } else { to.clamp(-self.width, 0px) }
+        let now = if actions.is_empty { 0px } else { to.clamp(-self.width, 0px) }
+        if now < -far && offset >= -far { tap_for(kind, .impact) }
+        offset = now
       },
       on end(to, speed) {
         held = false
@@ -1146,6 +1149,8 @@ const pull_far: px = 64px
 ///
 /// Not everybody can pull, and a mouse never does, so there is a button above the content as well. While `busy` is true, it shows that. If it
 /// didn't work, say so where the content is, such as in a `Callout`.
+///
+/// On a phone, the finger feels a tap when it has pulled so far that letting go refreshes: see [control_taps].
 export component PullToRefresh {
   /// What scrolls. Something has to limit the height, as for a `Scroll`.
   property children: View
@@ -1157,6 +1162,7 @@ export component PullToRefresh {
   property hide_button: bool = false
   /// Get what is new.
   event refresh()
+  consume control_taps, haptics, system
   /// How far a finger holds the content down.
   state pulled = 0px
   computed is_far = pulled >= pull_far
@@ -1166,7 +1172,10 @@ export component PullToRefresh {
       width: .fill,
       height: .fill,
       on pull(p) {
-        pulled = if p.let_go || busy { 0px } else { p.distance }
+        let now = if p.let_go || busy { 0px } else { p.distance }
+        // Only a finger pulls.
+        if now >= pull_far && !is_far { tap_for(.touch, .impact) }
+        pulled = now
         if p.let_go && p.distance >= pull_far && !busy { refresh() }
       },
     ) {
@@ -1262,7 +1271,7 @@ test "without the button, something still says that it is loading" {
 /// A push along the line. `on drag` would also take the finger that only wants to scroll the list.
 /// `from` is where the row is when it begins. All lengths are toward the end of the line, so `way` is -1 where lines end on the left.
 gesture Sideways(from: px, way: float) {
-  event move(offset: px)
+  event move(offset: px, kind: PointerKind)
   event end(offset: px, speed: px)
   event cancel()
   consume clock
@@ -1305,7 +1314,7 @@ gesture Sideways(from: px, way: float) {
   when pushing {
     on pointer_move(p) {
       add(p.position.x * way)
-      move(base + (p.position.x - start.x) * way)
+      move(base + (p.position.x - start.x) * way, p.kind)
     }
     on pointer_up(p) {
       add(p.position.x * way)

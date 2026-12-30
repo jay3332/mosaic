@@ -23,7 +23,7 @@ Nothing is compiled yet. The service was tried as a copy in a finished command, 
 
 ## Questions
 
-**Should controls of the library tap by themselves on phones?** I propose these, as the controls of the systems do it, and haven't built them:
+**Should controls of the library tap by themselves on phones?** Decided and built on `local/taps`: see [taps.md](taps.md). This was the proposal:
 
 - `PullToRefresh`: `.impact` when the finger has pulled far enough, so that letting go loads again. Here the finger covers what the screen says, so it helps most.
 - `Switch`: `.selection` when a finger changes it. iPhones do it for their own.
