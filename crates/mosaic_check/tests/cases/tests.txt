@@ -368,3 +368,18 @@ test "e" with { clock } { expect true }
 >>   fix (likely): use `store`: 7:26 `stroe` -> `store: …`
 >> test.with 8:17 `clock`: `clock` alone is short for `clock: clock`, and nothing here has this name
 >>   fix (likely): give the one for tests: 8:22 `` -> `: TestClock()`
+
+## the type of a rendered component, and of what stands in for a service
+component Page { Text("a") }
+func click(view: TestView) { view.press(.enter) }
+func disk() -> TestFiles = TestFiles()
+test "a" {
+  let view = render Page()
+  expect view.has(.row, "Ana")
+}
+>> type.arguments 2:18 `TestView`: `TestView` needs 1 type in `< >`, as in `TestView<E>`
+>>   note: a view has the events of its component, so a function that takes any of them has a type parameter: `func save<E>(view: TestView<E>)`
+>> type.not_a_type 3:16 `TestFiles`: `TestFiles` is an implementation of a service, not a type
+>>   note: no function takes or gives one: a test makes its own, as in `let made = TestFiles(…)`, and a function or `const` can give what stands in the parentheses
+>> type.unknown_implied 6:20 `row`: `Role` has nothing named `.row`
+>>   fix (likely): use `.table_row`: 6:20 `row` -> `table_row`

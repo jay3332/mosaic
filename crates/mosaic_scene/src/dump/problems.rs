@@ -14,6 +14,8 @@ use crate::{NodeId, Scene};
 pub struct Checks {
     /// People use fingers, for which controls have to be larger.
     pub touch: bool,
+    /// The program is for a terminal, which puts everything on whole cells. So nobody gets its sizes in px.
+    pub in_cells: bool,
     /// Each view with a problem comes by itself. Otherwise the first one stands for all like it, with their number in [`Problem::more`].
     pub each: bool,
 }
@@ -217,10 +219,12 @@ impl Scene {
         let mut found = faint.unwrap_or_default();
         boxes::cut_texts(&sight, &mut found);
         boxes::broken_words(&sight, &mut found);
-        boxes::outside(&sight, &mut found);
+        if !checks.in_cells {
+            boxes::outside(&sight, &mut found);
+            controls::small(&sight, checks.touch, &mut found);
+        }
         boxes::overlaps(&sight, &mut found);
         boxes::empty(&sight, &mut found);
-        controls::small(&sight, checks.touch, &mut found);
         controls::nameless(&sight, &mut found);
         controls::lost_links(&sight, &mut found);
         controls::same_keys(&sight, &mut found);

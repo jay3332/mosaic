@@ -131,6 +131,7 @@ const LATER: &[(&str, &str, &str)] = &[
     ("vault.set", "mos_secrets_set", "mos_secret_told"),
     ("window.closing", "mos_window_closing", "uint8_t"),
     ("window.keep_awake", "mos_window_keep_awake", "uint8_t"),
+    ("window.menu_choice", "mos_window_menu_choice", "mos_str"),
     (
         "window.set_full_screen",
         "mos_window_set_full_screen",
@@ -703,7 +704,10 @@ impl<'p> Fun<'_, 'p> {
         }
         if matches!(
             name,
-            "window.closing" | "window.keep_awake" | "window.set_full_screen"
+            "window.closing"
+                | "window.keep_awake"
+                | "window.menu_choice"
+                | "window.set_full_screen"
         ) {
             // Without a component around it, this is about the first window, as `window.close`.
             let host = self.host;

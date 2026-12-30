@@ -301,6 +301,8 @@ pub enum Notice {
     Location(Result<Place, NoLocation>),
     /// The screen doesn't stay on, or not any longer, after [`Shell::keep_awake`](crate::Shell::keep_awake). Nothing tries again by itself.
     NotAwake(NotAwake),
+    /// Something was chosen in the menus of [`Shell::set_menus`](crate::Shell::set_menus): its number.
+    Menu(u32),
     /// The computer goes to sleep: save what matters, now and in this call. It sleeps when the call returns, or when the patience of the system ends:
     /// after 5 seconds on Linux, 2 on Windows and 30 on macOS, if nobody has set it otherwise. Only for programs with
     /// [`Shell::watch_session`](crate::Shell::watch_session), and never on phones, which say `Suspended`.

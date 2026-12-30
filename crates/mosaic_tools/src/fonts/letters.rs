@@ -225,6 +225,7 @@ fn gives(name: &str) -> Option<Gives> {
         | "http.open"
         | "json.decode"
         | "storage.get"
+        | "window.menu_choice"
         | "string.from_bytes"
         | "vault.get"
         | "vault.remove"

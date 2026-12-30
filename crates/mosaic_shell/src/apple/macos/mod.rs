@@ -25,9 +25,9 @@ use objc2::{
 use objc2_app_kit::{
     NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication,
     NSApplicationActivationPolicy, NSApplicationDelegate, NSApplicationTerminateReply, NSColor,
-    NSColorSpace, NSEvent, NSEventModifierFlags, NSEventType, NSPasteboard, NSPasteboardTypeString,
-    NSResponder, NSSystemColorsDidChangeNotification, NSWorkspace, NSWorkspaceDidWakeNotification,
-    NSWorkspaceWillSleepNotification,
+    NSColorSpace, NSEvent, NSEventModifierFlags, NSEventType, NSMenuItem, NSPasteboard,
+    NSPasteboardTypeString, NSResponder, NSSystemColorsDidChangeNotification, NSWorkspace,
+    NSWorkspaceDidWakeNotification, NSWorkspaceWillSleepNotification,
 };
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSCopying, NSNotification, NSNotificationCenter, NSObject, NSPoint,
@@ -215,6 +215,13 @@ declare_class!(
     }
 
     unsafe impl Delegate {
+        #[method(mosaicMenu:)]
+        fn chosen_in_menu(&self, item: &NSMenuItem) {
+            // SAFETY: a plain query.
+            let number = unsafe { item.tag() };
+            reactor::post(Item::Notice(Notice::Menu(number as u32)));
+        }
+
         #[method(mosaicSettings:)]
         fn settings_changed(&self, _: &NSNotification) {
             update_appearance();
@@ -556,6 +563,12 @@ pub(crate) fn tap(tap: Tap) {
             performFeedbackPattern: pattern,
             performanceTime: NOW
         ];
+    }
+}
+
+pub(crate) fn set_menus(menus: &[crate::MenuEntry]) {
+    if let Some(state) = state() {
+        menu::set(state.mtm, &application(state.mtm), menus);
     }
 }
 

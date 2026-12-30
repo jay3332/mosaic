@@ -49,6 +49,7 @@ mod key;
 #[cfg(test)]
 #[path = "../../../ci/left_out.rs"]
 mod left_out;
+mod menus;
 mod options;
 #[cfg(any(windows, target_vendor = "apple", target_os = "android"))]
 mod reactor;
@@ -79,6 +80,7 @@ pub use event::{
 };
 pub use geometry::{Damage, Insets, Metrics, Point, PxRect, Rect, Size};
 pub use key::{Modifiers, NamedKey, Physical};
+pub use menus::{MenuEntry, MenuItem, MenuKeys};
 pub use options::{
     Cursor, Dialog, DialogKind, Edge, Icon, Notification, Options, Presentation, Purpose,
     TextInput, WindowId, WindowOptions,

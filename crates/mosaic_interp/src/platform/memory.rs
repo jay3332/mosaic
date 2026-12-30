@@ -445,6 +445,7 @@ impl Platform for Memory {
             Request::Speak { .. } => Answer::Spoken(Spoken::Done),
             // And nobody has a gamepad.
             Request::Pad => return Ok(()),
+            Request::MenuChoice { .. } => Answer::Text(None),
             Request::Share { .. } => Answer::Shared(match self.decisions.pop_front() {
                 Some(true) => Sharing::Shared,
                 _ => Sharing::Cancelled,
