@@ -253,7 +253,6 @@ impl List<'_> {
             Place::Value if self.is_setting("text_scale") => {
                 let scale = "system.text_scale";
                 let mut entry = Entry::new(scale, Kind::Property, -50);
-                entry.insert = scale.to_owned();
                 entry.detail = "float".to_owned();
                 entry.docs = words::about_setting("text_scale", false).map(str::to_owned);
                 self.entries.push(entry);
