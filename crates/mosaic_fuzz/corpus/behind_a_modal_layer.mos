@@ -1,4 +1,4 @@
-// What is behind a modal layer can't be reached. Pages in Node, which don't know places exactly, let a test do it all the same.
+// What is behind a modal layer can't be reached. Pages in Node let a test do it all the same.
 
 component App {
   state is_open = false
@@ -23,3 +23,6 @@ test "script" {
   view.by_id("behind").hover()
   print("not reached")
 }
+
+// prints "inside"
+// ends
