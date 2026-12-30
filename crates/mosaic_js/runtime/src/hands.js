@@ -13,6 +13,7 @@ import { count, graphemes } from './text.js';
 import { canScroll, isDisabled, isLink, isMirrored, nearest, isApple } from './event.js';
 import { focusables, giveFocus, stopsIn } from './focus.js';
 import { selectIn } from './field.js';
+import { pressForPad } from './gamepad.js';
 import { frontLayers, placeLayers, placing } from './layer.js';
 import { lookOver, setFull, setSight, sight, surroundings } from './env.js';
 import { freshNodes, onTransition, playNow } from './motion.js';
@@ -804,6 +805,13 @@ export const pasteItems = (view, items) => {
   if (el.dispatchEvent(e) && text && isField(el)) afterKey(el, 0, text, {});
   rest();
 };
+/** `pad_port.type`, in the window that the test looks at. */
+export function* testPadKey(key, repeated) {
+  return yield wait(done => finish(() => {
+    const front = frontLayers();
+    done(pressForPad(key, repeated, front[0] ? front : [hands._view._el]));
+  }));
+}
 export const pressKey = (view, key, held) => {
   using(view);
   strike(key, key === 3 ? ' ' : '', held);

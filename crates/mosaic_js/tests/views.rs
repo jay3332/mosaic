@@ -159,6 +159,7 @@ const PLACED: &[&str] = &[
     "crates/mosaic_interp/tests/library/pressed_at.mos",
     "crates/mosaic_interp/tests/library/page_scroll.mos",
     "crates/mosaic_interp/tests/library/carrying.mos",
+    "crates/mosaic_interp/tests/library/gamepad.mos",
     // The browser reads the pictures.
     "crates/mosaic_interp/tests/library/pictures.mos",
 ];

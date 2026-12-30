@@ -441,7 +441,9 @@ impl<'p> Gen<'p> {
                     }
                 }
             }
-            "testhttp.settle" | "testsocket.settle" => self.call("testSettle", Vec::new(), at),
+            "testgamepad.settle" | "testhttp.settle" | "testsocket.settle" => {
+                self.call("testSettle", Vec::new(), at)
+            }
             // The last argument only says that the size depends on the fonts.
             "text_size" => {
                 let args = vec![next(), next(), next(), next()];
@@ -626,6 +628,10 @@ fn in_test(name: &str) -> Option<&'static str> {
         "wire.open" => "testSocket",
         "wire.close" => "idle",
         "wire.receive" | "wire.send" | "wire.send_bytes" | "wire.online" => "testNever",
+        "pad_port.next" => "testNever",
+        "pad_port.axes" => "padAxes",
+        "pad_port.rumble" => "idle",
+        "pad_port.type" => "testPadKey",
         _ => return None,
     })
 }
@@ -740,6 +746,10 @@ fn direct(name: &str) -> Option<&'static str> {
         "wire.send" | "wire.send_bytes" => "sendLine",
         "wire.close" => "closeLine",
         "wire.online" => "online",
+        "pad_port.next" => "nextPad",
+        "pad_port.axes" => "padAxes",
+        "pad_port.rumble" => "shakePad",
+        "pad_port.type" => "typeForPad",
         "window.close" => "closeWindow",
         "window.closing" => "stayOpen",
         "window.keep_awake" => "keepAwake",
