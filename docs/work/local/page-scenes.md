@@ -1,7 +1,7 @@
 # Scenes in pages
 
 Status: ready
-Updated: 2026-12-30 15:41 UTC
+Updated: 2026-12-30 17:06 UTC
 Paths: `crates/mosaic_stage` (new), `crates/mosaic_motion` (new, out of `mosaic_scene`), `crates/mosaic_js` (scenes only), `crates/mosaic_space`, `crates/mosaic_ir/src/scenes.rs`, `crates/mosaic_tools/src/build`, `crates/mosaic_c/src/whole/library.rs`, `tools/libraries.py`, `docs/design/space.md`
 
 The rest of step 8 of [space.md](../../design/space.md): `Scene3D` and all things in space for web pages. `MOS_INTERFACE` 62 was kept for this and isn't needed. Lines (`Line`) come from `local/scene-lines` and aren't built here.
@@ -54,16 +54,14 @@ From the plan in [gpu.md](../../design/gpu.md): pictures of scenes far from the 
 
 ## How it was tested
 
-On Linux, in Chromium, with the state of `six-together` from 73240b9f4.
+On Linux, in Chromium, with the state of `six-together` from 48714cafe.
 
 - **Pictures against those of the interpreter** (`mosaic_js --test scenes`, 12 passed): four programs made for this, with things that stand still, motion, hands and pins, and the scenes of `chart.mos` and `themes.mos`. The gallery is compared in `--test views`. With the processor, a color may differ by 3 of 255. With WebGL it is 40, and 200 pixels may differ more.
 - **Test blocks on pages**: those of `reach`, `rain`, `tower`, `model`, `product` and `preview` pass, 21 in all. Their pictures aren't compared.
-- **Random scenes with random hands**: 120 programs with 12 steps each, seeds 0 to 59 and 500 to 559, are the same after every step. Half of them had WebGL and half the processor. `SCENES` and `SEED` ask for others. In this comparison, 1 ms passes after each step, and the row under the scene is a layer. Without the first, the two were asked at different moments of a motion, and without the second, pins outside of their scene differ as said above.
-- All of `mosaic_js`: 256 passed, 6 are ignored. The tests of the page runtime (`runtime/tests/run.mjs`) passed.
-- `mosaic_interp --test space` 26, `mosaic_c --test programs` with `scenes` and `blocks_with_scenes`, `mosaic_cli --test program` with `space`, `scene` and `model`, the test of scenes in `mosaic_play`, and `mosaic_space`, `mosaic_motion`, `mosaic_stage`, `mosaic_ir`: passed. The new test in `reach.mos` fails without the repair.
-- `mosaic_tools`: 439 of 440. `texts_of_numbers_and_dates` found its program still open ("text file busy") and passed alone.
-- `mosaic_scene`: 684 of 685, see *For others*.
-- By hand: a scene gets a new size with its window, and has the same picture after the browser took the context away and gave it back.
+- **Random scenes with random hands**: 120 programs with 12 steps each, seeds 0 to 59 and 500 to 559, are the same after every step. Those from 500 on ran before the last merge. Half of them had WebGL and half the processor. `SCENES` and `SEED` ask for others. In this comparison, 1 ms passes after each step, and the row under the scene is a layer. Without the first, the two were asked at different moments of a motion, and without the second, pins outside of their scene differ as said above.
+- All of `mosaic_js`: 257 passed, 6 are ignored. The tests of the page runtime (`runtime/tests/run.mjs`) passed.
+- `mosaic_interp --test space` 26, `mosaic_c --test programs` with `scenes` and `blocks_with_scenes`, `mosaic_cli --test program` with `space`, `scene` and `model`, the test of scenes in `mosaic_play`, `mosaic_c --test golden`, and all of `mosaic_tools`, `mosaic_scene`, `mosaic_space`, `mosaic_motion`, `mosaic_stage` and `mosaic_ir`: passed. The new test in `reach.mos` fails without the repair.
+- By hand, before the last merge: a scene gets a new size with its window, and has the same picture after the browser took the context away and gave it back.
 - An installed `mosaic`: with the four files from `tools/libraries.py` beside it, and without Cargo and Python, it builds pages with exactly these files.
 - Two builds of the module at the same time took the module of each other, and `soft.wasm` was the one with WebGL. Each choice of features has a folder of its own now. Four at once, twice, were right.
 - `cargo fmt --check` and `clippy -D warnings` for all crates that changed.
@@ -76,8 +74,7 @@ None that hold this up. Whether pictures far from the screen should be given bac
 
 ## For others
 
-- `a_radio_button_with_a_drawing_needs_no_outline` in `mosaic_scene/src/tests/problems.rs` fails in `six-together` at 73240b9f4 without this branch, too: it expects no problems and gets one about the focus ring.
-- `small_programs` of `mosaic_c --test golden` differs there without this branch, too, at `views.c:509`.
+- `texts_of_numbers_and_dates` in `mosaic_tools/src/build/device/tests.rs:406` failed once with "text file busy", when it started the program that it had just written. It passed alone and the next time.
 - `crates/mosaic_rt/tools/build.py` may have the mistake with two builds at the same time as well: all choices of features have one folder, and only builds of the same library wait for each other. I haven't tried it.
 - `cargo clippy -p mosaic_play --features web` alone finds `file` and `has_app` unused. With `show`, it doesn't.
 - `mosaic_space`, `mosaic_motion` and `mosaic_stage` aren't in the lists of crates in the workflows.
