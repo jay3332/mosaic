@@ -316,6 +316,33 @@ test('hover_only', async () => {
   await input('press', 'Escape'), await until(() => heard.length), await input('move', 700, 500);
   await input('press', 'Tab'), await until(() => m.layers.length), same(document.activeElement.id, 'a'), a.blur(), await until(() => !m.layers.length);
 });
+test('hover_only: only for a focus that somebody moves', async () => {
+  listen();
+  ['pointerover', 'pointerout', 'focusin', 'focusout', 'pointerdown'].forEach(t => m.on(t, m.onHint));
+  await input('move', 700, 500);
+  let o, open = false;
+  const tip = (o, n, name) => m.hint(o, n, c => { c._n = m.template(`<div popover=manual class=L id=${name}>tip</div>`)(), m.openLayer(c, c._n, { _anchor: 7, _gap: 4 }) });
+  const stage = page('<div><button id=opener>open</button><button id=other>other</button><!></div>', p => {
+    o = p, tip(o, o._n.firstChild, 'first');
+    const r = m.spot(o, o._n.lastChild, undefined, [b => {
+      const n = b._n = m.template('<dialog class=L id=dialog><button id=cross>x</button><button id=more>more</button></dialog>')();
+      tip(b, n.firstChild, 'second'), m.openModal(b, n, { _anchor: 0, _gap: 0, _dismiss: () => { log.push('dialog'), open = false, mark(o, 1) } });
+    }]);
+    (o._u = d => m.choose(r, open ? 0 : 1, d))(-1);
+  }), find = name => stage.querySelector('#' + name), here = () => [document.activeElement.id, ...m.layers.map(el => el.id)];
+  const escape = async () => { await input('press', 'Escape'), await pause(50); return [taken(), here()] };
+  find('opener')._click = () => { open = true, mark(o, 1) };
+  await input('press', 'Tab'), await until(() => m.layers.length), same(here(), ['opener', 'first']);
+  // A dialog that begins at its cross, and the way back.
+  await input('press', 'Enter'), await pause(50), same([here(), find('cross').matches(':focus-visible')], [['cross', 'dialog'], true]);
+  same(await escape(), [['dialog'], ['opener']]);
+  await input('press', 'Enter'), await input('press', 'Tab'), await pause(50), same(here(), ['more', 'dialog']);
+  await input('press', 'Tab'), await until(() => m.layers.length === 2), same(here(), ['cross', 'dialog', 'second']);
+  same(await escape(), [[], ['cross', 'dialog']]), same(await escape(), [['dialog'], ['opener']]);
+  // The program.
+  turn(() => m.focusOn(find('other'))), await pause(50), same(here(), ['other']), turn(() => m.focusOn(find('opener'))), await pause(50), same(here(), ['opener']);
+  find('opener').blur();
+});
 
 /** A text field whose program changes what is typed with `take`. */
 const field = (take = v => v, html = '<input id=f>', more) => {
@@ -529,14 +556,17 @@ test('Scroll: Tab gets to one that goes sideways while there is more to see', ()
   const inner = '<p style="margin:0;height:9px;width:500px"></p>', box = (more, inside) => `<div class=scroll ${more}><div class=Sx style="width:100px;overflow:auto hidden">${inside}</div></div>`;
   const [a, b, c, d] = page(`<div>${box('aria-label=Plan', inner)}${box('', `<div role=table aria-label=Prices>${inner}</div>`)}${box('role=list aria-label=Few', inner)}${box('', inner + '<button>x</button>')}</div>`)
     .querySelectorAll('.Sx'), said = el => ['tabindex', 'role', 'aria-label'].map(name => el.getAttribute(name));
-  const look = (key, isTrusted = true) => m.stopSideways({ key, isTrusted });
-  // Other keys and those of tests change nothing. The event when the page is loaded has no key.
-  look('a'), look('Tab', false), same(said(a), [null, null, null]);
+  const look = key => m.stopSideways({ key });
+  // Other keys change nothing. The event when the page is loaded has no key.
+  look('a'), same(said(a), [null, null, null]);
   look(), same([a, b, c, d].map(said), [['0', 'group', 'Plan'], ['0', 'group', 'Prices'], ['0', null, null], [null, null, null]]), same(a.style.outlineOffset, '-2px');
   // All of it can be seen, or a control in it is gone.
   a.firstChild.style.width = '50px', d.lastChild.remove(), look('Tab'), same([said(a)[0], said(d)[0]], [null, '0']);
   // One that the program wants stays.
   a.tabIndex = -1, a.firstChild.style.width = '500px', look('Tab'), same(said(a)[0], '-1');
+  // The rows of a table are a part of it, and its titles, which move along, are no second stop.
+  const [head, rows] = page(`<div role=table aria-label=Bills>${box('', `<div role=row>${inner}</div>`).replace('class=Sx', 'class=Sx tabindex=-1')}${box('', `<div role=row>${inner}</div>`)}</div>`).querySelectorAll('.Sx');
+  look('Tab'), same([head, rows].map(said), [['-1', null, null], ['0', 'rowgroup', 'Bills']]);
 });
 test('Scroll: keys move one that goes sideways while there is more to see, also without the focus', async () => {
   const [el] = page('<div><div class=Sx style="width:100px;overflow:auto hidden"><p style="margin:0;height:9px;width:500px"></p></div></div>').children;

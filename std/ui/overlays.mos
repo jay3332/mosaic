@@ -2,7 +2,7 @@
 //!
 //! A layer belongs inside the view it is about, which is also where it appears.
 
-/// A few words about the view it is written in, shown when the pointer rests there or it has keyboard focus.
+/// A few words about the view it is written in, shown when the pointer rests there or a key brings the focus there.
 ///
 /// `Button(on click => save()) { "Save" Tooltip("Saves to this device") }`
 export component Tooltip {
@@ -1312,6 +1312,44 @@ test "a dialog without actions has a cross, or one button with the words that it
   expect !done.has(.button, "Close")
   done.find(.button, "Done").click()
   expect done.events.count == 1
+}
+
+component Opener {
+  property has_button: bool = false
+  state open = false
+  Column {
+    Button(on click => open = true) { "More" }
+    if open {
+      Dialog(title: "More", on close => open = false) {
+        "There is nothing else."
+        if has_button {
+          Button(on click {}) { "Reset" }
+        }
+      }
+    }
+  }
+}
+
+/// Only somebody who goes to the cross sees its tooltip, and that is what the first Escape closes then.
+test "one Escape closes a dialog that was opened by a key" {
+  let view = render Opener()
+  view.press(.tab)
+  view.press(.enter)
+  expect view.find(.button, "Close").focused
+  view.press(.escape)
+  expect !view.has(.dialog) && view.find(.button, "More").focused
+
+  let more = render Opener(has_button: true)
+  more.press(.tab)
+  more.press(.enter)
+  if more.find(.button, "Close").focused { more.press(.tab) }
+  expect more.find(.button, "Reset").focused
+  more.press(.tab)
+  expect more.find(.button, "Close").focused
+  more.press(.escape)
+  expect more.has(.dialog)
+  more.press(.escape)
+  expect !more.has(.dialog)
 }
 
 test "nothing is asked when there is nothing to lose" {

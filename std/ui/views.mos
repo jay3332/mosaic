@@ -517,7 +517,7 @@ export intrinsic component Layer {
   property scrim: Paint = .clear
   /// Space to the view it is next to, or to the edges of the window. It isn't space between the children.
   property gap: px = 0px
-  /// Shown only while the pointer rests on its anchor or the anchor has keyboard focus. For tooltips.
+  /// Shown only while the pointer rests on its anchor, or after a key has brought the focus there. For tooltips.
   property hover_only: bool = false
   /// Where the children stand sideways, as in a `Column`. `.stretch`, the default, makes them as wide as the layer.
   property align: Align = .stretch

@@ -4,7 +4,7 @@ use mosaic_abi::{Anchor, Cursor, EventId, Interaction, NodeKind, PropId};
 
 use super::super::{Spec, block, column, row, view};
 use super::{Stage, hears, yes};
-use crate::{Ask, DropItem, EventData, Input, NamedKey, Point, PointerAction, Value};
+use crate::{Ask, AssistAction, DropItem, EventData, Input, NamedKey, Point, PointerAction, Value};
 
 const RED: u32 = 0xff00_00ff;
 
@@ -316,6 +316,75 @@ fn hints_of_what_has_the_focus() {
     stage.click(10.0, 10.0);
     stage.check();
     assert!(!is_shown(&stage, "c") && !is_shown(&stage, "f"));
+}
+
+/// Not for a focus that a layer moves when it comes or goes, or the program. So one Escape closes a dialog that begins at its cross.
+#[test]
+fn hints_come_only_for_a_focus_that_somebody_moves() {
+    let button = || block(50.0, 50.0, RED).on(EventId::Click);
+    let mut stage = Stage::new(row().with([button().with([hint()]), button()]));
+    stage.on_event(|scene, node, event, _| {
+        if event == EventId::Dismiss {
+            scene.remove(node);
+        }
+    });
+    let dialog = || {
+        view(NodeKind::Layer)
+            .p(PropId::Modal, yes())
+            .on(EventId::Dismiss)
+            .with([button().with([hint()]), button()])
+    };
+    let escape = |stage: &mut Stage| {
+        stage.log();
+        assert!(stage.key(NamedKey::Escape));
+        stage.check();
+        stage.log()
+    };
+    let begins = |stage: &mut Stage| {
+        stage.put(dialog());
+        stage.check();
+    };
+    stage.key(NamedKey::Tab);
+    stage.check();
+    assert!(is_shown(&stage, "c"));
+    stage.key(NamedKey::Enter);
+    begins(&mut stage);
+    assert_eq!(stage.focused(), "g");
+    assert_eq!(stage.those(Interaction::FocusVisible), "g");
+    assert!(!is_shown(&stage, "c") && !is_shown(&stage, "h"));
+    assert_eq!(escape(&mut stage), ["f dismiss"]);
+    assert_eq!(stage.focused(), "b");
+    assert!(!is_shown(&stage, "c"));
+    // The same dialog again, with a way back to its cross.
+    begins(&mut stage);
+    assert_eq!(stage.focused(), "l");
+    stage.key(NamedKey::Tab);
+    assert_eq!(stage.focused(), "o");
+    stage.key(NamedKey::Tab);
+    stage.check();
+    assert_eq!(stage.focused(), "l");
+    assert!(is_shown(&stage, "m"));
+    assert_eq!(escape(&mut stage), Vec::<String>::new());
+    assert!(!is_shown(&stage, "m"));
+    assert_eq!(escape(&mut stage), ["k dismiss"]);
+    assert_eq!(stage.focused(), "b");
+    // The program, and assistive technology.
+    let [first, second] = ["b", "e"].map(|name| stage.node(name));
+    for to in [second, first] {
+        stage.scene.focus(Some(to), true);
+        stage.check();
+        assert!(!is_shown(&stage, "c"));
+    }
+    stage.input(Input::Assist {
+        node: second.to_u64(),
+        action: AssistAction::Focus,
+    });
+    stage.input(Input::Assist {
+        node: first.to_u64(),
+        action: AssistAction::Focus,
+    });
+    stage.check();
+    assert!(is_shown(&stage, "c"));
 }
 
 /// The innermost view with a hint shows its own.
