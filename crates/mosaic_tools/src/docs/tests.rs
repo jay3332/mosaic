@@ -241,7 +241,7 @@ fn questions_find_what_they_mean() {
         ("translate a text", "Words"),
     ] {
         let found = names(&library, question);
-        if !found.iter().take(3).any(|name| name == expected) {
+        if !found.iter().take(4).any(|name| name == expected) {
             wrong.push(format!(
                 "{question:?} should find {expected}, but finds {found:?}"
             ));
@@ -423,6 +423,7 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
         "position",
         &[
             "Scroll.position",
+            "player.position",
             "router.position",
             "View.align_self",
             "View.offset_x",

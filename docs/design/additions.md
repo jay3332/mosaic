@@ -1065,7 +1065,7 @@ component Memo {
 
 **Targets.** The rules are in `std/core/media.mos`, over the internal functions `microphone.open`, `microphone.close` and `microphone.news`. Pages: `getUserMedia` and a `MediaRecorder`, whose data the browser decodes to 24 000 samples, so no worklet is needed that a page's rules for scripts could refuse. Everything else: a side for input in `mosaic_media`: PulseAudio, PipeWire's own server for it, and ALSA; WASAPI; CoreAudio; AAudio.
 
-**Tests.** Nothing is recorded, and time is that of the `clock`: the recording is silence as long as `record` was waiting. `TestMicrophone(fails: .refused, level: 40%)` answers with that. In a preview and in the playground it is `.unsupported`.
+**Tests.** Nothing is recorded, and time is that of the `clock`: the recording is silence as long as `record` was waiting. `TestMicrophone(fails: .refused)`, or `TestMicrophone(loudness: 40%)` answers with that. In a preview and in the playground it is `.unsupported`.
 
 **Privacy.** The data of a recording stands in no log and in no recording of a program for its developer.
 

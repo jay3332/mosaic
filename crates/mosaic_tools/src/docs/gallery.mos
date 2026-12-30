@@ -361,6 +361,9 @@ component Gallery {
       PageScroll(fill: true, role: .main) { Text("Nine days in Lisbon") }
     }
 
+    // PlayerBar
+    PlayerBar()
+
     // Redirect
     if name == "start" { Redirect(to: "/") }
 

@@ -18,6 +18,7 @@ use crate::threads::{self, Sender, channel};
 unsafe extern "C" {
     static AVAudioSessionCategoryAmbient: &'static NSString;
     static AVAudioSessionCategoryPlayback: &'static NSString;
+    static AVAudioSessionCategoryPlayAndRecord: &'static NSString;
     static AVAudioSessionInterruptionNotification: &'static NSString;
     static AVAudioSessionInterruptionTypeKey: &'static NSString;
     static AVAudioSessionInterruptionOptionKey: &'static NSString;
@@ -109,6 +110,33 @@ fn apply(is_taken: bool) {
             let _: Bool =
                 msg_send![&session, setCategory: AVAudioSessionCategoryAmbient, error: no_error];
         }
+    }
+}
+
+/// Lets the microphone be heard, or gives it back afterwards. Without one, this is `false`.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub(crate) fn record(begins: bool) -> bool {
+    /// What is played meanwhile doesn't come out of the small loudspeaker for the ear.
+    const LOUD: usize = 8;
+    if !begins {
+        change();
+        return true;
+    }
+    let Some(session) = session() else {
+        return false;
+    };
+    let no_error: *mut *mut AnyObject = std::ptr::null_mut();
+    // SAFETY: these are the documented types, and `false` stands for any error.
+    unsafe {
+        let is_set: Bool = msg_send![
+            &session,
+            setCategory: AVAudioSessionCategoryPlayAndRecord,
+            withOptions: LOUD,
+            error: no_error
+        ];
+        let is_active: Bool = msg_send![&session, setActive: Bool::YES, error: no_error];
+        let is_there: Bool = msg_send![&session, isInputAvailable];
+        is_set.as_bool() && is_active.as_bool() && is_there.as_bool()
     }
 }
 

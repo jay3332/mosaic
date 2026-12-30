@@ -15,23 +15,23 @@ const tapeOf = id => {
   tapes.set(id, tape);
   // Otherwise an iPhone shows it over the whole screen.
   e.playsInline = true;
-  const ready = () => tell(tape, 0, isFinite(e.duration) ? e.duration * 1000 : 0, e.videoWidth, e.videoHeight);
+  const ready = () => tellTape(tape, 0, isFinite(e.duration) ? e.duration * 1000 : 0, e.videoWidth, e.videoHeight);
   e.oncanplay = e.onplaying = ready;
-  e.onwaiting = () => tell(tape, 1);
-  e.onended = () => tell(tape, 2);
-  e.onerror = () => failed(tape, tape._number, e.error);
+  e.onwaiting = () => tellTape(tape, 1);
+  e.onended = () => tellTape(tape, 2);
+  e.onerror = () => tapeFailed(tape, tape._number, e.error);
   // The headphones were pulled out, or a call comes in.
-  e.onpause = () => tape._runs && !e.ended && e.paused && (tape._runs = false, tell(tape, 10));
-  e.onplay = () => tape._runs || (tape._runs = true, tell(tape, 11));
+  e.onpause = () => tape._runs && !e.ended && e.paused && (tape._runs = false, tellTape(tape, 10));
+  e.onplay = () => tape._runs || (tape._runs = true, tellTape(tape, 11));
   return tape;
 };
-const tell = (tape, what, place = 0, width = 0, height = 0, text = '') => {
+const tellTape = (tape, what, place = 0, width = 0, height = 0, text = '') => {
   const news = { $what: what, $number: tape._number, $place: place, $width: width, $height: height, $text: text }, told = tape._told;
   tape._told = undefined;
   told ? told(news) : tape._news.push(news);
 };
 /** The element doesn't say why it can't load something, so the server is asked once more. */
-const failed = async (tape, number, error) => {
+const tapeFailed = async (tape, number, error) => {
   if (!error) return;
   let what = 8;
   if (error.code === 2) what = 5;
@@ -41,13 +41,13 @@ const failed = async (tape, number, error) => {
   } catch {
     what = 5;
   }
-  if (number === tape._number) tape._runs = false, tell(tape, what, 0, 0, 0, error.message);
+  if (number === tape._number) tape._runs = false, tellTape(tape, what, 0, 0, 0, error.message);
 };
-const play = tape => {
+const playTape = tape => {
   const number = tape._number;
   tape._e.play().catch(e => {
     // Everything else is an event, or something new has begun.
-    if (e.name === 'NotAllowedError' && number === tape._number && tape._runs) tape._runs = false, tell(tape, 4);
+    if (e.name === 'NotAllowedError' && number === tape._number && tape._runs) tape._runs = false, tellTape(tape, 4);
   });
 };
 export const loadTape = (id, number, address, place, runs) => {
@@ -58,13 +58,13 @@ export const loadTape = (id, number, address, place, runs) => {
   if (!address) return e.pause(), e.removeAttribute('src'), e.load();
   e.src = address;
   if (place) e.currentTime = place / 1000;
-  if (runs) play(tape);
+  if (runs) playTape(tape);
 };
 export const runTape = (id, runs) => {
   const tape = tapeOf(id);
   if (tape._runs === runs) return;
   tape._runs = runs;
-  runs ? play(tape) : tape._e.pause();
+  runs ? playTape(tape) : tape._e.pause();
 };
 export const moveTape = (id, place) => { tapeOf(id)._e.currentTime = place / 1000 };
 export const adjustTape = (id, volume, speed) => {
@@ -102,7 +102,7 @@ export function* placeOfTape(id) {
  */
 export const sounding = { _audio: undefined, _all: undefined, _volume: 1, _recordings: new Map, _playing: new Map, _apart: 0, _rest: 0 };
 /** Reads something once. If that fails, the next sound tries again. */
-const recording = address => {
+const recordingAt = address => {
   const all = sounding._recordings;
   let found = all.get(address);
   if (!found) {
@@ -127,12 +127,12 @@ export const beginSound = async (id, address, volume, speed, side, moment) => {
   clearTimeout(s._rest);
   try {
     // Without a press before, the second one waits for it.
-    const [buffer] = await Promise.all([recording(address), audio.state === 'running' || audio.resume()]);
+    const [buffer] = await Promise.all([recordingAt(address), audio.state === 'running' || audio.resume()]);
     if (s._playing.get(id) !== sound) return;
     const now = Date.now(), apart = now - audio.currentTime * 1000;
     // The time of the device goes in steps. So that a row of beats is even, the difference stays until it is really another one.
     if (Math.abs(apart - s._apart) > 30) s._apart = apart;
-    if (now - asked > 200) return over(id);
+    if (now - asked > 200) return soundOver(id);
     sound._start = moment ? Math.max((moment - s._apart) / 1000, audio.currentTime) : audio.currentTime;
     const started = [...s._playing].filter(([, other]) => other._source && other._start <= audio.currentTime);
     if (started.length >= 32) endSound(started[0][0], 0);
@@ -153,14 +153,14 @@ export const beginSound = async (id, address, volume, speed, side, moment) => {
       });
       together.connect(s._all);
     } else gain.connect(s._all);
-    source.onended = () => over(id);
+    source.onended = () => soundOver(id);
     source.start(sound._start);
   } catch {
-    over(id);
+    soundOver(id);
   }
 };
 /** A device that is open costs power, so it rests some seconds after the last sound. */
-const over = id => {
+const soundOver = id => {
   const s = sounding;
   s._playing.delete(id);
   clearTimeout(s._rest);
@@ -172,7 +172,7 @@ export const endSound = (id, fade) => {
   if (!id) return [...s._playing.keys()].forEach(id => endSound(id, fade));
   const sound = s._playing.get(id);
   if (!sound) return;
-  if (!sound._source) return over(id);
+  if (!sound._source) return soundOver(id);
   // A sound that is cut within a wave clicks.
   s._playing.delete(id);
   const { gain } = sound._gain, now = s._audio.currentTime, end = now + Math.max(fade, 5) / 1000;
