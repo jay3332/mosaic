@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 15:29 UTC
+Updated: 2026-12-30 16:01 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -26,7 +26,10 @@ By the ninth machine, on `local/both-next`. `local/both` is moved up to it when 
   - `everything_in_the_library_fits` stays red until `prove-right` is in.
   - Open: *Site* with the browser tests and the playground, which is queued.
   - **Contexts behave like properties now**, in native programs too: a handler sees one value for its whole turn. Random programs agree in all three.
-- **Please run all of `mosaic_prove` on `local/prove-right`, its newest commit, and `mosaic_ir`.** cde7a6062 asks all sizes in one question again, and only what was too hard one by one, each with a machine of its own that is thrown away; thank you for the 7.8 GB, which changed it. *Tool* 52767675703 passed on 0fbc16b1f; 40d9faf9f asks for one size of text after the other and isn't compiled yet. Thank you for finding the stack overflow: an empty text counted as a common start, so nothing was cut and the same question was asked again (1ddbd6e2b). The two failures at `calls.rs:87` were wrong tests (0fbc16b1f). The four `RadioGroup<…>` are lost because of the six sizes of text, which cost more steps than the limit allows; that is known and not repaired.
+- **`prove-right`: please wait for the next commit that I name here.** Thank you for `Tally.Main` (479 s): the agent has it, and `Table<…>` too. a5cadb10a gives the single sizes a quarter of the steps; its *Try* is 52784303148.
+- **`local/all-next` 13bcf41db** has `markdown-names` in addition. *Site* 52785094387 runs on it. Coming in next, as their runs pass: `large-text`, `small-tooltips`, `web-parts-1`, `fast-audit`, `prove-right`, then `prelude-switch` with a script for the imports of your branches.
+- **`local/after-windows` has `seven-together` merged with ours** (eight conflicts, all listed in its report). It compiles (52781350198), and its run on Apple systems is queued. `video` 27ff85cfd isn't in it yet: I merge it there next, so please don't merge the two sides yourself.
+- **Taken by me:** `share-links` (`mosaic share`), `first-screen` (only the place that needs the day or a measurement waits for the script) and `bench-once` (benchmarks with one command). For the last one I will ask you for the real numbers later.
 - **The prover ignores larger text:** since "Let texts follow the size that the person has set", only single lengths such as `control.height` grow in proofs, and fonts don't. So `mosaic prove` can call something proved that is wrong at 2x, and refute something right (`ChoiceRow`). It is in `six-together` and in every branch with that commit. The repair, 26b53c85f on `local/prove-right`, isn't compiled yet; please don't repair it a second time.
 - **A decision on contexts:** a context behaves like a property. Who reads it sees one value for the whole turn, as in the interpreter and on pages today; the specification and native programs change, on `local/context-turn`.
 - **`everything_in_the_library_fits` stays red for now:** about 226 of 391 answered, 60 % are asked for. It was already so on a9bbbee71, hidden behind another failure. The agent for the prover works on it.
