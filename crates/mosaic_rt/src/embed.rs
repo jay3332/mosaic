@@ -137,6 +137,8 @@ static STATE: Main<RefCell<State>> = Main::new(RefCell::new(State {
         reduced_motion: false,
         right_to_left: false,
         can_hover: !cfg!(any(target_os = "ios", target_os = "android")),
+        // The program around it says nothing about the size of text.
+        text_size: 0,
     },
     language: None,
     clipboard: String::new(),

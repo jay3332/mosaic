@@ -321,6 +321,8 @@ fn around() -> (Input, Appearance) {
         reduced_motion: less_motion != 0.0,
         right_to_left: turns::is_rtl(),
         can_hover: can_hover != 0.0,
+        // Browsers make a page larger as a whole.
+        text_size: 0,
     };
     (size, appearance)
 }
