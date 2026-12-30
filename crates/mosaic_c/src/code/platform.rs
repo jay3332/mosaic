@@ -35,7 +35,8 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("focus.clear", "mos_focus_clear", ACTS),
     ("http.hang_up", "mos_http_close", ACTS),
     ("http.is_there", "mos_http_is_there", SEES),
-    ("http.left", "mos_http_left", SEES),
+    // On a page, the first call says that somebody will ask, so it stays also where nobody looks at the number.
+    ("http.left", "mos_http_left", ACTS),
     ("http.new_line", "mos_http_line", ACTS),
     ("notifications.withdraw", "mos_notifications_withdraw", ACTS),
     ("page_is_on_apple", "mos_page_is_on_apple", Fx::NONE),

@@ -17,7 +17,7 @@ Step 9 of [cores](../../design/cores.md#19-order-of-building), with all nine rul
 |---|---|---|
 | Linux, BSD | libcurl with `CONNECT_ONLY`, one thread each | On Linux, with `ws://` |
 | Web | `WebSocket` | In Chromium, with `ws://` |
-| Windows | WinHTTP | It compiles. **Nobody has run it** |
+| Windows | WinHTTP | Its own tests pass, with `ws://` (Try 52670166656). `sockets::runs` of the command line failed there: see *Open* |
 | macOS, iOS | `NSURLSessionWebSocketTask` | It compiles for macOS. **Nobody has run it** |
 | Android, and C compiled to WebAssembly | None: `.failed("Sockets don't work on this system yet")` | |
 
@@ -52,7 +52,8 @@ So a page grows by 3.7 kB, or by 1.9 kB if it has tasks already. Cores guessed 0
 
 ## Open
 
-- Running it on Windows, macOS and iOS. Android.
+- Running it on macOS and iOS. Android.
+- Windows: after a message of 500 kB and many small ones, a program noticed only after about 5 s that the server was gone (error 12030). So the new connection came after 5.8 s, and not after 0.5 to 1 s. The test gives it 20 s now, and has to pass there once more.
 - `wss://` is untested everywhere. On Linux, libcurl does it with the same settings as for `https://`.
 - Natively, nothing says that the network is back, so the next try comes after the pause, at most 30 s.
 - `mosaic_socket` loads libcurl itself, because `http` is being changed elsewhere. With a libcurl older than 7.84, starting both at the same moment from two threads isn't safe. One loader for both would be better.

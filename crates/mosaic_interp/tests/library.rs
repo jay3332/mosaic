@@ -1590,6 +1590,15 @@ fn the_pointer_in_a_component() {
 }
 
 #[test]
+fn views_that_move_under_the_pointer() {
+    check(
+        "hover_moved.mos",
+        include_str!("library/hover_moved.mos"),
+        "",
+    );
+}
+
+#[test]
 fn what_goes_by_its_own_size() {
     check("own_sizes.mos", include_str!("library/own_sizes.mos"), "");
 }
@@ -1704,6 +1713,37 @@ fn keys_of_commands() {
 #[test]
 fn selections_of_fields() {
     check("selections.mos", include_str!("library/selections.mos"), "");
+}
+
+/// `on paste`, `on drop` with files, and `clipboard.picture`.
+#[test]
+fn pasting() {
+    check("pasting.mos", include_str!("library/pasting.mos"), "");
+}
+
+/// `image.decode` and `png`.
+#[test]
+fn pictures_become_pixels() {
+    check("pictures.mos", include_str!("library/pictures.mos"), "");
+}
+
+/// What handlers and functions read from the `let`s of a view.
+#[test]
+fn lets_of_views() {
+    check("view_lets.mos", include_str!("library/view_lets.mos"), "");
+    check(
+        "unread_lets.mos",
+        include_str!("library/unread_lets.mos"),
+        "",
+    );
+}
+
+#[test]
+fn lists_in_their_struct() {
+    // As it is printed, without a line end.
+    let printed = include_str!("library/inline_lists.txt");
+    let source = include_str!("library/inline_lists.mos");
+    check("inline_lists.mos", source, printed);
 }
 
 #[test]
@@ -2428,4 +2468,24 @@ fn a_program_that_stops_can_still_save_something() {
     assert_eq!(kept("watched"), None);
     // The first reason counts.
     assert_eq!(session.stopped(), Some(&trap));
+}
+
+/// A file that no test names is never run, and nobody would see that it fails.
+#[test]
+fn each_file_is_run() {
+    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut forgotten = Vec::new();
+    for entry in std::fs::read_dir(here.join("tests/library")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|kind| kind != "mos") {
+            continue;
+        }
+        let name = path.file_stem().unwrap().to_str().unwrap().to_owned();
+        let named = format!("library/{name}.mos");
+        if !include_str!("library.rs").contains(&named) {
+            forgotten.push(name);
+        }
+    }
+    forgotten.sort();
+    assert_eq!(forgotten, [""; 0], "add a test above for each");
 }
