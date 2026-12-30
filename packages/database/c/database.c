@@ -27,7 +27,7 @@
 #include <string.h>
 
 #if defined(__STDC_NO_ATOMICS__) || defined(_MSC_VER)
-#define SHARED(T) T volatile // such programs have no other threads
+#define SHARED(T) T volatile // without atomics; a pointer and a flag that one thread writes
 #else
 #include <stdatomic.h>
 #define SHARED(T) _Atomic(T)
@@ -227,6 +227,7 @@ typedef struct {
 
 struct database {
   SHARED(sqlite3 *) db;
+  SHARED(bool) is_stopped;
   tables written; // by the statement that is prepared or runs
 };
 
@@ -277,7 +278,10 @@ void database_close(database *d) {
   forget(&d->written);
   free(d);
 }
+// `sqlite3_interrupt` does nothing before the first step of a statement, and this counts from the beginning of a call.
+static int on_progress(void *d) { return ((database *)d)->is_stopped; }
 void database_stop(database *d) {
+  d->is_stopped = true;
   sqlite3 *db = d->db;
   if (db) sqlite3_interrupt(db);
 }
@@ -372,14 +376,15 @@ static database_outcome bring_up_to_date(sqlite3 *db, const char *steps, char **
 
 int database_open(database *d, const char *path, const char *steps, char **problem) {
   *problem = NULL;
-  if (d->db) return DATABASE_OK;
+  d->is_stopped = false;
   sqlite3 *db = NULL;
   int code = sqlite3_open_v2(path ? path : ":memory:", &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, NULL);
   database_outcome outcome = code == SQLITE_OK ? DATABASE_OK : failed(db, code, problem);
   // What isn't there or not allowed is no mistake in the program.
   if (outcome == DATABASE_WRONG) outcome = DATABASE_FAILED;
+  d->db = db; // Only `database_close` closes it, because `database_stop` can come at any time.
   if (outcome == DATABASE_OK) {
-    d->db = db; // from now on it can be stopped
+    sqlite3_progress_handler(db, 1000, on_progress, d);
     sqlite3_extended_result_codes(db, 1);
     sqlite3_busy_timeout(db, WAIT_MS);
     sqlite3_db_config(db, SQLITE_DBCONFIG_ENABLE_FKEY, 0, NULL);
@@ -391,15 +396,13 @@ int database_open(database *d, const char *path, const char *steps, char **probl
     sqlite3_db_config(db, SQLITE_DBCONFIG_DEFENSIVE, 1, NULL);
     sqlite3_db_config(db, SQLITE_DBCONFIG_ENABLE_FKEY, 1, NULL);
     sqlite3_set_authorizer(db, on_prepare, d);
-    return DATABASE_OK;
   }
-  d->db = NULL;
-  sqlite3_close_v2(db);
   return outcome;
 }
 
 int database_work(database *d, int mark, char **problem) {
   *problem = NULL;
+  d->is_stopped = false;
   sqlite3 *db = d->db;
   // An error such as a full disk has undone it already.
   bool is_over = sqlite3_get_autocommit(db);
@@ -511,7 +514,7 @@ static int bind_all(sqlite3_stmt *statement, const char *values, text *said) {
   if (code == SQLITE_RANGE) add_text(said, "a whole number among the values has more than 64 bits");
   if (code != SQLITE_OK || count == places) return code;
   char numbers[100];
-  snprintf(numbers, sizeof numbers, "there are %d values for %d places", count, places);
+  snprintf(numbers, sizeof numbers, "there %s %d value%s for %d place%s", count == 1 ? "is" : "are", count, count == 1 ? "" : "s", places, places == 1 ? "" : "s");
   return add_text(said, numbers), SQLITE_ERROR;
 }
 
@@ -606,6 +609,7 @@ char *database_ask(database *d, const char *sql, const char *values, int form, b
   sqlite3_stmt *statement = NULL;
   text rows = {0}, said = {0}, names = {0};
   int code = SQLITE_OK;
+  d->is_stopped = false;
   *changed = 0;
   forget(&d->written);
   if (in_work && sqlite3_get_autocommit(db)) add_text(&said, "a mistake before has undone everything"), code = SQLITE_ABORT;

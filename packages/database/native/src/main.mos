@@ -1,4 +1,7 @@
 //! Tests of the package with SQLite itself. `mosaic test` can't call C, so this is a program: it says what is wrong, and ends with 1 then.
+//!
+//! It is started several times, because a program has one database: first without a word, and then as other versions of the same program, with `slip`,
+//! `next`, `old` and `nowhere`. The file is in the current folder.
 
 import database.{Blob, Database, DatabaseError, Work, database, values}
 import std.cli.{cli}
@@ -8,8 +11,17 @@ const file: string = "database-native.db"
 
 app Native {
   run = main
-  provide database = Database(file, steps: [notes, others])
+  provide database = Database(
+    if version() == "nowhere" { "database-native.db/x.db" } else { file },
+    steps: match version() {
+      case "slip" => [notes, others, "drop table log", "tabel"]
+      case "next" => [notes, others, "delete from note"]
+      case _ => [notes, others]
+    },
+  )
 }
+
+func version() -> string needs { cli } = cli.arguments.first ?? ""
 
 const notes: string = """
   create table note (
@@ -24,6 +36,8 @@ const others: string = """
   create trigger note_gone after delete on note begin insert into log values (old.title); end;
   create virtual table word using fts5 (said);
   """
+
+struct Several { ids: List<int64> }
 
 enum Kind { case idea, case task }
 
@@ -40,6 +54,7 @@ struct Note {
 }
 
 async func main(args: List<string>) -> int needs { cli, clock, database, files } {
+  if let version = args.first { return await as_another(version) }
   let _ = await files.remove(file)
   let results = [
     ("rows and structs", await rows_and_structs()),
@@ -49,6 +64,7 @@ async func main(args: List<string>) -> int needs { cli, clock, database, files }
     ("search in texts", await search()),
     ("a question that ends early", await ends_early()),
     ("others go on", await others_go_on()),
+    ("all or none that ends early", await given_up()),
   ]
   for (name, result) in results {
     match result {
@@ -116,6 +132,11 @@ async func rows_and_structs() -> Result<void, string> needs { database, files } 
   let count =
     await database.column<int>("select count(*) from note, json_each(tags) where value = ?", values("b,c"))
   same("a count", fine(count)?, [1])?
+  let several = await database.column<string>(
+    "select title from note where id in (select value from json_each(:ids))",
+    values(Several([1, 5])),
+  )
+  same("any of several", fine(several)?, ["Milk"])?
   // It lies where `files` looks for it.
   return if await files.entry(file) is .ok { .ok } else { .error("there is no file") }
 }
@@ -127,7 +148,7 @@ async func mistakes() -> Result<void, string> needs { database } {
   contains("a folder that isn't there", said(nowhere), "refused: FOREIGN KEY")?
   contains("a name", said(await database.run("delete from notes")), "wrong: no such table")?
   let too_many = await database.rows<Note>("select * from note where id = ?", values((1, 2)))
-  contains("two values", said(too_many), "wrong: there are 2 values for 1 places")?
+  contains("two values", said(too_many), "wrong: there are 2 values for 1 place")?
   let writes = await database.rows<Note>("delete from note returning *")
   contains("a question that writes", said(writes), "wrong: this writes")?
   let two = await database.run("delete from note; delete from folder")
@@ -216,4 +237,34 @@ async func others_go_on() -> Result<void, string> needs { clock, database } {
   same("the answer", fine(await question)?, [3000000])?
   if clock.now() - begin < 150ms { return .error("the question was too short to say anything") }
   return if longest < 50ms { .ok } else { .error("the program stood still for $longest") }
+}
+
+async func given_up() -> Result<void, string> needs { clock, database } {
+  let before = fine(await database.column<int>("select count(*) from log"))?
+  let result = await within(
+    100ms,
+    async () => await database.all_or_none<void>(async work => {
+      await work.run("delete from log")?
+      await work.column<int>(every)?
+      return .ok
+    }),
+  )
+  if result != none { return .error("it has an end") }
+  return same("what is left", fine(await database.column<int>("select count(*) from log"))?, before)
+}
+
+async func as_another(version: string) -> int needs { cli, database } {
+  let count = said(await database.column<int>("select count(*) from note"))
+  let wanted = match version {
+    case "slip" => "wrong: step 4: near"
+    case "next" => "ok"
+    case "old" => "newer"
+    case _ => "failed"
+  }
+  if let .error(why) = contains(version, count, wanted) {
+    cli.print("WRONG  $why")
+    return 1
+  }
+  cli.print("ok     $version")
+  return 0
 }

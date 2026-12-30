@@ -140,7 +140,7 @@ Three things were missing:
 
    `..` means what it means in `files`. For names from others there is `paths.inside`.
 2. **`mosaic run` doesn't run C**, so a program with a database can't be tried there: it stops at the first question. `mosaic build --develop` is the way today. It would help most to compile the C of a program as a library, load it into `mosaic run`, and give it to the interpreter as its foreign functions. That is work of its own, for all packages with C.
-3. **`mosaic test` can't test the C of a package.** `packages/database/native` is a program that tests itself, and ends with 1 when something is wrong. `mosaic test --native` would be better.
+3. **`mosaic test` can't test the C of a package.** `packages/database/native` is a program that tests itself, and ends with 1 when something is wrong; `try.sh` in it starts it as several versions of itself. `mosaic test --native` would be better.
 
 ## Pages
 

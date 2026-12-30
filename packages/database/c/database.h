@@ -31,6 +31,7 @@ void database_close(database *d);
 void database_stop(database *d);
 
 // Opens the file, or a database in memory without a path, and runs those of `steps` that it hasn't seen: all or none. `steps` is a list of texts in JSON.
+// Once for each `database`, also after an error.
 int database_open(database *d, const char *path, const char *steps, char **problem);
 
 // Runs one statement. Gives the rows, or what is wrong. `changed` counts the rows that it has written, `id` is that of the last new one, and `tables` a list

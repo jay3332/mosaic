@@ -75,12 +75,13 @@ In `mosaic.toml` it is a folder for now: `database = { path = "…/packages/data
 - **Types.** A column that is declared as `boolean` is a `bool`, and one declared as `json` a list or a struct. `exists (…)` is 0 or 1. Dates and cases of enums are text as in JSON, so they are sorted as text.
 - **A name without a field is `null`**: `:titel` with a struct that has `title` isn't noticed, unless the column is `not null`.
 - **Foreign keys count**, and `"text"` in double quotes is a column and never a text.
+- **Any of several values** are a list in a struct: `where id in (select value from json_each(:ids))`.
 - **Long lists.** The rows of a question come at once, so write `limit`.
 
 [`examples/notes`](examples/notes) is a list with a search in the texts (FTS5). [`native`](native) is a program that tests the package with SQLite itself:
 
-    mosaic build packages/database/native
+    sh packages/database/native/try.sh
 
-It says what is wrong, and ends with 1 then.
+It says what is wrong, and ends with 1 then. `mosaic test packages/database` tests the rest.
 
 `sqlite/` has [SQLite 3.55.0](https://sqlite.org/download.html) as it was published. It is in the public domain.
