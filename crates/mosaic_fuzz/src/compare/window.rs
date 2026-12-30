@@ -38,6 +38,10 @@ pub(super) fn show(
     if job.source.contains("sleep(0ms)") {
         return Ending::TooLong;
     }
+    // The test of a program that somebody wrote can show another component, with values that only it knows.
+    if !job.source.contains(&format!("component {} ", job.app)) {
+        return Ending::TooLong;
+    }
     let comp = program
         .comps
         .iter()
@@ -151,7 +155,7 @@ impl Person<'_> {
                 self.say(format!("value: {}", found.expect("it was found").value));
                 Ok(())
             }
-            Action::Raw(_) => Ok(()),
+            Action::Raw(_) | Action::Given(..) => Ok(()),
         }
     }
 
