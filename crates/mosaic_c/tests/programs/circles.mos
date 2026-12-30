@@ -1,0 +1,113 @@
+//! Components that lead back to themselves through functions. Each one goes completely, or the sanitizer says at the end of the test what stays.
+
+struct Host { enter: (Entry) -> void, leave: (string) -> void, closes: bool }
+struct Entry { name: string, act: () -> void }
+context host: Host = Host(enter: _ => {}, leave: _ => {}, closes: false)
+
+/// Keeps the functions of what is in it, as a menu does with its entries.
+component Panel {
+  property children: View
+  property forgets: bool = true
+  state entries: List<Entry> = []
+  provide host = Host(
+    enter: entry => entries.push(entry),
+    leave: name => {
+      if forgets { entries.remove_where(e => e.name == name) }
+    },
+    closes: forgets,
+  ) {
+    Column {
+      children
+      Button(
+        on click {
+          for entry in entries { entry.act() }
+        },
+      ) { "All" }
+    }
+  }
+}
+
+/// Keeps the panel that it is in.
+component Named {
+  property name: string
+  property act: () -> void
+  consume host
+  Text(
+    "$name ${host.closes}",
+    on appear => host.enter(Entry(name: name, act: () => act())),
+    on disappear => host.leave(name),
+  )
+}
+
+component Opens {
+  property forgets: bool
+  state open = false
+  state count = 0
+  Column {
+    Button(on click => open = !open) { "Open" }
+    if open {
+      Panel(forgets: forgets) {
+        Named("one", act: () => count += 1)
+        Named("two", act: () => count += 10)
+      }
+    }
+    Text("$count", id: "count")
+  }
+}
+
+test "a panel forgets what goes" {
+  let view = render Opens(forgets: true)
+  for i in 0..<3 {
+    view.find(.button, "Open").click()
+    view.find(.button, "All").click()
+    print("$i: ${view.by_id("count").text}")
+    view.find(.button, "Open").click()
+  }
+}
+
+test "a panel and what was in it keep each other" {
+  let view = render Opens(forgets: false)
+  view.find(.button, "Open").click()
+  view.find(.button, "All").click()
+  print(view.by_id("count").text)
+  view.find(.button, "Open").click()
+}
+
+/// Has a circle of its own, and leads to that of `Outer` only through a function of another type.
+component Inner {
+  property tell: (int) -> void
+  state times = 1
+  state again: () -> void = () => {}
+  mount {
+    again = () => {
+      tell(times)
+      times += 1
+    }
+  }
+  Button(on click => again()) { "Tell" }
+}
+
+component Outer {
+  state sum = 0
+  state show: (string) -> string = text => text
+  mount { show = text => "$text $sum" }
+  Column {
+    Inner(tell: n => sum += n)
+    Text(show("sum"), id: "sum")
+  }
+}
+
+component Both {
+  state shown = true
+  Column {
+    if shown { Outer() }
+    Button(on click => shown = !shown) { "Turn" }
+  }
+}
+
+test "one circle leads to another" {
+  let view = render Both()
+  view.find(.button, "Tell").click()
+  print(view.by_id("sum").text)
+  view.find(.button, "Turn").click()
+}

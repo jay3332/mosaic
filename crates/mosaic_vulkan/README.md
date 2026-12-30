@@ -26,6 +26,21 @@ Vulkan. To use more, add names there, and run it with the `vk.xml` of an SDK:
 python3 -I tools/vk.py <SDK>/share/vulkan/registry/vk.xml
 ```
 
+## What drivers do
+
+Numbers with a point are where drivers differ. `Card::floats` has what a driver says about itself, and this is what each of them does:
+
+| | NVIDIA 580.159.04 | Mesa's software, 24.0 | Mesa's software, 25.2 | Mesa's software, 26.2 | SwiftShader of Chrome 159 |
+| --- | --- | --- | --- | --- | --- |
+| Rounding to even, if a shader asks for it (`shaderRoundingModeRTEFloat32`) | Yes, but a division or a tangent in the same shader ends the process with SIGILL | Yes | Yes | Yes | Doesn't offer it |
+| Keeping NaN, infinities and the sign of zero (`shaderSignedZeroInfNanPreserveFloat32`) | Yes | Offers it, but `-0.0 + 0.0` is -0.0 | The same | Yes | Yes |
+| Numbers below 2^-126. Nobody here offers to keep them (`shaderDenormPreserveFloat32`) | They count as 0 | Keeps them | Keeps them | They count as 0, whatever the shader asks for | They count as 0 |
+| Loops | Go to their end. `for j in 0..<(i & 3)` in a loop over `i` ends the process with SIGILL | End after 65,535 rounds of eight items together, without a word | Go to their end | Go to their end | Go to their end |
+| Short branches and products of sums | [Wrong without help](../mosaic_shader/README.md#mistakes-of-compilers-that-it-works-around) | Right | Right | Right | Right |
+
+So a kernel with exact sums or products only runs with a driver that offers to round to even, and the processor computes it otherwise. Numbers below 2^-126
+can always become 0 on a card. Mesa's software and SwiftShader compute with the processor, and only tests take them.
+
 ## Tests
 
 `cargo test -p mosaic_vulkan` runs with every card that the system has, also with those that the processor imitates. `VK_DRIVER_FILES=<a file>` chooses one

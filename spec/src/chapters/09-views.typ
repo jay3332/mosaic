@@ -22,6 +22,7 @@ It isn't run like the body of a function. It describes a list of views, in the o
   [`provide c = e { … }`], [The views of the block, which see the value (#sec("components-contexts"))],
 )
 
+In a block for things in space, the views have the type `ScenePart`, and a string isn't one of them (#sec("space-kinds")).
 An expression that converts to `string` or `View` only through an interpolation isn't enough: `count` is wrong where `"$count"` is right.
 A `View?` is unwrapped with `if let`. An arm of `match` may have a single statement after `=>` instead of a block.
 
@@ -179,6 +180,7 @@ These are implemented by each target. Everything else in the standard library is
   [`TextInput`], [Text that can be edited], [#sec("text-editing")],
   [`Image`, `Icon`], [A picture, and a drawing in the text color], [#sec("layout-pictures")],
   [`Layer`], [Children in front of everything else in the window], [#sec("layout-layer")],
+  [`Scene3D`], [Things in space, as a camera sees them], [#sec("space")],
   [`Router`], [The view of the current route], [#sec("apps-routes")],
 )
 
@@ -197,7 +199,7 @@ An implementation may make all items at once if an item isn't exactly one view.
 
 == Universal arguments <views-arguments>
 
-Every view, built in or not, accepts the #term("universal argument")[universal arguments], except for `Span`, which has no box of its own (#sec("text-spans")), and `Router`, which has no root view (#sec("apps-routes")):
+Every view with a box in the window, built in or not, accepts the #term("universal argument")[universal arguments], except for `Span`, which has no box of its own (#sec("text-spans")), and `Router`, which has no root view (#sec("apps-routes")). Things in space have a list of their own (#sec("appendix-properties-things")), for which the steps below are the same.
 
 #table(
   columns: (auto, 1fr),

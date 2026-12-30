@@ -464,6 +464,7 @@ impl Machine<'_> {
                 // As large as the text around it.
                 Content::Icon(m.line_of(&inherited.font))
             }),
+            NodeKind::SceneView => Content::Scene,
             NodeKind::Platform => Content::Unknown,
             _ => {
                 let lazy = self.on_screen(at, |m| m.flag(s, PropId::Lazy));

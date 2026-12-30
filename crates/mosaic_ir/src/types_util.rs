@@ -126,7 +126,12 @@ pub(crate) fn equatable(program: &Program, ty: TyId) -> bool {
         }
         seen.push(ty);
         match program.types.get(ty) {
-            Ty::Func { .. } | Ty::View | Ty::Task(_) | Ty::Service(..) | Ty::Rendered(_) => false,
+            Ty::Func { .. }
+            | Ty::View
+            | Ty::ScenePart
+            | Ty::Task(_)
+            | Ty::Service(..)
+            | Ty::Rendered(_) => false,
             // Pictures compare by where they come from. Other handles have no equality, but there is no way to tell from the IR.
             Ty::Opaque(_) => true,
             Ty::Optional(a) | Ty::List(a) | Ty::Set(a) => go(program, *a, seen),
@@ -149,6 +154,32 @@ pub(crate) fn equatable(program: &Program, ty: TyId) -> bool {
             }
             Ty::Refined(id) => go(program, program.refined[*id].base, seen),
             _ => true,
+        }
+    }
+    go(program, ty, &mut Vec::new())
+}
+
+/// Whether nothing but numbers is in values of this type, as [`mosaic_abi::ValueKind::Numbers`] wants it.
+pub(crate) fn of_numbers(program: &Program, ty: TyId) -> bool {
+    fn go(program: &Program, ty: TyId, seen: &mut Vec<TyId>) -> bool {
+        if seen.contains(&ty) {
+            return true;
+        }
+        seen.push(ty);
+        match program.types.get(ty) {
+            Ty::Bool | Ty::Int(_) | Ty::Float | Ty::Float32 | Ty::Dim(_) | Ty::Color => true,
+            Ty::List(a) => go(program, *a, seen),
+            Ty::Tuple(parts) => parts.iter().all(|p| go(program, *p, seen)),
+            Ty::Struct(id, args) if args.is_empty() => {
+                let mut fields = program.structs[*id].fields.iter();
+                fields.all(|f| go(program, f.ty, seen))
+            }
+            Ty::Enum(id, args) if args.is_empty() => {
+                let mut parts = program.enums[*id].cases.iter().flat_map(|c| &c.payload);
+                parts.all(|(_, p)| go(program, *p, seen))
+            }
+            Ty::Refined(id) => go(program, program.refined[*id].base, seen),
+            _ => false,
         }
     }
     go(program, ty, &mut Vec::new())

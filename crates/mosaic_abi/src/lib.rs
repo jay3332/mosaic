@@ -7,9 +7,11 @@
 
 mod address;
 mod day;
+mod space;
 
 pub use address::Address;
 pub use day::Day;
+pub use space::{Around, Shot, Space};
 
 /// Declares a C-like enum with names, lookup by name, and lookup by number.
 macro_rules! named_enum {
@@ -70,6 +72,20 @@ named_enum! {
         Custom = "Custom",
         /// A native view.
         Platform = "Platform",
+        /// The picture of things in space. Children are only things.
+        SceneView = "SceneView",
+        /// Things in space that belong together.
+        Group = "Group",
+        /// A shape in space, made of a material.
+        Mesh = "Mesh",
+    }
+}
+
+impl NodeKind {
+    /// Whether it is a thing in space. Those stand only in a [`NodeKind::SceneView`] and in each other, and layout
+    /// doesn't know them.
+    pub const fn is_thing(self) -> bool {
+        matches!(self, Self::Group | Self::Mesh)
     }
 }
 
@@ -108,6 +124,10 @@ pub enum ValueKind {
     Icon,
     /// The standard library's `Loop` struct.
     Loop,
+    /// Any value in which there are only numbers, as a list of `f32`: the parts of a struct one after the other, the
+    /// number of a case before its parts, and the length of a list before its items. A color is red, green, blue and
+    /// opacity from 0 to 1, an angle is in degrees, and `false` is 0.
+    Numbers,
 }
 
 /// What a property belongs to when each part of a view has a motion of its own.
@@ -462,6 +482,29 @@ props! {
     CommandKeys = "command_keys": Str, Meaning;
     /// Its command can't be done now, which also makes the view `disabled`. The keys of the command do nothing then, and nobody else gets them.
     CommandOff = "command_off": Bool, Meaning;
+    // Things in space. What they are given moves in `mosaic_space`, if it moves.
+    /// Where a thing is, in what it is in.
+    At = "at": Numbers, Paint;
+    /// Turns the front of a thing to the right side, or the camera around what it looks at.
+    Turn = "turn": Numbers, Paint;
+    /// Raises the front of a thing, or the camera.
+    Tilt = "tilt": Numbers, Paint;
+    /// Turns a thing clockwise, as seen from its front.
+    Roll = "roll": Numbers, Paint;
+    /// The point of a shape that lies at its place. An [`Align`], or none.
+    Origin = "origin": Numbers, Paint;
+    /// What shape a thing has.
+    Shape = "shape": Numbers, Paint;
+    /// What it is made of.
+    Material = "material": Numbers, Paint;
+    /// The place in the middle of the picture.
+    Middle = "middle": Numbers, Paint;
+    /// How far away the camera is from there.
+    Distance = "distance": Numbers, Paint;
+    /// Whether far things are as large as near ones.
+    Parallel = "parallel": Numbers, Paint;
+    /// The light from all around.
+    Environment = "environment": Numbers, Paint;
 }
 
 impl PropId {
@@ -566,6 +609,8 @@ named_enum! {
         Shortcut = "shortcut",
         /// Asks whether [`Self::Shortcut`] would find a command for a key, and does nothing. A text field commits what was typed in between.
         HasShortcut = "has_shortcut",
+        /// A scene has another size, or what is in it takes more room or less.
+        Measure = "measure",
     }
 }
 

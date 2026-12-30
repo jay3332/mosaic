@@ -572,7 +572,9 @@ fn files_that_are_only_for_reading() {
     };
     assert!(is_only("three"));
     assert_eq!(folder.all(), format!("a/ a/one=1 c/ c/one=1 three={text}"));
-    ["a/one", "c/one", "three"].map(|path| only(path, false));
+    for path in ["a/one", "c/one", "three"] {
+        only(path, false);
+    }
 }
 
 /// While a private folder is copied, it is as private.

@@ -1,0 +1,236 @@
+//! Things in space: `import scene3d.{Scene3D, Mesh, Camera}`. X goes to the right, Y up and Z toward the viewer.
+//! Lengths have no unit.
+
+/// Things in space, seen by a camera. What is in it is a [Mesh], a [Group] or a component that shows one.
+export component Scene3D {
+  /// What it shows, for people who can't see it. `.decorative` if it says nothing.
+  property label: Label
+  /// From where it is seen.
+  property camera: Camera = Camera()
+  /// The light from all around, and what shiny things reflect.
+  property environment: Environment = .studio
+  /// The things in it.
+  property children: ScenePart
+  state seen = Seen()
+
+  /// What is in the middle of the picture.
+  computed middle = camera.look_at ?? seen.middle
+  /// How far away the camera is at `zoom: 1`.
+  computed far = camera.shows.map(radius => radius / half_angle.sin()) ?? seen.far(camera.tilt)
+
+  SceneView(
+    label: label,
+    turn: camera.turn,
+    tilt: camera.tilt,
+    middle: middle,
+    distance: far / camera.zoom,
+    parallel: camera.parallel,
+    environment: environment,
+    on measure(now) => seen = now,
+  ) { children }
+}
+
+/// From where a scene is seen.
+export struct Camera {
+  /// How far it has gone around what it looks at: 0deg is the front, 90deg the right side.
+  turn: deg = 0deg
+  /// 0deg is level with it, 90deg looks down from straight above.
+  tilt: deg = 15deg
+  /// How much closer it is: 2 is half as far away.
+  zoom: float = 1
+  /// What is in the middle. `none` is the middle of everything.
+  look_at: float3? = none
+  /// What is seen at `zoom: 1`: a ball with this radius. `none` is everything.
+  shows: float? = none
+  /// Far things are as large as near ones, as in a plan.
+  parallel: bool = false
+
+  /// From what it looks at toward the camera, with the length 1.
+  computed toward: float3 = float3(turn.sin() * tilt.cos(), tilt.sin(), turn.cos() * tilt.cos())
+  /// To the right in the picture.
+  computed right: float3 = float3(turn.cos(), 0, -turn.sin())
+  /// Up in the picture.
+  computed up: float3 = float3(-turn.sin() * tilt.sin(), tilt.cos(), -turn.cos() * tilt.sin())
+}
+
+/// Half of what a camera sees along the shorter side.
+const half_angle = 20deg
+
+/// What the view tells about itself when its size changes, and when things come or go.
+struct Seen {
+  /// Where there is room for things.
+  size: Size = Size(1px, 1px)
+  /// An upright cylinder around everything.
+  middle: float3 = .zero
+  radius: float = 1
+  height: float = 0
+
+  /// How far away a camera sees all of the cylinder, from all sides.
+  func far(tilt: deg) -> float {
+    let (sin, cos, half) = (tilt.sin(), tilt.cos(), height / 2)
+    let across = half_angle.tan() * (size.width / size.shortest)
+    let upright = half_angle.tan() * (size.height / size.shortest)
+    var far = radius * (1 / across.pow(2) + cos.pow(2)).sqrt() + half * sin.abs()
+    for (r, h) in [(radius, half), (radius, -half), (-radius, half), (-radius, -half)] {
+      far = max(far, (h * cos - r * sin).abs() / upright + r * cos + h * sin)
+    }
+    return far
+  }
+}
+
+/// What [Scene3D] is made of: the picture, with everything in it.
+intrinsic component SceneView {
+  property turn: deg
+  property tilt: deg
+  property middle: float3
+  property distance: float
+  property parallel: bool
+  property environment: Environment
+  property children: ScenePart
+  /// After the layout, if something in it is new.
+  event measure(seen: Seen)
+}
+
+/// The light from all around.
+export struct Environment {
+  kind: Surroundings
+  strength: float = 1
+  /// Its own lamp, which casts soft shadows. 0 turns it off.
+  lamp: float = 1
+  /// Whether it is seen behind everything. Otherwise the `background` of the view is.
+  visible: bool = false
+
+  /// A gray room with large lamps.
+  const studio: Environment = Environment(.studio)
+  /// A clear sky, with the sun in this direction.
+  static func sky(sun: float3) -> Environment = Environment(.sky(sun))
+  /// The same light from everywhere.
+  static func even(color: Color) -> Environment = Environment(.even(color))
+}
+
+/// Where the light of an [Environment] comes from.
+export enum Surroundings {
+  /// [Environment.studio]
+  case studio
+  /// [Environment.sky]
+  case sky(sun: float3)
+  /// [Environment.even]
+  case even(color: Color)
+}
+
+/// What every thing accepts, as [View] says it for flat views.
+export intrinsic component ScenePart {
+  /// Where it is, in what it is in.
+  property at: float3 = .zero
+  /// Turns its front to the right side. The last of the three angles.
+  property turn: deg = 0deg
+  /// Raises its front, until it looks up at 90deg.
+  property tilt: deg = 0deg
+  /// Clockwise as seen from its front. The first of the three angles.
+  property roll: deg = 0deg
+  /// How large it is, with 1 as its normal size.
+  property scale: float = 1
+  property id: string = ""
+}
+
+/// Things that are placed, turned and made larger together.
+export intrinsic component Group {
+  property children: ScenePart
+}
+
+/// A shape made of a material.
+export intrinsic component Mesh {
+  property shape: Shape
+  property material: Material = Material()
+  /// The point of it that lies at `at`: `.bottom` stands there. `none` is the middle.
+  property origin: Align? = none
+  property children: ScenePart? = none
+}
+
+/// What a [Mesh] is. Its middle lies at `at`, unless `origin` says otherwise.
+export enum Shape {
+  /// `radius` makes its edges round.
+  case box(width: float, height: float, depth: float, radius: float = 0)
+  /// A ball.
+  case sphere(radius: float)
+  /// Stands upright, with a flat top.
+  case cylinder(radius: float, height: float)
+  /// Stands upright, with a point at the top.
+  case cone(radius: float, height: float)
+  /// Its height includes the round ends.
+  case capsule(radius: float, height: float)
+  /// Lies flat and looks up.
+  case plane(width: float, depth: float)
+  /// Stands and looks to the front.
+  case panel(width: float, height: float)
+  /// Lies flat and looks up.
+  case disc(radius: float)
+  /// A donut that lies flat, with a tube of this thickness.
+  case ring(radius: float, thickness: float)
+}
+
+/// How a surface looks. Only numbers, so that it can be compared, and be the result of a function.
+export struct Material {
+  /// One sees through it where this isn't opaque.
+  color: Color = .white
+  /// 0 is a mirror, and 1 is like chalk.
+  roughness: float = 0.5
+  metal: float = 0
+  /// A clear layer on top.
+  coat: float = 0
+  /// Light of its own.
+  glow: Color = .black
+  /// `false` is exactly its color, whatever light there is, and casts no shadow: for data, and for lamps.
+  lit: bool = true
+  /// Whether a flat shape is there from behind too: for the eye and the light.
+  both_sides: bool = false
+  cover: Cover = .auto
+
+  /// Light takes the color on its way through, and reflections stay.
+  static func glass(color: Color = .white) -> Material = Material(color, roughness: 0.05, cover: .glass)
+}
+
+/// How a [Material] covers what is behind it.
+export enum Cover {
+  /// Its color says how much one sees through it.
+  case auto
+  /// [Material.glass]
+  case glass
+}
+
+test "the camera is as near as shows everything" {
+  for (radius, height, width, tilt) in [
+    (6.5, 5.0, 700px, 28deg),
+    (0.5, 0.9, 800px, 15deg),
+    (5.7, 1.0, 300px, 89deg),
+    (2.1, 8.0, 400px, -60deg),
+    (1.0, 0.0, 420px, 0deg),
+  ] {
+    let seen = Seen(Size(width, 420px), radius: radius, height: height)
+    let across = half_angle.tan() * (width / seen.size.shortest)
+    let upright = half_angle.tan() * (420px / seen.size.shortest)
+    let camera = Camera(tilt: tilt)
+    // Each point of its two edges needs so much.
+    var needed = 0.0
+    for i in 0..<720 {
+      let angle = 0.5deg * i
+      for y in [-height / 2, height / 2] {
+        let p = float3(radius * angle.sin(), y, radius * angle.cos())
+        let near = p.dot(camera.toward)
+        needed = max(needed, near + max(p.dot(camera.right).abs() / across, p.dot(camera.up).abs() / upright))
+      }
+    }
+    expect (seen.far(tilt) / needed - 1).abs() < 0.0001
+  }
+}
+
+test "the camera's directions are at right angles to each other" {
+  for (turn, tilt) in [(0deg, 0deg), (35deg, 15deg), (200deg, -70deg), (-90deg, 89deg)] {
+    let camera = Camera(turn, tilt)
+    let directions = [camera.toward, camera.right, camera.up]
+    for a in 0..<3 {
+      let (one, other) = (directions[a], directions[(a + 1) % 3])
+      expect one.dot(other).abs() < 0.000001 && (one.length - 1).abs() < 0.000001
+    }
+  }
+}

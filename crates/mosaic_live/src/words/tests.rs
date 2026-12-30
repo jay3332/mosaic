@@ -212,7 +212,13 @@ fn moments_come_back() {
             is_disabled: true,
         }),
     };
-    let spots = [Spot::Inline, Spot::Away, Spot::Closed, Spot::None];
+    let spots = [
+        Spot::Inline,
+        Spot::Away,
+        Spot::Closed,
+        Spot::None,
+        Spot::Space,
+    ];
     let mut views = vec![view(0), button];
     views.extend(spots.map(|spot| View {
         spot,

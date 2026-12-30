@@ -13,6 +13,9 @@ use crate::math::{Range, is_false};
 /// Natural width of a field for text.
 const FIELD_WIDTH: i64 = 160;
 
+/// How wide and high things in space are by themselves.
+pub(super) const SCENE_SIZE: (i64, i64) = (320, 240);
+
 impl Geometry<'_> {
     /// Least width of a node whatever is inside: its border and padding, except that the padding of a scroll scrolls.
     pub(crate) fn frame_x(&self, id: NodeId) -> Term {
@@ -145,7 +148,10 @@ impl Geometry<'_> {
                 self.cx.only_if(loaded, width.clone())
             }
             Content::Icon(size) if natural => size.clone(),
-            Content::Field(..) | Content::Image { .. } | Content::Icon(_) => Term::zero(),
+            Content::Scene if natural => SCENE_SIZE.0.into(),
+            Content::Field(..) | Content::Image { .. } | Content::Icon(_) | Content::Scene => {
+                Term::zero()
+            }
             Content::Nothing | Content::Unknown => match model {
                 Model::Leaf => Term::zero(),
                 Model::Free => self.free_content_width(id, natural),

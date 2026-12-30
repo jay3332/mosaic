@@ -2,9 +2,7 @@
 
 use super::Intrinsic::{Later, Now};
 use super::{Finish, Table, Wait};
-use crate::platform::{
-    Alteration, Answer, FileEntry, FileFailure, HttpFailure, HttpResponse, Request,
-};
+use crate::platform::{Alteration, Answer, FileEntry, FileFailure, HttpFailure, Request};
 use crate::runtime::FocusWish;
 use crate::{Cx, Map, Str, Trap, Value};
 

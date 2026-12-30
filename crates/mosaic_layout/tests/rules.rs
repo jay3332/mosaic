@@ -237,9 +237,13 @@ fn a_limit_in_percent_needs_a_height_that_is_given() {
         let mut given = Scene::new(kind, 100.0, 200.0, plain());
         given.add(Canvas, limited.clone());
         assert_eq!(given.run()[1][3], 100.0, "{kind:?}");
-        // The outermost view always has a height that is given.
-        let mut hugs = Scene::new(Column, 100.0, 200.0, plain());
-        let inner = hugs.add(kind, sized(AUTO, HUG));
+        // Whatever stands in a column of a given height has one too. In a row that is only what is stretched.
+        let mut hugs = Scene::new(Row, 100.0, 200.0, plain());
+        let at_start = LayoutStyle {
+            align_self: Some(Align::Start),
+            ..sized(px(50.0), AUTO)
+        };
+        let inner = hugs.add(kind, at_start);
         hugs.arena.add(Some(inner), Canvas, limited.clone());
         assert_eq!(hugs.run()[2][3], 300.0, "{kind:?}");
     }
@@ -831,6 +835,16 @@ fn text_input_has_a_width_of_its_own() {
     row.arena.style_mut(0).width = px(50.0);
     // It scrolls inside, so it can be as narrow as necessary.
     assert_eq!(row.run()[input as usize][2], 50.0);
+}
+
+#[test]
+fn a_scene_has_a_size_of_its_own() {
+    let mut row = Scene::new(Row, 400.0, 500.0, plain());
+    let scene = row.add(SceneView, plain()) as usize;
+    assert_eq!(row.run()[scene][2..], [320.0, 240.0]);
+    // Its picture is there in any size, so it can be as narrow as necessary.
+    row.arena.style_mut(0).width = px(50.0);
+    assert_eq!(row.run()[scene][2..], [50.0, 240.0]);
 }
 
 #[test]

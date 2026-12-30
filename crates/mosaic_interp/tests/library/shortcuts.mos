@@ -470,7 +470,8 @@ test "a field stores what was typed before a command runs, by a press" {
 }
 
 test "a list that was closed stays closed when a command runs" {
-  let view = render Storing()
+  let clock = TestClock()
+  let view = render Storing() with { clock }
   let field = view.find(.text_field, "Tags")
   field.focus()
   view.type("new")
@@ -481,8 +482,12 @@ test "a list that was closed stays closed when a command runs" {
   expect view.by_id("log").text == "9:0 - new"
   expect field.focused
   expect !view.has(.list_box)
-  // The next time, it opens as before.
+  // The same for a press.
+  view.find(.button, "Save").click()
+  expect !view.has(.list_box)
+  // The next time, it opens as before, also straight from another field.
   view.find(.text_field, "Time").focus()
+  clock.advance(0s)
   field.focus()
   expect view.has(.list_box)
 }

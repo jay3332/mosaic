@@ -1,7 +1,7 @@
 # Saying something without showing it, full screen, and messages at a time
 
 Status: working
-Updated: 2026-12-29 17:08 UTC
+Updated: 2026-12-29 22:05 UTC
 Paths: `std/core/services.mos` (`window`, `notifications`), `std/core/test.mos`, `crates/mosaic_shell`, `crates/mosaic_rt`, `crates/mosaic_c`, `crates/mosaic_interp`, `crates/mosaic_preview`, `crates/mosaic_js`, `crates/mosaic_scene/src/access`, `crates/mosaic_bundle` (Android), chapters 15, 19 and 20
 
 Numbers 16, 17 and 5 of [*What is still missing*](../../design/additions.md#what-is-still-missing). `MOS_INTERFACE` is 37 here. This is the plan, and *Done* says what is built.
@@ -137,10 +137,19 @@ All four are written in all layers. *How it was tested* says what of it has run.
 
 ## How it was tested
 
-- The command is built for Linux with all four. The tests `said.mos`, `full.mos`, `awake.mos` and `later.mos` in `crates/mosaic_interp/tests/library` pass with it, and so do those of `examples/apps/stack`, which failed before because it calls `announce` from the turn of a timer.
-- The programs in chapters 9, 10 and 14 of the guide pass `docs/guide/check.py`, and `mosaic docs` finds `schedule` for *plan*, *later*, *reminder* and *alarm*.
-- The C headers and the stand-in scene pass `gcc -fsyntax-only` without a warning.
-- The page tests, those of the shell, and those of the generated JavaScript and C have not run. The desktop runtime has not been compiled.
+At 3381e01c3:
+
+- The command is built for Linux with all four. The tests `said.mos`, `full.mos`, `awake.mos` and `later.mos` in `crates/mosaic_interp/tests/library` pass in the interpreter, and so do those of `examples/apps/stack`.
+- *Try* 52612496423 (`mosaic_js`, `mosaic_tools`, `mosaic_cli`, `mosaic_mcp`, `mosaic_check`, `mosaic_bind`, `mosaic_lsp`, `mosaic_play`, `mosaic_preview`): everything passed but two tests about the words of `mosaic docs`. Clippy found nothing.
+- *Try* 52608143496 (`mosaic_c`, `mosaic_interp`, `mosaic_ir`, `mosaic_bundle`, `mosaic_fuzz`, `mosaic_prove` and more) was cancelled after 60 minutes. `mosaic_interp`, `mosaic_ir` and `mosaic_bundle` passed. In `mosaic_c`, `full.mos` failed with two windows. The test of the examples in `mosaic_prove` didn't end, because of `stack`. `mosaic_rt`, `mosaic_scene` and `mosaic_shell` were compiled, and their tests didn't run.
+- The programs in chapters 9, 10 and 14 of the guide pass `docs/guide/check.py`, and the examples for agents pass `skills/check.py`.
+
+The page tests (`crates/mosaic_js/runtime/tests/*.page.js`) have not run in a browser.
+
+Repaired in 81e04cdb9, which no run has compiled yet:
+
+- In C, a function of `window` was about the first window when a service stood between it and its caller: where the program has another `window`, or where nobody waits for the call. `full_each.mos` tests the second; it passes in the interpreter.
+- `stack` watches three values and no text any more. With the command from before, `mosaic prove` needs 27 to 29 s for it on a slow machine, 11 s without the announcement, and more than 14 minutes with the first version.
 
 ## Not confirmed
 

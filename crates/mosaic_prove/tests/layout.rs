@@ -187,6 +187,7 @@ fn model(tree: &Arena, window: Size, symbolic: bool) -> Model {
                 height: number(node.picture.height),
             },
             NodeKind::Icon => Content::Icon(number(node.picture.width)),
+            NodeKind::SceneView => Content::Scene,
             _ => Content::Nothing,
         };
         let style = Style {
@@ -219,7 +220,8 @@ fn content_of(kind: NodeKind) -> Leaf {
         | NodeKind::TextInput
         | NodeKind::Image
         | NodeKind::Icon
-        | NodeKind::Canvas => Leaf::Yes,
+        | NodeKind::Canvas
+        | NodeKind::SceneView => Leaf::Yes,
         _ => Leaf::No,
     }
 }
@@ -368,8 +370,11 @@ fn run_trees(seeds: std::ops::Range<u64>, choices: Choices, symbolic: bool, part
             }
         }
         for (at, node) in tree.nodes.iter_mut().enumerate() {
-            node.style.beside =
-                node.kind == Some(NodeKind::Layer) && (seed + at as u64).is_multiple_of(2);
+            let is_even = (seed + at as u64).is_multiple_of(2);
+            node.style.beside = node.kind == Some(NodeKind::Layer) && is_even;
+            if node.kind == Some(NodeKind::Canvas) && is_even {
+                node.kind = Some(NodeKind::SceneView);
+            }
             // Every other tree has nodes with a direction of their own.
             let number = (seed / 2 + at as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32;
             if !seed.is_multiple_of(2) && number.is_multiple_of(4) {

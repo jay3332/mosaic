@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 /// What Mosaic's activity is made of, and what the runtime and sound have in Java.
-const SOURCES: [(&str, &str); 8] = [
+pub(super) const SOURCES: [(&str, &str); 8] = [
     (
         "Clipboard.java",
         include_str!("../../../mosaic_shell/android/java/dev/mosaic/Clipboard.java"),
@@ -102,12 +102,12 @@ pub(crate) fn java() -> String {
     format!("This installs it: {command}")
 }
 
-/// All that Mosaic has in Java for Android, compiled with the newest tools that are here. A release of Mosaic has it as a file, for
-/// [`Options::android_dex`](crate::Options::android_dex).
-pub fn classes_dex() -> Result<Vec<u8>, Error> {
-    let platform = newest("platforms", "android.jar", "platforms;android-36")?;
-    let d8 = build_tool("d8")?;
-    let folder = Folder::new()?;
+/// Compiles files in Java, each with its name and its text, and gives the folder with the classes, which is below `folder`.
+pub(super) fn compile<'a>(
+    sources: impl IntoIterator<Item = (&'a str, &'a str)>,
+    folder: &Folder,
+) -> Result<PathBuf, Error> {
+    let platform = platform()?;
     let classes = folder.path().join("classes");
     std::fs::create_dir(&classes).map_err(|e| Error::file(&classes, e))?;
     let mut javac = Command::new("javac");
@@ -125,21 +125,33 @@ pub fn classes_dex() -> Result<Vec<u8>, Error> {
     ]);
     javac.arg("-bootclasspath").arg(&platform);
     // Java's own part of functions as values, which Android's library doesn't have.
-    let stubs = d8.with_file_name("core-lambda-stubs.jar");
+    let stubs = build_tool("d8")?.with_file_name("core-lambda-stubs.jar");
     if stubs.exists() {
         javac.arg("-classpath").arg(stubs);
     }
     javac.arg("-d").arg(&classes);
-    for (name, source) in SOURCES {
+    for (name, source) in sources {
         let path = folder.path().join(name);
         std::fs::write(&path, source).map_err(|e| Error::file(&path, e))?;
         javac.arg(path);
     }
     run(&mut javac, "`javac` of a JDK", &java())?;
-    let mut command = Command::new(&d8);
+    Ok(classes)
+}
+
+fn platform() -> Result<PathBuf, Error> {
+    newest("platforms", "android.jar", "platforms;android-36")
+}
+
+/// All that Mosaic has in Java for Android, compiled with the newest tools that are here. A release of Mosaic has it as a file, for
+/// [`Options::android_dex`](crate::Options::android_dex).
+pub fn classes_dex() -> Result<Vec<u8>, Error> {
+    let folder = Folder::new()?;
+    let classes = compile(SOURCES, &folder)?;
+    let mut command = Command::new(build_tool("d8")?);
     command
         .args(["--release", "--min-api", "23", "--lib"])
-        .arg(&platform);
+        .arg(platform()?);
     command.arg("--output").arg(folder.path());
     let made = classes.join("dev/mosaic");
     let entries = std::fs::read_dir(&made).map_err(|e| Error::file(&made, e))?;
