@@ -26,6 +26,9 @@ use crate::value::Value;
 /// How often the solver is asked for a step.
 const MOST_QUERIES: usize = 1500;
 
+/// How many steps of the solver take as long as to read a fact.
+const STEPS_FOR_A_FACT: u64 = 4;
+
 /// How many inputs of the component are tried.
 const MOST_INPUTS: usize = 3;
 
@@ -188,6 +191,8 @@ pub(super) struct Walk<'a, 'p> {
     pub(super) queries: usize,
     /// How many there may be.
     pub(super) most_queries: usize,
+    /// How much work there may be in the end, as [`Walk::work`] counts it.
+    pub(super) most_work: u64,
     runs: usize,
     /// How many runs only showed what the cells are after a step.
     looks: usize,
@@ -237,6 +242,7 @@ impl<'a, 'p> Walk<'a, 'p> {
             check,
             queries: 0,
             most_queries: MOST_QUERIES,
+            most_work: u64::MAX,
             runs: 0,
             looks: 0,
             most_looks: MOST_LOOKS,
@@ -250,6 +256,16 @@ impl<'a, 'p> Walk<'a, 'p> {
             walk.guesses.push(is_guess || walk.work_of(turn).is_some());
         }
         walk
+    }
+
+    /// How much work the solver has had until now, in steps. To be asked at all is some, too: it reads all facts.
+    pub(super) fn work(&self) -> u64 {
+        let solver = &self.explored.turns.case.machine.g.cx.solver;
+        solver.steps_taken() + (self.queries * solver.facts().len()) as u64 * STEPS_FOR_A_FACT
+    }
+
+    fn is_over(&self) -> bool {
+        self.queries > self.most_queries || self.work() > self.most_work
     }
 
     /// The solver has to know the shapes of all values before it is asked for some. Whether it can only guess the cells after the turn.
@@ -291,6 +307,7 @@ impl<'a, 'p> Walk<'a, 'p> {
         let mut best: Option<(usize, Found)> = None;
         order.truncate(MOST_SPOTS);
         let (most_queries, most_looks) = (self.most_queries, self.most_looks);
+        let most_work = self.most_work;
         for (done, (least, index)) in order.iter().enumerate() {
             let limit = best.as_ref().map(|(cost, _)| *cost);
             if limit.is_some_and(|limit| limit <= least * TURN) {
@@ -301,11 +318,14 @@ impl<'a, 'p> Walk<'a, 'p> {
             let share = |used: usize, most: usize| used + most.saturating_sub(used).div_ceil(left);
             self.most_queries = share(self.queries, most_queries);
             self.most_looks = share(self.looks, most_looks);
+            let work = self.work();
+            self.most_work = work + most_work.saturating_sub(work).div_ceil(left as u64);
             if let Some(better) = self.to(*index, &spots[*index], limit) {
                 best = Some(better);
             }
         }
         (self.most_queries, self.most_looks) = (most_queries, most_looks);
+        self.most_work = most_work;
         match best {
             Some((_, found)) => Ok(found),
             None => Err(match self.problem.take() {
@@ -411,7 +431,7 @@ impl<'a, 'p> Walk<'a, 'p> {
     ) -> Option<(usize, Found)> {
         self.steps_from(None, trip);
         while let Some(Reverse((_, at))) = trip.queue.pop() {
-            if self.queries > self.most_queries || self.runs > MOST_RUNS {
+            if self.is_over() || self.runs > MOST_RUNS {
                 return None;
             }
             if trip.is_wrong(at) {
@@ -554,7 +574,7 @@ impl<'a, 'p> Walk<'a, 'p> {
         outcome: usize,
         goal: Option<&[Fixed]>,
     ) -> Option<Planned> {
-        if self.queries > self.most_queries || !self.can_be_tried(turn) {
+        if self.is_over() || !self.can_be_tried(turn) {
             return None;
         }
         self.queries += 1;

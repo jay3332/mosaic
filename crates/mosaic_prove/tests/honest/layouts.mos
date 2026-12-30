@@ -226,3 +226,46 @@ app Demo {
   text_scale = 1
   window Main { Beside(title: "a") }
 }
+
+/// Its rows are as high as their texts, at every width.
+layout Under() {
+  func arrange(children: Children, limits: Limits) -> Size {
+    children[0].place(x: 0px, y: 0px, width: limits.width)
+    return Size(limits.width, children[0].height)
+  }
+}
+
+export component Listed {
+  property names: List<string>
+  Under(width: .fill) {
+    Column {
+      for name in names key name { Column { Text(name) } }
+    }
+  }
+  spec {
+    given self.width in 100px..1000px
+    assert fits(self)  // proved
+  }
+}
+
+/// With the position of each item, the items stay those that they are.
+export struct Stripe { size: px, view: (() -> View)? = none }
+
+export component Numbered {
+  property bars: List<Stripe>
+  Column {
+    for (i, bar) in bars.enumerated() key i {
+      Column(height: bar.size, pad_start: if i == 0 { 4px } else { 0px }, clip: true) {
+        if let view = bar.view { view() }
+      }
+    }
+  }
+  spec {
+    given forall bar in bars { bar.size >= 10px && bar.size <= 20px }
+    assert self.children.count == bars.count  // proved
+    assert forall v in self.children { v.height >= 10px && v.height <= 20px }  // proved
+  }
+  spec {
+    assert forall v in self.children { v.height <= 15px }  // refuted
+  }
+}

@@ -4,7 +4,7 @@ use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use mosaic_ir::{Dim, Enum, IntTy, Ty, TyId};
+use mosaic_ir::{Dim, Enum, Func, IntTy, Ty, TyId};
 use mosaic_solver::{Formula, Rational, Term};
 
 use super::expr::whole;
@@ -81,22 +81,35 @@ const LONGEST: i64 = 10_000;
 impl Machine<'_> {
     /// A value that whoever runs the program decides.
     pub fn outside_value(&mut self, path: &str, ty: TyId) -> Value {
-        self.later(path.into(), ty, Formula::TRUE, None)
+        self.later(path.into(), ty, Formula::TRUE, None, false)
+    }
+
+    /// The value of a property of the component that is looked at.
+    pub(super) fn input(&mut self, path: &str, ty: TyId) -> Value {
+        self.later(path.into(), ty, Formula::TRUE, None, true)
     }
 
     pub(super) fn fresh_loose(&mut self, what: &str, ty: TyId, why: LooseId) -> Value {
         if ty == mosaic_ir::TypeTable::VOID || *self.program.types.get(ty) == Ty::Never {
             return Value::Void;
         }
-        self.later(what.into(), ty, Formula::TRUE, Some(why))
+        self.later(what.into(), ty, Formula::TRUE, Some(why), false)
     }
 
-    fn later(&mut self, path: Rc<str>, ty: TyId, exists: Formula, loose: Option<LooseId>) -> Value {
+    fn later(
+        &mut self,
+        path: Rc<str>,
+        ty: TyId,
+        exists: Formula,
+        loose: Option<LooseId>,
+        is_input: bool,
+    ) -> Value {
         Value::Later(Rc::new(Later {
             ty,
             path,
             exists,
             loose,
+            is_input,
             value: OnceCell::new(),
         }))
     }
@@ -114,6 +127,7 @@ impl Machine<'_> {
             path,
             exists,
             loose: None,
+            is_input: false,
             value: OnceCell::from(value),
         });
         self.seen.push(later.clone());
@@ -140,6 +154,16 @@ impl Machine<'_> {
             }
             _ => None,
         }
+    }
+
+    /// The same for a part of a value that has no parts itself. A condition can say what it is, too.
+    fn leaf_of(&mut self, later: &Later, path: &str, ask: Ask) -> Option<Option<Leaf>> {
+        if later.is_input
+            && let Some(leaf) = self.stated.get(path)
+        {
+            return Some(Some(leaf.clone()));
+        }
+        self.leaf(path, later.loose, ask)
     }
 
     /// The value with its shape.
@@ -174,6 +198,7 @@ impl Machine<'_> {
             ref path,
             ref exists,
             loose,
+            is_input,
             ..
         } = *later;
         let program = self.program;
@@ -182,11 +207,11 @@ impl Machine<'_> {
             ty = program.refined[*id].base;
         }
         let inner = |m: &mut Self, name: String, ty: TyId, exists: Formula| {
-            m.later(name.into(), ty, exists, loose)
+            m.later(name.into(), ty, exists, loose, is_input)
         };
         match program.types.get(ty) {
             Ty::Void | Ty::Never => Value::Void,
-            Ty::Bool => match self.leaf(path, loose, Ask::Truth) {
+            Ty::Bool => match self.leaf_of(later, path, Ask::Truth) {
                 Some(leaf) => Value::truth(leaf == Some(Leaf::Truth(true))),
                 None => Value::Bool(match loose {
                     Some(why) => self.g.cx.loose_truth(why),
@@ -194,20 +219,18 @@ impl Machine<'_> {
                 }),
             },
             Ty::Char => {
-                let term = self.number(path, loose, true, Range::new(0, 0x10_ffff));
+                let term = self.number(later, true, Range::new(0, 0x10_ffff));
                 // Halves of a pair in UTF-16 aren't characters.
                 let half = term.ge(0xd800) & term.le(0xdfff);
                 self.g.cx.fact(!half);
                 Value::Num(term)
             }
-            Ty::Color => Value::Num(self.number(path, loose, true, Range::new(0, u32::MAX))),
+            Ty::Color => Value::Num(self.number(later, true, Range::new(0, u32::MAX))),
             Ty::Int(int) => {
                 let range = int_range(*int);
-                Value::Num(self.number(path, loose, true, range))
+                Value::Num(self.number(later, true, range))
             }
-            Ty::Dim(Dim::Bytes) => {
-                Value::Num(self.number(path, loose, true, int_range(IntTy::I64)))
-            }
+            Ty::Dim(Dim::Bytes) => Value::Num(self.number(later, true, int_range(IntTy::I64))),
             Ty::Float | Ty::Float32 | Ty::Dim(_) => {
                 let range = match loose {
                     Some(_) => Range::ANY,
@@ -216,16 +239,16 @@ impl Machine<'_> {
                         Range::new(-&most, most)
                     }
                 };
-                Value::Num(self.number(path, loose, false, range))
+                Value::Num(self.number(later, false, range))
             }
-            Ty::Str => match self.leaf(path, loose, Ask::Text) {
+            Ty::Str => match self.leaf_of(later, path, Ask::Text) {
                 Some(Some(Leaf::Text(text))) => Value::string(&text),
                 Some(_) => Value::string(""),
                 None if loose.is_some() => Value::Str(self.texts.unknown(&mut self.g.cx, path)),
                 None => Value::Str(self.texts.outside(&mut self.g.cx, path)),
             },
             Ty::Optional(item) => {
-                let some = match self.leaf(&optional_name(path), loose, Ask::Case(2)) {
+                let some = match self.leaf_of(later, &optional_name(path), Ask::Case(2)) {
                     Some(leaf) => Formula::from(leaf == Some(Leaf::Case(1))),
                     None => match loose {
                         Some(why) => self.g.cx.loose_truth(why),
@@ -238,7 +261,7 @@ impl Machine<'_> {
             }
             Ty::Enum(id, _) => {
                 let cases = &program.enums[*id].cases;
-                let conditions = match self.leaf(path, loose, Ask::Case(cases.len() as u32)) {
+                let conditions = match self.leaf_of(later, path, Ask::Case(cases.len() as u32)) {
                     Some(leaf) => {
                         let tag = match leaf {
                             Some(Leaf::Case(tag)) => tag,
@@ -303,7 +326,7 @@ impl Machine<'_> {
                 Value::parts(parts)
             }
             Ty::List(item) | Ty::Set(item) => {
-                if let Some(leaf) = self.leaf(path, loose, Ask::Count) {
+                if let Some(leaf) = self.leaf_of(later, path, Ask::Count) {
                     let count = match leaf {
                         Some(Leaf::Count(count)) => count.clamp(0, LONGEST),
                         _ => 0,
@@ -367,12 +390,13 @@ impl Machine<'_> {
         all
     }
 
-    fn number(&mut self, path: &str, loose: Option<LooseId>, whole: bool, range: Range) -> Term {
+    fn number(&mut self, later: &Later, whole: bool, range: Range) -> Term {
+        let (path, loose) = (&*later.path, later.loose);
         let ask = Ask::Number {
             whole,
             range: range.clone(),
         };
-        if let Some(leaf) = self.leaf(path, loose, ask) {
+        if let Some(leaf) = self.leaf_of(later, path, ask) {
             return match leaf {
                 Some(Leaf::Number(value)) => value.into(),
                 _ => match (&range.lo, &range.hi) {
@@ -437,6 +461,7 @@ impl Machine<'_> {
             exists,
             loose,
             items: Default::default(),
+            numbered: None,
             laws: Default::default(),
         });
         if loose.is_none() {
@@ -467,17 +492,41 @@ impl Machine<'_> {
         if let Some((_, item)) = list.items.borrow().iter().find(|(i, _)| i == at) {
             return item.clone();
         }
-        let path = format!("{}{}", list.path, self.position(at));
-        let inside = at.ge(0) & at.lt(&list.count);
-        let item = self.later(
-            path.into(),
-            list.item,
-            list.exists.clone() & inside,
-            list.loose,
-        );
+        let item = if let Some(of) = &list.numbered {
+            let item = self.item_of(of, at);
+            Value::Parts(vec![Value::Num(at.clone()), item].into())
+        } else {
+            let path = format!("{}{}", list.path, self.position(at));
+            let inside = at.ge(0) & at.lt(&list.count);
+            let exists = list.exists.clone() & inside;
+            self.later(path.into(), list.item, exists, list.loose, false)
+        };
         list.items.borrow_mut().push((at.clone(), item.clone()));
         self.obey_laws(list, at, &item);
         item
+    }
+
+    /// What `List.enumerated` gives for a list with any number of items. Its loop would forget which items they are. No other member of a list can
+    /// have this name.
+    pub(super) fn enumerated(&mut self, func: &Func, args: &[Value]) -> Option<Value> {
+        let name = func.name.as_str();
+        let is_it = name == "List.enumerated" || name.starts_with("List.enumerated<");
+        let (true, [list], Ty::List(item)) = (is_it, args, self.program.types.get(func.ret)) else {
+            return None;
+        };
+        let Value::List(List::Unknown(of)) = self.settle(list) else {
+            return None;
+        };
+        Some(Value::List(List::Unknown(Rc::new(UnknownList {
+            count: of.count.clone(),
+            item: *item,
+            path: format!("{}.enumerated()", of.path).into(),
+            exists: of.exists.clone(),
+            loose: of.loose,
+            items: Default::default(),
+            numbered: Some(of),
+            laws: Default::default(),
+        }))))
     }
 
     /// How many items a list has.

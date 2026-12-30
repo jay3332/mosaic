@@ -170,7 +170,8 @@ pub fn prove<'a>(workspace: &'a Workspace, place: Option<&Path>) -> Result<Prove
             continue;
         }
         let mut counts = Counts::default();
-        for (spec, answer) in comp.specs.iter().zip(prover.component(id)) {
+        let answers = prover.component(id);
+        for (spec, answer) in comp.specs.iter().zip(&answers) {
             match answer {
                 SpecAnswer::Answers(answers) => {
                     for answer in answers {
@@ -187,7 +188,7 @@ pub fn prove<'a>(workspace: &'a Workspace, place: Option<&Path>) -> Result<Prove
         }
         if !counts.is_right() {
             // The rest of what it finds is what `mosaic check` says.
-            let found = checker.component(id).into_iter();
+            let found = checker.component_with(id, &answers).into_iter();
             problems.extend(found.filter(|found| found.code.starts_with("spec.")));
         }
         parts.push(Part {

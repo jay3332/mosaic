@@ -46,6 +46,7 @@ use crate::{
     visit::{VisitorMut, write},
 };
 use constants::Constants;
+pub use constants::growing;
 use counts::Counts;
 use facts::Facts;
 use fields::Fields;
