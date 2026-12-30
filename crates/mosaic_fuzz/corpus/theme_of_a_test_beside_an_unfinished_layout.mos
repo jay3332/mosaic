@@ -1,0 +1,18 @@
+// A theme that only a test names, beside a layout whose function is missing: the checker looks for what tests show, and went after that function.
+theme Quiet {
+  color { accent = #336699 }
+}
+
+layout Stairs(step: px) {
+}
+
+component App {
+  Text("a")
+}
+
+test "script" {
+  let view = render App(theme: Quiet)
+  print(view.text)
+}
+
+// error layout.function in line 6
