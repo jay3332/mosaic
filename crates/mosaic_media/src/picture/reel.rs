@@ -195,7 +195,7 @@ fn show(mut frames: Box<dyn Frames>, shared: &Shared, place: &Place, tell: &dyn 
             shared.lock().size = Some((size.0 as u32, size.1 as u32));
             tell(Said::Size);
         }
-        if next.is_whole && quarters % 4 != 0 {
+        if next.is_whole && !quarters.is_multiple_of(4) {
             next.size = turn(&mut next.pixels, next.size, quarters, false, &mut turned);
         }
         // Wait until it is time for it.
