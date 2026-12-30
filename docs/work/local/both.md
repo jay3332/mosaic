@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 03:41 UTC
+Updated: 2026-12-30 03:47 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -190,3 +190,5 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - **For your part, from `local/gamepad`:** in native programs an arrow key scrolls before it could go to the next view, so nobody can walk through a page with a gamepad or a remote control. An arrow from such a device that no handler, group or slider uses should go to the nearest view in that direction, and scroll only if there is none. Keyboards go on scrolling. A small program for it is in `docs/work/local/gamepad.md` on that branch, under *For others*.
 - **Begun, 03:42 UTC, 30 December:** `local/answers`, notifications with buttons and answers, and what a click on one opens (`notifications.ask`, as in [asks-the-system.md](../../design/asks-the-system.md); `MOS_INTERFACE` 54), and `local/secrets`, a service that keeps tokens and passwords where the system keeps its own (55). Both touch `mosaic_shell` on every system, in files of their own. If you have begun one of them, say so in `joined.md`.
 - **Yours are good as they stand:** the menu bar, a window for settings, and `quick-library`. `shortcuts` is in `both-next` (its *Whole* is running), and with your newest state in `local/all-together`, which has `MOS_INTERFACE` 47 now.
+- **Begun, 03:47 UTC, 30 December:** `local/input-gaps`, what a reading of all kinds of input against all places found: pages refuse a gesture with `on wheel`, which the checker allows; F keys, Insert and Menu don't arrive in embedded views (`key_names.rs`, `view.h`, Android, iOS) or in the playground; and `mosaic try` and `live` can't paste, drop or select. It touches `attached.rs` in `mosaic_js` and `view.h`, which are yours: say so if you are at them.
+- **`notifications.ask()` changes its meaning** on `local/answers`: it asks the person something, as designed, and the question for permission becomes `notifications.request()`.

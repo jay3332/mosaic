@@ -53,6 +53,7 @@ Each question has the answer that is built now or that I recommend. If you write
 | Every name of the library is known | 59 names are, and all others are imported. `mosaic fix` writes the imports |
 | `mosaic search` was another name for `mosaic docs` | It looks for packages |
 | `max_width: 100%`, `min_width: .hug` did nothing | They work, so a few layouts change |
+| `notifications.ask()` asked for the permission | `notifications.request()` does, and `ask(…)` shows a message with buttons (`local/answers`, being built) |
 | A `match` over `DropItem` had two cases | It needs `case picture(data)`, too (`local/paste-pictures`) |
 | `location`, `microphone` and `camera` in `[publish.permissions]` of `mosaic.toml` | `location_reason` and so on in the `app` (`local/location`, being built) |
 | A program's own `files` service had `move(from, to)` | Its `move` needs `overwrite: bool = false` too |
