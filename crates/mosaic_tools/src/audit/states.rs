@@ -24,7 +24,7 @@ use super::appearing::{self, Tried};
 use super::running::{Around, Seen, all_around, is_lost, name, place};
 use super::unheard::Unheard;
 use super::views::inside;
-use super::{fields, flashing, pointed, sideways, spacing, walk};
+use super::{fields, flashing, pointed, roles, sideways, spacing, walk};
 use crate::answer::Failure;
 use crate::stage::{Play, Ready, Stage, Subject, Surroundings, Watcher};
 
@@ -450,6 +450,7 @@ impl<'a> State<'a> {
             }
             if !only_about_room {
                 fields::look(stage, &mut look.on_screen, &mut look.settled);
+                roles::look(stage, &mut look.on_screen);
                 if about.is_for_web {
                     sideways::look(stage, &mut look.on_screen);
                 }

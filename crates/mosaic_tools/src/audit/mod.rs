@@ -10,6 +10,7 @@ mod flashing;
 mod page;
 mod pointed;
 mod questions;
+mod roles;
 mod running;
 mod sideways;
 mod spacing;

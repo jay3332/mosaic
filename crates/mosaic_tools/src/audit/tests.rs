@@ -982,6 +982,63 @@ test \"saves\" {{
     ));
 }
 
+/// What a screen reader or somebody who speaks to the computer goes by.
+#[test]
+fn roles_get_what_they_promise() {
+    let of = |number: &str, views: &str| {
+        findings(
+            number,
+            &format!("  Column(pad: 16px, gap: 16px) {{ {views} }}"),
+        )
+    };
+    let button = "Button(\"Pears\", on click {})";
+    let entry = format!("Box(role: .list_item) {{ {button} }}");
+    assert_eq!(
+        of("1.3.1", &format!("Column(role: .list) {{ {button} }}")).len(),
+        1
+    );
+    none(&of(
+        "1.3.1",
+        &format!("Column(role: .list) {{ {entry} Box {{ {entry} }} Text(\"Two\") }}"),
+    ));
+    none(&of(
+        "1.3.1",
+        &format!("Column(role: .group) {{ {button} }}"),
+    ));
+    let rows = |head: &str| {
+        format!(
+            "Column(role: .table) {{ Row({head}) {{ {button} }} Row(role: .table_row) {{ Box(role: .cell) {{ Text(\"1\") }} }} }}"
+        )
+    };
+    assert_eq!(of("1.3.1", &rows("gap: 8px")).len(), 1);
+    none(&of("1.3.1", &rows("role: .table_row")));
+    let slider = |more: &str| {
+        format!(
+            "Box(role: .slider, label: \"Width\", size: 40px, focusable: true, on increment {{}}, on decrement {{}}{more})"
+        )
+    };
+    assert_eq!(of("4.1.2", &slider("")).len(), 1);
+    none(&of("4.1.2", &slider(", value_now: 0.0, value_max: 9.0")));
+    none(&of("4.1.2", &slider(", value_text: \"narrow\"")));
+    // The checker doesn't know what is written there.
+    let called = |label: &str, written: &str| {
+        format!(
+            "for n in [1] {{ Box(role: .button, label: \"{label} $n\", size: 40px, on click {{}}) {{ Text(\"{written}\") }} }}"
+        )
+    };
+    assert_eq!(of("2.5.3", &called("Channel", "CH $n")).len(), 1);
+    none(&of("2.5.3", &called("Channel", "Channel $n")));
+    none(&of("2.5.3", &called("Channel", "$n")));
+    // It works as long as somebody holds it, and hears of no click.
+    let held = |size: u32| {
+        format!(
+            "Box(role: .button, label: \"Up\", size: {size}px, on pointer_down {{}}) {{ Icon(.chevron_up, size: 8px) }}"
+        )
+    };
+    assert_eq!(of("2.5.8", &held(16)).len(), 1);
+    none(&of("2.5.8", &held(24)));
+}
+
 /// Pages have a stop for Tab there, which a screen reader reads out.
 #[test]
 fn what_scrolls_sideways_has_a_name() {
