@@ -1,7 +1,7 @@
 # Random programs on the common state
 
 Status: working
-Updated: 2026-12-30 12:49 UTC
+Updated: 2026-12-30 13:21 UTC
 Paths: crates/mosaic_fuzz, crates/mosaic_js/runtime, and what a mistake that was found needs
 
 ## Done
@@ -23,6 +23,8 @@ Paths: crates/mosaic_fuzz, crates/mosaic_js/runtime, and what a mistake that was
 - **Carrying something in a list that is scrolled.** Chromium moves what is scrolled when a room opens above it, and a list that was a row shorter for a moment came back scrolled less far. So a row went to another place than the one that was shown. Both are gone.
 - **Around a `layout`.** While it was arranged again, what is around it was less high for a moment. Near its end, that scrolled a page back a little.
 - **A view with an empty `href`** and something in it that can have the focus was a stop for Tab on a page, though it leads nowhere. So Tab in a `RowList` stopped at each `ListRow` once more.
+- **A variable called like its service.** `let board = board()` gave C that no compiler takes, because the type of the service was called `board` there too. Now names of types begin with a capital letter in C, and no variable does.
+- **What can't have the focus any more, in the pages of Node.** The stand-in for a browser sent no `blur` when the `tabindex` went away. The repair in `focus.js` waits for that, so such a view kept the focus in tests in Node.
 - **The interpreter in comparisons** had only `print` and `storage`, so each program stopped there that asks for the full screen or anything else of the system. Now it has what `mosaic test` has.
 - **Page tests of the runtime.** `event`, `layer`, `extern`, `order` and `platform` failed before any of this. All were mistakes of the tests: expected answers from before a change, a stage that kept what a stopped program had put off, and a second program that ended the task of the first. `scenarios` lacked two scenarios of the specification, `secrets` wanted a warning that only programs in development give, and `event` forgot that Safari's gestures are left alone where fingers touch the screen.
 
@@ -31,7 +33,7 @@ Paths: crates/mosaic_fuzz, crates/mosaic_js/runtime, and what a mistake that was
 - All page tests of the runtime (`node tests/run.mjs`), each in both variants: right.
 - Old open numbers. `ui` 300116, 80889 and 200163 are right now. `ui` 200722 differs in Chromium only by the width of a text, which comes from the font, and in Node by what the mouse is on, because the stand-in breaks lines elsewhere. `ui` 200565 was a mistake of the random programs. `pure` 971362 is below. `torture` 1440, 1560, 4639 and 5481 pass, but what these numbers make has changed since they were noted, so this doesn't say whether the old mistakes are gone.
 
-- Unfinished programs, with the checker of dfe7cefc2 and the files of 36cef981c. All parts of 0 to 8000: 1.5 programs in a second with four processes on this busy computer, because `check` and `editor` take nearly a second for each. A million of them would take days, so these two parts only get a smaller range. What was found is below. `1660`, `1888` and a chunk that broke off from 4000 on only took too long because the computer was busy: alone, each takes 2 s.
+- Unfinished programs (`hunt unfinished`), with the checker of dfe7cefc2. All parts of 0 to 8000: 1.5 programs in a second with four processes on this busy computer, because `check` and `editor` take nearly a second for each. A million of them would take days. So 0 to 1,000,000 only ran with `together,format`, the checker with many files at once and the formatter, at about 350 in a second. **The editor's server and `mosaic check` have not been tried with more than the first 8000.** What was found is below: one kind of overflow, one panic, one wrong type. `1660`, `1888`, 13 groups of the long run (the first at `71664`, which takes 0.1 seconds alone) and a chunk that broke off from 4000 on only took too long because the computer was busy; I tried the first of each again, not all 13.
 
 ## Questions
 
@@ -39,13 +41,13 @@ Paths: crates/mosaic_fuzz, crates/mosaic_js/runtime, and what a mistake that was
 
 ## For others
 
-- **Checker, crash: two components that show each other.** The stack overflows and the process ends, also in `mosaic check` and in the editor's server. It needs no unfinished program, only that each is the outermost view of the other. One that shows itself is told of (`component.endless`). `unfinished` 97998, 139237, 161231 with the files of 169ccd485, and 323490 with those of 21ef29792.
+- **Checker, crash: two components that show each other.** The stack overflows and the process ends, also in `mosaic check` and in the editor's server. It needs no unfinished program, only that each is the outermost view of the other. One that shows itself is told of (`component.endless`). `unfinished` 97998, 139237, 161231 with the files of 169ccd485, and 323490, 680820 and 696796 with those of later commits.
 
   ```mosaic
   component A { B() }
   component B { A() }
   ```
-- **Checker, panic in `mosaic_ir/src/mono/rewrite.rs:282`** (the index is 4294967295, which stands for a `draw` whose code is missing). `unfinished` 298789 with the files of 169ccd485. In both cases the brackets are never closed.
+- **Checker, panic in `mosaic_ir/src/mono/rewrite.rs:282`** (the index is 4294967295, which stands for a `draw` whose code is missing). `unfinished` 298789 with the files of 169ccd485. `mosaic check` breaks off with it too. In both cases the brackets are never closed.
 
   ```mosaic
   draw A() {
