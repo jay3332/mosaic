@@ -431,7 +431,14 @@ pub fn library(whole: &Whole) -> Result<PathBuf, Error> {
         target, optimize, ..
     } = *whole.options;
     let (fronts, cache) = (whole.fronts, whole.cache);
-    (whole.library).get(target, optimize, fronts, false, false, whole.options, cache)
+    (whole.library).get(
+        target,
+        optimize,
+        fronts,
+        library::Has::default(),
+        whole.options,
+        cache,
+    )
 }
 
 /// Leaves what the program uses, and improves it.
