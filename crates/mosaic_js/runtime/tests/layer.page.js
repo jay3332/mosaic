@@ -302,8 +302,12 @@ test('hover_only', async () => {
   let over;
   a.addEventListener('pointerover', () => over = performance.now());
   await input('move', ...middle(a)), await until(() => made), same([made, m.layers.length, when - over > 395], [1, 1, true]);
-  // It stays while the pointer is on it.
-  await input('move', ...middle(m.layers[0])), await pause(50), same([made, m.layers.length], [1, 1]);
+  // It stays while the pointer goes slowly through the gap and is on it, but not beside it.
+  const [x, y] = middle(m.layers[0]), from = middle(a)[1];
+  for (let i = 1; i <= 20; i++) await input('move', x, from + (y - from) * i / 20);
+  await pause(50), same([made, m.layers.length], [1, 1]);
+  const { bottom } = m.layers[0].getBoundingClientRect();
+  await input('move', x, bottom + 3), await until(() => !m.layers.length), await input('move', ...middle(a)), await until(() => m.layers.length);
   await input('move', 700, 500), await until(() => !m.layers.length);
   // Escape closes it alone, and nothing else hears of that.
   const heard = [];

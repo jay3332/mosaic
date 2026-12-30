@@ -85,7 +85,8 @@ impl Scene {
         self.layers_stale |= before != after;
     }
 
-    /// The anchor of the layer that the pointer has made come and is on now. Nobody can press it, so what is behind it is hit and hovered.
+    /// The anchor of the layer that the pointer has made come and is on now, or in the gap on the way to it. Nobody can press the layer, so
+    /// what is behind it is hit and hovered.
     fn anchor_of_pointed_hint(&self) -> Option<NodeId> {
         let at = self.input.hover.at?;
         let resting = self.input.hint.pointer?;
@@ -93,15 +94,22 @@ impl Scene {
         if !resting.long || resting.anchor.closed {
             return None;
         }
-        let is_in = |start: f32, length: f32, at: f32| (start..=start + length).contains(&at);
+        let (corner, size) = self.rect(view)?;
+        let is_on = |layer: NodeId| {
+            let gap = match self.prop(layer, PropId::Gap) {
+                Value::F32(gap) => gap,
+                _ => 0.0,
+            };
+            self.rect(layer).is_some_and(|(start, own)| {
+                is_reached(at.x, (start.x, own.width), (corner.x, size.width), gap)
+                    && is_reached(at.y, (start.y, own.height), (corner.y, size.height), gap)
+            })
+        };
         let mut layers = self.layers.iter().map(|&ix| self.nodes.id(ix));
         let is_pointed = layers.any(|layer| {
-            let is_its = self.parent(layer) == Some(view)
-                && self.prop(layer, PropId::HoverOnly) == Value::Bool(true);
-            is_its
-                && self.rect(layer).is_some_and(|(corner, size)| {
-                    is_in(corner.x, size.width, at.x) && is_in(corner.y, size.height, at.y)
-                })
+            self.parent(layer) == Some(view)
+                && self.prop(layer, PropId::HoverOnly) == Value::Bool(true)
+                && is_on(layer)
         });
         is_pointed.then_some(view)
     }
@@ -136,6 +144,23 @@ impl Scene {
         let at = self.input.hint.pointer?;
         (!at.long && !at.anchor.closed).then_some(at.since + DELAY)
     }
+}
+
+/// Whether a point is on a layer along one axis, or between the layer and its anchor if there is no more than the gap. The other sides of the
+/// layer lead nowhere. Each is its start and its length.
+fn is_reached(at: f32, layer: (f32, f32), anchor: (f32, f32), gap: f32) -> bool {
+    /// A layer that comes may still be a little smaller, and so further away.
+    const SLACK: f32 = 2.0;
+    let (start, end) = (layer.0, layer.0 + layer.1);
+    let is_near = |distance: f32| (0.0..=gap + SLACK).contains(&distance);
+    let (before, after) = (anchor.0 + anchor.1, anchor.0);
+    let from = if is_near(start - before) {
+        before
+    } else {
+        start
+    };
+    let to = if is_near(after - end) { after } else { end };
+    (from..=to).contains(&at)
 }
 
 /// Whether a layer is shown now. Only those with `hover_only` may not be.

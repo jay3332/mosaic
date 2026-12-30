@@ -239,6 +239,39 @@ fn hints_wait() {
     assert!(!is_shown(&stage, "f"));
 }
 
+#[test]
+fn a_hint_is_reached_through_the_gap() {
+    let hint = hint()
+        .p(PropId::Anchor, Value::Enum(Anchor::Below as u8))
+        .f(PropId::Gap, 8.0);
+    let mut stage = Stage::new(row().with([block(50.0, 50.0, RED).with([hint])]));
+    let comes = |stage: &mut Stage| {
+        stage.moved(200.0, 200.0);
+        stage.moved(10.0, 45.0);
+        stage.check();
+        stage.wait(400.0);
+        stage.check();
+        assert!(is_shown(stage, "c"));
+    };
+    comes(&mut stage);
+    assert_eq!(stage.at(stage.node("c")), [0.0, 58.0, 30.0, 10.0]);
+    for y in 46..=68 {
+        stage.moved(10.0, y as f32);
+        stage.check();
+        assert!(is_shown(&stage, "c"), "at {y}");
+    }
+    // The gap is only there towards the view, and as wide as the layer.
+    for (x, y) in [(10.0, 71.0), (34.0, 63.0), (40.0, 54.0)] {
+        comes(&mut stage);
+        stage.moved(10.0, 63.0);
+        stage.check();
+        assert!(is_shown(&stage, "c"));
+        stage.moved(x, y);
+        stage.check();
+        assert!(!is_shown(&stage, "c"), "at {x}, {y}");
+    }
+}
+
 /// The rest hears of the next Escape.
 #[test]
 fn escape_closes_a_hint_first() {

@@ -239,12 +239,16 @@ export const hintNear = (up, at, make) => {
   now._first.push([0, () => { if (at.isConnected) at.parentNode._hint = r }]);
   return r;
 };
-/** Whether the pointer is on the hint or between it and what it is attached to. What is behind the hint gets the events, because nobody can press it. */
+/**
+ * Whether the pointer is on the hint, or in the gap between it and what it is attached to: the other sides lead nowhere. What is behind the hint gets the
+ * events, because nobody can press it. One that comes may still be a little smaller, and so 2px further away.
+ */
 export const isOnHint = e => {
   const at = hints._on, el = at?._hint._v === 0 && isHere(at) && at._hint._in[0]?._n;
   if (!el?._layer) return false;
-  const { left, right, top, bottom } = el.getBoundingClientRect(), gap = el._layer._gap || 0, { clientX: x, clientY: y } = e;
-  return x >= left - gap && x <= right + gap && y >= top - gap && y <= bottom + gap;
+  const a = at.getBoundingClientRect(), b = el.getBoundingClientRect(), near = by => by >= 0 && by <= (el._layer._gap || 0) + 2,
+    reached = (p, start, end, before, after) => p >= (near(start - before) ? before : start) && p <= (near(after - end) ? after : end);
+  return reached(e.clientX, b.left, b.right, a.right, a.left) && reached(e.clientY, b.top, b.bottom, a.bottom, a.top);
 };
 /** For `keydown`, before anything else hears of it: Escape closes the hint alone. */
 export const onHintKey = e => {
