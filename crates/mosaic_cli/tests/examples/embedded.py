@@ -99,7 +99,8 @@ def uikit(out):
         ("iphonesimulator", "arm64-apple-ios15.0-simulator", "ios-arm64-simulator"),
     ):
         where = framework / place
-        command = ["xcrun", "-sdk", sdk, "swiftc", "-parse-as-library", "-target", target, "-I", where / "Headers", "-L", where, "-lbooks"]
+        command = ["xcrun", "-sdk", sdk, "swiftc", "-parse-as-library", "-target", target, "-F", where, "-framework", "books"]
+        run("plutil", "-lint", where / "books.framework/Info.plist", where / "books.framework/PrivacyInfo.xcprivacy")
         print(run(*command, *sources, "-o", app / "Shop"), end="")
     simulated(app, "uikit", out / "uikit.png")
 
