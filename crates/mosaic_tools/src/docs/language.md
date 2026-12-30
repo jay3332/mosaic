@@ -111,6 +111,8 @@ func address(person: Person) -> string = person.email ?? "no address"
 
 An `async func` can wait, and so can handlers, `watch` and `mount`. `await f()?` waits and leaves on an error, `(await f()).map(…)` goes on with the result, and `await (f(), g())` waits for both. `spawn f()` doesn't wait.
 
+What waits is cancelled when its component goes away: a request in the `mount` of `Answer` ends when `if is_asking { Answer() }` takes it away. `std.tasks.first` and `within` cancel, too.
+
 ```mosaic
 async func title(id: int) -> Result<string, HttpError> needs { http } {
   let answer = await http.get("https://example.com/$id")?
@@ -226,7 +228,7 @@ func total<T: Priced>(items: List<T>) -> float = items.map(i => i.price()).sum()
 
 ## type, where
 
-`type` gives a type another name. With `where`, only values fit for which the condition holds: the compiler proves it, or asks for `Percent.from(x)`, which gives `Percent?`, or `Percent.clamp(x)`.
+`type` gives a type another name. With `where`, only values fit for which the condition holds: the compiler proves it, or asks for `Percent.from(x)`, which gives `Percent?`, or `Percent.clamp(x)`. A text can have a condition, too: `type Email = string where self.contains("@")`.
 
 ```mosaic
 type Percent = int where self >= 0 && self <= 100

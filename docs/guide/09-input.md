@@ -53,6 +53,7 @@ export component App {
 - The error is `computed`, so it is always up to date. It is shown only after the first try, because nobody likes to be corrected before they have begun.
 - A label stands above its field and stays. A `placeholder` goes away as soon as somebody types, so it can't replace the label.
 - `print` writes something for you to read, where you started the program.
+- What is valid can be a type. With `type Email = string where self.contains("@")`, `Email.from(draft.mail)` gives an `Email?`, which is `none` for all else. A function that takes an `Email` then has nothing left to check.
 
 ## Pointer
 
