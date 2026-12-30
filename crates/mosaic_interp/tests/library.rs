@@ -1699,6 +1699,11 @@ fn windows_that_fill_the_screen() {
 }
 
 #[test]
+fn controls_with_large_text() {
+    check("large_text.mos", include_str!("library/large_text.mos"), "");
+}
+
+#[test]
 fn screens_that_stay_on() {
     check("awake.mos", include_str!("library/awake.mos"), "");
 }

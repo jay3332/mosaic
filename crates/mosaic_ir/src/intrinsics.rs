@@ -348,7 +348,7 @@ mod tests {
                     owner = rest
                         .trim_start()
                         .chars()
-                        .take_while(|c| c.is_alphanumeric())
+                        .take_while(|c| c.is_alphanumeric() || *c == '_')
                         .collect::<String>()
                         + ".";
                 }
