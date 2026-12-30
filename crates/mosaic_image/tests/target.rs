@@ -1,6 +1,9 @@
 //! Decoding to a smaller size, and the limits.
 
-use mosaic_image::{Animation, Error, Format, Options, Pixels, decode, probe, resample};
+use mosaic_image::{
+    Animation, Error, Format, Options, Pixels, decode, decode_straight, encode_png_straight, probe,
+    resample,
+};
 
 /// The test data that can be decoded, without drawings.
 fn files() -> Vec<(String, Vec<u8>)> {
@@ -209,6 +212,124 @@ fn an_orientation_between_scans_does_not_count() {
         assert_eq!((pixels.width, pixels.height), size);
         assert_eq!(pixels == wanted, size == (43, 37));
     }
+}
+
+const MOST: u64 = 1 << 26;
+
+#[test]
+fn pixels_for_programs() {
+    let multiplied = |p: &[u8]| {
+        let k = |v: u8| ((u32::from(v) * u32::from(p[3]) + 127) / 255) as u8;
+        [k(p[0]), k(p[1]), k(p[2]), p[3]]
+    };
+    for (name, bytes) in files() {
+        let Ok(shown) = decode(&bytes, Options::default()) else {
+            continue;
+        };
+        let straight = decode_straight(&bytes, None, MOST).unwrap();
+        // The size is that of the upright picture.
+        assert_eq!(
+            (straight.width, straight.height),
+            (shown.width, shown.height),
+            "{name}"
+        );
+        assert!(
+            straight.data.chunks(4).flat_map(multiplied).eq(shown.data),
+            "{name}"
+        );
+        let area = u64::from(shown.width) * u64::from(shown.height);
+        // The limit is for what the file says, also when the result is small.
+        assert_eq!(
+            decode_straight(&bytes, Some(1), area - 1),
+            Err(Error::TooLarge),
+            "{name}"
+        );
+        let small = decode_straight(&bytes, Some(20), area).unwrap();
+        let longest = shown.width.max(shown.height);
+        assert_eq!(small.width.max(small.height), longest.min(20), "{name}");
+
+        let file = encode_png_straight(&straight).unwrap();
+        let again = decode_straight(&file, None, MOST).unwrap();
+        let is_near = |(a, b): (&u8, &u8)| a.abs_diff(*b) <= 1;
+        assert!(again.data.iter().zip(&straight.data).all(is_near), "{name}");
+    }
+}
+
+#[test]
+fn a_file_of_pixels_loses_nothing() {
+    // Each color with each opacity, also with none, and in more colors than a palette has.
+    let data: Vec<u8> = (0..=255u8)
+        .flat_map(|alpha| (0..=255u8).flat_map(move |v| [v, 255 - v, v ^ alpha, alpha]))
+        .collect();
+    for count in [4 * 256, data.len()] {
+        let pixels = Pixels {
+            width: 256,
+            height: (count / 1024) as u32,
+            data: data[data.len() - count..].to_vec(),
+        };
+        let file = encode_png_straight(&pixels).unwrap();
+        let raw = Options {
+            raw: true,
+            ..Options::default()
+        };
+        assert_eq!(decode(&file, raw).unwrap(), pixels);
+    }
+}
+
+#[test]
+fn a_head_that_lies() {
+    let sizes = [
+        (u32::MAX >> 1, u32::MAX >> 1),
+        (1 << 20, 1 << 20),
+        (60_000, 60_000),
+        (8193, 8192),
+    ];
+    for (width, height) in sizes {
+        let mut head = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        head.extend(width.to_be_bytes());
+        head.extend(height.to_be_bytes());
+        head.extend([8, 6, 0, 0, 0, 0, 0, 0, 0]);
+        for side in [None, Some(10)] {
+            let made = decode_straight(&head, side, MOST);
+            assert!(
+                matches!(
+                    made,
+                    Err(Error::TooLarge | Error::Corrupt(_) | Error::Truncated)
+                ),
+                "{made:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn drawings_have_the_limit_of_their_own_size() {
+    let drawing = |head: &str| {
+        format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' {head}><rect width='100%' height='100%' fill='#00f'/>\
+             <image href='https://example.org/a.png' width='9' height='9'/></svg>"
+        )
+    };
+    let size = |head: &str, side, most| {
+        decode_straight(drawing(head).as_bytes(), side, most).map(|made| {
+            let rest = made.data.as_chunks::<4>().0;
+            // Nothing is there of what is outside of the file.
+            assert!(rest.iter().all(|p| *p == [0, 0, 255, 255]), "{head}");
+            (made.width, made.height)
+        })
+    };
+    assert_eq!(size("width='40' height='20'", None, 800), Ok((40, 20)));
+    assert_eq!(
+        size("width='40' height='20'", Some(4), 799),
+        Err(Error::TooLarge)
+    );
+    assert_eq!(size("viewBox='0 0 40 20'", Some(10), 800), Ok((10, 5)));
+    // Those of a browser.
+    assert_eq!(size("", None, MOST), Ok((300, 150)));
+    assert_eq!(
+        size("width='1e9' height='1e9'", None, MOST),
+        Err(Error::TooLarge)
+    );
 }
 
 #[test]

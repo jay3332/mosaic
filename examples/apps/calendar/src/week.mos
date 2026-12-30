@@ -6,9 +6,8 @@ import std.test.{TestClock}
 import std.time.{Date, Time}
 import std.ui.{Button, Tone}
 
-const hour = 48px
-/// Nothing is drawn lower than this many minutes would be, so that a title fits.
-const least = 25
+/// How high an hour is: three lines of an event, and half of one is enough for a finger. It grows with the text.
+func hour() -> px = font.caption.line * 3 + 4px
 
 export extend Kind {
   computed fill: Color = match self {
@@ -33,10 +32,10 @@ export extend Kind {
 }
 
 /// Hours from the top of a day to a moment in it.
-func height_of(minutes: int) -> px = hour * minutes / 60
+func height_of(minutes: int) -> px = hour() * minutes / 60
 
 /// The quarter of an hour at a place in a day that begins at `first` o'clock.
-func minutes_at(y: px, first: int) -> int = first * 60 + ((y / hour) * 4.0).round() * 15
+func minutes_at(y: px, first: int) -> int = first * 60 + ((y / hour()) * 4.0).round() * 15
 
 export component WeekView {
   property start: Date
@@ -94,8 +93,8 @@ export component WeekView {
             color: if day == today { color.on_accent } else { color.text },
             background: if day == today { color.accent } else { .clear },
             radius: radius.full,
-            min_width: if is_narrow { 32px } else { 36px },
-            min_height: if is_narrow { 32px } else { 36px },
+            min_width: if is_narrow { 32px } else { font.heading.line + space.sm },
+            min_height: if is_narrow { 32px } else { font.heading.line + space.sm },
             pad_y: space.xs,
             text_align: .center,
           )
@@ -105,8 +104,11 @@ export component WeekView {
     Scroll(fill: true) {
       Column {
         if first > 0 {
-          Button(use Quiet, use Small, icon: .chevron_up, align_self: .start, on click => early = true) {
-            "Show the hours before ${Time(first).text()}"
+          // With room for the ring around the button
+          Box(pad: space.xs, align_self: .start) {
+            Button(use Quiet, use Small, icon: .chevron_up, on click => early = true) {
+              "Show the hours before ${Time(first).text()}"
+            }
           }
         }
         Row(align: .start) {
@@ -114,7 +116,7 @@ export component WeekView {
             for h in first..<24 {
               Text(
                 Time(h).text(),
-                height: hour,
+                height: hour(),
                 font: font.caption.numeric,
                 color: color.text_muted,
                 text_align: .end,
@@ -172,7 +174,7 @@ component DayColumn {
     width: .fill,
     // Its events are as wide as it says, so they can't say how wide it has to be.
     min_width: 0px,
-    height: hour * (24 - first),
+    height: hour() * (24 - first),
     align: .top_start,
     border_start: color.line,
     role: .list,
@@ -180,15 +182,16 @@ component DayColumn {
     on drag(d) => draw_out(d),
   ) {
     for h in first..<24 {
-      Box(height: 1px, width: 100%, background: color.line, offset_y: hour * (h - first))
+      Box(height: 1px, width: 100%, background: color.line, offset_y: hour() * (h - first))
     }
     for placed in arranged(events) key placed.event.id {
       EventBox(
         placed: placed,
-        offset_x: self.width * placed.lane / placed.lanes,
-        offset_y: height_of(placed.event.start) - hour * first,
-        width: self.width / placed.lanes - 2px,
-        height: height_of(max(placed.event.length, least)) - 2px,
+        // Where a lane is too narrow for a finger, they lie over each other a little.
+        offset_x: min(self.width * placed.lane / placed.lanes, self.width - 24px),
+        offset_y: height_of(placed.event.start) - hour() * first,
+        width: max(self.width / placed.lanes - 2px, 24px),
+        height: [height_of(placed.event.length) - 2px, 24px, font.caption.line].max(),
         on open => open(placed.event),
       )
     }
@@ -197,7 +200,7 @@ component DayColumn {
         time_of(start).text_to(time_of(end)),
         width: 100%,
         height: height_of(end - start),
-        offset_y: height_of(start) - hour * first,
+        offset_y: height_of(start) - hour() * first,
         font: font.caption,
         pad: space.xs,
         color: color.on_accent,
@@ -207,7 +210,7 @@ component DayColumn {
       )
     }
     if let now = line, now >= first * 60 {
-      Box(height: 2px, width: 100%, background: color.danger, offset_y: height_of(now) - hour * first, z: 1)
+      Box(height: 2px, width: 100%, background: color.danger, offset_y: height_of(now) - hour() * first, z: 1)
     }
   }
 }
@@ -229,7 +232,9 @@ component EventBox {
     background: event.kind.fill,
     color: event.kind.ink,
     font: font.caption,
+    focus_ring: color.focus_edge,
     when hovered { set shadow = shadow.md },
+    when focus_visible { set shadow = shadow.focus },
     on click => open(),
   ) {
     // On a phone a day is 45px wide. There the title has all of the box, with a line for each
@@ -260,8 +265,8 @@ component EventBox {
 
 test "a place becomes a quarter of an hour" {
   expect minutes_at(0px, first: 7) == 420
-  expect minutes_at(hour * 1.5, first: 7) == 510
-  expect minutes_at(hour + 5px, first: 0) == 60
+  expect minutes_at(hour() * 1.5, first: 7) == 510
+  expect minutes_at(hour() + 5px, first: 0) == 60
 }
 
 test "early hours are folded away until something happens then" {

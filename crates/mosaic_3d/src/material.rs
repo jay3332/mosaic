@@ -1,6 +1,7 @@
 //! What surfaces are made of.
 
 use crate::math::{Vec3, to_linear};
+use crate::mesh::Vertex;
 use crate::texture::Textures;
 
 /// How a surface covers what is behind it.
@@ -17,6 +18,9 @@ pub enum Cover {
     Glass,
     /// Not at all: its light is added.
     Add,
+    /// Only with the shadows that fall on it, as dark as on white paper, so that things seem to stand on whatever is behind the
+    /// picture. Of its numbers only the opacity counts. It casts no shadow itself, and rays go through it.
+    Shadow,
 }
 
 /// What a surface is made of.
@@ -110,6 +114,22 @@ impl Material {
 
     /// Whether what is behind it can be seen, so that it has to be painted later.
     pub(crate) fn is_transparent(&self) -> bool {
-        matches!(self.cover, Cover::Partly | Cover::Glass | Cover::Add)
+        !matches!(self.cover, Cover::Whole | Cover::Cut(_))
+    }
+
+    /// The opacity in a triangle, where each corner counts so much. Textures are looked at at a level.
+    pub(crate) fn opacity(&self, corners: [&Vertex; 3], shares: [f32; 3], level: f32) -> f32 {
+        let mix = |get: &dyn Fn(&Vertex) -> f32| -> f32 {
+            (0..3).map(|k| get(corners[k]) * shares[k]).sum()
+        };
+        let own = self.color[3] * mix(&|v| f32::from(v.color[3])) / f32::from(Vertex::FULL);
+        match &self.textures.color {
+            // In a texture without opacity there is something else.
+            Some(laid) if !self.textures.color_has_occlusion => {
+                let uv = std::array::from_fn(|i| mix(&|v| v.uv[i]));
+                own * laid.texture.sample(laid.place(uv), level)[3]
+            }
+            _ => own,
+        }
     }
 }

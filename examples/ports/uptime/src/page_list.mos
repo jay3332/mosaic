@@ -71,7 +71,7 @@ component PageRow {
 export component Initial {
   property title: string
   Box(
-    size: 40px,
+    size: font.heading.line + 12px,
     radius: radius.md,
     background: color.accent_soft,
     color: color.on_accent_soft,

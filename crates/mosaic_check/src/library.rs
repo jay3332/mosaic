@@ -158,7 +158,7 @@ pub(crate) const LIBRARY: &str = "std";
 pub(crate) const EVERYTHING: &str = "prelude";
 
 /// All public modules.
-pub const MODULES: [Public; 29] = [
+pub const MODULES: [Public; 31] = [
     Public {
         name: "app",
         about: "What the program itself can say and hear",
@@ -215,7 +215,7 @@ pub const MODULES: [Public; 29] = [
     },
     Public {
         name: "files",
-        about: "Answers of the service `files` and of `storage`",
+        about: "What the services `files` and `storage` give",
         files: &[],
         main: "core.services",
     },
@@ -294,6 +294,18 @@ pub const MODULES: [Public; 29] = [
         main: "core.regex",
     },
     Public {
+        name: "scene3d",
+        about: "Things in space",
+        files: &["ui.scene3d"],
+        main: "ui.scene3d",
+    },
+    Public {
+        name: "sockets",
+        about: "Connections to a server that stay open",
+        files: &["core.sockets"],
+        main: "core.sockets",
+    },
+    Public {
         name: "style",
         about: "Values for arguments and themes",
         files: &["core.style"],
@@ -355,43 +367,48 @@ pub const MODULES: [Public; 29] = [
     },
 ];
 
-/// The module of each name that isn't in the one of its file, and of those that the checker makes.
-const ELSEWHERE: [(&str, &str); 26] = [
-    // core.types
-    ("Point", "drawing"),
-    ("Size", "drawing"),
-    ("Rect", "drawing"),
-    ("Direction", "input"),
-    ("TextDirection", "style"),
-    ("Bytes", "binary"),
-    ("clamp", "num"),
-    ("Fidelity", "app"),
-    ("Optimize", "app"),
-    ("in_background", "threads"),
-    // core.style
-    ("FillRule", "drawing"),
-    // core.services
-    ("Instant", "time"),
-    ("HttpError", "http"),
-    ("Method", "http"),
-    ("Request", "http"),
-    ("Response", "http"),
-    ("FileError", "files"),
-    ("StorageProblem", "files"),
-    ("ShareResult", "app"),
-    ("Leaving", "app"),
-    ("Problem", "app"),
-    // ui.pickers
-    ("search", "text"),
-    ("match_score", "text"),
-    // Made by the checker.
-    ("Component", "test"),
-    ("ViewFacts", "test"),
-    ("Words", "locale"),
+/// The module of each name that isn't in the one of its file: the file, the name and the module. No file has what the checker makes.
+const ELSEWHERE: [(&str, &str, &str); 36] = [
+    ("core.types", "Point", "drawing"),
+    ("core.types", "Size", "drawing"),
+    ("core.types", "Rect", "drawing"),
+    ("core.types", "Direction", "input"),
+    ("core.types", "TextDirection", "style"),
+    ("core.types", "Bytes", "binary"),
+    ("core.types", "clamp", "num"),
+    ("core.types", "Fidelity", "app"),
+    ("core.types", "Optimize", "app"),
+    ("core.types", "in_background", "threads"),
+    ("core.style", "FillRule", "drawing"),
+    ("core.services", "Instant", "time"),
+    ("core.services", "Body", "http"),
+    ("core.services", "HttpError", "http"),
+    ("core.services", "Method", "http"),
+    ("core.services", "Request", "http"),
+    ("core.services", "Response", "http"),
+    ("core.services", "ServerEvent", "http"),
+    ("core.services", "Transfer", "http"),
+    ("core.services", "TestHttp", "test"),
+    ("core.services", "File", "files"),
+    ("core.services", "FileError", "files"),
+    ("core.services", "StorageProblem", "files"),
+    ("core.services", "ShareResult", "app"),
+    ("core.services", "NotAwake", "app"),
+    ("core.services", "Scheduled", "app"),
+    ("core.services", "Leaving", "app"),
+    ("core.services", "Problem", "app"),
+    ("core.services", "FileType", "app"),
+    ("core.services", "arrivals", "app"),
+    ("core.sockets", "TestSocket", "test"),
+    ("ui.pickers", "search", "text"),
+    ("ui.pickers", "match_score", "text"),
+    ("", "Component", "test"),
+    ("", "ViewFacts", "test"),
+    ("", "Words", "locale"),
 ];
 
 /// Other words for the modules, as other languages have them. A word whose module comes to exist leaves the table.
-const OTHER_WORDS: [(&str, &str); 47] = [
+const OTHER_WORDS: [(&str, &str); 50] = [
     ("math", "num"),
     ("numbers", "num"),
     ("int", "num"),
@@ -420,6 +437,9 @@ const OTHER_WORDS: [(&str, &str); 47] = [
     ("re", "regex"),
     ("net.http", "http"),
     ("fetch", "http"),
+    ("socket", "sockets"),
+    ("websocket", "sockets"),
+    ("ws", "sockets"),
     ("canvas", "drawing"),
     ("graphics", "drawing"),
     ("geometry", "drawing"),
@@ -442,7 +462,7 @@ const OTHER_WORDS: [(&str, &str); 47] = [
 ];
 
 /// Files that others of the library import, because functions in several of them have the same name, such as `encode`.
-const APART: [&str; 13] = [
+const APART: [&str; 15] = [
     "core.binary",
     "core.cli",
     "core.compression",
@@ -452,10 +472,12 @@ const APART: [&str; 13] = [
     "core.hash",
     "core.num",
     "core.paths",
+    "core.sockets",
     "core.tasks",
     "icons.all",
     "ui.code",
     "ui.markdown",
+    "ui.scene3d",
 ];
 
 /// Whether the names of a file aren't known to every other file of the library.
@@ -484,6 +506,9 @@ pub(crate) const ASSET_MEMBERS: &str = "core.asset";
 
 /// The module with `markdown.files`, which the checker does a part of.
 pub(crate) const MARKDOWN: &str = "ui.markdown";
+
+/// The public module with things in space.
+pub(crate) const SCENE: &str = "scene3d";
 
 /// The module that programs for the command line are run with.
 pub(crate) const CLI: &str = "core.cli";
@@ -539,7 +564,8 @@ pub(crate) fn home_of(file: &str, name: &str) -> Option<Home> {
     if BEHIND_WORDS.contains(&name) && WORDS_IN.contains(&file) {
         return Some(Home::Behind);
     }
-    if let Some((_, module)) = ELSEWHERE.iter().find(|(other, _)| *other == name) {
+    let mut elsewhere = ELSEWHERE.iter();
+    if let Some((.., module)) = elsewhere.find(|(of, other, _)| (*of, *other) == (file, name)) {
         return Some(Home::Module(module));
     }
     let mut modules = MODULES.iter();
@@ -558,7 +584,7 @@ static HOMES: LazyLock<BTreeMap<String, Vec<Home>>> = LazyLock::new(|| {
     };
     PRELUDE.iter().for_each(|name| add(name, Home::Prelude));
     BEHIND_WORDS.iter().for_each(|name| add(name, Home::Behind));
-    for (name, module) in ELSEWHERE {
+    for (_, name, module) in ELSEWHERE {
         add(name, Home::Module(module));
     }
     let project = Project::new();

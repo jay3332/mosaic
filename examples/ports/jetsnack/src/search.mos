@@ -26,8 +26,9 @@ export component Search {
   Column(size: .fill, background: color.surface) {
     // Without the suggestions in here, the press on one of them would take the keyboard away, and with it the suggestion
     Column(fill: display is .suggestions, on blur => searching_here = false) {
-      Box(height: 56px, pad_x: space.xl, pad_y: space.sm) {
-        Box(size: .fill, radius: radius.full, background: color.surface_raised) {
+      Box(height: font.body.line + 28px, pad_x: space.xl, pad_y: space.sm) {
+        // The original has no edge around it, but a pale field on white is hard to find
+        Box(size: .fill, radius: radius.full, background: color.surface_raised, border: color.line_strong) {
           if query == "" { SearchHint() }
           Row(height: .fill) {
             if searching_here {

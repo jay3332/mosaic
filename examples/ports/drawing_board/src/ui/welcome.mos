@@ -48,13 +48,14 @@ component Words {
   property text: string
   property at: Vec
   property across: TextAlign = .center
+  consume desk
   Text(
     text,
     offset_x: Offset(1px * at.x, match across { case start => 0%, case end => -100%, case _ => -50% }),
     offset_y: 1px * at.y,
-    width: 340px,
+    width: min(font.hand.size * 20, max(1px * desk.camera.size.x - space.xxl, 0px)),
     text_align: across,
-    font: raw Font(family: "system_rounded", size: 17px, line: 23.8px),
+    font: font.hand,
   )
 }
 
@@ -64,16 +65,21 @@ export component Welcome {
   property is_narrow: bool
   computed camera: Camera = desk.camera
   computed size: Vec = camera.size
+  /// How much higher than usual the buttons are, where text is large.
+  computed more: float = (control.height - 36px) / 1px
 
   if desk.board.all.is_empty && desk.tool == .selection && desk.editor.writing == none {
     Box(width: .fill, height: .fill, align: .top_start, color: color.text_muted, enter: .fade, exit: .fade) {
       Words(
         text: "Your drawing is kept on this device.\nSave it to a file now and then.",
-        at: Vec(size.x / 2.0, size.y / 2.0 - 40.0),
+        at: Vec(size.x / 2.0, size.y / 2.0 - 40.0 - if is_narrow { more * 2.0 } else { 0.0 }),
       )
       if is_narrow {
-        let low = size.y - 150.0
-        Words(text: "Pick a tool &\nstart drawing!", at: Vec(size.x / 2.0, low - 60.0))
+        let low = size.y - 150.0 - more
+        Words(
+          text: "Pick a tool &\nstart drawing!",
+          at: Vec(size.x / 2.0, low - 12.0 - font.hand.line * 2 / 1px),
+        )
         Guide(
           through: [
             Vec(size.x / 2.0 + 62.0, low - 28.0),
@@ -83,24 +89,30 @@ export component Welcome {
           tint: color.text_muted,
         )
       } else {
-        Words(text: "Open, save, preferences,\nand more...", at: Vec(112.0, 112.0), across: .start)
-        Guide(through: [Vec(104.0, 126.0), Vec(58.0, 112.0), Vec(38.0, 70.0)], tint: color.text_muted)
-        Words(text: "Pick a tool &\nstart drawing!", at: Vec(size.x / 2.0, 150.0))
+        let menu = Vec(0.0, more)
+        let tools = Vec(0.0, more * 2.0)
+        let help = Vec(-more / 2.0, -more)
+        Words(text: "Open, save, preferences,\nand more...", at: Vec(112.0, 112.0) + menu, across: .start)
+        Guide(
+          through: [Vec(104.0, 126.0), Vec(58.0, 112.0), Vec(38.0, 70.0)].map(p => p + menu),
+          tint: color.text_muted,
+        )
+        Words(text: "Pick a tool &\nstart drawing!", at: Vec(size.x / 2.0, 150.0) + tools)
         Guide(
           through: [
             Vec(size.x / 2.0 - 66.0, 172.0),
             Vec(size.x / 2.0 - 104.0, 146.0),
             Vec(size.x / 2.0 - 92.0, 104.0),
-          ],
+          ].map(p => p + tools),
           tint: color.text_muted,
         )
-        Words(text: "Shortcuts & help", at: Vec(size.x - 116.0, size.y - 104.0), across: .end)
+        Words(text: "Shortcuts & help", at: Vec(size.x - 116.0, size.y - 104.0) + help, across: .end)
         Guide(
           through: [
             Vec(size.x - 108.0, size.y - 92.0),
             Vec(size.x - 62.0, size.y - 92.0),
             Vec(size.x - 38.0, size.y - 64.0),
-          ],
+          ].map(p => p + help),
           tint: color.text_muted,
         )
       }

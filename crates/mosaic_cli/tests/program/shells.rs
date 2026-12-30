@@ -69,7 +69,7 @@ fn in_bash() {
     let folder = Folder::new(&[("src/a b.mos", ""), ("src/c.txt", ""), ("examples/x", "")]);
     let completed = |words: &str, last: usize| {
         let script = format!(
-            "source <(mosaic completions bash); COMP_WORDS=({words}); COMP_CWORD={last}; _mosaic; printf '%s|' \"${{COMPREPLY[@]}}\""
+            "eval \"$(mosaic completions bash)\"; COMP_WORDS=({words}); COMP_CWORD={last}; _mosaic; printf '%s|' \"${{COMPREPLY[@]}}\""
         );
         shell("bash", &folder, &["--norc", "-c", &script])
     };
@@ -97,6 +97,14 @@ fn in_bash() {
         3
     );
     assert_eq!(completed("mosaic new e", 2).unwrap(), "examples|");
+    // As in bash 3.2, which macOS has.
+    let script =
+        "enable -n compopt 2> /dev/null; eval \"$(mosaic completions bash)\"; complete -p mosaic";
+    let without = shell("bash", &folder, &["--norc", "-c", script]);
+    assert_eq!(
+        without.unwrap(),
+        "complete -o filenames -F _mosaic mosaic\n"
+    );
 }
 
 #[test]
@@ -124,7 +132,7 @@ fn in_fish() {
 #[test]
 fn in_zsh() {
     let folder = Folder::new(&[]);
-    let script = r"zmodload zsh/zpty || exit 1
+    let script = r#"zmodload zsh/zpty || exit 1
         # Reads until a text comes, for a minute at most.
         until_there() {
           local all part i
@@ -137,11 +145,12 @@ fn in_zsh() {
           return 1
         }
         zpty -b z zsh -f -i
-        zpty -w z 'autoload -U compinit; compinit -u -D; source <(mosaic completions zsh); print READY$((40 + 2))'
+        # The usual prompt has the name of the computer. With a long one the line breaks in the middle of a word.
+        zpty -w z 'PS1="> "; autoload -U compinit; compinit -u -D; source <(mosaic completions zsh); print READY$((40 + 2))'
         until_there READY42 || exit
         zpty -w -n z $'mosaic explain type.mism\t'
         until_there type.mismatch && print COMPLETED
-        zpty -d z";
+        zpty -d z"#;
     let Some(found) = shell("zsh", &folder, &["-f", "-c", script]) else {
         return;
     };

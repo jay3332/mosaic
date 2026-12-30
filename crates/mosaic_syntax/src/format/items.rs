@@ -515,12 +515,17 @@ impl<'a> Walker<'a> {
                         }
                     }
                     T::Impl => {
+                        w.any();
+                        w.space();
+                        // `impl gpu` has nothing after it.
+                        let is_gpu = item.gpu.is_some_and(|gpu| gpu.span == w.next_span());
+                        w.any();
+                        if is_gpu {
+                            return true;
+                        }
                         let Some((_, body)) = impls.next() else {
                             return false;
                         };
-                        w.any();
-                        w.space();
-                        w.any();
                         w.func_body(body);
                     }
                     T::Verify => {
@@ -530,6 +535,12 @@ impl<'a> Walker<'a> {
                         w.any();
                         w.space();
                         w.expr(value);
+                        if let Some(within) = &item.within {
+                            w.space();
+                            w.any();
+                            w.space();
+                            w.expr(within);
+                        }
                     }
                     T::Keep => {
                         let Some(value) = &item.keep else {

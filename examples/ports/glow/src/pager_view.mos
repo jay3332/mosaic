@@ -2,7 +2,7 @@
 
 import cells.{cells, truncated}
 import line_view.{LineView, kept}
-import look.{Palette, cell_height, cell_width}
+import look.{Palette, bar_height, bar_pad, cell_height, cell_width}
 import pager.{Pager}
 
 export component PagerView {
@@ -53,9 +53,10 @@ component StatusLine {
   computed name_room = max(pager.width - cells(" Glow  ? Help ") - cells(place), 0)
   computed has_message = pager.message != none
 
-  Row(height: cell_height, width: .fill, clip: true) {
+  Row(height: bar_height(), width: .fill, clip: true) {
     Text(
       kept(" Glow "),
+      pad_y: bar_pad(),
       role: .button,
       label: "Back to files",
       font: font.code.bold,
@@ -68,6 +69,7 @@ component StatusLine {
     )
     Text(
       kept(truncated(" ${pager.message ?? pager.document.name} ", name_room)),
+      pad_y: bar_pad(),
       role: .status,
       live: .polite,
       fill: true,
@@ -77,12 +79,14 @@ component StatusLine {
     )
     Text(
       kept(place),
+      pad_y: bar_pad(),
       label: "${pager.percent} percent",
       color: if has_message { glow.message } else { glow.place },
       background: if has_message { glow.message_background } else { glow.bar },
     )
     Text(
       kept(" ? Help "),
+      pad_y: bar_pad(),
       role: .button,
       label: "Help",
       expanded: pager.shows_help,
@@ -106,12 +110,12 @@ component HelpView {
     role: .region,
     label: "Keys",
     width: .fill,
-    height: cell_height * pager.help_height,
-    pad_y: cell_height,
-    pad_x: cell_width * 2,
+    height: cell_height() * pager.help_height,
+    pad_y: cell_height(),
+    pad_x: cell_width() * 2,
     color: color.glow.bar_text,
     background: color.glow.help,
   ) {
-    for line in pager.help_lines() { Text(kept(line), overflow: .clip, height: cell_height) }
+    for line in pager.help_lines() { Text(kept(line), overflow: .clip, height: cell_height()) }
   }
 }

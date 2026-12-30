@@ -92,3 +92,12 @@ a change of something that is still being made
   update, complete 1
   mount 3
   disappear 3
+what is done in a root view
+  hovered 1
+  focused 1
+  turns 1
+  turns 1
+  hovered 0
+  turns 2
+  focused 0
+  turns 3

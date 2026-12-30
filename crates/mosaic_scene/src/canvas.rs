@@ -10,6 +10,7 @@ use mosaic_paint::{
 };
 use mosaic_text::{FontDb, Paragraph};
 
+use crate::dump::{NEARLY, cover};
 use crate::fill::Filler;
 use crate::glyphs::Glyphs;
 use crate::look::text_style;
@@ -611,6 +612,10 @@ fn around(center: Point, radius: f32) -> PxRect {
     PxRect::new(center.x - r, center.y - r, 2.0 * r, 2.0 * r)
 }
 
+fn is_at(area: &PxRect, at: PxPoint) -> bool {
+    (area.left..area.right).contains(&at.x) && (area.top..area.bottom).contains(&at.y)
+}
+
 impl Drawing {
     /// Makes sure that the next drawing counts as another one, because letters look different now.
     pub fn outdate(&mut self) {
@@ -621,6 +626,46 @@ impl Drawing {
     pub fn sees_behind(&self) -> bool {
         let is_effect = |step: &Step| matches!(step, Step::Pixels(pixels) if pixels.is_effect);
         self.steps.iter().any(is_effect)
+    }
+
+    /// Whether nothing behind it can be seen at a point, in px from its origin. Of a path and of what is cut off, all of the box around
+    /// it counts.
+    pub fn hides(&self, at: PxPoint) -> bool {
+        let is_full = |paint: &Paint| cover(paint) >= NEARLY;
+        let mut now = Affine::IDENTITY;
+        let mut saved = Vec::new();
+        self.steps.iter().any(|step| {
+            let area = match step {
+                Step::Save => {
+                    saved.push(now);
+                    return false;
+                }
+                Step::Restore => {
+                    now = saved.pop().unwrap_or(now);
+                    return false;
+                }
+                Step::Transform(m) => {
+                    now = now.then_inner(m);
+                    return false;
+                }
+                Step::FillRect(rect, paint, _) if is_full(paint) => rect.px(),
+                Step::FillCircle(center, radius, paint) if is_full(paint) => {
+                    around(*center, *radius)
+                }
+                Step::FillPath(path, _, paint) if is_full(paint) => path.bounds(),
+                Step::Image(_, rect) => rect.px(),
+                Step::Sprites(sprites) => {
+                    let mut all = sprites
+                        .list
+                        .iter()
+                        .map(|sprite| now.bounds(&sprite.bounds()));
+                    return all.any(|area| is_at(&area, at));
+                }
+                Step::Pixels(_) => return true,
+                _ => return false,
+            };
+            is_at(&now.bounds(&area), at)
+        })
     }
 
     /// Whether a function paints it, and nothing else.

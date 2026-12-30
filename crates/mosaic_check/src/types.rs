@@ -38,6 +38,7 @@ impl TypeScope {
 }
 
 /// Type arguments that must have traits. Looked at when all implementations are known.
+#[derive(Clone)]
 pub(crate) struct Obligation {
     pub duty: Duty,
     /// The type parameters around it, which say what their traits are.
@@ -46,6 +47,7 @@ pub(crate) struct Obligation {
     pub this_trait: Option<TraitId>,
 }
 
+#[derive(Clone)]
 pub(crate) enum Duty {
     /// The key of a map.
     Key(TyId, Span),
@@ -603,7 +605,7 @@ impl<'a> Checker<'a> {
             _ => self.lookup(module, first.name),
         };
         let Some(mut entry) = found else {
-            self.unknown_name(*first, module, wanted, &[]);
+            self.unknown_name(*first, module, wanted, &[], None);
             return None;
         };
         if let Some(def) = self.definition_of(entry.def) {

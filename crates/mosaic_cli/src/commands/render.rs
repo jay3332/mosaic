@@ -4,10 +4,13 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+use mosaic_base::json::Json;
+use mosaic_base::obj;
 use mosaic_live::Hello;
+use mosaic_tools::build::device::{self, Step};
 use mosaic_tools::live::{self, Meant};
-use mosaic_tools::stage::{File, Rendered, Shots};
-use mosaic_tools::{Exit, Failure, Workspace, files};
+use mosaic_tools::stage::{File, Rendered, Setting, Shots};
+use mosaic_tools::{Answer, Exit, Failure, Style, Workspace, files};
 use mosaic_tui::Inline;
 
 use super::seeing;
@@ -48,6 +51,9 @@ pub fn render(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
     if output.json && matches!(out, Some(Out::Standard)) {
         let failure = Failure::usage("a picture and JSON can't both go to standard output");
         return Err(failure.hint("Name a file for the picture: `--out out.png`."));
+    }
+    if call.has("target") {
+        return of_device(call, out, output);
     }
     let around = seeing::surroundings(call)?;
     let scale = call.has("scale").then(|| around[0].scale);
@@ -104,6 +110,81 @@ pub fn render(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
         }
     }
     output.answer(&Rendered::new(&shots, made))
+}
+
+/// A picture of a program on a small device: it runs on a board that is only played.
+fn of_device(call: &Call, out: Option<Out>, output: &mut Output) -> Result<Exit, Failure> {
+    let known = ["target", "size", "out"];
+    let mut options = call.options().map(|(name, _)| name);
+    if let Some(name) = options.find(|name| {
+        !known.contains(name)
+            && (matches!(*name, "test" | "live") || Setting::ALL.iter().any(|s| s.name == *name))
+    }) {
+        let failure = Failure::usage(format!("`--{name}` doesn't work with `--target device`"));
+        return Err(failure.hint("Only `--size` and `--out` do."));
+    }
+    let size = match call.has("size") {
+        false => None,
+        true => seeing::one_window(call, "a device shows a program")?.size,
+    };
+    let (width, height) = device::display(size)?;
+    let path = call.path();
+    let played = match device::play(&path)? {
+        Ok(played) => played,
+        Err(ended) => return output.answer(&ended),
+    };
+    let seen = played.run(width, height, &[Step::Look])?;
+    let seen = seen
+        .first()
+        .ok_or_else(|| Failure::tool("the device has shown nothing"))?;
+    let png = seen.png()?;
+    let name = path.canonicalize().unwrap_or(path);
+    let name = name.file_stem().unwrap_or_default().to_string_lossy();
+    let name = file_name([&*name, "device"].into_iter()) + ".png";
+    let path = match out {
+        Some(Out::Standard) => {
+            print(&png)?;
+            return Ok(Exit::Fine);
+        }
+        Some(Out::File(path)) => path,
+        Some(Out::Folder(folder)) => folder.join(name),
+        None => usual_folder(&Workspace::open(&call.path())?).join(name),
+    };
+    write(&path, &png)?;
+    output.answer(&OnDevice {
+        path,
+        width,
+        height,
+        notes: played.notes,
+    })
+}
+
+/// A picture of a program on a small device.
+struct OnDevice {
+    path: PathBuf,
+    width: u32,
+    height: u32,
+    notes: Vec<String>,
+}
+
+impl Answer for OnDevice {
+    fn text(&self, style: Style) -> String {
+        let path = files::shown(&self.path);
+        let mut text = format!("{}  {}x{}\n", style.bold(&path), self.width, self.height);
+        for note in &self.notes {
+            text.push_str(&format!("  {}\n", style.wrap(note, 2, 2)));
+        }
+        text
+    }
+
+    fn json(&self) -> Json {
+        obj! {
+            "path" => files::shown(&self.path).to_string(),
+            "width" => self.width,
+            "height" => self.height,
+            "notes" => self.notes.clone(),
+        }
+    }
 }
 
 /// Shows them right here, if this is a terminal that has pictures.

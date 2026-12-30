@@ -35,7 +35,7 @@ Paths: this file
 - **The limit for the memory of layers on cards** (`attack-gpu-2`) isn't begun. The plan: divide the layers that are painted on the picture into turns, in the order of its batches. Begin a new turn when the layers of one have about four times as many pixels as the picture, and use the same sheets again for each.
 - `look-ir` isn't begun: a pure function without parameters is computed once for a constant, and a value has a limit of its size, not only of calls.
 - Of the findings: 9-10.2 on pages and in C, 9-10.15, and what each report has under *To go on*.
-- What `attack-fix-layout` left: 11.20, 9-10.42, 12-13.36, and limits that aren't lengths.
+- What `attack-fix-layout` left: 11.20, 9-10.42, and 12-13.36. Limits that aren't lengths are built by [size-limits](size-limits.md).
 
 ## How it was tested
 

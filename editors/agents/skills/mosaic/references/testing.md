@@ -34,11 +34,14 @@ test "searches once after typing stops" {
 - `view.text`, `view.find(role, name)`, `find_all(role)`, `by_id(id)`, `view.has(role, name)`, `view.press(.right, modifiers: Modifiers(alt: true))`, `view.hold(.right)` and `view.release(.right)` for a key that stays down, `view.hide()` and `view.show()` for a person who goes to another app and comes back, `view.shortcut("s")`, `view.press_text("t", Modifiers(alt: true))`, `view.type("p")`, `view.events`, `view.title` (what `page(title: …)` says). On a found view: `click() click(at: Point(8px, 4px)) context_menu() type("…") focus() hover() drag(Point(200px, 0px)) scroll(…) text value checked disabled focused bounds shown`, and `find(role, name)` and `find_all(role)` for what is inside: `view.find(.dialog).find(.button, "Delete")`. `mosaic docs Role` lists the roles.
 - Time stands still: `clock.advance(1s)` runs all that would happen in that second. `clock.skip(1h)` is a computer that has slept: an hour passes at once, and a loop with `sleep(1min)` goes on once, not sixty times. Test timers with both.
 - `view.restart()` closes the program and opens it again. What it keeps in `storage` is still there, every `state` is new, and what you have found before is gone.
+- `view.open("shelf:/books/7")` is the system opening an address of the program, with one of the `schemes` of the `app`. It is `true` if that leads somewhere. `view.open_files(["/a.books"])` does the same for files that a `TestFiles` of the test has.
 - `find(role, name)` fails when no view matches, or two. Role and whole name are what `mosaic tree` prints: `ListRow button "Tides Mira Schulz"` is `find(.button, "Tides Mira Schulz")`.
 - Motion is at its end at once. To look at a moment: `with { clock, motion: true }`, then `clock.advance(80ms)` and `found.shown.box`, `.opacity`, `.scale`, `.rotate`. `view.settle()` goes on until nothing moves. `drag(by: p, over: 80ms)` has a speed when it lets go.
 - The role is what a screen reader says. Not evident: a row of a `RowList` with `on select` is a `.table_row`, called by the texts in it, a part of `Segments` a `.radio`, a `NumberField` a `.stepper`, a `NavItem` and everything with an `href` a `.link`. A `NavItem` with a `count` is called by both, as in `Inbox 3`.
 - `expect forall price in prices { price > 0 }`, `expect prices.all(price => price > 0)` and `.any(…)` name the item that breaks them, with its position. A loop with an `expect` in it doesn't.
 - A failing `expect` prints the whole tree with roles, names and places. `mosaic tree --test "its name"` and `mosaic render --test "its name"` show the end of any test, also of one that passes.
+- `import std.test.{TestSocket}`, `let server = TestSocket()`, `render Room() with { socket: server }`: then `server.arrive("…")`, `server.sent_texts`, `server.drop()`, `server.accept()`, `server.close(1000)` and `server.refuse(403)`. It needs no clock: after a break, it connects at `accept`.
+- `import std.test.{TestHttp}`, `let server = TestHttp()`, `render Answer() with { http: server }` for an answer in parts: `server.arrive("data: a\n\n")`, `server.finish()`, `server.drop()`, `server.requests`, and `server.is_open`, which is `false` after a cancel. For whole answers, a `FakeHttp` as below is shorter.
 - `test "…" with { http: FakeHttp(body: "[]") } { … }` gives services to functions that the test calls itself.
 - No network and no files in tests, but a fake:
 
@@ -48,11 +51,13 @@ import std.http.{HttpError, Request, Response}
 service FakeHttp for http {
   property body: string
   async func send(request: Request) -> Result<Response, HttpError> =
-    .ok(Response(status: 200, headers: [:], body: body))
+    .ok(Response(status: 200, body: .text(body)))
 }
 ```
 
-Three stand-ins are there already, for what only goes wrong on other people's devices: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)` and `TestNotifications(allowed: false)`.
+`.json(value)` is a body, too. In a fake, `request.text` is what the program has sent.
+
+Three stand-ins are there already, for what only goes wrong on other people's devices: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)` and `TestNotifications(allowed: false)`. `TestFiles(["a.txt": "one".to_bytes()], chosen: ["a.txt"])` is a disk with files, and somebody who chooses some. `TestNotifications(until: clock.until)` shows what `schedule` has planned when a `TestClock` comes to its time; `shown` and `scheduled` list the messages.
 
 ```mosaic
 import std.test.{TestClipboard}
@@ -114,7 +119,7 @@ Test what a component shows for each state (loading, failed, empty, many), what 
 | You have to make it before, to look into it later | Let it need no service. What it waits for can be a function: `property wait: async () -> void = async () => {}`, and in the test `Fake(wait: async () => await clock.sleep(1s))` |
 | `view.type("…")` changes nothing | A click has moved the focus to a button. Type into the field: `view.find(.text_field, "Name").type("…")` |
 | A click at the bottom does nothing | A message from `toasts` lies there. `clock.advance(10s)` first |
-| A shortcut does nothing | It belongs to a frame around the screens: `render Frame { Home() } with { … }` |
+| A shortcut does nothing | It belongs to a frame around the screens: `render Frame { Home() } with { … }`. Or its command stands in a row, and the focus isn't there: `view.find(.button, "Mail").focus()` |
 | `view.text.contains("…")` is false, though the words are on the screen | They are painted by a `draw` (give it `role: .text` and a `label`), or have no-break spaces (`==` shows them) |
 | A stand-in that sleeps for `0s` never answers | That ends with `clock.advance(0s)`, too. Write `if delay > 0s { await clock.sleep(delay) }` in it |
 | Nothing in `view.text` says that a button is busy | It keeps its name, and "Loading" is said beside it: `view.spoken.contains("Save, button, Loading")` |

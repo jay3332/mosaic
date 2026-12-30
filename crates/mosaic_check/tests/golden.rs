@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use common::{apply, check_all, same_with_less, sound};
+use common::{apply, check_all, check_used, same_with_less, sound};
 use mosaic_base::{Diagnostic, FixStatus};
 use mosaic_check::Project;
 
@@ -147,7 +147,7 @@ fn fixes_help(
             if fixed.contains('…') {
                 continue;
             }
-            let after = check_all(&common::project(&fixed)).diagnostics;
+            let after = check_used(&common::project(&fixed));
             let left = errors(&after);
             let count = |all: &[&str], code: &str| all.iter().filter(|c| **c == code).count();
             // Without a mistake in the syntax, more of the code is checked.

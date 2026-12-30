@@ -671,7 +671,7 @@ export component Breadcrumbs {
     for (i, item) in items.enumerated() {
       Row(gap: space.xs) {
         if i > 0 {
-          Icon(.chevron_forward, size: 14px, color: color.line_strong)
+          Icon(.chevron_forward, size: control.icon * 7 / 8, color: color.line_strong)
         }
         if i == items.count - 1 {
           Text(item.0, color: color.text, overflow: .ellipsis)

@@ -5,7 +5,7 @@ mod encode;
 mod inflate;
 mod rows;
 
-pub use encode::encode_png;
+pub use encode::{encode_png, encode_png_straight};
 
 use std::borrow::Cow;
 use std::sync::Arc;

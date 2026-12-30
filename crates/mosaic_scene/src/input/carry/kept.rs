@@ -396,7 +396,7 @@ impl Scene {
     /// Tells assistive technology where it would go: "Offline maps, In progress, 3/5".
     fn say_place(&mut self) {
         if let Some(words) = self.words_for_place() {
-            self.say(words);
+            self.say(words.into(), true);
         }
     }
 

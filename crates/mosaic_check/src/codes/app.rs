@@ -91,10 +91,40 @@ func main(args: List<string>) -> int needs { cli } {
 app Greeter { run = main }
 "#,
     ),
+    warning(
+        "app.files_unasked",
+        "The system opens files with the app, and nothing asks for them",
+        "`file_types` in the `app` says which files the system opens with it. `await arrivals.opened()` gives them, in a loop, because more can come while the app runs. Without that, a file opens the app and nothing else happens.",
+        r#"
+component Editor { Text("Nothing is open") }
+
+app Todo {
+  file_types = [FileType("To-do list", endings: ["todo"], mime: "application/x-todo", is_own: true)]
+  window Main { Editor() }
+}
+"#,
+        r#"
+component Editor {
+  consume arrivals
+  state name = "Nothing"
+  mount {
+    while true {
+      for file in await arrivals.opened() { name = file.name }
+    }
+  }
+  Text("$name is open")
+}
+
+app Todo {
+  file_types = [FileType("To-do list", endings: ["todo"], mime: "application/x-todo", is_own: true)]
+  window Main { Editor() }
+}
+"#,
+    ),
     error(
         "app.setting",
         "The app has no such setting, or it takes another value",
-        "The settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize` and `run`. Each is given once, with a constant value, except for `run`, which names a function.",
+        "The settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize`, `schemes`, `file_types`, `once` and `run`. Each is given once, with a constant value, except for `run`, which names a function.",
         r#"
 component Hello { Text("Hello") }
 
@@ -115,7 +145,7 @@ app Greeter {
     error(
         "app.target",
         "There is no such target",
-        "The targets are `web`, `macos`, `windows`, `linux`, `ios`, `android` and `terminal`. Without `targets`, an app is made for all of them.",
+        "The targets are `web`, `macos`, `windows`, `linux`, `ios`, `android`, `terminal` and `device`. Without `targets`, an app is made for all of them but `device`, which is a small chip with a screen.",
         r#"
 component Hello { Text("Hello") }
 

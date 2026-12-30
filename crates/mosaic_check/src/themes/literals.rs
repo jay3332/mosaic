@@ -10,6 +10,7 @@ use crate::consts::STEPS;
 use crate::decl::ModuleId;
 
 /// A value that no theme can change.
+#[derive(Clone)]
 pub(crate) struct Literal {
     /// The property.
     pub name: Symbol,

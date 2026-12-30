@@ -1,5 +1,7 @@
 //! Writes whole scripts, and their source maps.
 
+use std::collections::HashMap;
+
 use mosaic_base::{FileId, SourceMap, Span, obj};
 
 use super::Script;
@@ -141,6 +143,7 @@ fn write_with(script: &Script, style: Style, names: &Names) -> Text {
 /// A source map in the usual form, version 3. `file` is the name of the script.
 pub fn source_map(text: &Text, file: &str, sources: &SourceMap) -> String {
     let mut files: Vec<FileId> = Vec::new();
+    let mut place_of: HashMap<FileId, usize> = HashMap::new();
     let mut mappings = String::new();
     let mut line = 0;
     let mut before = [0_i64; 4];
@@ -161,7 +164,7 @@ pub fn source_map(text: &Text, file: &str, sources: &SourceMap) -> String {
         let Some(Span { file, start, .. }) = mapping.from else {
             continue;
         };
-        let at = files.iter().position(|f| *f == file).unwrap_or_else(|| {
+        let at = *place_of.entry(file).or_insert_with(|| {
             files.push(file);
             files.len() - 1
         });

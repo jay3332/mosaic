@@ -7,8 +7,8 @@ use mosaic_base::Span;
 use mosaic_ir::Program;
 use mosaic_ir::card::CardUse;
 
+use crate::code::card::can_have;
 use crate::context::{Options, Renderer};
-use crate::target::System;
 
 /// Why a program has the renderer for graphics cards.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -22,6 +22,7 @@ pub enum Card {
 impl Card {
     /// The reason that a program with a window has, after everything was taken out that it doesn't use.
     pub(super) fn of(program: &Program, options: &Options) -> Option<Self> {
+        // See `mosaic_shell::gpu`.
         if !can_have(options.target.system) {
             return None;
         }
@@ -30,16 +31,6 @@ impl Card {
             Renderer::Gpu => Some(Self::Asked),
             Renderer::Auto => CardUse::find(program).map(|(what, span)| Self::Shows(what, span)),
         }
-    }
-}
-
-/// Whether windows there are ever painted with a card: see `mosaic_shell::gpu`.
-fn can_have(system: System) -> bool {
-    match system {
-        System::MacOs | System::Ios { .. } | System::Windows { .. } => true,
-        // The driver is loaded while the program runs, which one without shared libraries can't do.
-        System::Linux { musl } => !musl,
-        System::Android | System::Wasm => false,
     }
 }
 

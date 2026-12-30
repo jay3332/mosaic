@@ -486,6 +486,25 @@ component Missing { Text("${more(1.0)}") }
 >>   2:40 `of.value(0.5, 0.5)`: a picture is read here
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 
+## a component's default that reads a picture
+trait Bright { func bright() -> float }
+extend image: Bright { func bright() -> float = float(self.value(0.1, 0.2)) }
+extend int: Bright { func bright() -> float = float(self) }
+const sample: image = image.pixels([0, 0, 0, 255], width: 1)
+func light(of: image) -> float = float(of.value(0.5, 0.5))
+component Lamp { property level: float = light(sample); Text("$level") }
+component Any<T: Bright> { property of: T; property level: float = of.bright(); Text("$level") }
+component Page { Column { Lamp(level: 1.0); Lamp(); Any(3); Any(sample); Any(sample, level: 2.0) } }
+>> gpu.unsupported 6:42 `light(sample)`: pictures can only be read in `pixel`
+>>   5:40 `of.value(0.5, 0.5)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 8:61 `Any(sample)`: pictures can only be read in `pixel`
+>>   2:55 `self.value(0.1, 0.2)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 8:74 `Any(sample, level: 2.0)`: pictures can only be read in `pixel`
+>>   2:55 `self.value(0.1, 0.2)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+
 ## pictures read where nothing is called
 import std.json
 const sample: image = image.pixels([0, 0, 0, 255], width: 1)

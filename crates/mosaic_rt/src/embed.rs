@@ -4,6 +4,7 @@
 //! (`mosaic/library.h`), and says when one has to be made or removed. Here are their scenes, what drives them by hand, and the clock.
 
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -18,7 +19,7 @@ use mosaic_scene::{
 use self::access::Tree;
 use crate::abi::{App, Frame, Surroundings};
 use crate::front::surface::Surface;
-use crate::ops::{self, Answer, Arrival, Sharing};
+use crate::ops::{self, Answer, Arrival, Scheduled, Sharing};
 use crate::runtime::{self, Main, at_work, with};
 use crate::services::{self, Wish};
 use crate::turns::{self, Appearance, Turns};
@@ -104,8 +105,12 @@ struct Field {
 /// A function of the other program, and what it gets.
 type Call<F> = Option<(F, *mut c_void)>;
 
+/// Input that came while the program called the other one, and the instance that it is for. It is null for all of them.
+type Later = (*mut Item, Box<dyn FnOnce()>);
+
 struct State {
     shown: Vec<Shown>,
+    later: VecDeque<Later>,
     appearance: Appearance,
     language: Option<String>,
     clipboard: String,
@@ -125,6 +130,7 @@ pub(crate) struct Window {
 
 static STATE: Main<RefCell<State>> = Main::new(RefCell::new(State {
     shown: Vec::new(),
+    later: VecDeque::new(),
     appearance: Appearance {
         dark: false,
         reduced_motion: false,
@@ -225,6 +231,7 @@ pub unsafe extern "C" fn mos_guest_open(item: *mut Item) {
             visible: true,
             active: true,
             typing: false,
+            full_screen: false,
         }
     });
     let place = turns::open_with(
@@ -241,6 +248,8 @@ pub unsafe extern "C" fn mos_guest_open(item: *mut Item) {
 #[unsafe(no_mangle)]
 pub extern "C" fn mos_guest_close(item: *mut Item) {
     let gone = state(|state| {
+        // Another one can get the same address.
+        state.later.retain(|(of, _)| *of != item);
         let at = state.shown.iter().position(|shown| shown.item == item)?;
         Some(state.shown.swap_remove(at))
     });
@@ -287,18 +296,39 @@ fn resize(size: Size, scale: f32) -> Input {
 
 /// Whether the program runs and can go on: not while it calls the other one.
 fn can_go_on() -> bool {
-    // SAFETY: only the thread of the program changes it.
-    runtime::is_started() && !HAS_STOPPED.load(Ordering::Relaxed) && unsafe { mos_guest_calls } == 0
+    is_running() && !is_calling()
 }
 
-/// Does what was set and wanted since the last time. False if the program can't go on now.
+fn is_running() -> bool {
+    runtime::is_started() && !HAS_STOPPED.load(Ordering::Relaxed)
+}
+
+/// Whether the program is in a call of a function of the other one.
+fn is_calling() -> bool {
+    // SAFETY: only the thread of the program changes it.
+    unsafe { mos_guest_calls != 0 }
+}
+
+/// Keeps something until the call is over that the program is in.
+fn keep(item: *mut Item, act: impl FnOnce() + 'static) {
+    state(|state| state.later.push_back((item, Box::new(act))));
+    #[cfg(feature = "desktop")]
+    ops::wake();
+}
+
+/// Does what was set and wanted since the last time, in the order in which it came. False if the program can't go on now.
 pub(crate) fn follow() -> bool {
     if !can_go_on() {
         return false;
     }
-    // SAFETY: nothing of the program runs.
-    unsafe { mos_guests_do() };
-    true
+    loop {
+        // SAFETY: nothing of the program runs.
+        unsafe { mos_guests_do() };
+        let Some((_, act)) = state(|state| state.later.pop_front()) else {
+            return true;
+        };
+        act();
+    }
 }
 
 /// The same at the time that it is now.
@@ -388,9 +418,16 @@ fn fulfill(wish: Wish) {
             answer(ticket, Answer::Text(text));
         }
         // Nobody can choose anything here.
-        Wish::Choose { ticket, .. } => answer(ticket, Answer::Files(Vec::new())),
+        Wish::Choose { ticket, .. } | Wish::Pick { ticket, .. } => {
+            answer(ticket, Answer::Files(Vec::new()));
+        }
         Wish::SaveAs { ticket, .. } => answer(ticket, Answer::Done(false)),
+        // The window belongs to the other program.
+        Wish::FullScreen { ticket, .. } => answer(ticket, Answer::Done(false)),
         Wish::AskToNotify(ticket) => answer(ticket, Answer::Done(true)),
+        // The other program only hears of what is to be shown now.
+        Wish::Plan(ticket, _) => answer(ticket, Answer::Scheduled(Scheduled::Refused)),
+        Wish::Withdraw(_) => {}
         Wish::Notify {
             ticket,
             title,
@@ -446,13 +483,26 @@ unsafe fn text_of<'a>(text: *const c_char) -> Option<&'a str> {
     unsafe { CStr::from_ptr(text) }.to_str().ok()
 }
 
-/// Gives input to an instance.
-fn input(item: *mut Item, input: impl FnOnce(f64) -> Input) -> bool {
+/// Gives input to an instance, and says whether something had a use for it. While the program calls the other one, that isn't known yet: the input
+/// counts as used, and comes when the call is over.
+fn input(item: *mut Item, input: impl FnOnce(f64) -> Input + 'static) -> bool {
+    act(item, |place, time| turns::input(place, input(time)))
+}
+
+/// The same for anything that is done to the scene of an instance at a time.
+fn act(item: *mut Item, act: impl FnOnce(usize, f64) -> bool + 'static) -> bool {
+    let act = move || {
+        let time = with(|rt| rt.time);
+        place_of(item).is_some_and(|place| act(place, time))
+    };
+    if is_running() && is_calling() {
+        keep(item, move || _ = act());
+        return true;
+    }
     if !go_on() {
         return false;
     }
-    let time = with(|rt| rt.time);
-    let used = place_of(item).is_some_and(|place| turns::input(place, input(time)));
+    let used = act();
     after();
     used
 }
@@ -555,7 +605,9 @@ fn change_appearance(change: impl FnOnce(&mut Appearance)) {
         change(&mut state.appearance);
         state.appearance
     });
-    if go_on() {
+    if is_running() && is_calling() {
+        keep(std::ptr::null_mut(), move || turns::appearance(new));
+    } else if go_on() {
         turns::appearance(new);
         after();
     }
@@ -609,7 +661,7 @@ extern "C" fn mosaic_resize(item: *mut Item, width: f32, height: f32, scale: f32
     }
     let size = Size::new(width, height);
     shown(item, |shown, _| (shown.size, shown.scale) = (size, scale));
-    input(item, |_| resize(size, scale));
+    input(item, move |_| resize(size, scale));
 }
 
 fn modifiers(bits: c_int) -> Modifiers {
@@ -640,7 +692,7 @@ extern "C" fn mosaic_pointer(
         4 => PointerAction::Cancel,
         _ => return false,
     };
-    input(item, |time| Input::Pointer {
+    input(item, move |time| Input::Pointer {
         time,
         action,
         position: Point::new(x, y),
@@ -669,7 +721,7 @@ extern "C" fn mosaic_scroll(
     down: f32,
     held: c_int,
 ) -> bool {
-    input(item, |time| Input::Wheel {
+    input(item, move |time| Input::Wheel {
         time,
         position: Point::new(x, y),
         delta: Point::new(right, down),
@@ -684,20 +736,18 @@ unsafe extern "C" fn mosaic_key(item: *mut Item, key: *const c_char) -> bool {
     let key = unsafe { text_of(key) }.and_then(|name| crate::front::key_called(name).ok());
     key.is_some_and(|key| {
         let up = key.clone();
-        // Behind the last view the other program goes on. A window of its own goes round.
-        let leave = |leaves| {
-            if let Some(place) = place_of(item) {
-                at_work(place, |scene| scene.set_tab_leaves(leaves));
-            }
-        };
-        let is_used = input(item, |time| {
+        let is_used = act(item, move |place, time| {
+            // Behind the last view the other program goes on. A window of its own goes round.
+            let leave = |leaves| at_work(place, |scene| scene.set_tab_leaves(leaves));
             leave(true);
-            Input::Key { time, key }
+            let is_used = turns::input(place, Input::Key { time, key });
+            // The key may have closed it.
+            if place_of(item) == Some(place) {
+                leave(false);
+            }
+            is_used
         });
-        if can_go_on() {
-            leave(false);
-        }
-        input(item, |time| Input::KeyUp { time, key: up });
+        input(item, move |time| Input::KeyUp { time, key: up });
         is_used
     })
 }
@@ -706,7 +756,8 @@ unsafe extern "C" fn mosaic_key(item: *mut Item, key: *const c_char) -> bool {
 unsafe extern "C" fn mosaic_type(item: *mut Item, text: *const c_char) -> bool {
     // SAFETY: the caller promises that it is a text.
     let text = unsafe { text_of(text) };
-    text.is_some_and(|text| input(item, |_| Input::Text(Str::new(text))))
+    text.map(Str::new)
+        .is_some_and(|text| input(item, move |_| Input::Text(text)))
 }
 
 #[unsafe(no_mangle)]
@@ -717,9 +768,9 @@ unsafe extern "C" fn mosaic_compose(
     to: u32,
 ) -> bool {
     // SAFETY: the caller promises that it is a text or null.
-    let text = unsafe { text_of(text) }.unwrap_or("");
-    input(item, |_| Input::Compose {
-        text: Str::new(text),
+    let text = Str::new(unsafe { text_of(text) }.unwrap_or(""));
+    input(item, move |_| Input::Compose {
+        text,
         over: None,
         selection: Some((from, to)),
     })
@@ -736,13 +787,13 @@ unsafe extern "C" fn mosaic_replace(
     let text = unsafe { text_of(text) };
     text.is_some_and(|text| {
         let text = Str::new(text);
-        input(item, |_| Input::Replace { from, to, text })
+        input(item, move |_| Input::Replace { from, to, text })
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn mosaic_select(item: *mut Item, from: u32, to: u32) -> bool {
-    input(item, |_| Input::Select(from, to))
+    input(item, move |_| Input::Select(from, to))
 }
 
 #[unsafe(no_mangle)]
@@ -779,12 +830,17 @@ unsafe extern "C" fn mosaic_text_field(item: *mut Item, field: *mut Field) -> bo
 
 #[unsafe(no_mangle)]
 extern "C" fn mosaic_focus(item: *mut Item, has_focus: bool) {
-    input(item, |_| Input::WindowFocus(has_focus));
+    input(item, move |_| Input::WindowFocus(has_focus));
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mosaic_blur(item: *mut Item) {
+    input(item, |_| Input::LeaveFocus);
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn mosaic_visible(item: *mut Item, is_visible: bool) {
-    input(item, |_| Input::WindowShown(is_visible));
+    input(item, move |_| Input::WindowShown(is_visible));
 }
 
 #[unsafe(no_mangle)]
@@ -923,7 +979,7 @@ unsafe extern "C" fn mosaic_assist(
     // SAFETY: the caller promises that it is a text or null.
     let text = unsafe { text_of(text) };
     access::action(action, text)
-        .is_some_and(|action| input(item, |_| Input::Assist { node, action }))
+        .is_some_and(|action| input(item, move |_| Input::Assist { node, action }))
 }
 
 // Windows -----------------------------------------------------------------------------------------------------------------

@@ -44,6 +44,10 @@ typedef struct mos_kind {
   bool (*spread)(mos_inst *i); // tells the followers of its sources which cells changed: gives what mos_source_changed gives
   void (*tell)(mos_inst *i, uint32_t cells); // these may have changed: mos_source_stale
   void (*resized)(mos_inst *i, mos_size size);
+  void (*states)(mos_inst *i, uint32_t holds); // the pointer, a press or the focus came to its root or left it: what holds now, as in mos_state_changed
+  // Only when others make its root view, like a function or a slot, so that nobody tells it what that is: asks for the states of a new one. `root` is the
+  // first node, or 0. True when the states changed.
+  bool (*seek)(mos_inst *i, mos_node root);
   mos_str (*title)(mos_inst *i); // `page(title: …)`; gives null as long as that needs a size which isn't known
   const void *(*provided)(mos_frame *f, uint32_t pos, uint32_t id); // what views at `pos` get for a service or context
   mos_visit *visit; // for frames that can be part of a circle: see there
@@ -128,8 +132,17 @@ bool mos_end_removed(void);
 // A new instance has an `async computed`: `reload` is set for each, and they start in the next step of the turn.
 void mos_loads_new(mos_inst *i);
 
+// The root of an instance is gone, in which something held that it asks for with mos_node_watch_state. If it has no other one after the next layout,
+// `states` hears that nothing holds.
+void mos_root_gone(mos_frame *f);
+
 // Handlers and functions can run after their component was removed, when the numbers of its nodes belong to others. `focus.to(id)` in a component:
 MOS_INLINE mos_node mos_window_in(const mos_inst *i) { return i->frame.flags & MOS_FRAME_REMOVED ? 0 : i->frame.root; } // for `window.close()`
+// A service has no window of its own. So where one stands between a function of `window` and the code that calls it, that code says first who it
+// is, or null.
+void mos_called_by(const mos_inst *user);
+// The window of the instance that calls such a function: a node in it, or 0 for the first one.
+mos_node mos_window_asked(const mos_inst *i);
 // The instance whose code uses this one, or null.
 MOS_INLINE const mos_inst *mos_user_of(const mos_inst *i) {
   const mos_frame *f = i->frame.flags & MOS_FRAME_REMOVED ? NULL : i->frame.up;
@@ -308,9 +321,9 @@ mos_view mos_route_none(mos_str path); // no route fits: says so, and shows noth
 // that still have owners are looked at from time to time, and freed when only circles own them.
 //
 // This needs a `visit` for the kinds that can be part of a circle, which most programs don't have. Draw an arrow from each kind of frame to every
-// service that it consumes and every type of its cells, from types to the types in them, and from each type of functions, and from View, to every frame
-// in which a function or view of that type is written: what is on a circle of arrows needs one. A `visit` calls mos_see for each counted block that its
-// block owns and that needs a `visit` itself. A missing one only means that a circle isn't found.
+// service that it consumes, every frame that provides a context to it, and every type of its cells, from types to the types in them, and from each type
+// of functions, and from View, to every frame in which a function or view of that type is written: what is on a circle of arrows needs one. A `visit`
+// calls mos_see for each counted block that its block owns and that needs a `visit` itself. A missing one only means that a circle isn't found.
 void mos_see(mos_visitor *v, const void *block, mos_visit *contents); // `block` may be null
 void mos_frame_visit(const void *frame, mos_visitor *v);              // `contents` for a frame
 MOS_INLINE void mos_see_view(mos_visitor *v, mos_view view) {
@@ -389,7 +402,7 @@ MOS_INLINE void mos_around_leave(mos_around **a, mos_link *link) {
 }
 enum {
   MOS_AROUND_WIDTH, MOS_AROUND_HEIGHT, MOS_AROUND_DARK, MOS_AROUND_REDUCED_MOTION, MOS_AROUND_DIRECTION, MOS_AROUND_THEME, MOS_AROUND_CAN_HOVER,
-  MOS_AROUND_FONTS, MOS_AROUND_STORAGE_PROBLEM, MOS_AROUND_VISIBLE, MOS_AROUND_ACTIVE, MOS_AROUND_TYPING
+  MOS_AROUND_FONTS, MOS_AROUND_STORAGE_PROBLEM, MOS_AROUND_VISIBLE, MOS_AROUND_ACTIVE, MOS_AROUND_TYPING, MOS_AROUND_FULL_SCREEN
 };
 
 #endif

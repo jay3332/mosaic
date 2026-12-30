@@ -213,7 +213,7 @@ test "what is asked" {
     is_fresh: true,
   )
   let monitor = Monitor(question: question, pace: Pace(timeout: 5))
-  expect request(monitor, fresh: "x7").map(r => (r.url, r.body, r.timeout))
+  expect request(monitor, fresh: "x7").map(r => (r.url, r.text, r.timeout))
     == .ok(("https://example.com/a?fresh=x7", "{\"a\": 1}", 5s))
   let headers = request(monitor, fresh: "").map(r => r.headers).or([:])
   expect headers["content-type"] == "application/json"

@@ -73,6 +73,8 @@ fn end_with(code: &str, text: &str) -> ! {
     say(text);
     #[cfg(feature = "embed")]
     crate::embed::stopped(code, text);
+    #[cfg(feature = "kernels")]
+    crate::kernels::close();
     #[cfg(not(target_family = "wasm"))]
     std::process::exit(STOPPED);
     #[cfg(target_family = "wasm")]

@@ -681,7 +681,9 @@ impl From<&Kernel> for Tree {
                     .iter()
                     .map(|(name, body)| Tree::new("impl").with(name).with(body)),
             )
+            .all(item.gpu.iter().map(|name| Tree::new("impl").with(name)))
             .group("verify", &item.verify)
+            .group("within", &item.within)
             .group("keep", &item.keep)
     }
 }

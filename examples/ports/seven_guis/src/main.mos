@@ -31,7 +31,7 @@ export component Main {
       Task("Temperature Converter") { Temperature() }
       Task("Flight Booker") { FlightBooker() }
       Task("Timer") { Timer() }
-      Task("CRUD") { Crud(height: 320px) }
+      Task("CRUD") { Crud(min_height: 320px) }
       Task("Circle Drawer") { CircleDrawer() }
       Task("Cells", column_span: .all) { Cells(height: 440px) }
     }

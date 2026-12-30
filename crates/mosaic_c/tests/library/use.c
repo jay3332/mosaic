@@ -103,7 +103,9 @@ static void looked(void *context, const char *text) {
   float width = 1, height = 1;
   mosaic_natural(view, &width, &height);
   CHECK(width == 0 && height == 0 && !mosaic_access(view, &tree) && tree.count >= 4);
-  CHECK(mosaic_text_field(view, NULL) && !mosaic_key(view, "tab"));
+  // What it is given comes afterwards, in this order.
+  CHECK(mosaic_text_field(view, NULL) && !mosaic_frame(view) && mosaic_update() == 0);
+  CHECK(mosaic_select(view, 0, 5) && mosaic_type(view, "later") && mosaic_key(view, "tab"));
   printf("looks for %s\n", text);
 }
 
@@ -159,6 +161,13 @@ static void finding(void) {
   uint64_t button = item_with(&tree, "button")->id, song = text->id;
   CHECK(item_with(&tree, "button")->actions & MOSAIC_PRESS);
   CHECK(mosaic_assist(view, button, MOSAIC_PRESS, NULL));
+  // What `looked` did has happened by now: another text, and Tab went on to the button.
+  mosaic_frame(view);
+  CHECK(mosaic_access(view, &tree) && !strcmp(item_with(&tree, "search_field")->value, "later") && tree.focus == button);
+  // From outside it goes in at an end again.
+  mosaic_blur(view);
+  CHECK(mosaic_frame(view) && !mosaic_text_field(view, NULL));
+  CHECK(mosaic_key(view, "tab") && mosaic_frame(view) && mosaic_text_field(view, NULL));
   CHECK(!mosaic_assist(view, song, MOSAIC_SET_TEXT, NULL) && !mosaic_assist(view, 0, MOSAIC_PRESS, NULL));
   CHECK(!mosaic_assist(view, button, 3, NULL));
   CHECK(mosaic_assist(view, song, MOSAIC_SET_TEXT, ""));

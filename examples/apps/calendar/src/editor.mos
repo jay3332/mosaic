@@ -42,7 +42,7 @@ export component Editor {
       }
     },
   ) {
-    Column(gap: space.lg, width: .fill, min_width: 300px) {
+    Column(gap: space.lg, width: .fill) {
       TextField(
         label: "Title",
         value: bind draft.title,

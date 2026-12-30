@@ -186,16 +186,15 @@ export struct Client {
   }
 
   /// Files that were dropped: patches wait in the prompt to be put somewhere, and others can be a theme.
-  mutating func take_files(items: List<DropItem>) {
-    for (name, text) in patches(items) {
+  mutating func take_files(texts: List<(string, string)>) {
+    for (name, text) in patches(texts) {
       guide = false
       modules[name] = text
       open_prompt("inject:$name")
     }
-    for item in items {
-      let .file(name, data) = item else { continue }
+    for (name, text) in texts {
       if name.contains(".orca") { continue }
-      if let theme = Palette.read(string.from_bytes(data) ?? "") { set_palette(theme) }
+      if let theme = Palette.read(text) { set_palette(theme) }
     }
   }
 
@@ -397,12 +396,7 @@ test "another program gives commands" {
 test "dropped files" {
   var client = Client()
   let theme = json.encode(Palette(background: #112233))
-  client.take_files([
-    .file(name: "drums.orca", data: "D1".to_bytes()),
-    .file(name: "blue.json", data: theme.to_bytes()),
-    .file(name: "notes.txt", data: "D1".to_bytes()),
-    .text("D1"),
-  ])
+  client.take_files([("drums.orca", "D1"), ("blue.json", theme), ("notes.txt", "D1")])
   expect client.modules == ["drums": "D1"] && client.prompt == "inject:drums" && !client.guide
   expect client.palette.background == #112233 && client.wishes == [.keep_palette]
 }

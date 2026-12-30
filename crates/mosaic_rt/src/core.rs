@@ -38,6 +38,7 @@ unsafe extern "C" {
     #[cfg(feature = "test")]
     pub(crate) fn mos_begun() -> *const c_char;
     pub(crate) fn mos_resized(cx: *mut c_void, size: Size);
+    pub(crate) fn mos_state_changed(cx: *mut c_void, holds: u32);
     pub(crate) fn mos_mounted() -> bool;
     pub(crate) fn mos_item_around(frame: *mut c_void, item: *mut Item) -> bool;
     pub(crate) fn mos_node_after(frame: *mut c_void, pos: u32) -> u32;
@@ -130,6 +131,23 @@ pub(crate) fn give_list<T>(items: impl ExactSizeIterator<Item = T>) -> *mut List
         }
         (*list).count = count;
         list
+    }
+}
+
+/// Frees a list of strings that [`give_list`] has made and the program has only borrowed. It may have kept it.
+///
+/// # Safety
+/// The caller owns the list.
+pub(crate) unsafe fn free_texts(list: *mut List<TextRef>) {
+    // SAFETY: the last owner frees the strings too, which belong to the list.
+    unsafe {
+        if left(list) {
+            for text in List::items(list) {
+                drop(take(*text));
+            }
+            let size = size_of::<List<TextRef>>() + (*list).room as usize * size_of::<TextRef>();
+            mos_free(list.cast(), size);
+        }
     }
 }
 
@@ -367,6 +385,7 @@ mod stand_ins {
         mos_handles();
         mos_begun() -> *const c_char;
         mos_resized(*mut c_void, Size);
+        mos_state_changed(*mut c_void, u32);
         mos_mounted() -> bool;
         mos_item_around(*mut c_void, *mut Item) -> bool;
         mos_node_after(*mut c_void, u32) -> u32;
@@ -377,6 +396,7 @@ mod stand_ins {
         mos_map_new(u32, *const Type) -> Dict;
         mos_map_append(Dict, u32, u32) -> *mut c_void;
         mos_str_hash(TextRef) -> u32;
+        mos_str_utf8(*const c_char, usize) -> TextRef;
     }
     #[unsafe(no_mangle)]
     static mut mos_turn: u32 = 1;

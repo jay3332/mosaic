@@ -9,6 +9,7 @@ mod constants;
 mod explore;
 mod exports;
 mod links;
+mod opens;
 mod reach;
 mod router;
 mod routes;
@@ -33,7 +34,7 @@ pub(crate) use routes::Address;
 pub use start::start;
 
 /// What is known of the app while it is checked.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Apps<'a> {
     /// The one that is built.
     ast: Option<&'a ast::App>,

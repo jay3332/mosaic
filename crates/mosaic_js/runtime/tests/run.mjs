@@ -1,18 +1,20 @@
-// All tests of the runtime: `node run.mjs [part of a file name] [part of a test name]`.
+// All tests of the runtime: `node run.mjs [part of a file name] [part of a test name]`. With NAMES=1 it also says which ones passed.
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { readFileSync, readdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parts } from '../names.js';
 import { bundle } from '../build.mjs';
 import { runTests, tests } from './check.js';
+import { sockets } from './sockets.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url)), [file = '', name = ''] = process.argv.slice(2), files = readdirSync(here).filter(f => f.includes(file));
 let failures = 0;
-const report = (where, { n, failed }) => {
+const report = (where, { n, failed, passed = [] }) => {
   console.log(`${failed.length ? 'FAILED' : 'ok'}  ${where}: ${n - failed.length} of ${n}`);
   failed.forEach(f => console.log('  ' + f));
+  if (process.env.NAMES) passed.forEach(name => console.log('  passed: ' + name));
   failures += failed.length;
 };
 
@@ -29,17 +31,32 @@ if (inBrowser.length) {
   const css = readFileSync(join(here, '../reset.css'), 'utf8'), layout = /## Stylesheet\n+```css\n(.*?)```/s.exec(readFileSync(join(here, '../../../../docs/design/css-mapping.md'), 'utf8'))[1], pages = new Map, folder = join(here, '../../../../spec/model/scenarios');
   // What the specification's scenarios have to print.
   const scenarios = Object.fromEntries(readdirSync(folder).map(f => [f.slice(0, -4), /\/\* log\n(.*?)\*\//s.exec(readFileSync(join(folder, f), 'utf8'))[1].trimEnd().split('\n')]));
+  let lastPart;
   const server = createServer((request, answer) => {
     const [, page, rest] = request.url.split('/');
-    if (page === 'echo') {
+    if (page === 'parts') {
+      // Answers that come in parts. `closed` says whether the connection of the last one that went on was closed.
+      const write = (text, wait) => new Promise(done => setTimeout(() => { answer.write(text), done() }, wait));
+      if (rest === 'closed') return answer.end(`${lastPart}`);
+      answer.writeHead(rest === 'missing' ? 404 : 200, { 'content-type': 'text/plain', ...rest === 'short' && { 'content-length': 10 } });
+      (async () => {
+        await write('one', 0), await write('two', 100);
+        if (rest === 'short') return setTimeout(() => answer.destroy(), 100);
+        if (rest !== 'on') return answer.end();
+        lastPart = 'open', answer.on('close', () => { lastPart = 'closed' });
+      })();
+    } else if (page === 'echo') {
       // For tests of `http`.
-      let body = '';
-      request.on('data', part => body += part).on('end', () => {
+      const body = [];
+      request.on('data', part => body.push(part)).on('end', () => {
         const status = rest === 'moved' ? 302 : +rest || 200, wait = rest === 'slow' ? 5000 : 0;
-        setTimeout(() => answer.writeHead(status, { 'content-type': 'text/plain', 'x-method': request.method, ...rest === 'moved' && { location: '/echo/200?moved' } }).end(request.headers['x-test'] + ':' + body), wait);
+        setTimeout(() => answer.writeHead(status, { 'content-type': 'text/plain', 'x-method': request.method, ...rest === 'moved' && { location: '/echo/200?moved' } }).end(Buffer.concat([Buffer.from(request.headers['x-test'] + ':'), ...body])), wait);
       });
+    } else if (page === 'pictures') {
+      answer.writeHead(200, { 'content-type': 'application/octet-stream' }).end(readFileSync(join(here, '../../../mosaic_image/tests/data', basename(rest))));
     } else answer.writeHead(200, { 'content-type': 'text/html' }).end(pages.get(page) || pages.get(request.headers.referer?.split('/')[3]) || '');
   });
+  sockets(server);
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   const browser = await chromium.launch();
   for (const f of inBrowser) for (const small of [false, true]) {
@@ -89,6 +106,6 @@ if (inBrowser.length) {
     await context.close();
   }
   await browser.close();
-  server.close();
+  server.close(), server.closeAllConnections();
 }
 process.exitCode = failures ? 1 : 0;

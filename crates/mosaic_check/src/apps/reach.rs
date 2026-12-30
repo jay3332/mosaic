@@ -203,7 +203,7 @@ impl<'p> Reach<'p> {
         let of = &self.program.comps[id];
         if let CompKind::Platform(impls) = &of.kind {
             let is_there = impls.iter().any(|(target, _)| *target == self.target);
-            if !is_there && self.target != "terminal" {
+            if !is_there && !super::targets::has_no_views(self.target) {
                 self.found.push(Missing {
                     what: What::Platform(id),
                     at: self.at,

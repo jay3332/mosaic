@@ -2,8 +2,8 @@
 // `{ _el, _events }`, and a `Found` is an element. What a person would do is sent as events of the DOM, together with what a browser does by itself after them,
 // because it does that only for real ones. So the code of a program runs as it does for people.
 import { stop, stopped } from './stop.js';
-import { closing, inside, untilIdle } from './outside.js';
-import { waits, wake } from './task.js';
+import { closing, finish, inside, untilIdle } from './outside.js';
+import { wait, waits, wake } from './task.js';
 import { advance } from './test.js';
 import { child, kill, now, top, turn } from './tree.js';
 import { placeNodes } from './block.js';
@@ -13,7 +13,7 @@ import { count, graphemes } from './text.js';
 import { canScroll, isDisabled, isLink, isMirrored, nearest, isApple } from './event.js';
 import { focusables, giveFocus, stopsIn } from './focus.js';
 import { frontLayers, placeLayers, placing } from './layer.js';
-import { lookOver, setSight, sight, surroundings } from './env.js';
+import { lookOver, setFull, setSight, sight, surroundings } from './env.js';
 import { freshNodes, onTransition, playNow } from './motion.js';
 import { checkSizes, observed, scrollFor } from './scroll.js';
 import { titleIn } from './service.js';
@@ -210,7 +210,7 @@ export const renderTest = (o, prepare, [width, height] = [1280, 800]) => {
   if (!hands._view) prepareTest();
   untilIdle();
   const up = child(o), usual = inside._moves,
-    view = { _events: [], _el: document.createElement('div'), _root: undefined, _size: [width, height], _moves: false, _up: up, _make: undefined, _sight: { _subs: undefined, _visible: true, _active: true } };
+    view = { _events: [], _el: document.createElement('div'), _root: undefined, _size: [width, height], _moves: false, _up: up, _make: undefined, _sight: { _subs: undefined, _visible: true, _active: true, _full: false } };
   up._scope = { __proto__: up._scope, _sight: view._sight };
   sight._all.push(view._sight);
   view._el.className = 'C';
@@ -265,6 +265,7 @@ export const restart = (view, names) => {
   events.length = 0;
   turn(() => {
     setSight(view._sight, true, true);
+    setFull(view._sight, false);
     lookOver();
     fillWindow(view);
   });
@@ -430,7 +431,20 @@ export const textOf = view => linesOf([...using(view).children], behind());
 // A view that was found is looked at even if something is in front of it.
 export const textIn = el => isPiece(viewOf(el)) ? el.textContent : linesOf([viewOf(el)], () => false);
 export const titleBy = view => titleIn(view._up) ?? '';
-/** What was read out while something was carried with keys. */
+/** `window.announce` in a test. It belongs to the window that is used now. */
+export const testSay = words => (carrying._said.push([placing._window, words]), true);
+/** `window.set_full_screen` in a test. The window that is used now always does it. */
+export function* testFill(on) {
+  const own = placing._window?._shows._sight;
+  return yield wait(done => finish(() => {
+    own && turn(() => {
+      setFull(own, on);
+      setFull(sight, sight._all.some(one => one._full));
+    });
+    done(!!own);
+  }));
+}
+/** What was read out with `window.announce`, and while something was carried with keys. */
 export const announcedBy = view => {
   using(view);
   return carrying._said.filter(([el]) => el === view._el).slice(-100).map(said => said[1]);
@@ -829,6 +843,27 @@ export const wantsToClose = view => {
   told.forEach(t => wake(t));
   rest();
   return !told.length;
+};
+/**
+ * `view.open(address)`: the system opens an address of the program, which has these schemes, and `go` tells the program the place. Whether there is one.
+ * The rule is `Address::of_program` in `mosaic_abi`.
+ */
+export const openAddress = (view, address, schemes, go) => {
+  using(view);
+  rest();
+  const text = address.replace(/^ +| +$/g, ''), lower = scheme => scheme.replace(/[A-Z]/g, letter => letter.toLowerCase());
+  const [, scheme, place = ''] = /^([^:\0-\x1f\x7f-\x9f]*):\/*([^\/\\\0-\x1f\x7f-\x9f][^\0-\x1f\x7f-\x9f]*)?$/.exec(text) || [];
+  if (!go || scheme == null || !schemes.includes(lower(scheme)) || new TextEncoder().encode(text).length > 65536) return false;
+  turn(go, view._root, '/' + place);
+  rest();
+  return true;
+};
+/** `view.open_files(paths)`: the system opens files with the program. */
+export const openFiles = (view, paths, go) => {
+  using(view);
+  rest();
+  if (go) turn(go, view._root, paths);
+  rest();
 };
 export const hideWindow = view => {
   using(view);

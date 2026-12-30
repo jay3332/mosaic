@@ -31,7 +31,7 @@ export component RollView {
   Column(width: .fill, height: .fill, on resize(size) => room = max(size.height, 1px)) {
     Row(fill: true, width: .fill) {
       Column(width: side, height: .fill) {
-        Box(width: .fill, height: ruler_height, border_bottom: color.line, border_end: color.line)
+        Box(width: .fill, height: ruler_height(), border_bottom: color.line, border_end: color.line)
         Box(
           fill: true,
           width: .fill,

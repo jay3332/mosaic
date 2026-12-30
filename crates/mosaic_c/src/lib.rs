@@ -42,7 +42,7 @@ pub use host::{Host, NoHost};
 pub use items::{Item, Needs, Op};
 pub use sorts::STAY;
 pub use target::Target;
-pub use views::Roots;
+pub use views::{Roots, java_package};
 pub use whole::{Whole, build};
 
 /// The C text of a program.
@@ -60,6 +60,8 @@ pub struct Output {
     pub card: Option<whole::Card>,
     /// Whether it has works that run on other threads, if the compiler can do that.
     pub threads: bool,
+    /// Whether it has kernels that a graphics card can compute, and needs the part of the library for that.
+    pub kernels: bool,
 }
 
 /// What other programs need of a library.
@@ -73,6 +75,28 @@ pub struct Header {
     pub symbols: Vec<String>,
     /// Properties and events that these languages have nothing like. When there is anything here, there is no library.
     pub wrong: Vec<mosaic_base::Diagnostic>,
+    /// What Java needs, if [`Exports::java`] asks for it.
+    pub java: Option<Java>,
+}
+
+/// A library as programs in Java and Kotlin see it.
+#[derive(Clone, Debug, Default)]
+pub struct Java {
+    /// The components, structs, enums and functions. They need the classes in `crates/mosaic_bundle/android/java/mosaic/library`.
+    pub classes: Vec<Class>,
+    /// The C between them and the library, for a file that begins with the header.
+    pub glue: String,
+    /// Two classes with one name.
+    pub wrong: Vec<mosaic_base::Diagnostic>,
+}
+
+/// A class in Java.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Class {
+    /// Its name, without that of the package.
+    pub name: String,
+    /// The text of its file.
+    pub text: String,
 }
 
 /// Translates the functions in [`Options::exports`], and everything that they need.
@@ -114,11 +138,19 @@ pub fn generate_program(
         let views = views::Views::new(&cx, roots);
         let mut output = file::assemble(&cx, &views, &funcs, &items);
         output.header = exports.map(|exports| {
-            let border = views::Border::of(&cx, &exports);
+            let mut border = views::Border::of(&cx, &exports);
+            let java = (exports.java.as_deref()).map(|package| border.java(package));
+            let mut symbols = border.symbols();
+            if let Some(java) = &java {
+                border.wrong.extend(java.wrong.iter().cloned());
+                // Java finds everything else through this one.
+                symbols.push("JNI_OnLoad".to_owned());
+            }
             Header {
                 text: border.header(),
-                symbols: border.symbols(),
+                symbols,
                 wrong: border.wrong,
+                java,
                 name: exports.name.clone(),
             }
         });

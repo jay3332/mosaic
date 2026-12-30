@@ -1,6 +1,7 @@
-"""What tells programs of sleep and of the end of a session, for the tests: logind, a session manager, and the portal. Needs PyGObject.
+"""What tells programs of sleep and of the end of a session, and keeps the screen on, for the tests: logind, a session manager, the service for screen
+savers, and the portal. Needs PyGObject.
 
-The arguments say who is there: `logind`, `gnome`, `xfce`, `portal`. It says what it is asked, and these lines on its standard input make it act:
+The arguments say who is there: `logind`, `gnome`, `xfce`, `saver`, `portal`. With `refuse` nobody keeps the screen on. It says what it is asked, and these lines on its standard input make it act:
 
 - `sleep`, `wake`, `off`, `on`: logind says that the computer sleeps, has woken up, is switched off, or stays on after all. It says `released` when the
   program no longer keeps it waiting.
@@ -42,6 +43,14 @@ INHIBIT = "org.freedesktop.portal.Inhibit"
 PORTAL_XML = """<node><interface name="org.freedesktop.portal.Inhibit">
 <method name="CreateMonitor"><arg type="s" direction="in"/><arg type="a{sv}" direction="in"/><arg type="o" direction="out"/></method>
 <method name="QueryEndResponse"><arg type="o" direction="in"/></method>
+<method name="Inhibit"><arg type="s" direction="in"/><arg type="u" direction="in"/><arg type="a{sv}" direction="in"/><arg type="o" direction="out"/></method>
+</interface></node>"""
+REQUEST_XML = """<node><interface name="org.freedesktop.portal.Request"><method name="Close"/></interface></node>"""
+SAVER = "org.freedesktop.ScreenSaver"
+SAVER_PATH = "/org/freedesktop/ScreenSaver"
+SAVER_XML = """<node><interface name="org.freedesktop.ScreenSaver">
+<method name="Inhibit"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="u" direction="out"/></method>
+<method name="UnInhibit"><arg type="u" direction="in"/></method>
 </interface></node>"""
 
 bus = Gio.bus_get_sync(Gio.BusType.SESSION)
@@ -67,7 +76,16 @@ def released(fd, _condition):
 
 def called(_bus, sender, path, name, method, parameters, invocation):
     arguments = parameters.unpack()
-    if method == "Inhibit":
+    if name in (SAVER, INHIBIT) and method == "Inhibit":
+        if "refuse" in sys.argv:
+            invocation.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", "no")
+        elif name == SAVER:
+            invocation.return_value(GLib.Variant("(u)", (7,)))
+        else:
+            request = f"{PORTAL_PATH}/request/awake"
+            bus.register_object(request, interface(REQUEST_XML), called)
+            invocation.return_value(GLib.Variant("(o)", (request,)))
+    elif method == "Inhibit":
         ours, theirs = os.pipe()
         files = Gio.UnixFDList.new_from_array([theirs])
         delays.append(ours)
@@ -139,6 +157,9 @@ for manager in MANAGERS:
 if "portal" in sys.argv:
     bus.register_object(PORTAL_PATH, interface(PORTAL_XML), called)
     names.append(PORTAL)
+if "saver" in sys.argv:
+    bus.register_object(SAVER_PATH, interface(SAVER_XML), called)
+    names.append(SAVER)
 loop = GLib.MainLoop()
 for name in names:
     Gio.bus_own_name_on_connection(bus, name, Gio.BusNameOwnerFlags.NONE, lambda *_: say("ready"), lambda *_: loop.quit())

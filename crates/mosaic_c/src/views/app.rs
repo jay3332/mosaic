@@ -18,6 +18,7 @@ use crate::context::{Cx, Renderer};
 use crate::exports::Exports;
 use crate::file::Pieces;
 use crate::items::{Item, Needs};
+use crate::target::System;
 use crate::testing::Tests;
 
 /// What a program is written for.
@@ -261,7 +262,21 @@ impl<'c, 'p> Views<'c, 'p> {
             .filter(|(_, value)| value != "0")
             .map(|(name, value)| format!(".{name} = {value}"))
             .collect();
-        let calls = self.define_library_calls(out) + &self.define_direction(out);
+        let mut calls = self.define_library_calls(out) + &self.define_direction(out);
+        if let Some(app) = app {
+            if !app.schemes.is_empty() {
+                let schemes: String = (app.schemes.iter())
+                    .map(|scheme| format!("{}, ", quoted(scheme)))
+                    .collect();
+                _ = write!(
+                    calls,
+                    ",\n  .schemes = (const char *const[]){{{schemes}NULL}}"
+                );
+            }
+            if app.is_once() {
+                calls.push_str(", .once = true");
+            }
+        }
         let or_null = |is_there: bool, name: &'static str| if is_there { name } else { "NULL" };
         let constants = or_null(
             !self.sheet.constants.is_empty(),
@@ -294,6 +309,11 @@ impl<'c, 'p> Views<'c, 'p> {
         out.push(&text);
         match &self.roots.exports {
             Some(exports) => self.define_exports(out, exports),
+            // The program of a board has a `main` of its own, and tells the size of its display.
+            None if self.cx.options.target.system == System::Device => out.push(
+                "void mcu_run(int width, int height);\n\
+                 void mcu_run(int width, int height) { mos_main(&app, width, (char **)(intptr_t)height); }\n",
+            ),
             None => out.push(&format!(
                 "int main(int argc, char **argv) {{ return {main}, argc, argv); }}\n"
             )),
@@ -312,6 +332,20 @@ impl<'c, 'p> Views<'c, 'p> {
                 "mos_frame *window, mos_str path",
                 ["path"].as_slice(),
             ),
+            (
+                "arrivals",
+                "arrive",
+                "arrive",
+                "mos_frame *window, mos_str path",
+                &["path"],
+            ),
+            (
+                "arrivals",
+                "arrive_files",
+                "arrive_files",
+                "mos_frame *window, mos_list *paths",
+                &["paths"],
+            ),
             ("time_zone", "travelled", "travelled", "void", &[]),
         ] {
             let found = program.services.iter_enumerated().find(|(id, s)| {
@@ -327,7 +361,7 @@ impl<'c, 'p> Views<'c, 'p> {
             let Some(at) = at else { continue };
             let mut needs = Needs::default();
             // Each window of a test can have its own.
-            let place = if field == "push" {
+            let place = if params.contains("window") {
                 "window, 0"
             } else {
                 "NULL, 0"

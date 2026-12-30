@@ -32,6 +32,7 @@ use mosaic_solver::{Formula, Rational, Term};
 
 pub(crate) use custom::{Answer, Answers, Arrange, Arranged, Measured, Spot};
 pub(crate) use layer::gaps_around;
+pub(crate) use style::Within;
 pub use style::{Cases, Ext, Limit, Sides, Style, Tracks};
 pub use text::{Lines, TextBox};
 
@@ -86,6 +87,8 @@ pub enum Content {
     },
     /// An icon, as large as its drawing.
     Icon(Term),
+    /// Things in space, whose picture is there in any size.
+    Scene,
     /// Something of which nothing is known: a slot, a native view, or a component that is too deep inside.
     Unknown,
 }

@@ -34,9 +34,9 @@ component ToolButton {
     role: .radio,
     label: tool.label,
     checked: is_taken,
-    width: if is_narrow { .auto } else { 36px },
+    width: if is_narrow { .auto } else { control.height },
     fill: is_narrow,
-    height: if is_narrow { 44px } else { 36px },
+    height: if is_narrow { control.large } else { control.height },
     radius: radius.md,
     align: .center,
     cursor: .pointer,
@@ -47,11 +47,11 @@ component ToolButton {
     when pressed { set background = color.press },
     on click => desk.perform(.tool(tool)),
   ) {
-    Icon(icon_of(tool), size: if is_narrow { 20px } else { 18px })
+    Icon(icon_of(tool), size: if is_narrow { 20px } else { control.icon * 9 / 8 })
     if !is_narrow {
       Text(
         tool.digit ?? tool.letters[0],
-        font: font.caption.with(size: 9px, line: 10px),
+        font: font.corner_key,
         color: if is_taken { color.on_accent_soft } else { color.text_muted },
         align_self: .bottom_end,
         pad: raw Insets(end: 4px, bottom: 2px),

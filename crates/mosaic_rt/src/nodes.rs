@@ -50,6 +50,15 @@ pub(crate) enum Themed {
     Transition(Transition, [bool; Part::ALL.len()], bool),
 }
 
+/// A component that wants to know whether the pointer, a press or the focus is in its root view.
+pub(crate) struct Asker {
+    pub cx: Cx,
+    /// The bit `1 << Interaction` of each that it asks for.
+    pub wants: u32,
+    /// Those that hold, as far as it knows.
+    pub holds: u32,
+}
+
 /// What only some nodes have.
 #[derive(Default)]
 pub(crate) struct More {
@@ -61,6 +70,8 @@ pub(crate) struct More {
     pub gestures: usize,
     /// Who asks for the size: components whose root it is, and what paints or arranges in it.
     pub watchers: Vec<Cx>,
+    /// Components whose root it is and that ask for `self.hovered` and its like.
+    pub askers: Vec<Asker>,
     /// Instances that find the node with `focus.to`.
     pub named: Vec<Cx>,
     pub items: Option<(ItemsFn, Cx)>,

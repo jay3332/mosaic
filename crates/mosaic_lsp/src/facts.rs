@@ -150,6 +150,10 @@ pub fn docs_of_window(name: &str) -> Option<&'static str> {
         "active" => {
             "Whether the window has the keyboard. Then it is also visible. In a service, whether any window has it."
         }
+        "full_screen" => {
+            "Whether the window fills the screen, with nothing else on it. A person can change that too, without the program. In a service, \
+             whether any window does."
+        }
         _ => return None,
     })
 }

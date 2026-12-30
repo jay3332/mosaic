@@ -2,6 +2,7 @@
 //! windows, texts and pictures.
 
 mod card;
+mod device;
 mod library;
 
 use std::path::Path;
@@ -12,6 +13,7 @@ use mosaic_base::{Diagnostic, SourceMap, Span, Symbol};
 use mosaic_ir::{App, CompId, Fidelity, Optimize, Program, Window, intrinsics, mono, opt};
 
 pub use card::Card;
+pub use device::{ForDevice, translate_for_device};
 pub use library::{Front, Library};
 
 use crate::context::{Linked, Options, Renderer};
@@ -196,6 +198,7 @@ fn translate_for(
         // A finished library may have the renderer for cards all the same.
         options.renderer = Renderer::Software;
     }
+    options.kernels = true;
     let roots = Roots::app_of(&program);
     let output = written(&program, sources, &options, roots);
     if !output.problems.is_empty() {
@@ -282,6 +285,9 @@ fn usual_app(program: &Program) -> App {
         files: Vec::new(),
         own_answer: None,
         site: None,
+        schemes: Vec::new(),
+        file_types: Vec::new(),
+        once: None,
         provides: Vec::new(),
         on_stop: None,
         is_command: false,
@@ -337,6 +343,7 @@ pub fn translate_library(
         comps,
         funcs: crate::exports::take(&mut program),
         has_windows: exports.has_windows,
+        java: exports.java.clone(),
     };
     let output = written(&program, sources, options, Roots::library_of(exports));
     if let Some(wrong) = output
@@ -369,22 +376,40 @@ pub fn build_library(
         ..exports.clone()
     };
     let output = translate_library(program, sources, whole.options, &exports)?;
-    let built = link(&output, whole)?;
-    if let Some(header) = &output.header {
+    let header = output.header.as_ref();
+    let mut extra = whole.extra.to_vec();
+    if let Some(header) = header
+        && let Some(java) = &header.java
+    {
+        extra.push(File {
+            name: "java.c".to_owned(),
+            text: format!("{}{}", header.text, java.glue),
+        });
+    }
+    let whole = &Whole {
+        extra: &extra,
+        ..whole.clone()
+    };
+    let mut built = link(&output, whole)?;
+    if let Some(header) = header {
         let path = whole.program.with_file_name(format!("{}.h", header.name));
-        let needs = library::needs(whole.options.target.system, false)
-            .collect::<Vec<_>>()
-            .join(" ");
+        built.needs = library::needs(whole.options.target.system, false)
+            .map(str::to_owned)
+            .collect();
         let text = match whole.options.library {
             Some(Linked::Static) => {
                 format!(
-                    "// A program that has it inside is linked with this too: {needs}\n{}",
+                    "// A program that has it inside is linked with this too: {}\n{}",
+                    built.needs.join(" "),
                     header.text
                 )
             }
             _ => header.text.clone(),
         };
         std::fs::write(&path, text).map_err(|e| driver::Error::file(&path, &e))?;
+        built.classes = (header.java.iter())
+            .flat_map(|java| java.classes.clone())
+            .collect();
     }
     Ok(built)
 }
@@ -455,18 +480,18 @@ pub fn link_with(output: &Output, whole: &Whole, compiler: &Compiler) -> Result<
         _ if whole.options.develop => Optimize::Balanced,
         level => level,
     };
-    let has_card = output.card.is_some();
+    let (has_card, has_kernels) = (output.card.is_some(), output.kernels);
     let library = (whole.library).get(
         target,
         level,
         whole.fronts,
-        has_card,
+        (has_card, has_kernels),
         whole.options,
         whole.cache,
     )?;
     let mut link = vec![library.to_string_lossy().into_owned()];
     link.extend_from_slice(whole.link);
-    link.extend(library::needs(target.system, has_card).map(str::to_owned));
+    link.extend(library::needs(target.system, has_card || has_kernels).map(str::to_owned));
     let options = Options {
         page: target.system == System::Wasm,
         ..whole.options.clone()

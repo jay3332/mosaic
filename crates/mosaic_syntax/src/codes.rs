@@ -8,7 +8,7 @@ pub const CODES: &[(&str, &str)] = &[
     ),
     (
         "naming.case",
-        "Types, components, traits, themes and templates are named in UpperCamelCase, everything else in snake_case.",
+        "Types, traits, components, themes, templates, layouts, drawings, gestures, platform views, apps, windows and services that are made with a call are named in UpperCamelCase, everything else in snake_case.",
     ),
     (
         "operator.shape",
@@ -48,7 +48,7 @@ pub const CODES: &[(&str, &str)] = &[
     ),
     (
         "syntax.brace_line",
-        "`{` stands on the same line as what it belongs to.",
+        "The `{` of the children of a component stands on the same line as the component.",
     ),
     (
         "syntax.case",

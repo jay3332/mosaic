@@ -23,6 +23,7 @@ mosaic_interp.workspace = true
 mosaic_paint.workspace = true
 mosaic_prove = { path = "../mosaic_prove" }
 mosaic_text.workspace = true
+mosaic_watch = { path = "../mosaic_watch" }
 # Both are small, and have no unsafe code that we would have to write otherwise.
 terminal_size = "0.4"
 unicode-width = { version = "0.2", default-features = false }
@@ -37,7 +38,11 @@ mosaic_c = { path = "../mosaic_c" }
 mosaic_js = { path = "../mosaic_js" }
 # Only for the notices of what it is made of.
 mosaic_rt = { path = "../mosaic_rt", default-features = false }
+mosaic_socket.workspace = true
 mosaic_tui = { path = "../mosaic_tui" }
+
+[dev-dependencies]
+mosaic_socket = { workspace = true, features = ["server"] }
 
 [lints]
 workspace = true

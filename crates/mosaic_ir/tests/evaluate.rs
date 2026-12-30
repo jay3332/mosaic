@@ -738,6 +738,13 @@ fn any(b: &mut Builder) -> TyId {
     ty
 }
 
+/// `Rest` of the library, and `Json`.
+fn rest(b: &mut Builder) -> (TyId, TyId) {
+    let any = any(b);
+    let map = b.ty(Ty::Map(T::STR, any));
+    (moment(b, "Rest", &[("values", map)]), any)
+}
+
 /// What stands in JSON in a way of its own does that in a constant too.
 #[test]
 fn json_of_moments() {
@@ -896,6 +903,54 @@ fn json_is_read() {
     for text in [r#""one""#, r#"{"plain": 1}"#, r#"{"x": 1, "one": 1}"#, "{}"] {
         is_left(text, kind);
     }
+}
+
+/// `struct Thing { a: int, rest: Rest, b: int? }`, `Rest` and `Json`.
+fn with_rest(b: &mut Builder) -> [TyId; 3] {
+    let (rest, any) = rest(b);
+    let maybe = b.optional(T::INT);
+    let id = b.strukt("Thing", &[], &[("a", T::INT), ("rest", rest), ("b", maybe)]);
+    [b.struct_ty(id), rest, any]
+}
+
+#[test]
+fn json_with_a_rest() {
+    let thing: fn(&mut Builder) -> TyId = |b| with_rest(b)[0];
+    let alone: fn(&mut Builder) -> TyId = |b| with_rest(b)[1];
+    let gives_again = |text: &str, ty: fn(&mut Builder) -> TyId, expected: &str| {
+        let expected = format!(r#"{{"ok":{expected}}}"#);
+        gives(&format!("{expected:?}"), read_again(text, ty));
+    };
+    // The names of the text, each where it comes first and with its last value, behind the fields.
+    gives_again(
+        r#"{"x": [1], "2": {"a": 1}, "b": 3, "a": 1, "rest": null, "x": 1e1, "__proto__": {}}"#,
+        thing,
+        r#"{"a":1,"b":3,"x":10,"2":{"a":1},"rest":null,"__proto__":{}}"#,
+    );
+    gives_again(r#"{"a": 1}"#, thing, r#"{"a":1}"#);
+    gives_again(r#"{"b": 1, "a": null}"#, alone, r#"{"b":1,"a":null}"#);
+    for text in [
+        r#"{"x": 1}"#,
+        r#"{"a": 1, "x": "\ud83d"}"#,
+        r#"{"a": 1, "\ud83d": 1}"#,
+        "[]",
+        r#""a""#,
+    ] {
+        assert_eq!(outcome(read_again(text, thing)), Outcome::Unknown, "{text}");
+    }
+    assert_eq!(outcome(read_again("[]", alone)), Outcome::Unknown);
+    // The field counts, also when it is left out.
+    gives(r#""{\"a\":1,\"c\":null}""#, |b| {
+        let [thing, rest, any] = with_rest(b);
+        let maybe = b.optional(T::INT);
+        let map = b.ty(Ty::Map(T::STR, any));
+        let null = || make(ExprKind::Variant(0, vec![]), any);
+        let entries = ["b", "a", "c"].map(|name| (string(name), null()));
+        let entries = make(ExprKind::Map(entries.into()), map);
+        let rest = make(ExprKind::Struct(vec![entries]), rest);
+        let parts = vec![int(1), rest, make(ExprKind::None, maybe)];
+        encoded(b, make(ExprKind::Struct(parts), thing), false)
+    });
 }
 
 /// `json.encode` of an enum that is so deep in itself.

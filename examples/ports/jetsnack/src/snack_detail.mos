@@ -30,21 +30,24 @@ export component SnackDetail {
 
   Box(size: .fill, exit: Transition(opacity: 0%, motion: motion.blend)) {
     Box(size: .fill, background: color.surface, shared: shared_name("card", address), enter: with_page)
-    Scroll(height: .fill, label: snack.name, on change(to) => scrolled = to.offset.y) {
-      // It takes no room, stays at the top and is in front of what scrolls. As a part of it, one can also scroll with the pointer on the picture.
-      Box(height: 0px, align: .top, sticky: .top, z: 1) {
-        CollapsingHeader(scrolled: scrolled, width: .fill) {
-          Sky(shared: shared_name("sky", address), enter: with_page)
-          Title(snack: snack, address: address, collapsed: collapsed(scrolled))
-          SnackPicture(snack.name, size: .fill, shared: shared_name("picture", address), enter: with_page)
+    Column(size: .fill) {
+      Scroll(fill: true, label: snack.name, on change(to) => scrolled = to.offset.y) {
+        // It takes no room, stays at the top and is in front of what scrolls. As a part of it, one can also scroll with the pointer on the picture.
+        Box(height: 0px, align: .top, sticky: .top, z: 1) {
+          CollapsingHeader(scrolled: scrolled, width: .fill) {
+            Sky(shared: shared_name("sky", address), enter: with_page)
+            Title(snack: snack, address: address, collapsed: collapsed(scrolled))
+            SnackPicture(snack.name, size: .fill, shared: shared_name("picture", address), enter: with_page)
+          }
+        }
+        Column(pad_top: header_height(), enter: with_page) {
+          Description()
+          for collection in related key collection.id {
+            SnackCollectionRow(collection: collection, highlight: false)
+          }
         }
       }
-      Column(pad_top: header_height, pad_bottom: raw 64px, enter: with_page) {
-        Description()
-        for collection in related key collection.id {
-          SnackCollectionRow(collection: collection, highlight: false)
-        }
-      }
+      CartBottomBar()
     }
     Box(align_self: .top_start, pad_x: space.lg, pad_y: raw 10px) {
       IconButton(
@@ -61,7 +64,6 @@ export component SnackDetail {
         on click => close(),
       )
     }
-    CartBottomBar()
   }
 }
 
@@ -165,14 +167,13 @@ component CartBottomBar {
   state count = 1
 
   Column(
-    align_self: .bottom,
     width: .fill,
     background: color.surface,
     enter: Transition(opacity: 0%, offset_y: 100%, motion: ease_out(300ms), delay: 300ms, with_parent: true),
     exit: Transition(opacity: 0%, offset_y: 100%, motion: ease_out(50ms), with_parent: true),
   ) {
     Divider()
-    Row(min_height: 56px, pad_x: space.xl, gap: space.lg) {
+    Row(min_height: 56px, pad_x: space.xl, pad_y: space.xs, gap: space.lg) {
       QuantitySelector(count: count, on decrease => count = max(count - 1, 0), on increase => count += 1)
       // It puts nothing into the cart yet, as in the original
       Button(use Gradient, fill: true, pad_x: space.md, on click {}) { "ADD TO CART" }

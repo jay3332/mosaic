@@ -584,6 +584,8 @@ impl Compute {
                         self.costs = Costs::default();
                     }
                     self.card = Some(card);
+                    // Nobody has to open it again.
+                    self.preparing = self.preparing.min(PREPARING);
                 }
                 Err(reason) => {
                     self.tries = 0;

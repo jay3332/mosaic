@@ -463,6 +463,7 @@ pub(crate) fn assemble(cx: &Cx, host: &dyn Host, roots: &[FuncId], extra: &[Item
         pieces.write_cases(cx, roots);
     }
     let paths = paths(cx);
+    let kernels = pieces.text.contains(CARD);
     Output {
         files: vec![File {
             name: "program.c".into(),
@@ -473,6 +474,7 @@ pub(crate) fn assemble(cx: &Cx, host: &dyn Host, roots: &[FuncId], extra: &[Item
         header: None,
         card: None,
         threads: !cx.apart.is_empty(),
+        kernels,
     }
 }
 
@@ -548,6 +550,7 @@ fn assemble_parts(
             files.push(file);
         }
     }
+    let kernels = files.iter().any(|file| file.text.contains(CARD));
     Output {
         files,
         libraries: cx.libraries(&foreign),
@@ -555,6 +558,7 @@ fn assemble_parts(
         header: None,
         card: None,
         threads: !cx.apart.is_empty(),
+        kernels,
     }
 }
 
@@ -588,6 +592,9 @@ fn with_files(cx: &Cx, text: &str) -> String {
     text.replacen(FILES, &table, 1)
 }
 
+/// Is in every file with a kernel that a graphics card can compute.
+const CARD: &str = "static const mos_card_kernel ";
+
 /// Adds the first lines, and turns marks into `#line` with one of the `paths`.
 fn finish(cx: &Cx, paths: &[String], name: &str, text: &str) -> String {
     let text = &with_files(cx, text);
@@ -608,6 +615,9 @@ fn finish(cx: &Cx, paths: &[String], name: &str, text: &str) -> String {
     ];
     if of_works.iter().any(|name| text.contains(name)) {
         out.push_str("#include \"mosaic/work.h\"\n");
+    }
+    if text.contains(CARD) {
+        out.push_str("#include \"mosaic/card.h\"\n");
     }
     if text.contains("mos_lanes16_") {
         out.push_str("#include \"mosaic/lanes.h\"\n");

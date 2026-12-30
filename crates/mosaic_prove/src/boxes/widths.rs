@@ -4,14 +4,17 @@ use mosaic_abi::NodeKind;
 use mosaic_solver::{Formula, Term};
 
 use super::{
-    Child, Content, Ext, Geometry, Metric, NodeId,
+    Child, Content, Ext, Geometry, Limit, Metric, NodeId, Within,
     rest::What,
     wants::{Model, Place, Tall},
 };
-use crate::math::Range;
+use crate::math::{Range, is_false};
 
 /// Natural width of a field for text.
 const FIELD_WIDTH: i64 = 160;
+
+/// How wide and high things in space are by themselves.
+pub(super) const SCENE_SIZE: (i64, i64) = (320, 240);
 
 impl Geometry<'_> {
     /// Least width of a node whatever is inside: its border and padding, except that the padding of a scroll scrolls.
@@ -34,10 +37,44 @@ impl Geometry<'_> {
         }
     }
 
-    pub(crate) fn limit_width(&mut self, id: NodeId, width: Term) -> Term {
+    /// The length that a limit of the width of a node stands for.
+    pub(crate) fn limit_x(&mut self, id: NodeId, limit: &Limit, within: Within<'_>) -> Limit {
+        if limit.is_length() {
+            return limit.clone();
+        }
+        let (mut set, mut value) = (limit.set.clone(), limit.value.clone());
+        if !is_false(&limit.part) {
+            if let Within::Space(space) = within {
+                let part = self.cx.mul(&limit.value, space);
+                value = self.cx.ite(&limit.part, part, value);
+            } else {
+                // Nothing is a part of the space where there is none yet.
+                set = set & !&limit.part;
+            }
+        }
+        if !is_false(&limit.hug) {
+            let natural = self.content_width(id, true);
+            let content = match within {
+                Within::Unlimited => natural,
+                Within::Space(_) | Within::Nothing => {
+                    let mut most = self.content_width(id, false);
+                    if let Within::Space(space) = within {
+                        most = self.cx.max([most, space.clone()]);
+                    }
+                    self.cx.min([natural, most])
+                }
+            };
+            value = self.cx.ite(&limit.hug, content, value);
+        }
+        Limit::length(set, value)
+    }
+
+    pub(crate) fn limit_width(&mut self, id: NodeId, width: Term, within: Within<'_>) -> Term {
         let style = self.style(id);
-        let width = style.max_width.at_most(&mut self.cx, width);
-        let width = style.min_width.at_least(&mut self.cx, width);
+        let most = self.limit_x(id, &style.max_width, within);
+        let width = most.at_most(&mut self.cx, width);
+        let least = self.limit_x(id, &style.min_width, within);
+        let width = least.at_least(&mut self.cx, width);
         let frame = self.frame_x(id);
         self.cx.max([width, frame])
     }
@@ -111,7 +148,10 @@ impl Geometry<'_> {
                 self.cx.only_if(loaded, width.clone())
             }
             Content::Icon(size) if natural => size.clone(),
-            Content::Field(..) | Content::Image { .. } | Content::Icon(_) => Term::zero(),
+            Content::Scene if natural => SCENE_SIZE.0.into(),
+            Content::Field(..) | Content::Image { .. } | Content::Icon(_) | Content::Scene => {
+                Term::zero()
+            }
             Content::Nothing | Content::Unknown => match model {
                 Model::Leaf => Term::zero(),
                 Model::Free => self.free_content_width(id, natural),
@@ -178,7 +218,7 @@ impl Geometry<'_> {
                 self.least_width(id)
             };
             return if around == Some(Model::Box) {
-                self.beside_others(id, adds)
+                self.beside_others(id, adds, natural)
             } else {
                 adds
             };
@@ -189,7 +229,7 @@ impl Geometry<'_> {
                 Ext::Px(v) => v.clone(),
                 _ => g.content_width(id, natural),
             };
-            g.limit_width(id, width)
+            g.limit_width(id, width, Within::asked(natural))
         });
         // In unlimited space nothing is narrower than its content, whatever its limit is.
         let whole = match around {
@@ -203,12 +243,12 @@ impl Geometry<'_> {
                 } else {
                     self.least_in_cell(id, limited)
                 };
-                return self.beside_others(id, adds);
+                return self.beside_others(id, adds, natural);
             }
             _ => return limited,
         };
         let whole = whole & !&self.style(id).min_width.set;
-        if crate::math::is_false(&whole) {
+        if is_false(&whole) {
             return limited;
         }
         let content = self.content_width(id, true);
@@ -216,12 +256,12 @@ impl Geometry<'_> {
     }
 
     /// What a child adds to the width of its `Box`, if it adds this much where it doesn't fill the box or nothing else is in it.
-    fn beside_others(&mut self, id: NodeId, adds: Term) -> Term {
+    fn beside_others(&mut self, id: NodeId, adds: Term, natural: bool) -> Term {
         let fills = self.fills_beside_others(id, true);
-        if crate::math::is_false(&fills) {
+        if is_false(&fills) {
             return adds;
         }
-        let least = self.limit_width(id, Term::zero());
+        let least = self.limit_width(id, Term::zero(), Within::asked(natural));
         self.cx.ite(&fills, least, adds)
     }
 
@@ -233,13 +273,14 @@ impl Geometry<'_> {
         } else {
             style.min_width.set.clone()
         };
-        if crate::math::is_false(&gives_way) {
+        if is_false(&gives_way) {
             return adds;
         }
         let wants = self.wants(id);
         let gives_way = gives_way & !wants.x.is(|x| matches!(x, Ext::Px(_)));
         let frame = self.frame_x(id);
-        let least = style.min_width.at_least(&mut self.cx, frame);
+        let least = self.limit_x(id, &style.min_width, Within::Nothing);
+        let least = least.at_least(&mut self.cx, frame);
         self.cx.ite(&gives_way, least, adds)
     }
 
@@ -247,7 +288,7 @@ impl Geometry<'_> {
     pub(crate) fn content_width(&mut self, id: NodeId, natural: bool) -> Term {
         let ratio = self.has_ratio(id);
         let (image, icon) = (self.is_image(id), self.is_icon(id));
-        if crate::math::is_false(&ratio) && !image && !icon || self.node(id).uses_width {
+        if is_false(&ratio) && !image && !icon || self.node(id).uses_width {
             return if natural {
                 self.natural_width(id)
             } else {
@@ -266,7 +307,7 @@ impl Geometry<'_> {
                 let mut whole = self.natural_width(id);
                 let by_height =
                     ratio.clone() & wants.y.is(|y| matches!(y, Tall::Px(_))) & Formula::from(image);
-                if !crate::math::is_false(&by_height) {
+                if !is_false(&by_height) {
                     let height = self.own_height(id);
                     let other = self.width_for(id, height);
                     whole = self.cx.ite(&by_height, other, whole);
@@ -283,9 +324,9 @@ impl Geometry<'_> {
         if !natural {
             limits = limits & !&wants.yields;
         }
-        if !crate::math::is_false(&limits) {
+        if !is_false(&limits) {
             let mut limited = width.clone();
-            if !crate::math::is_false(&style.max_height.set) {
+            if !is_false(&style.max_height.set) {
                 let most = self.width_for(id, style.max_height.value.clone());
                 let less = self.cx.min([limited.clone(), most]);
                 limited = self.cx.ite(&style.max_height.set, less, limited);
@@ -321,7 +362,7 @@ impl Geometry<'_> {
             }
             Ext::Hug => g.hugging_width(id, space),
         });
-        self.limit_width(id, width)
+        self.limit_width(id, width, Within::Space(space))
     }
 
     fn hugging_width(&mut self, id: NodeId, space: &Term) -> Term {
@@ -391,7 +432,7 @@ impl Geometry<'_> {
                     let stretch = self.place_x(id).is(|p| *p == Place::Stretch);
                     let hugs = wants.x.is(|x| *x == Ext::Hug)
                         | (wants.x.is(|x| *x == Ext::Auto) & !stretch);
-                    let other = self.limit_width(id, natural);
+                    let other = self.limit_width(id, natural, Within::Space(&space));
                     limited = self.cx.ite(&hugs, other, width.clone());
                 }
                 let inside = self.cx.ite(&least_set, limited, whole);
@@ -404,7 +445,7 @@ impl Geometry<'_> {
     fn any_width(&mut self, id: NodeId) -> Term {
         let why = self.cx.note("how a `layout` places its children");
         let width = self.cx.loose_real(why, Range::from(0));
-        self.limit_width(id, width)
+        self.limit_width(id, width, Within::Unlimited)
     }
 
     fn layer_width(&mut self, id: NodeId) -> Term {
@@ -413,15 +454,16 @@ impl Geometry<'_> {
         let wants = self.wants(id);
         let style = self.style(id);
         let by_height = wants.by_width() & wants.x.is(|x| matches!(x, Ext::Auto | Ext::Hug));
-        if !crate::math::is_false(&by_height) {
+        if !is_false(&by_height) {
             let window = self.window.1.clone();
             let most = style.min_height.at_least(&mut self.cx, window);
             let most = self.width_for(id, most);
             let limited = self.cx.min([width.clone(), most]);
             width = self.cx.ite(&by_height, limited, width);
         }
+        let least = self.limit_x(id, &style.min_width, Within::Space(&space));
         let width = self.cx.min([width, space]);
-        let width = style.min_width.at_least(&mut self.cx, width);
+        let width = least.at_least(&mut self.cx, width);
         let frame = self.frame_x(id);
         self.cx.max([width, frame])
     }

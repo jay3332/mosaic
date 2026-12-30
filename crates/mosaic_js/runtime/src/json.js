@@ -22,6 +22,8 @@ export const writeList = (items, write) => '[' + joined(items, write) + ']';
 export const writeMap = (map, write, name = k => '' + k) => '{' + joined(map, ([k, v]) => writeText(name(k)) + ':' + write(v)) + '}';
 /** Fields of a struct, each like `"a":1`. Those that are left out are false. */
 export const writeFields = (...fields) => '{' + fields.filter(f => f) + '}';
+/** The entries of a `Rest` for `writeFields`, without those that have the name of a field. */
+export const writeRest = (map, names) => joined([...map].filter(([k]) => !names.includes(k)), ([k, v]) => writeText(k) + ':' + writeAny(v));
 /** Where the string that begins at `i` ends. */
 export const endOfText = (text, i) => {
   for (let c; (c = text[++i]) && c !== '"';) if (c === '\\') i++;
@@ -144,6 +146,18 @@ export const readFields = (v, path, fields) => {
     if (i >= 0) values[i] = fields[i][1](v[k], path + '.' + fields[i][0]);
   }
   return fields.map(([name, , other], i) => keys[i] ? values[i] : other ? other() : bad(path + '.' + name, 'there is no "' + name + '"'));
+};
+/** The same for a struct with a `Rest`: behind the values of `fields`, a map with everything that has another name. */
+export const readFieldsAndRest = (v, path, fields) => {
+  const last = new Map, values = [], rest = new Map;
+  for (const k in expect(v, path, {})) last.set(nameOfEntry(k), k);
+  for (const k in v) {
+    const name = nameOfEntry(k), at = path + '.' + name, i = fields.findIndex(f => f[0] === name), counts = last.get(name) === k;
+    // The first one says where a name is in the order.
+    if (i < 0) rest.set(readString(name, at), counts && readAny(v[k], at));
+    else if (counts) values[i] = fields[i][1](v[k], at);
+  }
+  return [...fields.map(([name, , other], i) => last.has(name) ? values[i] : other ? other() : bad(path + '.' + name, 'there is no "' + name + '"')), rest];
 };
 /** A `Json`: the value itself. Its cases are `null`, `bool`, `number`, `text`, `list` and `object`. */
 export const writeAny = x => [() => 'null', String, writeNumber, writeText, list => writeList(list, writeAny), map => writeMap(map, writeAny)][x._tag](x._0);

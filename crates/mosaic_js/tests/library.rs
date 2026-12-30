@@ -4,6 +4,7 @@ mod common;
 
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::LazyLock;
 
 use common::interp::{Random, is_data, show};
 use common::module::{Texts, add_call, from_env, module};
@@ -131,14 +132,31 @@ fn of_views(program: &Program) -> BitSet {
     }
 }
 
-/// Compares all functions of a program that can be called with constants.
-fn check(name: &str, project: &Project) {
-    let original = compile(project).unwrap_or_else(|e| panic!("{e}"));
-    compare(name, &original, &HashMap::new());
+/// How often each function is there, by its name and place: a generic one is there once for each of its types.
+type Instances = HashMap<(String, u32), usize>;
+
+/// Those of a program that has only the library, which `the_library` compares. Its functions have the same numbers in every program, and so the same
+/// inputs, so nobody else has to do it again.
+static LIBRARY: LazyLock<Instances> = LazyLock::new(|| instances(&only_the_library()));
+
+fn only_the_library() -> Program {
+    compile(&Project::single("library.mos", String::new())).expect("an empty program")
 }
 
-/// How often each function is there, by its name and place: a generic one is there once for each of its types.
-fn instances(program: &Program) -> HashMap<(String, u32), usize> {
+/// Compares all functions of a program that can be called with constants, but for those of the library alone.
+fn check(name: &str, project: &Project) {
+    let original = compile(project).unwrap_or_else(|e| panic!("{e}"));
+    compare(name, &original, &LIBRARY, 40, (0, 1));
+}
+
+/// Compares the functions of the library, one of so many parts of them.
+fn the_library(part: u32, of: u32) {
+    let name = format!("library_{part}");
+    let program = only_the_library();
+    compare(&name, &program, &HashMap::new(), 100, (part, of));
+}
+
+fn instances(program: &Program) -> Instances {
     let mut all = HashMap::new();
     for f in &program.funcs {
         *all.entry((f.name.to_string(), f.span.start)).or_default() += 1;
@@ -146,8 +164,8 @@ fn instances(program: &Program) -> HashMap<(String, u32), usize> {
     all
 }
 
-/// Leaves out what is there as often in `known`, which other tests are about.
-fn compare(name: &str, original: &Program, known: &HashMap<(String, u32), usize>) {
+/// Calls each function with so many inputs, or one part of all functions. Leaves out what is there as often in `known`, which other tests are about.
+fn compare(name: &str, original: &Program, known: &Instances, inputs: u64, part: (u32, u32)) {
     let mut own = instances(original);
     own.retain(|which, count| known.get(which) != Some(count));
     for is_dev in [true, false] {
@@ -168,7 +186,7 @@ fn compare(name: &str, original: &Program, known: &HashMap<(String, u32), usize>
         let mut program = opt(original.clone(), &passes);
         let mode = if is_dev { "dev" } else { "release" };
         let mut calls: Vec<(FuncId, String, FuncId)> = Vec::new();
-        let count = from_env("INPUTS", 40);
+        let count = from_env("INPUTS", inputs);
         let mut functions = 0;
         let of_views = of_views(&program);
         for id in program.funcs.indices().collect::<Vec<_>>() {
@@ -200,7 +218,7 @@ fn compare(name: &str, original: &Program, known: &HashMap<(String, u32), usize>
                 .chain([&f.ret])
                 .all(|ty| is_data(&program, *ty));
             let is_own = own.contains_key(&(f.name.to_string(), f.span.start));
-            if !is_plain || !has_data || !is_own {
+            if !is_plain || !has_data || !is_own || id.0 % part.1 != part.0 {
                 continue;
             }
             functions += 1;
@@ -242,7 +260,9 @@ fn compare(name: &str, original: &Program, known: &HashMap<(String, u32), usize>
             wanted.push((*call, shown, *id, end, printed(&mut runtime)));
         }
         let mut wrong = Vec::new();
-        let (mut values, mut stops, mut too_deep, mut skipped) = (0, 0, 0, Vec::new());
+        let (mut values, mut stops, mut skipped) = (0, 0, Vec::new());
+        // For each function, how many calls there were, and those that were too deep for the browser alone.
+        let mut calls: HashMap<FuncId, (usize, Vec<String>)> = HashMap::new();
         for (i, some) in wanted.chunks(4000).enumerate() {
             let facts = Facts::of(&program, &options);
             let mut g = Gen::new(&facts, &options);
@@ -272,12 +292,15 @@ fn compare(name: &str, original: &Program, known: &HashMap<(String, u32), usize>
             };
             let file = format!("m{i}");
             let found = run(&folder, &[(file.clone(), text)]);
-            for ((_, shown, _, wanted, prints), found) in there.iter().zip(&found[&file]) {
-                // How many calls fit is up to the machine, so a few that go deep may be too deep for the browser alone.
+            for ((_, shown, id, wanted, prints), found) in there.iter().zip(&found[&file]) {
+                let of_func = calls.entry(*id).or_default();
+                of_func.0 += 1;
                 if matches!(&found.end, End::Stop(message, _) if message.starts_with("program.too_deep: "))
-                    && too_deep < 3
+                    && !matches!(wanted, End::Stop(code, _) if code == "program.too_deep")
                 {
-                    too_deep += 1;
+                    of_func
+                        .1
+                        .push(format!("{shown}\n  too deep, and wanted {wanted:?}"));
                     continue;
                 }
                 let is_same = found.printed == *prints
@@ -300,6 +323,14 @@ fn compare(name: &str, original: &Program, known: &HashMap<(String, u32), usize>
                         found.end
                     ));
                 }
+            }
+        }
+        // How many calls fit is up to the machine, so some that go deep may be too deep for the browser alone. One that never ends would be so
+        // for most of what a function gets.
+        let too_deep: usize = calls.values().map(|(_, deep)| deep.len()).sum();
+        for (all, deep) in calls.into_values() {
+            if deep.len() > 3 && deep.len() * 2 > all {
+                wrong.extend(deep);
             }
         }
         println!(
@@ -348,6 +379,26 @@ macro_rules! library {
     ($name:literal) => {
         concat!("../../mosaic_interp/tests/library/", $name)
     };
+}
+
+#[test]
+fn the_library_1() {
+    the_library(0, 4);
+}
+
+#[test]
+fn the_library_2() {
+    the_library(1, 4);
+}
+
+#[test]
+fn the_library_3() {
+    the_library(2, 4);
+}
+
+#[test]
+fn the_library_4() {
+    the_library(3, 4);
 }
 
 #[test]
@@ -586,14 +637,11 @@ fn examples() {
         .filter(|path| path.extension().is_some_and(|e| e == "mos"))
         .collect();
     files.sort();
-    let library =
-        compile(&Project::single("library.mos", String::new())).expect("an empty program");
-    let library = instances(&library);
     for path in files {
         let name = path.file_stem().expect("a name").to_string_lossy();
         let source = std::fs::read_to_string(&path).expect("a text");
         match compile(&Project::single(&format!("{name}.mos"), source)) {
-            Ok(program) => compare(&name, &program, &library),
+            Ok(program) => compare(&name, &program, &LIBRARY, 40, (0, 1)),
             // Checking the examples is the work of other tests.
             Err(e) => println!("{name}: left out, {}", e.lines().next().unwrap_or("")),
         }

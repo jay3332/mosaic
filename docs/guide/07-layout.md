@@ -30,7 +30,9 @@ If there is space left along the main axis, `justify:` says where: `.end` moves 
 | `.fill` | All the space that is left |
 | `.hug` | As large as what is inside, never stretched |
 
-`min_width`, `max_width` and the same for heights are limits: a length, a percentage of the container, or `.hug`. `width: 50%, min_width: .hug` is half as wide as the container, but never narrower than what is inside.
+`min_width`, `max_width` and the same for heights are limits: a length, a percentage of the container, or `.hug`. `width: 50%, min_width: .hug` is half as wide as the container, but never narrower than what is inside. In a `Row`, `min_width: .hug` keeps a label whole while a long text beside it breaks.
+
+On web pages, two limits do something else than in a window. An `Image` with `max_height: 50%` gets narrower there and is seen whole, where a window cuts it at the top and the bottom. With a `width` in px it is cut in both. And in a view with `min_height: .hug` or `max_height: .hug`, a child with `height: 50%` is only as high as what is inside it.
 
 The most useful argument is the short one: `fill: true` takes the space that is left along the main axis, whichever that is, and in a `Box` all of it.
 
@@ -141,6 +143,8 @@ export component App {
 `aspect: 0.7` makes the height follow from the width: the width is 0.7 times the height, as with a book.
 
 On a wide window two books would leave most of the line empty. That is right for books, which should all be of one size. Where a few things should share the whole line, write `.fill(min: 160px)`. Both take a limit, such as `.fit(min: 160px, most: 4)`. A child with `column_span: .all` covers the line, as a heading between the covers would.
+
+People can make all text larger, and some need it twice as large. `font` and `control` grow with it, and a length such as `160px` doesn't. So where a cell has to have room for its words, measure them: `.fit(min: font.label.longest_word("Middlemarch") + 2 * space.lg)`. `mosaic render --text-scale 2` shows what it looks like.
 
 A list of columns, `columns: [120px, 1fr, 2fr]`, gives each its own width. `fr` is a share of what is left, so the third is twice as wide as the second. `rows:` does the same for heights: with `rows: [.hug, 1fr, .hug]`, the middle row takes what the first and the last leave, and a `Scroll` in it scrolls. For things of different widths that should simply flow onto the next line, such as labels, there is `Flow`.
 

@@ -15,7 +15,7 @@ import { child, endRemoved, kill, now, top, turn } from './tree.js';
 export const runTest = async (test, given) => {
   emptyInside();
   // Only the test says what there is to see, and not the browser.
-  Object.assign(sight, { _on: true, _visible: true, _active: true, _all: [] });
+  Object.assign(sight, { _on: true, _visible: true, _active: true, _full: false, _all: [] });
   const scope = top._scope;                                                  //?SCOPE
   given?.(top);                                                              //?SCOPE
   const o = child(top), steps = test(o);
@@ -133,5 +133,7 @@ export const skip = (o, at, ms) => {
   inside._motion?._pass(by);
   advance(o, at, 0);
 };
+/** What the functions of `TestSocket` end with: the program goes on until it is idle. In a turn, it does that anyway. */
+export const testSettle = () => { if (!now._busy) untilIdle() };
 /** `random.float` of a `TestRandom`. */
 export const testFloat = (o, seed) => (o._random ||= randomFrom(seed))();

@@ -167,7 +167,9 @@ fn gives(name: &str) -> Option<Gives> {
         | "duration_text" | "list_text" | "locale_name" | "moment_text" | "money_text"
         | "month_text" | "number_text" | "percent_text" | "time_text" | "times_text"
         | "unit_text" | "weekday_text" => Gives::Language,
-        "next_turn"
+        "decode_picture"
+        | "encode_picture"
+        | "next_turn"
         | "until_holds"
         | "first_of"
         | "func.once"
@@ -204,17 +206,26 @@ fn gives(name: &str) -> Option<Gives> {
         | "cli.given"
         | "clipboard.read_text"
         | "decode"
+        | "files.alter"
+        | "files.append"
         | "files.choose"
-        | "files.list"
+        | "files.entries"
+        | "files.entry"
+        | "files.pick"
         | "files.read"
         | "files.read_bytes"
+        | "files.read_part"
         | "files.remove"
         | "files.write"
         | "files.write_bytes"
-        | "http.send"
+        | "http.exchange"
+        | "http.hear"
+        | "http.open"
         | "json.decode"
         | "storage.get"
-        | "string.from_bytes" => Gives::Any,
+        | "string.from_bytes"
+        | "wire.open"
+        | "wire.receive" => Gives::Any,
         _ => return None,
     })
 }
@@ -699,6 +710,12 @@ impl Visitor for Look<'_> {
             | NodeKind::Icon
             | NodeKind::Layer
             | NodeKind::Canvas
+            | NodeKind::SceneView
+            | NodeKind::Group
+            | NodeKind::Mesh
+            | NodeKind::Lamp
+            | NodeKind::Pin
+            | NodeKind::Backdrop
             | NodeKind::Custom => {}
         }
         walk_node(self, block, node);
@@ -794,9 +811,11 @@ mod tests {
         "Instant",
         "List",
         "Map",
+        "NotAwake",
         "Ratio",
         "Rect",
         "Result",
+        "Scheduled",
         "Set",
         "ShareResult",
         "Size",

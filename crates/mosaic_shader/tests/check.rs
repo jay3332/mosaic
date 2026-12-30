@@ -55,6 +55,21 @@ fn products_of_data_stay_as_they_are() {
     }
 }
 
+/// `mosaic_spirv` makes SPIR-V of the GLSL for pictures.
+#[test]
+fn pictures_hide_factors_too() {
+    let source = "export func it(at: Point, size: Size) -> Color {
+        let x = (at.x / 1px).floor() + 8
+        return #ffffff.faded(1% * (x.wrapping_mul(x) & 15))
+    }";
+    let program = compile(source);
+    let pixel =
+        Pixel::new(&program, find(&program, "it"), OnStop::Magenta).expect("a card can do it");
+    assert_eq!(pixel.glsl[1].matches("^ int(mo_zero())").count(), 2);
+    assert!(pixel.glsl[1].contains("#define mo_zero() 0u\n"));
+    assert!(!pixel.metal.contains("mo_zero()"));
+}
+
 /// A program in which the function `it` has something that no graphics card can do, what the message has to say, and the source it has to
 /// be at.
 const REFUSED: &[(&str, &str, &str)] = &[

@@ -155,14 +155,15 @@ component Ticket {
       },
     ) {
       Column(
-        size: 60px,
+        // The month below the day, with room around both
+        size: font.day.line + font.above.line + 20px,
         align: .center,
         justify: .center,
         radius: radius.lg,
         background: gradient([color.title_from, color.title_to], angle: 150deg),
         color: color.on_title_from,
       ) {
-        Text("${booking.dates.start.day}", font: font.heading.with(size: 22px, line: 24px))
+        Text("${booking.dates.start.day}", font: font.day)
         Text(texts.short_months[booking.dates.start.month - 1], font: font.above)
       }
       Column(fill: true, min_width: 0px, gap: space.xxs) {

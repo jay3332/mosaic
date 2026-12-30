@@ -50,6 +50,8 @@ pub struct Surroundings {
     pub time: Time,
     /// What is done before anybody looks, as [`Steps`] read it: `hover button "Save"`. Empty for nothing.
     pub after: String,
+    /// How that is told to others, if it types a password: with `•••` in its place.
+    pub aloud: Option<String>,
 }
 
 /// The size of a window in px.
@@ -110,6 +112,7 @@ impl Default for Surroundings {
             services: Vec::new(),
             time: Time::default(),
             after: String::new(),
+            aloud: None,
         }
     }
 }
@@ -360,7 +363,8 @@ impl Surroundings {
     /// `after hover button "Save"`, if there is something to do first.
     pub(crate) fn described_after(&self) -> Option<String> {
         let is_there = !self.after.is_empty();
-        is_there.then(|| format!("after {}", shortened(&self.after)))
+        let after = self.aloud.as_ref().unwrap_or(&self.after);
+        is_there.then(|| format!("after {}", shortened(after)))
     }
 }
 

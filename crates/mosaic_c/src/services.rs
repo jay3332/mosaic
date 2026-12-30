@@ -63,22 +63,43 @@ impl Services {
             .comps
             .iter()
             .for_each(|comp| read::walk_component(&mut split, comp));
-        let plain = program
-            .comps
-            .iter_enumerated()
-            .filter(|(_, comp)| keeps_nothing(program, comp, tests))
-            .map(|(id, _)| id.index())
-            .collect();
         let mut services = Self {
-            plain,
+            plain: BitSet::new(),
             made: found.0,
             loose: loose.found,
             instance: BitSet::new(),
             themed: BitSet::new(),
             placed: BitSet::new(),
         };
+        services.plain = program
+            .comps
+            .iter_enumerated()
+            .filter(|(_, comp)| {
+                keeps_nothing(program, comp, tests)
+                    && (comp.consumes.iter())
+                        .all(|service| services.is_of_the_system(program, *service, tests))
+            })
+            .map(|(id, _)| id.index())
+            .collect();
         services.sort(program, &split);
         services
+    }
+
+    /// Whether all functions of a service are always those of the runtime library, and none works on the instance that calls it. Whoever uses it
+    /// needs no instance for that: `http` only asks `system` for the platform.
+    fn is_of_the_system(&self, program: &Program, service: ServiceId, tests: bool) -> bool {
+        let Some(default) = program.services[service].default else {
+            return false;
+        };
+        let comp = &program.comps[default];
+        keeps_nothing(program, comp, tests)
+            && comp.consumes.is_empty()
+            && (0..program.services[service].methods.len()).all(|method| {
+                let func = self.function(program, service, method as u32);
+                func.is_some_and(|func| {
+                    matches!(&program.funcs[func].body, FuncBody::Intrinsic(name) if !works_on_instance(name.as_str()))
+                })
+            })
     }
 
     /// Whether a function gets the instance that it belongs to, or what is around the code that calls it.
@@ -179,6 +200,19 @@ impl Services {
         self.instance = spread(found, &|func| !is_free(func));
     }
 
+    /// Whether a function of a service may be one of the library that is about the window of whoever calls it.
+    pub fn asks_window(&self, program: &Program, service: ServiceId, method: u32) -> bool {
+        let default = program.services[service].default;
+        let implements = default.and_then(|comp| program.comps[comp].implements.as_ref());
+        let func = implements.and_then(|i| i.methods.get(method as usize));
+        func.is_some_and(|func| match &program.funcs[*func].body {
+            FuncBody::Intrinsic(name) => {
+                name.as_str().starts_with("window.") && works_on_instance(name.as_str())
+            }
+            _ => false,
+        })
+    }
+
     /// The function behind a function of a service, when it is always the same one and needs no instance.
     pub fn function(&self, program: &Program, service: ServiceId, method: u32) -> Option<FuncId> {
         if self.loose.contains(&(service, method)) {
@@ -209,13 +243,13 @@ impl Services {
     }
 }
 
+/// Whether a service keeps nothing itself. What it uses of others is another question.
 fn keeps_nothing(program: &Program, comp: &Component, tests: bool) -> bool {
     matches!(comp.kind, CompKind::Service)
         // Tasks end with the instance that starts them, and in tests, works ask the clock around it.
         && !comp.funcs.iter().any(|(_, func)| starts_tasks(program, *func, tests))
         && comp.cells.is_empty()
         && comp.events.is_empty()
-        && comp.consumes.is_empty()
         && comp.watches.is_empty()
         && comp.mounts.is_empty()
 }
@@ -225,8 +259,11 @@ const OF_INSTANCES: &[&str] = &[
     "claim",
     "focus.back",
     "focus.to",
+    "window.announce",
     "window.close",
     "window.closing",
+    "window.keep_awake",
+    "window.set_full_screen",
 ];
 
 fn works_on_instance(name: &str) -> bool {
@@ -236,7 +273,7 @@ fn works_on_instance(name: &str) -> bool {
 /// Whether a library function is one of a clock or of random numbers for tests: a C function that gets the instance.
 pub fn is_test_service(name: &str) -> bool {
     let name = &*mosaic_ir::intrinsics::normalized(name);
-    ["testclock.", "testrandom."]
+    ["testclock.", "testhttp.", "testrandom.", "testsocket."]
         .iter()
         .any(|t| name.starts_with(t))
 }
@@ -467,6 +504,32 @@ mod tests {
     use mosaic_check::{Project, check};
     use mosaic_ir::ServiceId;
 
+    /// Whether each of these functions of services is called without an instance.
+    fn are_functions(source: &str, asked: &[(&str, &str)]) -> Vec<bool> {
+        let checked = check(&Project::single("test.mos", source));
+        let wrong: Vec<_> = checked.diagnostics.iter().map(|d| &d.message).collect();
+        assert!(checked.is_ok(), "{wrong:?}");
+        let program = checked.program;
+        let services = Services::of(&program, false);
+        let is_function = |(service, method): &(&str, &str)| {
+            let at = program.services.iter().position(|s| s.name == *service);
+            let id = ServiceId::new(at.expect(service));
+            let has_name = |func| {
+                program.funcs[func]
+                    .name
+                    .as_str()
+                    .ends_with(&format!(".{method}"))
+            };
+            let number = program.services[id]
+                .methods
+                .iter()
+                .position(|func| has_name(*func));
+            let number = number.expect(method) as u32;
+            services.function(&program, id, number).is_some()
+        };
+        asked.iter().map(is_function).collect()
+    }
+
     /// Whoever starts a function of the system's without waiting for it can be gone before it ends. Then the task belongs to the service, which needs
     /// an instance for that. Nothing else does.
     #[test]
@@ -485,30 +548,78 @@ component App {
   Column(on click => copy()) { Text(\"copy\") }
 }
 ";
-        let checked = check(&Project::single("test.mos", source));
-        let wrong: Vec<_> = checked.diagnostics.iter().map(|d| &d.message).collect();
-        assert!(checked.is_ok(), "{wrong:?}");
-        let program = checked.program;
-        let services = Services::of(&program, false);
-        let is_function = |service: &str, method: &str| {
-            let at = program.services.iter().position(|s| s.name == service);
-            let id = ServiceId::new(at.expect(service));
-            let has_name = |func| {
-                program.funcs[func]
-                    .name
-                    .as_str()
-                    .ends_with(&format!(".{method}"))
-            };
-            let number = program.services[id]
-                .methods
-                .iter()
-                .position(|func| has_name(*func));
-            let number = number.expect(method) as u32;
-            services.function(&program, id, number).is_some()
-        };
-        assert!(is_function("share", "send"));
-        assert!(is_function("files", "read"));
-        assert!(!is_function("clipboard", "read_text"));
-        assert!(is_function("clipboard", "write_text"));
+        let asked = [
+            ("share", "send"),
+            ("files", "read"),
+            ("clipboard", "read_text"),
+            ("clipboard", "write_text"),
+        ];
+        assert_eq!(are_functions(source, &asked), [true, true, false, true]);
+    }
+
+    /// `http` is written in Mosaic and asks `system` for the platform. That needs no instance, so functions outside of components can send requests,
+    /// unless the program has a `system` of its own.
+    #[test]
+    fn requests_need_no_component() {
+        let source = "
+async func load(url: string) -> int needs { http } {
+  let sent = await http.send(Request(url))
+  let answer = await http.get(url)
+  return (sent.value?.status ?? 0) + (answer.value?.status ?? 0)
+}
+component Page { Text(\"a page\") }
+service Pretend for system {
+  func platform() -> string = \"ios\"
+  func language() -> string = \"en\"
+}
+";
+        let asked = [("http", "send"), ("http", "get")];
+        assert_eq!(are_functions(source, &asked), [true, true]);
+        let own = "app Example {\n  provide system = Pretend()\n  window Main { Page() }\n}\n";
+        assert_eq!(
+            are_functions(&format!("{source}{own}"), &asked),
+            [false, false]
+        );
+    }
+
+    /// What a service keeps or does by itself is in an instance, also when all that it uses comes from the runtime library.
+    #[test]
+    fn a_service_that_keeps_something_has_an_instance() {
+        let source = "
+service plain {
+  consume system
+  func name() -> string = system.platform()
+}
+service with_state {
+  consume system
+  state count = 0
+  func name() -> string = system.platform()
+  func add() { count += 1 }
+}
+service with_computed {
+  consume system
+  computed long = system.platform().count
+  func name() -> string = system.platform()
+}
+service with_watch {
+  consume system
+  watch system.platform() { print(\"another\") }
+  func name() -> string = system.platform()
+}
+service with_mount {
+  consume system
+  mount { print(\"here\") }
+  func name() -> string = system.platform()
+}
+";
+        let asked = [
+            ("plain", "name"),
+            ("with_state", "name"),
+            ("with_computed", "name"),
+            ("with_watch", "name"),
+            ("with_mount", "name"),
+        ];
+        let expected = [true, false, false, false, false];
+        assert_eq!(are_functions(source, &asked), expected);
     }
 }

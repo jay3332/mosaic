@@ -159,6 +159,12 @@ const USES: &[Use] = {
             ..NO_USE
         },
         Use {
+            name: "commands",
+            word: "`command` or `commands`",
+            modules: &["command"],
+            ..NO_USE
+        },
+        Use {
             name: "text fields",
             word: "`TextInput`",
             parts: &[FIELD, LIMIT],
@@ -224,7 +230,7 @@ const USES: &[Use] = {
             word: "`async`",
             parts: &[TASKS, UNTIL, ASYNC, PARK],
             functions: &["load", "startLoads", "reload", "sleep"],
-            modules: &["task", "work", "apart"],
+            modules: &["task", "work", "apart", "card"],
         },
         Use {
             name: "watches",
@@ -249,7 +255,7 @@ const USES: &[Use] = {
         },
         Use {
             name: "contexts, services and themes",
-            parts: &[SCOPE, THEME, WAYS, DIRECTION, PROBLEM, TYPING],
+            parts: &[SCOPE, THEME, WAYS, DIRECTION, PROBLEM, TYPING, FULL],
             modules: &["env"],
             ..NO_USE
         },
@@ -269,7 +275,7 @@ const USES: &[Use] = {
         Use {
             name: "what browsers offer",
             parts: &[TITLE],
-            modules: &["service", "outside"],
+            modules: &["service", "files", "socket", "pixels", "outside"],
             ..NO_USE
         },
         Use {
@@ -441,11 +447,11 @@ mod tests {
         let without: Vec<Part> = (Part::ALL.iter().copied())
             .filter(|part| belongings.of(part.name()).is_none())
             .collect();
-        // Others ask for them, the runtime itself for `UNDO`, components for `ORDER`, works in the background for `CUT`, and these and an `async computed` for `LATE`.
+        // Others ask for them, the runtime itself for `UNDO`, components for `ORDER`, works in the background for `CUT` and `CARD`, and these and an `async computed` for `LATE`.
         assert_eq!(
             without,
             [
-                SETTLE, LOOP, UNDO, ENDS, ORDER, AFTER, STAGE, SHOW, CUT, LATE
+                SETTLE, LOOP, UNDO, ENDS, ORDER, AFTER, STAGE, SHOW, CUT, CARD, LATE
             ]
         );
         for (module, _) in MODULES {

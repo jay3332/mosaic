@@ -13,7 +13,7 @@ import std.ui.{toasts}
 export enum Waiting {
   case new_song
   case open_song
-  case dropped(name: string, data: Bytes)
+  case dropped(File)
 }
 
 /// A song in the storage: the bytes of its file, and when it was kept.
@@ -54,7 +54,7 @@ export service song_files {
 
   func new_song() { ask(.new_song) }
   func open_song() { ask(.open_song) }
-  func take(name: string, data: Bytes) { ask(.dropped(name: name, data: data)) }
+  func take(file: File) { ask(.dropped(file)) }
 
   /// Goes on at once when nothing would be lost.
   func ask(what: Waiting) {
@@ -73,13 +73,18 @@ export service song_files {
         editor.open(empty_song())
       }
       case open_song => choose()
-      case dropped(name, data) => read(name, data)
+      case dropped(file) => open(file)
     }
   }
 
   async func choose() {
-    for item in await files.choose(types: ["mid", "midi"]) {
-      if let .file(name, data) = item { read(name, data) }
+    if let file = (await files.choose(types: ["mid", "midi"])).first { await open(file) }
+  }
+
+  async func open(file: File) {
+    match await files.read_bytes(file.path) {
+      case ok(data) => read(file.name, data)
+      case error(problem) => toasts.show("${file.name} can't be opened: ${problem.message}", tone: .danger)
     }
   }
 

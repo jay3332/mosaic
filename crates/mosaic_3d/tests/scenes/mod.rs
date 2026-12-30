@@ -14,7 +14,7 @@ pub fn balls() -> (Scene, View) {
     let mut scene = Scene::new();
     scene.set_environment(Some(Environment::studio()), 0.7, 0.0);
     scene.add(
-        mesh(Mesh::disc(9.0), Material::new(0xb0_b0b4)),
+        mesh(Mesh::disc(9.0, 0.0), Material::new(0xb0_b0b4)),
         Place::ORIGIN,
     );
     let ball = Arc::new(Mesh::sphere(0.45));
@@ -309,7 +309,7 @@ pub fn moving() -> (Scene, View) {
         channels: vec![nod],
     };
     let arm = Model::new(nodes, vec![skin], vec![clip]).unwrap();
-    let thing = Thing::Model(Arc::new(arm), vec![Playing::new(0, 0.8)]);
+    let thing = Thing::Model(Arc::new(arm), vec![Playing::new(0, 0.8)].into());
     scene.add(thing, Place::ORIGIN);
 
     let spot = Picture::spot(32);

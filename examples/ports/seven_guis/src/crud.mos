@@ -55,7 +55,7 @@ export component Crud {
         TextField(label: "Surname", value: bind last)
       }
     }
-    Row(gap: space.sm) {
+    Flow(gap: space.sm) {
       Button(on click => names.push(Name(first, last))) { "Create" }
       Button(disabled: chosen == none, on click => if let i = chosen { names[i] = Name(first, last) }) {
         "Update"

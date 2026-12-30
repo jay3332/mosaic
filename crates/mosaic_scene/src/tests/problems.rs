@@ -2,7 +2,7 @@
 //! broken.
 
 use mosaic_abi::{
-    Align, Anchor, Axis, EventId, Extent, Interaction, NodeKind, Overflow, PropId, Role,
+    Align, Anchor, Axis, EventId, Extent, Interaction, NodeKind, Overflow, PropId, Role, Tristate,
 };
 
 use super::interfaces::{DARK, LIGHT, PHOTO, all, gradient, icon, photo};
@@ -293,6 +293,21 @@ fn a_ring_inside_is_not_cut() {
     );
     let mut world = shown(&column().wide().with([list(inside)]), 300.0, 200.0, 1.0);
     expect("ring inside", &mut world, &[]);
+}
+
+/// A ring is where the view is, and not where it would be without its offset.
+#[test]
+fn a_ring_moves_with_its_view() {
+    let moved = |pad: f32, by: f32| {
+        let button = LIGHT.button("Harbor").size(100.0, 36.0);
+        let button = button.f(PropId::OffsetX, by).f(PropId::OffsetY, by);
+        let ring = column().p(PropId::FocusRing, Value::Color(LIGHT.accent));
+        shown(&ring.wide().pad(pad).with([button]), 300.0, 200.0, 1.0)
+    };
+    let cut = [(Kind::FocusRing, "Harbor")];
+    expect("at the edge", &mut moved(0.0, 0.0), &cut);
+    expect("moved away from it", &mut moved(0.0, 40.0), &[]);
+    expect("moved to it", &mut moved(20.0, -20.0), &cut);
 }
 
 /// The program puts the focus on a list after turning a page, so that Tab goes on from there.
@@ -740,6 +755,51 @@ fn outside_on_purpose() {
     expect("on purpose", &mut world, &[]);
 }
 
+/// Rows that don't push anything away, in a box without a height.
+fn rows_without_a_height(count: usize) -> Spec {
+    let rows = (0..count).map(|_| text("One of many").font(14.0, 20.0, 400).short());
+    column().wide().high(0.0).with(rows)
+}
+
+#[test]
+fn what_stands_out_of_a_box_without_a_height() {
+    let rows = rows_without_a_height;
+    let clip = |spec: Spec| spec.p(PropId::Clip, Value::Bool(true));
+    expect("there is room", &mut plain([rows(5)]), &[]);
+    let cut = clip(column().size(200.0, 60.0)).with([rows(10)]);
+    expect("a clip cuts it off", &mut plain([cut]), &[]);
+    let outside = [(Kind::Outside, "One of many")];
+    expect("out of the window", &mut plain([rows(20)]), &outside);
+    let card = column()
+        .size(200.0, 60.0)
+        .border(1.0, LIGHT.strong)
+        .with([rows(5)]);
+    expect("out of a card", &mut plain([card]), &outside);
+    let scroll = view(NodeKind::Scroll).size(200.0, 60.0).with([rows(5)]);
+    expect("nobody can scroll there", &mut plain([scroll]), &outside);
+    let below = || {
+        let below = block(100.0, 40.0, LIGHT.soft).on(EventId::Click);
+        below.called("Below")
+    };
+    expect("on others", &mut plain([rows(3), below()]), &outside);
+    let raised = rows(3).p(PropId::Z, Value::I32(1));
+    expect("in front of others", &mut plain([raised, below()]), &[]);
+    // A box with a height is meant to be as high.
+    expect("with a height", &mut plain([rows(5).high(10.0)]), &outside);
+}
+
+/// What stands out of a control can be hit too.
+#[test]
+fn controls_without_a_height() {
+    let list = |inside: Option<f32>| {
+        let list = column().wide().high(0.0).on(EventId::Click).called("News");
+        plain([list.with(inside.map(|height| block(100.0, height, LIGHT.soft)))])
+    };
+    expect("large enough", &mut list(Some(40.0)), &[]);
+    expect("nothing there", &mut list(None), &[]);
+    expect("small", &mut list(Some(10.0)), &[(Kind::Small, "News")]);
+}
+
 #[test]
 fn texts_that_only_look_as_if_they_overlap() {
     let over = |a: Spec, b: Spec| view(NodeKind::Box).size(200.0, 30.0).with([a, b]);
@@ -888,6 +948,66 @@ fn reached_by_keyboard() {
         &mut world,
         &[(Kind::Keyboard, "Twice"), (Kind::Keyboard, "Skipped")],
     );
+}
+
+/// Whether a button does the same as a drag can't be seen. Without any, nothing does.
+#[test]
+fn what_a_drag_does() {
+    let sure = |events: &[EventId], others: Vec<Spec>| {
+        let day = events
+            .iter()
+            .fold(block(60.0, 30.0, LIGHT.soft), |day, event| day.on(*event));
+        let mut world = plain(std::iter::once(day.called("Day")).chain(others));
+        expect("a day", &mut world, &[(Kind::Keyboard, "Day")]);
+        problems(&mut world)[0].is_sure
+    };
+    let button = || vec![LIGHT.button("New event")];
+    assert!(sure(&[EventId::Drag], Vec::new()));
+    assert!(!sure(&[EventId::Drag], button()));
+    let drawn = [EventId::PointerDown, EventId::PointerMove];
+    assert!(!sure(&drawn, button()));
+    assert!(sure(&drawn[..1], button()));
+    assert!(sure(&[EventId::DoubleClick], button()));
+    let off = LIGHT
+        .button("New event")
+        .p(PropId::Disabled, Value::Bool(true));
+    assert!(sure(&[EventId::Drag], vec![off]));
+}
+
+/// WCAG 1.4.11 asks for what is needed to find a control, which can be its icon.
+#[test]
+fn a_radio_button_with_an_icon_needs_no_outline() {
+    let radio = |checked: Tristate, color: Option<u32>| {
+        let radio = view(NodeKind::Box).size(32.0, 32.0).fill(0xf4f4_f6ff);
+        let radio = radio.middle().is(Role::Radio).called("Thin");
+        let radio = radio.p(PropId::Checked, Value::Enum(checked as u8));
+        let icon = color.map(|color| icon("M4 4h16v16H4z", 20.0, color));
+        plain([row().with([radio.on(EventId::Click).with(icon)])])
+    };
+    let (off, on) = (Tristate::Off, Tristate::On);
+    let faint = [(Kind::Contrast, "Thin")];
+    expect("an icon", &mut radio(off, Some(LIGHT.ink)), &[]);
+    expect("nothing in it", &mut radio(off, None), &faint);
+    let both = [(Kind::Contrast, "Thin"), (Kind::Contrast, "")];
+    expect("a faint icon", &mut radio(off, Some(0xe0e0_e0ff)), &both);
+    // Here the icon may be the mark.
+    expect("chosen", &mut radio(on, Some(LIGHT.ink)), &faint);
+}
+
+#[test]
+fn commands_with_the_same_keys() {
+    let button = |name: &str, keys: &str| {
+        let button = LIGHT.button(name).on(EventId::Shortcut);
+        button.p(PropId::CommandKeys, string(keys))
+    };
+    let mut world = plain([
+        button("Save", "Mod+S"),
+        button("Open", "Mod+O"),
+        button("Without", ""),
+        button("Also without", ""),
+        button("Send", "Mod+S"),
+    ]);
+    expect("keys", &mut world, &[(Kind::Shortcut, "Send")]);
 }
 
 #[test]

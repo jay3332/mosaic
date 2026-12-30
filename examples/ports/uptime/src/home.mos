@@ -51,7 +51,7 @@ export component Home {
 component QuickStats {
   consume monitoring
   computed tally = monitoring.tally
-  Grid(columns: .fit(min: 112px), gap: space.md) {
+  Grid(columns: .fit(min: font.small.size * 8), gap: space.md) {
     Number(texts.status_name(.up), count: tally.up, status: .up)
     Number(texts.status_name(.down), count: tally.down, status: .down)
     Number(texts.status_name(.pending), count: tally.pending, status: .pending)

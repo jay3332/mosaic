@@ -31,6 +31,7 @@ export component ColorField {
   property key_name: string = ""
   event choose()
   computed shown: Color = ink(value, look.dark)
+  computed is_faint: bool = is_transparent(value) || shown.contrast(color.surface_raised) < 3.0
   Box(
     role: .radio,
     label: color_label(value),
@@ -40,7 +41,10 @@ export component ColorField {
     cursor: .pointer,
     animate: motion.quick,
     background: if is_transparent(value) { color.surface } else { shown },
-    border: color.text.faded(14%),
+    // A color that is close to that of the panel needs an edge.
+    border: if is_faint { color.line_strong } else { color.text.faded(14%) },
+    // The usual color is that of the ring around the chosen one.
+    focus_ring: color.text,
     shadow: if is_chosen {
       Shadow([
         ShadowLayer(0px, 0px, 0px, 2px, color: color.surface_raised),
@@ -60,7 +64,7 @@ export component ColorField {
     if key_name != "" {
       Text(
         key_name,
-        font: font.caption.with(size: 10px, line: 10px),
+        font: font.color_key,
         hidden: true,
         color: if is_transparent(value) { color.text_muted } else { shown.readable().faded(90%) },
       )

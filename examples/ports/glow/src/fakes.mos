@@ -29,15 +29,20 @@ export service FakeFiles for files {
     return .ok
   }
 
-  async func list(folder: string) -> Result<List<string>, FileError> {
+  async func entries(folder: string) -> Result<List<File>, FileError> {
     let first = if folder == "." { "" } else { "${folder.trim_suffix("/")}/" }
     let inside =
       texts.keys.filter(path => path.starts_with(first)).map(path => path.slice(first.count).split("/")[0])
-    return if inside.is_empty { .error(.not_found) } else { .ok(inside.unique()) }
+    if inside.is_empty { return .error(.not_found) }
+    return .ok(
+      inside.unique().map(name => File(first + name, name: name, is_folder: !texts.contains(first + name))),
+    )
   }
 
-  async func choose(types: List<string> = [], many: bool = false) -> List<DropItem> =
-    [.file(name: "chosen.md", data: "# Chosen".to_bytes())]
+  async func choose(types: List<string> = [], many: bool = false) -> List<File> {
+    change("elsewhere/chosen.md", text: "# Chosen")
+    return [File("elsewhere/chosen.md", name: "chosen.md")]
+  }
 
   /// As another program would.
   func change(path: string, text: string?) {
@@ -57,7 +62,7 @@ export service FakeWeb for http {
   ]
 
   async func send(request: Request) -> Result<Response, HttpError> = if let body = pages[request.url] {
-    .ok(Response(status: 200, headers: [:], body: body))
+    .ok(Response(status: 200, body: .text(body)))
   } else {
     .error(.status(404, ""))
   }

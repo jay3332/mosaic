@@ -45,7 +45,7 @@ You may write the name of an argument, `per_day: 25`, and should when a number a
 
 Two kinds never mix by accident. `count * 1.5` with an `int` is a mistake, because it isn't clear whether 3 should become 4 or 4.5: write `float(count) * 1.5`, and `.round()`, `.floor()` or `.ceil()` when it has to be a whole number again. Lengths, times and angles stay what they are, and go to the next step: `(50min).rounded(to: 15min)` is 45 minutes, and `width.floor()` a whole number of pixels. Dividing two `int`s gives an `int`: `7 / 2` is 3, and `7 % 2` is the rest, 1.
 
-If a calculation can't have a right result, such as a number that is too large for an `int`, the program stops and says where. It never goes on with a wrong one. An `int` goes up to 2,147,483,647. That is enough for things that are counted, but as cents it is only 21 million euros: for large sums there is `int64`.
+If a calculation can't have a right result, such as a number that is too large for an `int`, the program stops and says where. It never goes on with a wrong one. An `int` goes up to 2,147,483,647. That is enough for things that are counted, but as cents it is only 21 million euros: for large sums there is `int64`. `.round()` always gives an `int`, so for an `int64` write `int64.from((euros * 100.0).rounded(to: 0))`, which is `none` if even that is too small.
 
 A text over several lines stands between `"""` and `"""`. The spaces that all its lines begin with don't count, so it can be indented like the code around it. Each line ends with a line break, also the last one, unless the closing `"""` stands right behind it:
 

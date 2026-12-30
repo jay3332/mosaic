@@ -49,6 +49,8 @@ struct Notes {
     run: String,
     contents: u32,
     open: Vec<Open>,
+    /// What waits until the user has allowed it, by its name, each with the number of its content.
+    planning: Vec<(String, u32)>,
 }
 
 impl Notes {
@@ -76,8 +78,7 @@ fn with<R>(f: impl FnOnce(&mut Notes) -> R) -> Option<R> {
     NOTES.with_borrow_mut(|notes| notes.as_mut().map(f))
 }
 
-/// Shows it, or shows it instead of the one that has the number already.
-pub(crate) fn show_notification(_: &mut dyn Backend, request: RequestId, new: Notification) {
+fn start() {
     let notes = NOTES.take().unwrap_or_else(|| Notes {
         center: Center::new(),
         run: format!(
@@ -89,8 +90,14 @@ pub(crate) fn show_notification(_: &mut dyn Backend, request: RequestId, new: No
         ),
         contents: 0,
         open: Vec::new(),
+        planning: Vec::new(),
     });
     NOTES.set(Some(notes));
+}
+
+/// Shows it, or shows it instead of the one that has the number already.
+pub(crate) fn show_notification(_: &mut dyn Backend, request: RequestId, new: Notification) {
+    start();
     with(|notes| {
         notes.contents += 1;
         let content = notes.contents;
@@ -113,11 +120,57 @@ pub(crate) fn withdraw_notification(_: &mut dyn Backend, request: RequestId) {
     with(|notes| notes.take_away(request));
 }
 
+/// What the system knows one by that was planned with this name: the same in every run.
+fn planned(name: &str) -> String {
+    format!("planned-{name}")
+}
+
+pub(crate) fn plan_notification(
+    _: &mut dyn Backend,
+    request: RequestId,
+    name: &str,
+    at: SystemTime,
+    new: Notification,
+) {
+    start();
+    let has_center = with(|notes| {
+        let center = notes.center.as_mut()?;
+        notes.contents += 1;
+        let (name, content) = (planned(name), notes.contents);
+        center.withdraw(&name);
+        notes.planning.retain(|(other, _)| *other != name);
+        notes.planning.push((name.clone(), content));
+        center.plan(name, content, request, at, new);
+        Some(())
+    });
+    if has_center.flatten().is_none() {
+        // A tool of the system shows those of programs on a Mac that aren't in a bundle.
+        let event = if cfg!(target_os = "macos") {
+            NotificationEvent::Unplanned
+        } else {
+            NotificationEvent::Refused
+        };
+        tell(request, event);
+    }
+}
+
+pub(crate) fn withdraw_planned(_: &mut dyn Backend, name: &str) {
+    start();
+    with(|notes| {
+        let name = planned(name);
+        notes.planning.retain(|(other, _)| *other != name);
+        if let Some(center) = &notes.center {
+            center.withdraw(&name);
+        }
+    });
+}
+
 /// Waits a moment for the last ones: the system may not have them yet.
 #[cfg(target_os = "macos")]
 pub(super) fn finish() {
     let start = std::time::Instant::now();
-    while start.elapsed() < LAST && with(|n| n.open.iter().any(|o| !o.shown)) == Some(true) {
+    let is_behind = |n: &mut Notes| !n.planning.is_empty() || n.open.iter().any(|o| !o.shown);
+    while start.elapsed() < LAST && with(is_behind) == Some(true) {
         super::run_loop::wait(0.01);
     }
 }
@@ -249,22 +302,81 @@ impl Center {
                     answered(content, false);
                 } else if is_open(content) {
                     // Otherwise it was taken away or replaced meanwhile.
-                    with(|n| n.center.as_ref().map(|c| c.add(&name, kind, content, &new)));
+                    with(|n| {
+                        let center = n.center.as_ref()?;
+                        center.add(&name, kind, None, &new, move |shown| {
+                            answered(content, shown);
+                        });
+                        Some(())
+                    });
                 }
             });
         });
+        self.ask(&asked);
+    }
+
+    /// The same for one at a time.
+    fn plan(
+        &mut self,
+        name: String,
+        content: u32,
+        request: RequestId,
+        at: SystemTime,
+        new: Notification,
+    ) {
+        let kind = self.kind(&new.actions);
+        let asked = RcBlock::new(move |yes: Bool, _: *mut NSError| {
+            let (name, new) = (name.clone(), new.clone());
+            on_main(move || {
+                let is_added = with(|notes| {
+                    let it = (name, content);
+                    let place = notes.planning.iter().position(|other| *other == it)?;
+                    notes.planning.swap_remove(place);
+                    let center = notes.center.as_ref().filter(|_| yes.as_bool())?;
+                    center.add(&it.0, kind, Some(at), &new, move |done| {
+                        tell(
+                            request,
+                            if done {
+                                NotificationEvent::Planned
+                            } else {
+                                NotificationEvent::Refused
+                            },
+                        );
+                    });
+                    Some(())
+                });
+                if is_added.flatten().is_none() {
+                    // The user doesn't want it, or it was taken away or replaced meanwhile.
+                    tell(request, NotificationEvent::Refused);
+                }
+            });
+        });
+        self.ask(&asked);
+    }
+
+    /// Asks the user, but only once; later it answers at once.
+    fn ask(&self, asked: &Block<dyn Fn(Bool, *mut NSError)>) {
         const ALERT: usize = 1 << 2;
-        // SAFETY: the method has these types, and copies the block. The user is asked only once; later it answers at once.
+        // SAFETY: the method has these types, and copies the block.
         unsafe {
-            msg_send![&self.center, requestAuthorizationWithOptions: ALERT, completionHandler: &*asked]
+            msg_send![&self.center, requestAuthorizationWithOptions: ALERT, completionHandler: asked]
         }
     }
 
-    fn add(&self, name: &str, kind: usize, content: u32, new: &Notification) {
+    /// Without a time, or with one that has passed, it is shown now. `done` hears whether the system has it.
+    fn add(
+        &self,
+        name: &str,
+        kind: usize,
+        at: Option<SystemTime>,
+        new: &Notification,
+        done: impl Fn(bool) + Copy + Send + 'static,
+    ) {
         let added = RcBlock::new(move |error: *mut NSError| {
-            let shown = error.is_null();
-            on_main(move || answered(content, shown));
+            let is_there = error.is_null();
+            on_main(move || done(is_there));
         });
+        let left = at.and_then(|at| at.duration_since(SystemTime::now()).ok());
         // SAFETY: the methods have these types, and copy what they get.
         unsafe {
             let (Some(contents), Some(request)) = (
@@ -278,12 +390,22 @@ impl Center {
             let _: () = msg_send![&all, setBody: &*NSString::from_str(&new.text)];
             let _: () =
                 msg_send![&all, setCategoryIdentifier: &*NSString::from_str(&kind.to_string())];
-            let at_once: *const AnyObject = std::ptr::null();
+            // It refuses less than nothing.
+            let trigger: Option<Retained<AnyObject>> = left
+                .map(|left| left.as_secs_f64())
+                .filter(|seconds| *seconds > 0.0)
+                .zip(AnyClass::get("UNTimeIntervalNotificationTrigger"))
+                .map(|(seconds, class)| {
+                    msg_send_id![class, triggerWithTimeInterval: seconds, repeats: Bool::NO]
+                });
+            let trigger = trigger
+                .as_deref()
+                .map_or(std::ptr::null(), std::ptr::from_ref);
             let request: Retained<AnyObject> = msg_send_id![
                 request,
                 requestWithIdentifier: &*NSString::from_str(name),
                 content: &*all,
-                trigger: at_once
+                trigger: trigger
             ];
             msg_send![&self.center, addNotificationRequest: &*request, withCompletionHandler: &*added]
         }

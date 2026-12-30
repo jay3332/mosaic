@@ -17,7 +17,7 @@ use mosaic_js::Entry;
 use super::folder::Folder;
 use super::imports::Imports;
 use super::script::{About, Most, TooLarge, compressed};
-use super::{Content, NoPage, Options, fonts, level, parts};
+use super::{Content, NoPage, Options, fonts, level, no_scene, parts};
 use crate::answer::Failure;
 use crate::bind::failure;
 use crate::files::{describe, shown};
@@ -59,6 +59,7 @@ pub fn build(
         notes: page.notes,
         parts: page.parts,
         script: page.script,
+        ..Content::default()
     }))
 }
 
@@ -86,8 +87,12 @@ pub fn page(
         Ok(program) => program,
         Err(found) => return Ok(Err(vec![*found].into())),
     };
+    if let Some(found) = no_scene(&program, "programs for the web") {
+        return Ok(Err(vec![found].into()));
+    }
     let how = OptOptions {
         address_of: Some(mosaic_js::asset_address),
+        versions: false,
         ..if options.develop {
             OptOptions::default()
         } else {

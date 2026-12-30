@@ -1,6 +1,8 @@
 //! Stages on small programs in memory.
 
+use mosaic_abi::NodeKind;
 use mosaic_interp::tools::Action;
+use mosaic_live::Spot;
 use mosaic_syntax::ast::ItemKind;
 
 use super::*;
@@ -293,6 +295,53 @@ import std.ui.{Button}
     assert_eq!(stop.place.unwrap().from.0, 3);
 }
 
+#[test]
+fn a_scroll_says_how_to_move_it() {
+    let small = workspace(&[(
+        "main.mos",
+        "\
+component Long {
+  Scroll {
+    Column {
+      Text(\"Twice\")
+      Text(\"Twice\")
+      Text(\"Once\")
+      Box(height: 2000px)
+    }
+  }
+}
+",
+    )]);
+    let mut stage = open_one(&small, "Long", &[("size", "300x200")]);
+    let tree = stage.tree().to_string();
+    assert!(tree.contains("with `scroll \"Once\" 300`"), "{tree}");
+    let after = [("size", "300x200"), ("after", "scroll \"Once\" 300")];
+    let tree = open_one(&small, "Long", &after).tree().to_string();
+    assert!(tree.contains("scrolled 300 of"), "{tree}");
+}
+
+#[test]
+fn one_of_several_views_has_a_number() {
+    let small = workspace(&[(
+        "main.mos",
+        "\
+component Twice {
+  state n = 0
+  Column {
+    Button(\"Save\", on click => n = 1)
+    Button(\"Save\", on click => n = 2)
+    Text(\"$n\")
+  }
+}
+",
+    )]);
+    let text = refused(&small, "Twice", &[("after", "click button \"Save\"")]);
+    assert!(text.contains("there are 2 views where one"), "{text}");
+    assert!(text.contains("`button \"Save\" 2`"), "{text}");
+    let mut stage = open_one(&small, "Twice", &[("after", "click button \"Save\" 2")]);
+    assert!(words(&mut stage).contains("\"2\""), "{}", words(&mut stage));
+}
+
 const PEOPLE: &str = "\
 export struct Person { name: string, age: int }
 export component Row1 {
@@ -302,6 +351,44 @@ export component Row1 {
   Text(\"${person.name}, $note, $open\")
 }
 ";
+
+#[test]
+fn services_that_nothing_provides_are_those_that_are_used() {
+    let small = workspace(&[(
+        "main.mos",
+        "\
+import std.sockets.{Socket, socket}
+export component Room {
+  consume socket
+  Text(\"${socket.connected}\")
+}
+export component Page {
+  provide socket = Socket(\"wss://a.example\") { Room() }
+}
+export component Other { Text(\"other\") }
+",
+    )]);
+    let open = |name: &str| {
+        let subject = Subject::find(&small, name).unwrap();
+        let play = Play::new(&small, &subject, &Surroundings::default());
+        let play = play
+            .unwrap_or_else(|refusal| panic!("{}", refusal.answer(&small).text(Style::default())));
+        play.open_services().to_vec()
+    };
+    // `Socket` needs an address, so it isn't the first one.
+    let socket = (
+        "socket".to_owned(),
+        vec!["TestSocket".to_owned(), "Socket".to_owned()],
+    );
+    assert_eq!(open("Room"), [socket]);
+    assert_eq!(open("Other"), []);
+    let shown = words(&mut open_one(
+        &small,
+        "Room",
+        &[("with", "socket=TestSocket")],
+    ));
+    assert!(shown.contains("true"), "{shown}");
+}
 
 #[test]
 fn a_context_that_nothing_provides_is_made_up() {
@@ -369,7 +456,7 @@ export component Letters {
 }
 service Fine for http {
   async func send(request: Request) -> Result<Response, HttpError> =
-    .ok(Response(status: 200, headers: [:], body: \"[]\"))
+    .ok(Response(status: 200, body: .text(\"[]\")))
 }
 import std.http.{HttpError, Request, Response}
 ";
@@ -765,4 +852,56 @@ fn what_is_made_of_sizes_grows_with_the_text() {
         "{}",
         words(&mut large)
     );
+}
+
+/// An icon that stays small beside large words is hard to see for those who need them.
+#[test]
+fn icons_and_marks_grow_with_the_text() {
+    let source = "\
+export component A {
+  Column {
+    IconButton(icon: .trash, label: \"Usual\", on click {})
+    IconButton(use Small, icon: .trash, label: \"Small\", on click {})
+    IconButton(use Large, icon: .trash, label: \"Large\", on click {})
+    Button(use Small, icon: .trash, on click {}) { \"Small\" }
+    Button(icon: .trash, on click {}) { \"Usual\" }
+    Button(use Large, icon: .trash, icon_end: .check, on click {}) { \"Large\" }
+    MenuButton(label: \"More\", hide_label: true) { MenuItem(text: \"Open\", on click {}) }
+    Spinner()
+    Badge(\"Paid\", icon: .check)
+    Avatar(name: \"\")
+    Avatar(name: \"Nora Quist\")
+    Checkbox(label: \"Checked\", value: true, on change {})
+    Callout(text: \"Saved\", tone: .success)
+    TextField(label: \"Mail\", value: \"\", error: \"Missing\", on change {})
+    Breadcrumbs(items: [(\"Home\", \"/\"), (\"Trips\", \"/trips\")])
+    Steps(titles: [\"Address\", \"Payment\"], current: 1, numbered: true)
+    Rating(value: 3, on change {})
+    Timeline(label: \"Parcel\", items: [TimelineItem(\"Sent\", icon: .check)])
+  }
+}
+";
+    let small = workspace(&[("main.mos", source)]);
+    let icons = |stage: &mut Stage| {
+        let question = Question {
+            look: Some(seen::ALL),
+            ..Question::default()
+        };
+        let views = stage.answer(&question).views;
+        let shown = views.iter().filter_map(|view| match view.spot {
+            Spot::At([_, _, width, height])
+                if view.kind == NodeKind::Icon || view.name == "Avatar" =>
+            {
+                Some((width, height))
+            }
+            _ => None,
+        });
+        shown.collect::<Vec<_>>()
+    };
+    let size = ("size", "600x3000");
+    let usual = icons(&mut open_one(&small, "A", &[size]));
+    let large = icons(&mut open_one(&small, "A", &[size, ("text-scale", "2")]));
+    assert!(usual.len() > 20, "{usual:?}");
+    let twice: Vec<_> = usual.iter().map(|(w, h)| (w * 2.0, h * 2.0)).collect();
+    assert_eq!(large, twice);
 }

@@ -55,7 +55,7 @@ struct Book {
 
 async func load_book(isbn: string) -> Result<Book, HttpError> needs { http } {
   let answer = await http.get("https://openlibrary.org/isbn/$isbn.json")?
-  return json.decode<Book>(answer.body).map_error(e => .failed(e.message))
+  return json.decode<Book>(answer.text).map_error(e => .failed(e.message))
 }
 
 component BookFacts {
@@ -89,7 +89,9 @@ export component App {
 
 - `async func` is a function that may wait.
 - The `?` after the call means: if it failed, give the failure to whoever called me. After it, `answer` is certain. An answer with a status such as 404 has failed, too.
-- `json.decode<Book>` makes a `Book` of the text that came. It takes the parts whose names it knows, and ignores the rest. If the text can't be read, `map_error` makes an `HttpError` of the reason, so there is only one kind of error to show.
+- `answer.text` is what the server has sent, as text. For a picture or another file there is `answer.bytes`.
+- `json.decode<Book>` makes a `Book` of that text. It takes the parts whose names it knows, and ignores the rest. If the text can't be read, `map_error` makes an `HttpError` of the reason, so there is only one kind of error to show.
+- If you change such a text and write it back, the names that `Book` doesn't know would be lost. A field `rest: json.Rest = json.Rest()` keeps them, and `json.encode` writes them again.
 - Many services write `coverImage` where Mosaic has `cover_image`: `json.decode<Book>(text, names: .camel)` reads that, and `json.encode(book, names: .camel)` writes it. A `Date` or an `Instant` in a struct is read from a text such as `"2026-12-25"`.
 - **`async computed`** is a value that has to be fetched. It has three cases, and `match` makes sure that you show something for each of them. When `isbn` changes, it is fetched again, and an answer that is still on its way for the old one is dropped. The right book is always shown, no matter which answer comes first.
 - `book.reload()` tries again.
@@ -117,7 +119,7 @@ component ReviewForm {
   async func send() {
     is_sending = true
     defer is_sending = false
-    match await http.post("https://example.com/reviews", json.encode(Review(isbn, text))) {
+    match await http.post("https://example.com/reviews", .json(Review(isbn, text))) {
       case ok(_) {
         text = ""
         toasts.show("Thank you!", tone: .success)
@@ -173,7 +175,7 @@ export component App {
     SearchField(value: bind query)
     if let titles = found.value {
       for title in titles { Text(title) }
-      if titles.is_empty { EmptyState(title: "Nothing found", icon: .search) }
+      if titles.is_empty && found is .ready { EmptyState(title: "Nothing found", icon: .search) }
     }
   }
 }
@@ -181,13 +183,110 @@ export component App {
 
 ![A field for searching with six titles below](search.png)
 
-Each letter changes `query`, so `search` is called again, and the call for the letter before is stopped in the middle of its pause. Only after 300 milliseconds without a new letter does it go on and ask. `found.value` still has the last titles in the meantime, so the list doesn't disappear with every letter. With a real server, show too that it can fail: `if let .failed(e) = found { ErrorNote(message: e.message, on retry => found.reload()) }`.
+Each letter changes `query`, so `search` is called again, and the call for the letter before is stopped in the middle of its pause. Only after 300 milliseconds without a new letter does it go on and ask. `found.value` still has the last titles in the meantime, so the list doesn't disappear with every letter. That is also why "Nothing found" asks for `.ready`: without it, it would stand there while the answer to the new word is still on its way. With a real server, show too that it can fail: `if let .failed(e) = found { ErrorNote(message: e.message, on retry => found.reload()) }`.
 
 ## When a value changes
 
 `async computed` is for something that you show. If something has to *happen* when a value changes, use `watch`, as in [chapter 10](10-shared-state.md#keep-it-for-the-next-time). It can wait, too, and **a new change stops its last run**. So `watch text { await clock.sleep(1s); storage.set("draft", text) }` keeps a draft as soon as nobody has typed for a second.
 
 `mount { … }` is similar. It runs once, when the component appears on the screen. With a loop in it, such as `while true { await clock.sleep(1s); seconds += 1 }`, something happens every second for as long as the component is there. A `defer` in it is done when the component goes away.
+
+## Take an answer while it comes
+
+`http.get` gives an answer when all of it is there. A service that writes its answer word by word would leave people waiting for a minute, and a film doesn't fit into memory. For these there are functions that are called while the answer comes:
+
+```mosaic
+import std.http.{Request}
+import std.test.{TestHttp}
+
+component Answer {
+  property question: string
+  consume http
+  state words = ""
+  state problem = ""
+
+  mount {
+    let request = Request("https://bot.example/ask", method: .post, body: .json(question))
+    let result = await http.events(request, event: e => words += e.data)
+    if let .error(e) = result { problem = e.message }
+  }
+
+  Column(gap: space.sm) {
+    Text(words)
+    if problem != "" { Text(problem, color: color.danger) }
+  }
+}
+
+test "shows an answer while it is written" {
+  let server = TestHttp()
+  let view = render Answer("What is a cat?") with { http: server }
+  server.arrive("data: A small\n\n")
+  expect view.text.contains("A small")
+  server.arrive("data:  tiger\n\n")
+  server.finish()
+  expect view.text.contains("A small tiger")
+}
+```
+
+- `http.events` is for *server-sent events*, which most services of this kind have. `http.lines` gives one line after the other, for those that send a piece of JSON in each. `http.parts` gives the bytes as they come.
+- `await http.download(Request(url), to: "films/cat.mp4", received: t => progress = t.share)` writes a file, and says how far it is. `t.share` is `none` if the server doesn't say how much there will be. The file is there when all of it has come.
+- When the component goes away, the connection is closed, and nothing is called any more.
+- `timeout` is the longest silence here. An answer may take an hour, as long as something comes every 30 seconds.
+
+## Stay connected
+
+A chat, a shared board and the state of a machine need a server that speaks without being asked. For that there are sockets, which other languages call WebSockets. `Socket` connects, and gives a `socket` to everything inside of it:
+
+```mosaic
+import std.sockets.{Socket, socket}
+import std.test.{TestSocket}
+
+export component ChatPage {
+  provide socket = Socket("wss://chat.example/rooms/5") { Room() }
+}
+
+component Room {
+  consume socket
+  state lines: List<string> = []
+  state draft = ""
+
+  Column(pad: space.xl, gap: space.md) {
+    if !socket.connected { "No connection. What you write is sent later." }
+    for line in lines { Text(line) }
+    TextInput(bind draft, label: "Message")
+    Button(
+      disabled: draft == "",
+      on click {
+        socket.send(draft)
+        draft = ""
+      },
+    ) { "Send" }
+  }
+
+  mount {
+    while let text = await socket.next() { lines.push(text) }
+  }
+}
+
+test "what is written without a connection arrives later" {
+  let server = TestSocket()
+  let view = render Room() with { socket: server }
+  server.arrive("Ada: hello")
+  expect view.text.contains("Ada: hello")
+  server.drop()
+  view.find(.text_field, "Message").type("hi")
+  view.find(.button, "Send").click()
+  expect server.sent_texts == []
+  server.accept()
+  expect server.sent_texts == ["hi"]
+}
+```
+
+- The connection is there as long as the views inside. If it breaks, `Socket` connects again by itself, after a second at first and later after half a minute at most.
+- `send` never waits and never fails. Without a connection, messages stay in a queue and go out in their order. If a message must not get lost, let the server answer it: nobody knows whether the last one before a break has arrived.
+- `next` gives the next message, and `none` when it is over for good because the server doesn't want to go on. `socket.problem` says why.
+- Who this is belongs into `hello`, the first message of every connection: `Socket(url, hello: "token $token")`. An address ends up in the logs of servers.
+- For bytes there are `send_bytes` and `next_bytes`. A browser doesn't notice when a server is gone without a word, so a server should send something now and then.
 
 ## What comes from outside
 

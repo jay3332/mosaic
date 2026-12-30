@@ -191,6 +191,15 @@ export intrinsic component View {
   property carry: Equatable? = none
   /// A press on it picks up the view around it that has a `carry`, also at once with a finger. `Grip` is an icon for that.
   property grip: bool = false
+  // Commands
+  /// What a click on it does, before an `on click`. The keys of the command do it too, as with `commands`, the view is `disabled`
+  /// while the command is, and a press leaves the keyboard in the field where somebody types. With `none` only `on click`
+  /// counts, and without one the view is `disabled`.
+  property command: Command? = none
+  /// What keys do while this view is there, wherever the keyboard focus is. If it is inside of another view that can have the
+  /// focus, such as a row, they do it only while the focus is in that one. Handlers for `key` and typing come before, and
+  /// of several commands with the same keys the one nearest to the focus counts.
+  property commands: List<Command> = []
   // Focus
   /// It can have the keyboard focus. With `on click` or `href` it can anyway, and then `false` leaves it out for Tab and for the arrow keys of a group.
   property focusable: bool = false
@@ -395,7 +404,11 @@ export intrinsic component Text {
   property selectable: bool = false
 }
 
-/// Part of a `Text` with its own color, font or link.
+/// Part of a `Text` with its own color, font, background or link.
+///
+/// ```
+/// Text { "The "; Span("lighthouse", background: color.selection, radius: 2px); " is open." }
+/// ```
 export intrinsic component Span {
   /// What this part says.
   property text: Words

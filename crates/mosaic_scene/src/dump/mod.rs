@@ -22,6 +22,7 @@ use std::ops::Range;
 use mosaic_abi::{EventId, Interaction, NodeKind, PropId, Role, Tristate};
 
 pub use problems::{Checks, Problem, ProblemKind};
+pub(crate) use sight::{NEARLY, cover, covered_by};
 
 use crate::access::{front, is_in_front, is_named_by_texts};
 use crate::geometry::When;
@@ -41,11 +42,13 @@ pub struct Called {
 }
 
 /// Events that a dump doesn't mention, because people don't cause them directly.
-const QUIET: [EventId; 4] = [
+const QUIET: [EventId; 6] = [
     EventId::Appear,
     EventId::Disappear,
     EventId::Resize,
+    EventId::Measure,
     EventId::Scroll,
+    EventId::HasShortcut,
 ];
 
 impl Scene {
@@ -95,7 +98,9 @@ impl Scene {
                 line.states.push("behind");
             }
             lines.push(line);
-            if closed || !self.geometry().is_shown(ix, When::Now) {
+            // The picture of a scene shows the things in it.
+            let is_shown = self.geometry().is_shown(ix, When::Now) || self.nodes[ix].is_thing();
+            if closed || !is_shown {
                 continue;
             }
             let children = self.nodes.children(ix).iter().rev();
@@ -164,7 +169,11 @@ impl Scene {
             events: {
                 let events = EventId::ALL.iter().copied();
                 let events = events.filter(|&event| node.listens(event));
-                events.filter(|event| !QUIET.contains(event)).collect()
+                let events = events.filter(|event| !QUIET.contains(event));
+                // Every button of the library hears the keys of its command, also without one.
+                let is_none =
+                    |event: &EventId| *event == EventId::Shortcut && self.lacks_command(ix);
+                events.filter(|event| !is_none(event)).collect()
             },
         }
     }
@@ -188,6 +197,8 @@ impl Scene {
             Place::Inline
         } else if !node.has(Flags::ATTACHED) {
             Place::Away
+        } else if node.is_thing() {
+            Place::Space
         } else if self.geometry().is_shown(ix, When::Now) {
             let r = self.geometry().window_rect(ix, When::Now);
             Place::At(Point::new(r.x, r.y), Size::new(r.width, r.height))
@@ -280,6 +291,8 @@ pub enum Place {
     Closed,
     /// Its container leaves it out.
     None,
+    /// In the space of a scene. Its picture shows it.
+    Space,
 }
 
 /// How far something is scrolled.
@@ -345,6 +358,7 @@ impl Line {
         let (at, size) = match self.place {
             Place::At(at, size) => (at, size),
             Place::Inline => return,
+            Place::Space => return out.push_str(" in space"),
             Place::Away => return out.push_str(" not in the window"),
             Place::Closed => return out.push_str(" closed"),
             Place::None => return out.push_str(" not placed"),

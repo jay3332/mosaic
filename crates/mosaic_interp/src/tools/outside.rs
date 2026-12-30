@@ -134,6 +134,14 @@ impl Platform for Recorder {
         self.inner.cancel(id);
     }
 
+    fn close_socket(&mut self, line: i32) {
+        self.inner.close_socket(line);
+    }
+
+    fn close_http(&mut self, line: i32) {
+        self.inner.close_http(line);
+    }
+
     fn stored(&mut self, key: &str) -> Option<Str> {
         let stored = self.inner.stored(key);
         self.note(Outside::Stored(stored.clone()));
@@ -190,6 +198,10 @@ impl Platform for Recorder {
 
     fn open_url(&mut self, url: &str) {
         self.inner.open_url(url);
+    }
+
+    fn withdraw(&mut self, id: &str) {
+        self.inner.withdraw(id);
     }
 
     fn name(&self) -> &str {

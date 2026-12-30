@@ -54,8 +54,8 @@ export struct Backend {
     let me = people.find(p => request.headers["authorization"] == "Token ${token(p)}")
     match (at(0), at(1), at(2), at(3)) {
       case ("tags", "", _, _) => return .ok(tags())
-      case ("users", "login", _, _) => return login(request.body)
-      case ("users", "", _, _) => return register(request.body)
+      case ("users", "login", _, _) => return login(request.text)
+      case ("users", "", _, _) => return register(request.text)
       case ("articles", "", _, _) if request.method is .get =>
         return .ok(list(query, me, only_followed: false))
       case ("articles", slug, "", _) if slug != "feed" && request.method is .get => return article(slug, me)
@@ -68,14 +68,14 @@ export struct Backend {
     }
     return match (request.method, at(0), at(1), at(2), at(3)) {
       case (.get, "user", _, _, _) => .ok(user(who))
-      case (.put, "user", _, _, _) => change_user(who, request.body)
+      case (.put, "user", _, _, _) => change_user(who, request.text)
       case (.get, "articles", "feed", _, _) => .ok(list(query, who, only_followed: true))
-      case (.post, "articles", "", _, _) => publish(who, request.body, now)
-      case (.put, "articles", slug, "", _) => edit(slug, who, request.body)
+      case (.post, "articles", "", _, _) => publish(who, request.text, now)
+      case (.put, "articles", slug, "", _) => edit(slug, who, request.text)
       case (.delete, "articles", slug, "", _) => remove_post(slug, who)
       case (.post, "articles", slug, "favorite", _) => like(slug, who, on: true)
       case (.delete, "articles", slug, "favorite", _) => like(slug, who, on: false)
-      case (.post, "articles", slug, "comments", "") => comment(slug, who, request.body, now)
+      case (.post, "articles", slug, "comments", "") => comment(slug, who, request.text, now)
       case (.delete, "articles", slug, "comments", id) => remove_remark(slug, int.parse(id) ?? 0, who)
       case (.post, "profiles", name, "follow", _) => follow(name, who, on: true)
       case (.delete, "profiles", name, "follow", _) => follow(name, who, on: false)
@@ -342,7 +342,7 @@ func user(person: Person) -> Response = reply(json.encode([
 ]))
 
 func reply(body: string) -> Response =
-  Response(200, headers: ["content-type": "application/json"], body: body)
+  Response(200, headers: ["content-type": "application/json"], body: .text(body))
 func refused(code: int, body: string) -> Result<Response, HttpError> = .error(.status(code: code, body: body))
 func not_found() -> Result<Response, HttpError> = refused(404, "{\"status\":\"404\",\"error\":\"Not Found\"}")
 func forbidden() -> Result<Response, HttpError> =

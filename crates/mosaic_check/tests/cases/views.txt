@@ -383,9 +383,9 @@ import std.ui.{Base}
 >> text.children 10:5 `Span`: a `Span` is a part of a `Text`, and there is none around it
 >>   fix (likely): show it as a text of its own: 10:5 `Span` -> `Text`
 >> text.children 11:22 `pad`: `pad` does nothing for a `Span`, which has no box of its own
->>   note: it takes `text`, `color`, `font`, `underline`, `strikethrough` and `href`, and `on click`; the `Text` around it takes everything else
+>>   note: it takes `text`, `color`, `font`, `background`, `radius`, `underline`, `strikethrough` and `href`, and `on click`; the `Text` around it takes everything else
 >> text.children 11:86 `key`: `key` does nothing for a `Span`, which has no box of its own
->>   note: it takes `text`, `color`, `font`, `underline`, `strikethrough` and `href`, and `on click`; the `Text` around it takes everything else
+>>   note: it takes `text`, `color`, `font`, `background`, `radius`, `underline`, `strikethrough` and `href`, and `on click`; the `Text` around it takes everything else
 >> text.children 12:12 `provide`: `provide` can't stand in a `Text`, which holds only strings and `Span`s
 >>   note: a `Row` or `Flow` puts views next to a text
 >> text.children 13:39 `{`: this `Text` has a text already, so it can't have children too

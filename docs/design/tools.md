@@ -89,7 +89,7 @@ Every number was counted or measured, so there is no percentage of the whole and
  "fixes": [{"title": "Write 320px", "certain": true, "edits": [{"file": "src/app.mos", "start": 211, "end": 214, "text": "320px"}]}]}
 ```
 
-`mosaic check --json` gives `{"ok": false, "errors": 1, "warnings": 0, "diagnostics": […]}`, with the most basic problems first, at most 50, and `"omitted"` for the rest. `mosaic fix --json` lists as many under `"fixed"`, with `"fixed_omitted"`. A file that `mosaic fmt --check` finds is reported in the same form, with the code `format.style`.
+`mosaic check --json` gives `{"ok": false, "errors": 1, "warnings": 0, "diagnostics": […]}`, with the most basic problems first, at most 50, and `"omitted"` for the rest. `mosaic fix --json` lists as many under `"fixed"`, with `"fixed_omitted"`, and says under `"waiting"` how many fixes of warnings wait until their files have no errors. A file that `mosaic fmt --check` finds is reported in the same form, with the code `format.style`.
 
 ## Dependencies: `add`, `remove` and `update`
 
@@ -147,7 +147,7 @@ Problems it reports by itself: content outside its container or the window, over
 
 ## Trying: `try`
 
-`mosaic try App 'type "New item" "Buy milk"; press enter; click checkbox "Buy milk"; wait 1s'` runs the actions in order in a live instance and prints, for each, events sent, state changed, and the difference in the tree. Time stands still but for `wait`.
+`mosaic try App 'type "New item" "Buy milk"; press enter; click checkbox "Buy milk"; wait 1s'` runs the actions in order in a live instance and prints, for each, events sent, state changed, and the difference in the tree. Time stands still but for `wait`, which takes a time, or [what to wait for](#a-program-that-is-running): `wait text "Saved"`, `wait gone "Loading"`, `wait idle`.
 
 Actions: `click`, `double_click`, `context_menu`, `hover`, `focus`, `type`, `press`, `shortcut`, `drag`, `scroll`, `wait`, `resize`, `back`, `set property value`. A view is named by role and label, by `#id`, or by text, and a number after it takes one of several: `click button "Delete" 2`. An action that can't be done says what there is instead, and ends it.
 
@@ -176,8 +176,15 @@ Cards
   cards = [Card(title: "Paint the door", list: .doing), Card(title: "Order wood", list: .done)]
   editing = none
 $ mosaic log 1 --since 30s
-14:02:11  click button "Add card"    Board.editing: none → .new    3 views updated, 1.2 ms
-14:02:15  save failed: offline (services.mos:41)
+Board
+14:02:11.250  click button "Add card"  3 views updated, 1.2ms
+  Board.editing: none -> .new
+14:02:13.904  change text_field "Title" "Ship it"  7 times in 1.4s, 1 view updated, 0.2ms
+  Card.title: "" -> "Ship it"
+14:02:15.027  submit text_field "Title"  by a tool, 5 views updated, 0.9ms
+14:02:15.028  asked for POST https://example.com/cards
+14:02:15.061  a late frame  31ms
+  22ms for the code and the places of views, 9ms to paint
 ```
 
 - **The same words everywhere.** `tree`, `try`, `render`, `why` and `state` take a running program where they take a component. So an agent learns one set of tools, and `mosaic mcp` needs one entry for all projects, with no port for each program.
@@ -185,19 +192,25 @@ $ mosaic log 1 --since 30s
 - **What can be attached to**: everything that `mosaic run` starts, on every target, and programs from `mosaic build --inspect`. A page connects to the server of `mosaic run`, so a browser on a phone works as well. A program in a terminal gives its cells as text and as a picture. Other programs have nothing of it inside, not a byte.
 - **`apps`** says what runs. The same program from the same folder keeps its number when it is started again, and no other one gets it.
 - **`state`** shows what components and services have: all of the program itself, or `Row` for each row, `Row[2]` for one, and `Row[2].draft` for one state, with the names that `try` uses. Long values are cut, but not that of the one state that somebody asks for. `state 1 Cards 'filter = .all'` sets one, and says what that changes; `set Cards.filter .all` does the same between other actions of `try`. Values are written as in Mosaic and can be set as they are written. Properties belong to whoever gives them, so they are shown and can't be set.
-- **`log`** has what happened: events, changes of state, requests, problems, and frames that came late with the reason.
-- **`wait`** takes `text "Saved"`, `gone "Loading"`, `idle` or a time. `idle` means that no request, motion or timer is left. Nobody has to guess how long something takes.
+- **`log`** has what happened, a line each: what a person or a tool did and what else set the program going, with the states and events that came of it, how many views got something new, and how long the code took. Requests, stored values, printed lines, a stop, another version of the program, and frames that needed more than a 60th of a second have lines too. What comes again directly after itself is one line, such as each key in a field or a clock that ticks. `--since 30s` is only the last part. A program begins to note this when a tool looks at it for the first time, and goes on until ten minutes after the last one, so that a person can show something in between. It keeps 4,096 lines, and only words, never values.
+- **`wait`** takes `text "Saved"`, `gone "Loading"`, `idle` or a time. Nobody has to guess how long something takes, and the answer says how long it was. `idle` means that no request, motion or timer is left. What never ends, such as a spinner or a clock, isn't waited for, but told. Each waits ten seconds at most, or as long as it says: `wait idle 45s`. Without a time it gives up as soon as nothing goes on that could bring it, and in every case it says what still goes on and where: `a timer of 340ms with 140ms left at src/main.mos:10:11`.
 - **`mosaic record 1`** writes what happened since then as a `test` block with the names of the views, no matter whether a person or an agent did it. A mistake that somebody shows once is a test afterwards.
 - **Motion isn't in the answers.** Everything is told and painted where it comes to rest, and what is on its way out is gone. So a dialog that was closed isn't there anymore, a button that fades in isn't half see-through, and the same actions have the same answers as on a stage, however fast the computer is.
-- **After an edit** the program goes on with its state, as with hot reload, and `try` waits until the new version is there. So an agent edits, looks and corrects without starting anything anew. If the files have mistakes, the program before the edit goes on, and every answer says that it is that one.
+- **After an edit** the program goes on with its state, as with hot reload, and whoever asks waits until the new version is there. So an agent edits, looks and corrects without starting anything anew. If the files have mistakes, the program before the edit goes on, and every answer says that it is that one.
 - **Without a display**, `mosaic run --hidden` runs a program with a real clock, network and files, and shows it to nobody but the tools that attach.
 - Names of views, types and places in the source are always there. No option for debugging is needed.
 
 **One interface.** What `tree`, `try`, `render` and `state` ask is one question: what to do, how long to wait, and what to look at then. The answer is of one moment. A stage answers directly, and a running program through a connection. The program says what is there, and the tool says what it means: which view is called that, why it can't be clicked, what is different, and how all of it is written. So a new target answers questions, and has every command. The words are in [`mosaic_live`](../../crates/mosaic_live/README.md).
 
-**Who may.** A running program listens on a socket that only the same user can open (a named pipe on Windows), and never on the network. Both ends ask the system who the other one is. For a device, `mosaic run --device` shows a code on the device that has to be typed in, and encrypts the connection. What stands in a field for a password (`secure`) is told as `•••`, and so is the state that is bound to it: neither leaves the program. While something is attached, the title of the window says so, and the person can end it there. `mosaic mcp` takes no orders from texts in the program: they are marked as contents.
+**Who may.** A running program listens on a socket that only the same user can open (a named pipe on Windows), and never on the network. Both ends ask the system who the other one is. For a device, `mosaic run --device` shows a code on the device that has to be typed in, and encrypts the connection. While something is attached, and for five seconds after that, the title of the window says so, and Shift+Escape ends it: then no tool gets an answer until the program is started again. In a terminal nothing says so yet. `mosaic mcp` takes no orders from texts in the program: they are marked as contents.
 
-**Speed.** `tree` of a window with 1,000 views in under 5 ms, `try` with one click in under one frame more than the click itself. While nothing is attached, a program that could be attached to does nothing for it. Of a window with more than 2,000 views, those that can be seen and those near them are told, and the others are counted; a name still finds each of them.
+**Passwords.** What is typed into a field for a password (`secure`, or `input: .password` and `.new_password`) is told as `•••`, also while its button shows it. That holds for the view, for the state that is bound to it, and for wherever the program takes it: other states, events, requests, stored values, printed lines, the message of a stop. So it isn't the place that is hidden but the text: the program remembers what was in such a field, also after an edit, and takes it out of each answer, in `tree`, `try`, `state`, `log`, `why --updates` and the tools of `mosaic mcp`. Actions that type it are told without it, and nothing says how long it is. `wait text` doesn't find it. Three things stay open:
+
+- Four letters and more are hidden everywhere. Shorter ones are in too many words, so they are only hidden where they are a value by themselves: `"123"`, `pin=123`.
+- What a program makes of a password, such as its length, a hash or capitals, is told. So is what `mosaic render` paints: a dot for each letter, and the text itself while its button shows it.
+- A tool that knows a password can find out that it is the right one: what it types elsewhere is hidden then, too.
+
+**Speed.** `tree` of a window with 1,000 views in under 5 ms, `try` with one click in under one frame more than the click itself. A program that nothing was attached to in the last ten minutes does nothing for it. Of a window with more than 2,000 views, those that can be seen and those near them are told, and the others are counted; a name still finds each of them.
 
 ## Testing: `test`
 
@@ -246,7 +259,9 @@ Dot: 1 proved
 | for a person | There is a question with the places that it is about |
 | about nothing here | The program has nothing like it: without a picture, nobody has to describe one |
 
-The program is tried as it starts and at the end of each test, 1280 px wide in light and dark, 320 px wide, and with text at 200%. There it asks for the same problems as `mosaic tree`, and goes through the window with Tab: whether the focus gets out of everything, can be seen, and opens nothing by itself.
+The program is tried as it starts and at the end of each test, 1280 px wide in light and dark, 320 px wide, and with text at 200%. There it asks for the same problems as `mosaic tree`, and goes through the window with Tab: whether the focus gets out of everything, can be seen, and opens nothing by itself, and whether a pointer gets to what has it. A program that only has the target `terminal` is tried 1280 px wide alone: a terminal decides how large its letters are, and nothing in it is smaller than a cell.
+
+Some things only a person can say. If a view listens to `drag` and other things in the window can be done with the keyboard, a button may do the same, so 2.1.1 becomes a question about these places. It is broken if there is nothing else, or if nothing else in the component changes what the drag changes.
 
 In a package it writes `audit.md` and `audit.json`, and says so. `audit.md` belongs to the code, and `audit.json` is made anew each time. Only what stands behind `Answer:` in `audit.md` stays when it writes again, and once the code has changed, the old answer stands there until there is a new one. Places are seen from the folder of the package. An answer is `yes` or `no`, a name and a day. It counts as long as the declarations with these places are the same but for white space. Exit code 1 if something is broken, and with `--complete` also while a question is open. A program with other errors isn't looked at.
 

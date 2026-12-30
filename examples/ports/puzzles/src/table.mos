@@ -148,8 +148,8 @@ export component GameTable<S: Puzzle> {
 
   async func load() {
     let chosen = await files.choose(types: ["sav"])
-    let .file(_, data) = chosen.first else { return }
-    let opened: Result<Midend<S>, SaveError> = game_from(string.from_bytes(data) ?? "")
+    let file = chosen.first else { return }
+    let opened: Result<Midend<S>, SaveError> = game_from((await files.read(file.path)).or(""))
     match opened {
       case ok(next) {
         game = next.with_choices_of(game)
@@ -176,7 +176,7 @@ export component GameTable<S: Puzzle> {
     height: .fill,
     background: color.surface_sunken,
   ) {
-    Row(
+    Flow(
       width: .fill,
       pad_x: space.md,
       pad_y: space.sm,

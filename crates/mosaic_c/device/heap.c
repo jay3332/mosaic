@@ -1,4 +1,6 @@
 // A heap in one block: a list of free pieces in order of their addresses, the first that fits. The C core has pools for small blocks on top of it.
+// Only with MCU_ALONE: the projects of most boards have a heap already.
+#ifdef MCU_ALONE
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -64,3 +66,4 @@ void *realloc(void *block, size_t bytes) {
   if (to) memcpy(to, block, has), free(block);
   return to;
 }
+#endif

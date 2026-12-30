@@ -33,7 +33,7 @@ export component Choice {
     role: .radio,
     label: name,
     checked: is_chosen,
-    size: 32px,
+    size: control.entry,
     radius: radius.md,
     align: .center,
     cursor: .pointer,
@@ -59,7 +59,7 @@ export component Tap {
   Box(
     role: .button,
     label: name,
-    size: 32px,
+    size: control.entry,
     radius: radius.md,
     align: .center,
     cursor: .pointer,

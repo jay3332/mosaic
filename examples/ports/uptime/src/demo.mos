@@ -48,7 +48,7 @@ export service DemoHttp for http {
     }
     await clock.sleep(1ms * (machine.ping_at(now) ?? 1.0))
     if machine.code != 200 { return .error(.status(machine.code, body: machine.body)) }
-    return .ok(Response(200, headers: [:], body: machine.body))
+    return .ok(Response(200, body: .text(machine.body)))
   }
 
   async func fail(message: string, timeout: Duration) -> Result<Response, HttpError> {

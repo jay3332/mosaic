@@ -5,7 +5,7 @@ import addresses.{without_percent}
 import documents.{Document}
 import guide.{guide}
 import library.{library, reason}
-import look.{Glow, GlowInTerminal, cell_height, cell_width}
+import look.{Glow, GlowInTerminal, bar_pad, cell_height, cell_width}
 import options.{Command, command_of, options_in_file}
 import pager_view.{PagerView}
 import pages.{AskPage, EditorPage, ErrorPage}
@@ -58,6 +58,8 @@ export component Main {
 
   func press(key: string) {
     if let action = session.press(key) { perform(action) }
+    // The page that asks for a file and the editor are there instead of the list, and take the focus by themselves.
+    if session.is_asking || session.draft != none { return }
     // The line for the filter had the focus, and is gone.
     if !session.stash.is_typing { focus.to("keys") }
   }
@@ -196,13 +198,11 @@ export component Main {
     // What is in the editor would be lost behind another document.
     if session.draft != none { return }
     focus.to("keys")
-    if let .file(name, data) = items.first {
-      session.is_asking = false
-      if let text = string.from_bytes(data) {
-        session.show(Document("", name: name), text)
-      } else {
-        await report("$name isn't a text")
-      }
+    let .file(file) = items.first else { return }
+    session.is_asking = false
+    match await files.read(file.path) {
+      case ok(text) => session.show(Document("", name: file.name), text)
+      case error(e) => await report("${file.name}: ${reason(e)}")
     }
   }
 
@@ -235,8 +235,8 @@ export component Main {
 
   func turn(wheel: Wheel) {
     turned += wheel.delta.y
-    let lines = (turned / cell_height).truncate()
-    turned -= cell_height * lines
+    let lines = (turned / cell_height()).truncate()
+    turned -= cell_height() * lines
     if let pager = session.pager {
       var next = pager
       next.scroll_to(pager.top + lines)
@@ -245,7 +245,8 @@ export component Main {
   }
 
   func measured(size: Size) {
-    session.resize(max((size.width / cell_width).floor(), 1), max((size.height / cell_height).floor(), 1))
+    let height = size.height - bar_pad() * 2
+    session.resize(max((size.width / cell_width()).floor(), 1), max((height / cell_height()).floor(), 1))
   }
 
   Column(
@@ -301,8 +302,10 @@ export component Main {
             on go_to(page) => session.stash.move_to(page, session.stash.current.cursor),
             on choose_section(i) => session.stash.change_section(by: i - session.stash.section),
             on read_guide => read_guide(),
-            on choose_file =>
-              await take(await files.choose(types: ["md", "markdown", "mdown", "mkdn", "mkd"])),
+            on choose_file {
+              let chosen = await files.choose(types: ["md", "markdown", "mdown", "mkdn", "mkd"])
+              await take(chosen.map(file => DropItem.file(file)))
+            },
           )
         }
       }

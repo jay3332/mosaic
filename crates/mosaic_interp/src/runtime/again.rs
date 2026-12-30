@@ -45,6 +45,7 @@ impl Runtime {
         next.keep(&snapshot, false);
         next.take_seats(self.seats());
         next.count_from(numbers);
+        next.go_on_hiding(self);
         next.start(None, now);
         // Lists make their rows when they know how much room there is.
         for window in next.windows().collect::<Vec<_>>() {

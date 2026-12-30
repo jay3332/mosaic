@@ -193,6 +193,11 @@ fn parts() {
     compare("parts", (500.0, 500.0), &steps);
 }
 
+#[test]
+fn marks() {
+    compare("marks", (260.0, 260.0), &["other", "longer", "other"]);
+}
+
 /// What `animate` moves because something comes, goes or changes its place beside it.
 #[test]
 fn beside() {

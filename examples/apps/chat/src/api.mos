@@ -67,24 +67,23 @@ export service HttpChats for chats {
 
   async func rooms() -> Result<List<Room>, ChatError> {
     let answer = (await http.get("$address/rooms")).map_error(problem)?
-    return json.decode<List<Room>>(answer.body).map_error(e => .refused(e.message))
+    return json.decode<List<Room>>(answer.text).map_error(e => .refused(e.message))
   }
 
   async func messages(room: string, before: string?, count: int) -> Result<MessagePage, ChatError> {
     let since = if let id = before { "&before=$id" } else { "" }
     let answer = (await http.get("$address/rooms/$room/messages?count=$count$since")).map_error(problem)?
-    return json.decode<MessagePage>(answer.body).map_error(e => .refused(e.message))
+    return json.decode<MessagePage>(answer.text).map_error(e => .refused(e.message))
   }
 
   async func send(room: string, text: string) -> Result<Message, ChatError> {
-    let body = json.encode(["text": text])
-    let answer = (await http.post("$address/rooms/$room/messages", body: body)).map_error(problem)?
-    return json.decode<Message>(answer.body).map_error(e => .refused(e.message))
+    let answer = (await http.post("$address/rooms/$room/messages", .json(["text": text]))).map_error(problem)?
+    return json.decode<Message>(answer.text).map_error(e => .refused(e.message))
   }
 
   async func heart(room: string, message: string, on: bool) -> Result<void, ChatError> {
-    let body = json.encode(["on": on])
-    (await http.post("$address/rooms/$room/messages/$message/heart", body: body)).map_error(problem)?
+    let address = "$address/rooms/$room/messages/$message/heart"
+    (await http.post(address, .json(["on": on]))).map_error(problem)?
     return .ok()
   }
 }

@@ -30,8 +30,8 @@ To run: `mosaic_syntax`, `mosaic_check`, `mosaic_interp --test library`, `mosaic
 
 ## Questions
 
-- Limits (19, 72): the specification says that the minimum wins, the design that the smaller one does. Which?
-- `min_width: .hug` means different things in the specification and in the design (19, L 13). Which counts?
+- Answered: limits (19, 72): the minimum wins, as chapter 11 and the design say now. Built by [size-limits](size-limits.md).
+- Answered: `min_width: .hug` (19, L 13) means what chapter 11 says. Built there too.
 - `storage` with values (10) renames functions that programs use. May it?
 - `Motion.ease`, `insert_all` and the corners of `Anchor` (17): the library has the first two under other names. Should the names of the design come too?
 

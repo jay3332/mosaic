@@ -116,7 +116,7 @@ fn every_export_has_one_home() {
             is_inside,
             PRELUDE.contains(&name),
             BEHIND_WORDS.contains(&name) && WORDS_IN.contains(&&*file),
-            ELSEWHERE.iter().any(|(other, _)| *other == name),
+            (ELSEWHERE.iter()).any(|(of, other, _)| (*of, *other) == (&*file, name)),
         ];
         let tables = tables.iter().filter(|is| **is).count();
         let modules = MODULES
@@ -131,7 +131,7 @@ fn every_export_has_one_home() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:?}");
-    let named: BTreeSet<&str> = ELSEWHERE.iter().map(|(name, _)| *name).collect();
+    let named: BTreeSet<&str> = ELSEWHERE.iter().map(|(_, name, _)| *name).collect();
     assert_eq!(named.len(), ELSEWHERE.len(), "a name stands twice");
 }
 
@@ -142,7 +142,7 @@ fn the_tables_name_what_there_is() {
     let is_there = |name: &str| {
         MADE.contains(&name) || exports.iter().any(|(_, exported, _)| *exported == name)
     };
-    let elsewhere = ELSEWHERE.iter().map(|(name, _)| *name);
+    let elsewhere = ELSEWHERE.iter().map(|(_, name, _)| *name);
     let names = PRELUDE.into_iter().chain(BEHIND_WORDS).chain(elsewhere);
     let lost: Vec<&str> = names.filter(|name| !is_there(name)).collect();
     assert!(lost.is_empty(), "{lost:?}");
@@ -152,7 +152,14 @@ fn the_tables_name_what_there_is() {
         PRELUDE.len() + BEHIND_WORDS.len(),
         "a name stands twice"
     );
-    for (_, module) in ELSEWHERE.iter().chain(&OTHER_WORDS) {
+    for (file, name, _) in ELSEWHERE {
+        let is_here = |(of, exported, _): &(String, &str, _)| (&**of, *exported) == (file, name);
+        let is_made = file.is_empty() && MADE.contains(&name);
+        assert!(is_made || exports.iter().any(is_here), "{file}.{name}");
+    }
+    let elsewhere = ELSEWHERE.iter().map(|(.., module)| module);
+    let others = OTHER_WORDS.iter().map(|(_, module)| module);
+    for module in elsewhere.chain(others) {
         assert!(
             module_called(module).is_some(),
             "there is no module `{module}`"
@@ -219,9 +226,32 @@ fn every_module_can_be_imported() {
     assert!(found.is_empty(), "{found:?}");
 }
 
+/// Both files call theirs `File`.
+#[test]
+fn the_files_of_two_modules() {
+    let text = "import std.files.{File}
+import std.markdown.{Document}
+
+func place(file: File) -> string = file.path
+
+func title(post: Document<string>) -> string = post.title
+
+func made() -> File = File(\"notes/a.txt\", \"a.txt\")
+";
+    for project in [strict(text), Project::single("main.mos", text)] {
+        let found = errors(&project);
+        assert!(found.is_empty(), "{found:?}");
+    }
+    assert_eq!(homes("File"), [Home::Module("files")]);
+}
+
 /// Code that needs a name, by what it stands for.
 fn using(name: &str, kind: Option<&ItemKind>) -> String {
     match kind {
+        // It is declared as a component, and stands for the type of all things in space.
+        Some(ItemKind::Component(_)) if name == "ScenePart" => {
+            format!("func takes_{name}(it: {name}) {{}}")
+        }
         Some(
             ItemKind::Component(_)
             | ItemKind::Layout(_)

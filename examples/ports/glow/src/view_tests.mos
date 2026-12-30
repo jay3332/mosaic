@@ -36,6 +36,17 @@ test "finds all documents" {
   expect view.find_all(.list_item).count == 3
 }
 
+test "the page that asks for a file has the keyboard until it closes" {
+  let view = render Main() with { files: FakeFiles() } at (640px, 384px)
+  view.type("o")
+  expect view.find(.text_field, "File, folder or address, and options").focused
+  view.press(.escape)
+  expect !view.has(.text_field)
+  // The keys go to the list again.
+  view.type("j")
+  expect view.find(.list_item, "docs/deep/Old Notes.markdown").selected
+}
+
 test "opens a document and goes back" {
   let view = render Main() with { files: FakeFiles() } at (640px, 384px)
   view.type("jj")

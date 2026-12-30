@@ -1,5 +1,7 @@
 //! What goes in and out: raw input from a window, and events for the program.
 
+use mosaic_abi::Around;
+
 use crate::{NodeId, Str};
 
 /// A point or a movement in px.
@@ -185,8 +187,12 @@ pub enum Input {
     Select(u32, u32),
     /// The window gained or lost the keyboard.
     WindowFocus(bool),
+    /// Somebody goes on in another part of the window, outside of this scene: nothing here has the focus any more, and Tab comes in again at an end.
+    LeaveFocus,
     /// The window can be seen again, or it can't: it is minimized, or in a tab or a program in the background. One behind another window can be seen.
     WindowShown(bool),
+    /// The window fills the screen now, or it doesn't any more.
+    WindowFull(bool),
     /// The size of the window or how many device pixels a px has changed.
     Resize {
         /// The new size in px.
@@ -292,13 +298,23 @@ pub enum NamedKey {
 pub enum DropItem {
     /// Text.
     Text(Str),
-    /// A file.
-    File {
-        /// Its name.
-        name: Str,
-        /// Its content.
-        data: std::rc::Rc<[u8]>,
-    },
+    /// A file or a folder. Nobody has looked into it.
+    File(FileEntry),
+}
+
+/// A `File` of the library.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FileEntry {
+    /// Where it is, for whoever reads it.
+    pub path: Str,
+    /// The last part of the path.
+    pub name: Str,
+    /// How many bytes are in it.
+    pub size: u64,
+    /// When it was changed last, in ms since 1970.
+    pub changed: Option<f64>,
+    /// Whether it is a folder.
+    pub is_folder: bool,
 }
 
 /// What assistive technology can do to a node.
@@ -327,10 +343,14 @@ pub enum EventData {
     None,
     /// `click`, `double_click`, `long_press`, `context_menu`, `pointer_*`
     Pointer(Pointer),
+    /// The same for things in space.
+    Hit(Box<SpaceHit>),
     /// `hover`
     Hover(bool),
     /// `drag`
     Drag(Drag),
+    /// `drag` of a thing in space.
+    SpaceDrag(Box<SpaceDrag>),
     /// `wheel`
     Wheel {
         /// How far.
@@ -364,6 +384,51 @@ pub enum EventData {
     Carried(Carried),
     /// `change`
     Text(Str),
+    /// `measure`
+    Seen(Seen),
+    /// `wheel_zoom`: how many times nearer.
+    Zoom(f32),
+}
+
+/// Where a thing in space was hit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpaceHit {
+    /// The place in the thing that hears of it. For what is under a thing that is dragged, it is the place in what that thing is in.
+    pub at: [f32; 3],
+    /// Where the surface looks to, counted in the same way, with the length 1.
+    pub normal: [f32; 3],
+    /// The place in the scene.
+    pub scene_at: [f32; 3],
+    /// What the scene would hear.
+    pub pointer: Pointer,
+}
+
+/// A thing in space is dragged. All places count in what it is in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpaceDrag {
+    /// What the scene would hear.
+    pub pointer: Drag,
+    /// What is where its `at` would be seen now, behind it.
+    pub over: Option<SpaceHit>,
+    /// Its `at` when it was taken.
+    pub began: [f32; 3],
+    /// Where the pointer took it.
+    pub taken: [f32; 3],
+    /// From where the pointer is seen.
+    pub eye: [f32; 3],
+    /// In which direction, with the length 1.
+    pub way: [f32; 3],
+}
+
+/// How much room a scene in space has, and how much of its own space the things in it take.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Seen {
+    /// Its box without border and padding.
+    pub size: Size,
+    /// An upright cylinder with everything in it.
+    pub around: Around,
+    /// Something around it can scroll up or down.
+    pub in_scroll: bool,
 }
 
 /// A view was let go where its value can go.

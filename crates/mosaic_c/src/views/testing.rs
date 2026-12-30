@@ -304,6 +304,10 @@ impl<'c, 'p> Views<'c, 'p> {
             let (id, is_optional) = match given {
                 Ty::Struct(id, _) => (*id, false),
                 Ty::Optional(of) if let Ty::Struct(id, _) = type_of(*of) => (*id, true),
+                Ty::List(_) => {
+                    texts.push(format!("(const mos_list *)({})", val.text));
+                    continue;
+                }
                 _ => {
                     texts.push(val.text);
                     continue;

@@ -33,10 +33,10 @@ service search {
   watch query needs { log } {
     let asked = query
     defer { log.info("done with $asked") }
-    let names = await files.list(asked)
+    let entries = await files.entries(asked)
     log.info("looked for $asked")
-    if let .ok(all) = names { found = all }
-    let _ = await files.list(asked)
+    if let .ok(all) = entries { found = all.map(file => file.name) }
+    let _ = await files.entries(asked)
   }
   func look(name: string) { query = name }
 }
@@ -166,13 +166,13 @@ test "a watch that is still busy" {
   let _ = await files.write("a/one", "1")
   let _ = await files.write("b/two", "2")
   search.look("a")
-  let _ = await files.list("")
+  let _ = await files.entries("")
   print(search.found.join(","))
   search.look("b")
   search.look("c")
-  let _ = await files.list("")
+  let _ = await files.entries("")
   search.look("b")
-  let _ = await files.list("")
+  let _ = await files.entries("")
   print(search.found.join(","))
   search.look("a")
 }

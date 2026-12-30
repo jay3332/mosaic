@@ -56,12 +56,24 @@ impl<'p> Replay<'p> {
     pub fn new(
         program: &'p Program,
         comp: CompId,
+        example: Example,
+        more: Option<Rc<dyn MoreFacts>>,
+        names: &Rc<Names>,
+    ) -> Result<Self, String> {
+        let machine = || Machine::new(program, Geometry::new(Cx::new()));
+        Self::on(&machine, comp, example, more, names)
+    }
+
+    /// The same on machines that know already what is the same in all runs of the program.
+    pub(crate) fn on(
+        machine: &dyn Fn() -> Machine<'p>,
+        comp: CompId,
         mut example: Example,
         more: Option<Rc<dyn MoreFacts>>,
         names: &Rc<Names>,
     ) -> Result<Self, String> {
         for _ in 0..MOST_ROUNDS {
-            let mut m = Machine::new(program, Geometry::new(Cx::new()));
+            let mut m = machine();
             m.origin = Origin::Example(Rc::new(example.leaves.clone()));
             m.more_facts.clone_from(&more);
             m.texts.given = Some(Rc::new(example.widths.clone()));

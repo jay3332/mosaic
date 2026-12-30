@@ -285,7 +285,7 @@ export async func load_days(place: Place) -> Result<List<Day>, HttpError> needs 
 /// Reads what is at an address as a `T`.
 async func ask<T: Codable>(url: string) -> Result<T, HttpError> needs { http } {
   let answer = await http.get(url)?
-  return json.decode<T>(answer.body).map_error(e => .failed(e.message))
+  return json.decode<T>(answer.text).map_error(e => .failed(e.message))
 }
 ```
 
@@ -394,7 +394,7 @@ The `import` at the top needs `ErrorNote` too. The editor or `mosaic fix` writes
 /// Reads what is at an address as a `T`.
 async func ask<T: Codable>(url: string) -> Result<T, HttpError> needs { http } {
   let answer = await http.get(url)?
-  return json.decode<T>(answer.body).map_error(_ => .failed("The weather service sent something unreadable"))
+  return json.decode<T>(answer.text).map_error(_ => .failed("The weather service sent something unreadable"))
 }
 ```
 
@@ -637,7 +637,7 @@ service FakeWeather for http {
   async func send(request: Request) -> Result<Response, HttpError> {
     if is_offline { return .error(.offline) }
     let body = if request.url.contains("/search") { json.encode(["results": [lisbon]]) } else { forecast }
-    return .ok(Response(status: 200, headers: [:], body: body))
+    return .ok(Response(status: 200, body: .text(body)))
   }
 }
 
@@ -799,7 +799,7 @@ export async func load_days(place: Place) -> Result<List<Day>, HttpError> needs 
 /// Reads what is at an address as a `T`.
 async func ask<T: Codable>(url: string) -> Result<T, HttpError> needs { http } {
   let answer = await http.get(url)?
-  return json.decode<T>(answer.body).map_error(_ => .failed("The weather service sent something unreadable"))
+  return json.decode<T>(answer.text).map_error(_ => .failed("The weather service sent something unreadable"))
 }
 ```
 
@@ -986,7 +986,7 @@ service FakeWeather for http {
   async func send(request: Request) -> Result<Response, HttpError> {
     if is_offline { return .error(.offline) }
     let body = if request.url.contains("/search") { json.encode(["results": [lisbon]]) } else { forecast }
-    return .ok(Response(status: 200, headers: [:], body: body))
+    return .ok(Response(status: 200, body: .text(body)))
   }
 }
 

@@ -39,7 +39,7 @@ use crate::types::{TypeScope, Wanted};
 pub(crate) use app::AppThemes;
 
 /// All themes of the program.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Themes<'a> {
     /// Next to [`mosaic_ir::Program::themes`].
     pub infos: IndexVec<ThemeId, ThemeInfo<'a>>,
@@ -63,6 +63,7 @@ pub(crate) struct Themes<'a> {
 }
 
 /// What a theme says itself, next to [`mosaic_ir::Theme`].
+#[derive(Clone)]
 pub(crate) struct ThemeInfo<'a> {
     /// Its declaration. `None` for the dark or light form of another one.
     pub item: Option<OtherId>,
@@ -245,7 +246,7 @@ impl<'a> Checker<'a> {
 
     /// Declares the functions of all themes, when all tokens are there.
     pub fn theme_functions(&mut self) {
-        for theme in self.themes.infos.indices() {
+        for theme in self.themes.infos.indices_from(self.known.themes) {
             let info = &self.themes.infos[theme];
             let (module, Some(item)) = (info.module, info.item) else {
                 continue;
@@ -457,7 +458,7 @@ impl<'a> Checker<'a> {
         let what = match self.kind(ty) {
             Ty::Void => "has no value",
             Ty::Never => "never gets a value",
-            Ty::View => "only exists in a component",
+            Ty::View | Ty::ScenePart => "only exists in a component",
             Ty::Func { is_async, ret, .. } if *is_async || *ret == TypeTable::VOID => {
                 "can have effects"
             }

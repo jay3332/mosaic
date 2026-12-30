@@ -93,14 +93,14 @@ export component JsonView {
 
   func turn(wheel: Wheel) {
     turned += wheel.delta.y
-    let lines = (turned / cell_height).truncate()
-    turned -= cell_height * lines
+    let lines = (turned / cell_height()).truncate()
+    turned -= cell_height() * lines
     if lines > 0 { session.point(.scroll_down(lines)) }
     if lines < 0 { session.point(.scroll_up(-lines)) }
   }
 
   func measured(size: Size) {
-    session.resize(max((size.width / cell_width).floor(), 1), max((size.height / cell_height).floor(), 1))
+    session.resize(max((size.width / cell_width()).floor(), 1), max((size.height / cell_height()).floor(), 1))
   }
 
   if let page = page {
@@ -132,7 +132,7 @@ export component JsonView {
           on pointer_down(p) {
             if p.button != .primary { return }
             if prompt != none { close_prompt() }
-            session.point(.click(line: (p.position.y / cell_height).floor()))
+            session.point(.click(line: (p.position.y / cell_height()).floor()))
           },
           on wheel(w) => turn(w),
           on resize(size) => measured(size),
@@ -145,7 +145,7 @@ export component JsonView {
         }
       }
       StatusLine(status: session.status(file))
-      Row(height: cell_height, pad_x: space.edge) {
+      Row(height: cell_height(), pad_x: space.edge) {
         if let question = prompt {
           Text(question.sign)
           TextInput(
@@ -185,7 +185,7 @@ component LineView {
   property line: ShownLine
 
   Row(
-    height: cell_height,
+    height: cell_height(),
     role: .tree_item,
     label: line.printed.content.text,
     level: line.level,
@@ -222,7 +222,7 @@ component LineView {
 /// The path to the focused value, and the name of the file.
 component StatusLine {
   property status: Status
-  Row(height: cell_height, pad_x: space.edge, background: color.bar, color: color.on_bar, role: .status) {
+  Row(height: cell_height(), pad_x: space.edge, background: color.bar, color: color.on_bar, role: .status) {
     Text(kept(status.base), background: color.bar_start)
     Text(status.path, live: .polite, overflow: .clip, fill: true)
     Text(status.file)
@@ -237,7 +237,7 @@ component LastLine {
   property input: string
   event help()
 
-  computed input_width = cell_width * (most_input + 1)
+  computed input_width = cell_width() * (most_input + 1)
 
   // As high with a message as with the button, so that the lines above stay where they are.
   Row(min_height: control.target) {
@@ -255,7 +255,7 @@ component LastLine {
       )
     } else if let search = search {
       Text(search, overflow: .clip, fill: true)
-      Text(tracker, live: .polite, pad_x: cell_width)
+      Text(tracker, live: .polite, pad_x: cell_width())
       Text(input, width: input_width)
     } else {
       Text(":", fill: true)

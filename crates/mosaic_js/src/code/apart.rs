@@ -11,7 +11,7 @@ use mosaic_base::{Idx, Span, Symbol};
 use mosaic_ir::pieces::{self, Cut};
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
-    Expr, ExprKind, Func, FuncBody, FuncId, GlobalId, Program, Stmt, StmtKind, Ty, TyId,
+    Expr, ExprKind, Func, FuncBody, FuncId, GlobalId, KernelId, Program, Stmt, StmtKind, Ty, TyId,
 };
 
 use super::expr::Want;
@@ -42,6 +42,9 @@ const ALSO: &[&str] = &[
     "inPieces",
     "cutting",
     "CUT_ALL",
+    "mayCard",
+    "onCard",
+    "gpu",
     "joinLists",
     "takeLong",
     "isLong",
@@ -125,12 +128,12 @@ pub fn cut<'p>(program: Cow<'p, Program>, options: &Options) -> Cow<'p, Program>
 
 /// Takes the pieces out of a script again: the page does whole loops.
 pub(super) fn uncut(script: &mut Script, runtime: &Runtime, works: &Works) {
-    struct Whole(Var);
+    struct Whole(Vec<Var>);
     impl VisitMut for Whole {
         fn stmts(&mut self, stmts: &mut Vec<js::Stmt>) {
             let is_cut = |s: &js::Stmt| {
                 matches!(&s.kind, Js::If(js::Expr::Call(call), ..)
-                    if matches!(call.callee, js::Expr::Var(var) if var == self.0))
+                    if matches!(&call.callee, js::Expr::Var(var) if self.0.contains(var)))
             };
             if stmts.iter().any(is_cut) {
                 let all = std::mem::take(stmts);
@@ -147,11 +150,14 @@ pub(super) fn uncut(script: &mut Script, runtime: &Runtime, works: &Works) {
             write::stmts(self, stmts);
         }
     }
-    let Some(var) = runtime.known("mayCut") else {
+    let asks = ["mayCut", "mayCard"].map(|name| runtime.known(name));
+    let asks: Vec<Var> = asks.into_iter().flatten().collect();
+    if asks.is_empty() {
         return;
-    };
+    }
+    let mut whole = Whole(asks);
     for item in &mut script.items {
-        Whole(var).expr(&mut item.value);
+        whole.expr(&mut item.value);
     }
     struct Named(HashSet<Var>);
     impl Visit for Named {
@@ -162,11 +168,13 @@ pub(super) fn uncut(script: &mut Script, runtime: &Runtime, works: &Works) {
             read::expr(self, e);
         }
     }
-    // Nobody but workers calls the functions for pieces.
+    // Nobody but workers calls the functions for pieces, or knows what a card needs.
     let mut named = Named(script.exports.iter().map(|(var, _)| *var).collect());
     script.items.iter().for_each(|item| named.expr(&item.value));
     named.stmts(&script.start);
-    let works: HashSet<Var> = works.0.iter().map(|(_, var)| *var).collect();
+    let cards = works.1.iter().filter_map(|(_, var)| *var);
+    let works = works.0.iter().map(|(_, var)| *var);
+    let works: HashSet<Var> = works.chain(cards).collect();
     (script.items).retain(|item| !works.contains(&item.var) || named.0.contains(&item.var));
 }
 
@@ -367,11 +375,21 @@ impl<'p> Gen<'p> {
     }
 }
 
-/// The works that run in a worker, with the variables of their functions.
+/// The works that run in a worker, with the variables of their functions. Then the constants of kernels for a graphics card, or nothing where none can compute
+/// them, by the kernel and by which of its parameters have a value for each item.
 #[derive(Default)]
-pub(super) struct Works(Vec<(FuncId, Var)>);
+pub(super) struct Works(
+    Vec<(FuncId, Var)>,
+    pub(super) Vec<((KernelId, u32), Option<Var>)>,
+);
 
 impl Works {
+    /// What is known about a kernel for a card.
+    pub fn card(&self, id: KernelId, lists: u32) -> Option<Option<Var>> {
+        let mut all = self.1.iter();
+        all.find(|(of, _)| *of == (id, lists)).map(|(_, var)| *var)
+    }
+
     /// The script for workers, before anything of the runtime is in it. `script` is that of the page.
     pub fn script(&self, script: &Script, runtime: &Runtime) -> Option<(Script, Runtime)> {
         if self.0.is_empty() {
@@ -544,6 +562,8 @@ impl Reach<'_> {
             FuncBody::Intrinsic(name) => {
                 self.is_free &= mosaic_ir::intrinsics::info(name.as_str()).pure
                     || name.as_str() == "print"
+                    // Which kernel it is stands in the first argument, and that is looked at too.
+                    || name.as_str() == "kernel.over"
                     || name.as_str() == pieces::DO
                     || name.as_str().starts_with(pieces::MAY);
                 let is_small = |ty: TyId| {

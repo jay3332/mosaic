@@ -262,15 +262,10 @@ impl<'c, 'p> Views<'c, 'p> {
         args: &'q [Expr],
         e: &'q Expr,
     ) -> Option<Val> {
-        if let Some(site) = site {
-            // A gesture has no views itself.
-            let of = match site.plan.comp.kind {
-                CompKind::Gesture { .. } => "mos_user(&self->inst)",
-                _ => "&self->inst",
-            };
-            if let Some(done) = of_instance(of, fun, name, args, e) {
-                return Some(done);
-            }
+        if let Some(site) = site
+            && let Some(done) = of_instance(site.user(), fun, name, args, e)
+        {
+            return Some(done);
         }
         match name {
             "claim" if site.is_some() => {
@@ -379,7 +374,7 @@ fn optional(_: &mut Fun<'_, '_>, val: &Val) -> String {
     val.text.clone()
 }
 
-/// What depends on the instance that calls it: `focus.back`, `focus.to` and `window.close`.
+/// What depends on the instance that calls it: `focus.back`, `focus.to`, `window.announce` and `window.close`.
 pub(super) fn of_instance<'p>(
     of: &str,
     fun: &mut Fun<'_, 'p>,
@@ -387,19 +382,25 @@ pub(super) fn of_instance<'p>(
     args: &'p [Expr],
     e: &'p Expr,
 ) -> Option<Val> {
-    if !["focus.back", "focus.to", "window.close"].contains(&name) {
+    if !["focus.back", "focus.to", "window.announce", "window.close"].contains(&name) {
         return None;
     }
-    let text = args.first().map(|text| fun.wanted(text, Want::Lent));
-    let call = match (name, &text) {
-        ("focus.to", Some(id)) => format!("mos_focus_in({of}, {})", id.text),
+    let wants: Vec<_> = args.iter().map(|a| (a, Want::Lent)).collect();
+    let vals = fun.operands(&wants);
+    let call = match (name, &vals[..]) {
+        ("focus.to", [id]) => format!("mos_focus_in({of}, {})", id.text),
         ("focus.back", _) => format!("mos_focus_back(mos_window_in({of}))"),
-        ("window.close", _) => format!("mos_window_close(mos_window_in({of}))"),
+        ("window.announce", [text, urgent]) => format!(
+            "mos_window_announce(mos_window_asked({of}), {}, {})",
+            text.text, urgent.text
+        ),
+        ("window.close", _) => format!("mos_window_close(mos_window_asked({of}))"),
         _ => return None,
     };
     let fx = Fx {
         stops: Stops::Any,
         ..DRAWS
     };
-    Some(fun.called(call, e.ty, text.map_or(Fx::NONE, |text| text.fx).and(fx)))
+    let fx = vals.iter().fold(fx, |fx, val| val.fx.and(fx));
+    Some(fun.called(call, e.ty, fx))
 }

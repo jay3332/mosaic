@@ -2,10 +2,11 @@
 
 use std::rc::Rc;
 
-use mosaic_abi::{EventId, PropId, ScrollAlign, ScrollGoal};
+use mosaic_abi::{Around, EventId, PropId, ScrollAlign, ScrollGoal};
 use mosaic_base::Span;
 use mosaic_scene::{
-    Drag, DropItem, EventData, Key, Modifiers, NodeId, Point, Pointer, PointerKind, Size, Str,
+    Drag, DropItem, EventData, Key, Modifiers, NodeId, Point, Pointer, PointerKind, Size, SpaceHit,
+    Str,
 };
 
 use super::{Runtime, Warning};
@@ -76,18 +77,39 @@ fn key(k: &Key) -> Value {
 fn drop_item(item: &DropItem) -> Value {
     match item {
         DropItem::Text(text) => Value::case(0, [Value::Str(text.clone())]),
-        DropItem::File { name, data } => {
-            Value::case(1, [Value::Str(name.clone()), Value::bytes(data.to_vec())])
-        }
+        DropItem::File(file) => Value::case(1, [crate::intrinsics::file_value(file.clone())]),
     }
 }
 
-/// The parameters of a handler. The parts of each are in the order of `std/core/input.mos`.
+fn place(place: [f32; 3]) -> Value {
+    Value::structure(place.map(|v| Value::Float(v.into())))
+}
+
+fn hit(hit: &SpaceHit) -> Value {
+    Value::structure([
+        place(hit.at),
+        place(hit.scene_at),
+        place(hit.normal),
+        pointer(&hit.pointer),
+    ])
+}
+
+/// The parameters of a handler. The parts of each are in the order of `std/core/input.mos` and `std/ui/scene3d.mos`.
 pub(super) fn arguments(data: &EventData) -> Vec<Value> {
     let one = match data {
         // The runtime asks the views for the values.
         EventData::None | EventData::Carried(_) => return Vec::new(),
         EventData::Pointer(p) => pointer(p),
+        EventData::Hit(at) => hit(at),
+        EventData::SpaceDrag(d) => Value::structure([
+            drag(&d.pointer),
+            d.over.as_ref().map_or(Value::None, hit),
+            place(d.began),
+            place(d.taken),
+            place(d.eye),
+            place(d.way),
+        ]),
+        EventData::Zoom(times) => Value::Float(f64::from(*times)),
         EventData::Hover(inside) => Value::Bool(*inside),
         EventData::Drag(d) => drag(d),
         EventData::Wheel {
@@ -115,6 +137,21 @@ pub(super) fn arguments(data: &EventData) -> Vec<Value> {
             Value::List(items.iter().map(drop_item).collect::<Vec<_>>().into())
         }
         EventData::Text(text) => Value::Str(text.clone()),
+        EventData::Seen(seen) => {
+            let Around {
+                middle,
+                radius,
+                height,
+            } = seen.around;
+            let number = |v: f32| Value::Float(v.into());
+            Value::structure([
+                size(seen.size),
+                Value::structure(middle.map(number)),
+                number(radius),
+                number(height),
+                Value::Bool(seen.in_scroll),
+            ])
+        }
     };
     vec![one]
 }
@@ -142,6 +179,9 @@ impl Runtime {
             _ => None,
         };
         let mut is_used = false;
+        if let EventData::Text(text) = data {
+            self.typed(view.scope.inst().window, view.id, text);
+        }
         self.turn(event.name(), |rt| {
             if rt.is_traced() {
                 rt.trace_event(view, event.name(), data);
@@ -227,7 +267,7 @@ impl Runtime {
             }
             for (func, scope) in view.handlers(event) {
                 is_used = is_used
-                    || self.call_handler(func, scope.as_ref(), args)? && event == EventId::Key;
+                    || self.call_handler(func, scope.as_ref(), args)? && event.is_answered();
             }
         }
         // One that is claimed as it ends is still needed when the others hear of that.
@@ -266,7 +306,7 @@ impl Runtime {
             .flatten()
             .filter(|(e, _)| *e == event)
         {
-            is_used |= self.call_handler(*func, Some(gesture), args)? && event == EventId::Key;
+            is_used |= self.call_handler(*func, Some(gesture), args)? && event.is_answered();
             if is_used {
                 break;
             }

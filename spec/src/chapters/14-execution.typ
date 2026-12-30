@@ -44,7 +44,7 @@ A program runs in #term("turn")[turns]. Each turn has one #term[cause]. These ar
 - the program starts, or a window is opened or closed;
 - the scene sends an event to one node (#sec("input-events"));
 - a timer is due, or another operation has finished (#sec("async-await"));
-- the size or a setting of the window has changed, or whether somebody looks at it: `window.width`, `window.height`, `window.visible`, `window.active`, `dark`, `reduced_motion`, `can_hover`, `direction`;
+- the size or a setting of the window has changed, or whether somebody looks at it: `window.width`, `window.height`, `window.visible`, `window.active`, `window.full_screen`, `dark`, `reduced_motion`, `can_hover`, `direction`;
 - the person has followed a link to a place in the app (#sec("apps-routes")), or is in another time zone now (#sec("async-builtin"));
 - layout has found new sizes, or there are new instances to mount (#sec("execution-layout"));
 - a test calls something (#sec("tests-running")).
@@ -120,7 +120,7 @@ A #term[cell] holds one value of an instance or a block instance. These are the 
   [names that `for`, `match`, `if let` and slots bind], [Set when the block instance is made or updated],
   [`self.width`, `self.height`], [The size of the root view, set in #sec("execution-layout"). #Sec("execution-size") says what holds before that],
   [`self.hovered`, `self.pressed`, `self.focused`], [What holds for the root view (#sec("style-conditions")). They are set in a turn of their own, before the events that belong to it],
-  [`window.width`, `window.height`, `window.visible`, `window.active`, `dark`, `reduced_motion`, `can_hover`, `direction`], [Set by the platform],
+  [`window.width`, `window.height`, `window.visible`, `window.active`, `window.full_screen`, `dark`, `reduced_motion`, `can_hover`, `direction`], [Set by the platform],
 )
 
 *Changes.* A cell has a #term[version], which counts its changes. To set a cell to a value $v$ means:
@@ -186,7 +186,7 @@ component Names {
 
 === Waiting for a size <execution-size>
 
-The #term("own size")[size] of an instance is _unknown_ until a layout has found it (#sec("execution-layout")). Read while it is unknown, `self.width` gives `window.width`, and `self.height` gives `window.height`.
+The #term("own size")[size] of an instance is _unknown_ until a layout has found it (#sec("execution-layout")). Read while it is unknown, `self.width` gives `window.width`, and `self.height` gives `window.height`. A component that is a thing in space has no size (#code-ref("space.argument")).
 
 Code _needs the size_ of the instance that it belongs to if `self.width` or `self.height` stands in it, or the name of a computed value, a `let`, a default or a function of the component that needs it. The text alone decides this, not what runs: a name counts in a branch that is never taken too. Bodies of handlers and lambdas count as code of their own.
 

@@ -53,7 +53,7 @@ export component Home {
   state pulled = 0px
   state pulled_from = 0px
 
-  computed is_wide = self.width >= 640px
+  computed is_wide = self.width >= font.body.size * 40
 
   mount {
     version = sqlite.version()

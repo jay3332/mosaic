@@ -24,8 +24,8 @@ import std.ui.{Button, EmptyState, IconButton, MenuItem, NavItem, Toasts}
 import texts
 import theme.{Harbor, HarborDark}
 
-/// From here on the list stands beside the rest, and the bar is at the top.
-const wide: px = 768px
+/// From here on the list stands beside the rest, and the bar is at the top: 768px, and more where text is large.
+func wide() -> px = font.body.size * 48
 const bottom_bar: px = 60px
 
 export component Frame {
@@ -40,14 +40,14 @@ export component Frame {
     DemoCallers()
     Screens()
     // Above the buttons at the end of a form, and above the bar of a narrow window
-    Toasts(offset_y: -(control.large + space.xl + if self.width >= wide { 0px } else { bottom_bar }))
+    Toasts(offset_y: -(control.large + space.xl + if self.width >= wide() { 0px } else { bottom_bar }))
   }
 }
 
 component Screens {
   consume config, router
   computed place = Place.of(router.path)
-  computed is_wide = self.width >= wide
+  computed is_wide = self.width >= wide()
   /// Where to go from a place that has nothing to show.
   computed instead: Place? = if place is .entry {
     config.pages.find(p => p.id == config.settings.entry_page).map(p => Place.page(p.slug)) ?? .dashboard
@@ -175,7 +175,7 @@ component TopBar {
   ) {
     HomeLink()
     // Beside the four places there is no room for its text in a window of middle width
-    if self.width >= 960px {
+    if self.width >= font.body.size * 60 {
       Button(use Primary, use Small, icon: .plus, on click => go(.add)) { texts.add_monitor }
     } else {
       IconButton(icon: .plus, label: texts.add_monitor, on click => go(.add))

@@ -16,8 +16,8 @@ export component SearchCategories {
   Scroll(fill: true, pad_bottom: space.md) {
     for (i, collection) in search_categories.enumerated() key collection.name {
       Heading(use Above, text: collection.name)
-      // Two on a phone, and more where there is room
-      Grid(columns: .fit(min: 128px), gap: space.lg, pad_x: space.xl, pad_bottom: space.md) {
+      // Two on a phone, and more where there is room. One, if the text is large.
+      Grid(columns: .fit(min: font.name.size * 8), gap: space.lg, pad_x: space.xl, pad_bottom: space.md) {
         for category in collection.categories key category.name {
           CategoryTile(category: category, colors: if i % 2 == 0 { blend.secondary } else { blend.warm })
         }

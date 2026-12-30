@@ -18,7 +18,7 @@ export struct Ask<T> {
   read: (string) -> T?
 
   func understand(answer: Result<Response, HttpError>) -> Result<T, Trouble> = match answer {
-    case ok(response) => read(response.body).ok_or(Trouble("Invalid response to ${request.url}"))
+    case ok(response) => read(response.text).ok_or(Trouble("Invalid response to ${request.url}"))
     case error(e) => .error(Trouble("${e.message}: ${request.url}"))
   }
 }
@@ -41,7 +41,7 @@ func ask<T>(
   var headers: Map<string, string> = [:]
   if let text = token { headers["authorization"] = "Bearer $text" }
   if body != "" { headers["content-type"] = "application/json" }
-  return Ask(Request("$address$path", method: method, headers: headers, body: body), read: read)
+  return Ask(Request("$address$path", method: method, headers: headers, body: .text(body)), read: read)
 }
 
 export struct Login { email: string, password: string }

@@ -4,11 +4,7 @@ import std.http.{HttpError, Request, Response}
 
 export service Server for http {
   async func send(request: Request) -> Result<Response, HttpError> = if request.url.ends_with("/1/tracks") {
-    .ok(Response(
-      status: 200,
-      headers: [:],
-      body: "[${songs.enumerated().map(s => song(s.0 + 1, s.1)).join(", ")}]",
-    ))
+    .ok(Response(status: 200, body: .text("[${songs.enumerated().map(s => song(s.0 + 1, s.1)).join(", ")}]")))
   } else {
     .error(.offline)
   }

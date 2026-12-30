@@ -9,7 +9,7 @@ In the first, `bind` lets people move the camera. In the second, the handler set
 ```mosaic
 //! A chair to turn around, in three fabrics, with notes on its parts.
 
-import scene3d.{Camera, Mesh, Model, Pin, Scene3D}
+import std.scene3d.{Camera, Mesh, Model, Pin, Scene3D}
 import std.drawing.{Point}
 import std.num.{float3}
 import std.ui.{Button, Callout, IconButton, Page, Segments}
@@ -75,7 +75,7 @@ test "goes near to a part, and turns" {
 ```mosaic
 //! Rain in three cities, as bars that can be turned.
 
-import scene3d.{Camera, Group, Material, Mesh, Pin, Scene3D}
+import std.scene3d.{Camera, Group, Material, Mesh, Pin, Scene3D}
 import std.num.{float3}
 import std.ui.{Badge}
 
@@ -152,7 +152,7 @@ test "tells the number of a bar" {
 ```mosaic
 //! An island with hills. A slider lifts the sea, and a marker tells how high a place is.
 
-import scene3d.{Camera, Material, Mesh, Pin, Scene3D, Shape, Surface}
+import std.scene3d.{Camera, Material, Mesh, Pin, Scene3D, Shape, Surface}
 import std.drawing.{Point}
 import std.num.{float2, float3}
 import std.ui.{Badge, Slider}
@@ -224,7 +224,7 @@ test "the sea takes the low towns first" {
 ```mosaic
 //! Slabs slide over a tower. A press lets one go, and what sticks out is cut off.
 
-import scene3d.{Camera, Material, Mesh, Pin, Scene3D}
+import std.scene3d.{Camera, Material, Mesh, Pin, Scene3D}
 import std.num.{float3}
 import std.style.{gradient, oklch}
 import std.test.{TestClock}
@@ -309,7 +309,7 @@ test "a press at the right moment lands, and a miss ends it" {
 ```mosaic
 //! The first page of a product. Behind its words, shapes turn slowly, and lean toward the pointer.
 
-import scene3d.{Camera, Material, Mesh, Scene3D, Shape}
+import std.scene3d.{Camera, Material, Mesh, Scene3D, Shape}
 import std.num.{float3}
 import std.style.{linear}
 import std.ui.{Button}
@@ -366,12 +366,17 @@ test "the words can be read, and the shapes say nothing" {
 ```mosaic
 //! Shows what is in a glTF file: drop it here, turn it around, and play its clips.
 
-import scene3d.{Camera, Mesh, Model, ModelData, Scene3D}
+import std.scene3d.{Camera, Mesh, Model, ModelData, Scene3D}
 import std.binary.{Bytes}
 import std.ui.{Button, DropZone, EmptyState, Select, Spinner}
 
 export component App {
+  consume files
   state file: (string, Bytes)? = none
+
+  async func open(chosen: File) {
+    if let .ok(data) = await files.read_bytes(chosen.path) { file = (chosen.name, data) }
+  }
 
   if let (name, data) = file {
     Preview(name: name, data: data, on close => file = none)
@@ -379,7 +384,7 @@ export component App {
     DropZone(
       title: "Drop a model here",
       text: "A file that ends in .glb",
-      on files(items) => if let .file(name, data) = items.first { file = (name, data) },
+      on files(items) => if let .file(chosen) = items.first { await open(chosen) },
     )
   }
 }
@@ -419,7 +424,7 @@ test "says why a file can't be shown" {
 
 ## Views
 
-The names come from the standard module `scene3d`. A type that isn't named, such as that of `asset("chair.glb")`, needs no import.
+The names come from the standard module `std.scene3d`. A type that isn't named, such as that of `asset("chair.glb")`, needs no import.
 
 A `Scene3D` is a flat view that holds **things**, and a `Pin` is a thing that holds flat views. **A component is what its outermost view is**, so `Bar` takes `at` without declaring it. A slot for things has the type `ScenePart`.
 
@@ -544,14 +549,14 @@ The [report](../work/local/space.md) has what the renderer lacks and the lines o
 - `Scene3D` is written in Mosaic around a built-in view, as `TextField` is around `TextInput`. So hands, their numbers, "Turn" and the distance of the camera are the same on every target. The built-in view gets angles, a middle and a distance, and tells how large the picture is and what is in it: an upright cylinder around everything. The distance is the smallest one that shows it from all sides (compared in 1,000 cases), so turning doesn't change it.
 - `label`, `role`, `animate`, `background` and `on click` of a scene belong to the built-in view. "Turn" lies behind all things and is as large as the scene, so a press beside them gives it the keyboard.
 - The gesture claims a press one `pointer_move` after its threshold, so things with `on drag`, controls in a `Pin` and the page come first.
-- `mosaic_space`, a new crate, keeps the tree of things, moves them, and gives pictures, hits, pins and boxes. It needs only `mosaic_3d` and `mosaic_abi`. `mosaic_scene` keeps handlers, focus and roles, and knows it by a trait. The interpreter and `mosaic_rt` use both, and the web `mosaic_space` as WebAssembly.
+- `mosaic_space`, a new crate, keeps the tree of things, says which of their numbers move, and gives pictures, hits, pins and boxes. The motion itself is that of `mosaic_scene`, as for flat views: one clock, one order, and `enter`, `exit` and `reduced_motion` without a second version of each. It needs only `mosaic_3d` and `mosaic_abi`. `mosaic_scene` keeps handlers, focus and roles, and knows it by a trait. The interpreter and `mosaic_rt` use both, and the web `mosaic_space` as WebAssembly.
 
 ## A picture
 
 - **A picture belongs together with its pins, boxes and hits.** All of them change when a new picture is shown, and not before. Tests, `tree` and `render` wait for it.
 - In this order: each part gets the value of its motion, then the camera its place, from its middle and its distance, then pins their points. A distance moves by its logarithm. When `follow` changes, only the way from one thing to the other is animated, so the camera doesn't run after them. Its turn is made from its two angles, so looking straight down is no special case.
 - A picture covers the scene inside of its border, also under `pad`.
-- On the processor, `LOW` with about 300,000 pixels while something moves, then `MEDIUM`, with at most half of the threads. What never ends gets 10 pictures a second. 960 by 600 px take 71 to 166 ms with four threads (README). In tests always `MEDIUM`.
+- On the processor, `LOW` with about 300,000 pixels while something moves, then `MEDIUM`, with at most half of the threads. What never ends gets 10 pictures a second. 960 by 600 px take 71 to 166 ms with four threads (README). In tests always `MEDIUM`. As built: every change is painted `LOW` first, and `MEDIUM` once nothing was asked for in 120 ms. So nobody has to know whether something moves. A picture that was begun `LOW` is always finished, or something that changes in every frame would never be seen.
 - On a card, all scenes of a device share one canvas, which grows in steps of 256 px. Today there is one for each size, for 120 frames: 8 GB while somebody resizes a scene of 1920 by 1080 px (computed). A picture is freed a second after it went out of sight, and equal environments are kept once.
 - A mesh is kept once for each shape. Boxes without round edges, balls, cylinders and rods are one mesh with three scales, and small ones have fewer corners. 1,728 atoms of a crystal with a mesh for each length of a rod are 9,506 calls and 147 MB, and with one mesh 2 calls and 3.3 MB (tried).
 
@@ -565,7 +570,7 @@ The [report](../work/local/space.md) has what the renderer lacks and the lines o
 
 ## Changes of the language
 
-The sentences are proposed as [a patch](../work/local/space-spec.patch): a new chapter 21 about things in space, and what the others need to say.
+The specification has the sentences for what is built: chapter 21 about things in space, and what the others need to say. Those for the rest are proposed as [a patch](../work/local/space-spec.patch).
 
 | | Change | Chapter |
 | --- | --- | --- |

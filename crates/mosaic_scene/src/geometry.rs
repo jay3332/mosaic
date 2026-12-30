@@ -50,6 +50,15 @@ pub(crate) struct Pose {
 }
 
 impl Pose {
+    /// Where it is, as it is.
+    const STILL: Self = Self {
+        offset: Point { x: 0.0, y: 0.0 },
+        scale: 1.0,
+        rotate: 0.0,
+        opacity: 1.0,
+        stretch: (1.0, 1.0),
+    };
+
     pub fn transforms(&self) -> bool {
         self.scale != 1.0 || self.rotate != 0.0 || self.stretch != (1.0, 1.0)
     }
@@ -76,6 +85,8 @@ pub(crate) struct Geometry<'a> {
     /// Device pixels per px.
     pub scale: f32,
     pub grid: Grid,
+    /// Who knows where things in space are.
+    pub spaces: Option<&'a crate::space::Spaces>,
     /// A lifted node that is taken as if it were in its old place, or [`NIL`].
     pub still: u32,
 }
@@ -165,6 +176,10 @@ impl<'a> Geometry<'a> {
 
     pub fn pose(&self, ix: u32, when: When) -> Pose {
         let node = &self.nodes[ix];
+        if node.is_boxless() {
+            // Its place is one in space.
+            return Pose::STILL;
+        }
         let old = self.old(ix, when);
         let look = self.look(ix, when);
         let extra = node.own.as_ref().and_then(|_| self.extra(ix, when));
@@ -210,6 +225,13 @@ impl<'a> Geometry<'a> {
         if old.map_or_else(|| node.is_mirrored(), |old| old.mirrored) {
             pose.rotate = -pose.rotate;
         }
+        if let Some(pin) = node.pin() {
+            let before = old.map(|old| old.layer.0);
+            let (at, fade) = crate::space::pose_of_pin(pin, when, before);
+            pose.offset.x += at.x;
+            pose.offset.y += at.y;
+            pose.opacity *= fade;
+        }
         if let Some(layer) = node.layer() {
             let at = old.map_or(layer.at, |old| old.layer.0);
             pose.offset.x += at.x;
@@ -237,6 +259,9 @@ impl<'a> Geometry<'a> {
     /// Whether a node is there at all: not a layer that waits for the pointer, and placed by the `layout` it is in.
     pub fn is_shown(&self, ix: u32, when: When) -> bool {
         let node = &self.nodes[ix];
+        if node.is_boxless() {
+            return true;
+        }
         match node.layer() {
             Some(layer) => self.old(ix, when).map_or(layer.open, |old| old.layer.1),
             None if when == When::Shown => node.was_placed(),
@@ -550,8 +575,11 @@ impl<'a> Geometry<'a> {
         }
     }
 
-    /// The box of a node in the window, in px. The smallest box around it if it is turned.
+    /// The box of a node in the window, in px. The smallest box around it if it is turned, and around what is seen of a thing in space.
     pub fn window_rect(&self, ix: u32, when: When) -> Rect {
+        if self.nodes[ix].is_boxless() {
+            return crate::space::box_of_thing(self, ix, when);
+        }
         let rect = self.rect(ix, when);
         let m = self.window_of(ix, when);
         if m == Affine::translate(m.e, m.f) {

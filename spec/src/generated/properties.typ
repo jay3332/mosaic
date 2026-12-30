@@ -1,4 +1,5 @@
-// Made by spec/properties.py from std/ui/views.mos, std/core/{style,input}.mos and crates/mosaic_abi/src/lib.rs.
+// Made by spec/properties.py from std/ui/{views,scene3d}.mos, std/core/{style,input}.mos and
+// crates/mosaic_abi/src/lib.rs.
 // Don't edit: run `python3 spec/properties.py`.
 #import "../lib/spec.typ": *
 
@@ -41,6 +42,8 @@
     [`color`], [`Color`], [_inherited_], [every view], [paint, moves (color), inherited], [Color of texts and icons, here and in everything inside. Unless it is set, it is that of the view around, and `color.text` at the outside.],
     [`column_span`], [`ColumnSpan`], [`1`], [every view], [layout], [How many columns of a `Grid` it covers, or `.all` for the whole line. With `.fit` and `.fill`, nobody knows how many there are, so it is 1 or `.all`.],
     [`columns`], [`Tracks`], [_required_], [`Grid`], [layout], [`3` for equal columns, `.fit(min: 240px)` for as many equal ones as there is room for, or a list such as `[120px, 1fr, .hug]`. Equal columns stay equal, whatever is in them. `.fill(min: 240px)` leaves out columns that stay empty, and both take a limit: `.fit(min: 240px, most: 3)`.],
+    [`command`], [`Command?`], [`none`], [every view], [meaning], [What a click on it does, before an `on click`. The keys of the command do it too, as with `commands`, the view is `disabled` while the command is, and a press leaves the keyboard in the field where somebody types. With `none` only `on click` counts, and without one the view is `disabled`.],
+    [`commands`], [`List<Command>`], [`[]`], [every view], [meaning], [What keys do while this view is there, wherever the keyboard focus is. If it is inside of another view that can have the focus, such as a row, they do it only while the focus is in that one. Handlers for `key` and typing come before, and of several commands with the same keys the one nearest to the focus counts.],
     [`cursor`], [`Cursor`], [`.auto`], [every view], [meaning], [What the pointer looks like over it, such as `.pointer` over something to press. `.auto`, the default, leaves that open.],
     [`data`], [`IconData`], [_required_], [`Icon`], [layout], [Which icon, such as `.plus`. `mosaic icons` finds them by what they mean.],
     [`direction`], [`TextDirection?`], [_inherited_], [every view], [layout, inherited], [Which way it and everything inside runs, for what is the same in every language: `.left_to_right` for code or the buttons of a player. `start`, `end` and `offset_x` go by it, here and inside, but where the view itself stands goes by what is around it. Unless it is set, it is that of the view around, and of the language at the outside.],
@@ -180,6 +183,62 @@
   )
 }
 
+#let things = {
+  set text(size: 8pt)
+  set par(justify: false)
+  table(
+    columns: (62pt, 62pt, 66pt, 62pt, 1fr),
+    inset: (x: 3.5pt, y: 3.2pt),
+    align: left,
+    table.header[Argument][Type][Default][Taken by][Meaning],
+    [`animate`], [`Motions`], [`.instant`], [every thing], [How changes of its own values move, such as `motion.quick`: `.instant`, the default, is at once. It isn't for what is inside. With `Motions`, `place` is for where it is, its angles and its `scale`, `size` for its shape, and `color` for its material.],
+    [`at`], [`float3`], [`.zero`], [every thing], [Where it is, in what it is in.],
+    [`autofocus`], [`bool`], [`false`], [every thing], [Takes the keyboard focus when it is made.],
+    [`camera`], [`Camera`], [`Camera()`], [`Scene3D`], [From where it is seen. With `camera: bind camera`, people can turn it, come closer and move it.],
+    [`checked`], [`Tristate`], [`.unset`], [every thing], [Whether something like a switch is on. `.unset`, the default, is for all that is none.],
+    [`color`], [`Color`], [`.white`], [`Light`], [A darker one shines less.],
+    [`cursor`], [`Cursor`], [`.auto`], [every thing], [What the pointer looks like over it.],
+    [`disabled`], [`bool`], [`false`], [every thing], [Can't be used now, with everything inside: no presses, no keys and no focus.],
+    [`enter`], [`Transition`], [_unset_], [every thing], [Where it comes from when it is added, such as `.fade`. `rotate` is its `turn`. It only moves if what it is in was there before.],
+    [`environment`], [`Environment`], [`.studio`], [`Scene3D`], [The light from all around, and what shiny things reflect.],
+    [`exit`], [`Transition`], [_unset_], [every thing], [Where it goes when it is taken away, such as `.fade`.],
+    [`expanded`], [`bool?`], [`none`], [every thing], [Whether what it opens is open. `none`, the default, is for all that opens nothing.],
+    [`focus_group`], [`Axis?`], [_unset_], [every thing], [One stop for Tab, with arrow keys moving inside along this axis.],
+    [`focus_ring`], [`Color`], [`#00000000`], [every thing], [Color of the ring around its picture while it has the focus from the keyboard, and of those inside. `.clear` turns it off.],
+    [`focusable`], [`bool`], [`false`], [every thing], [It can have the keyboard focus. With `on click` it can anyway, and then `false` leaves it out for Tab.],
+    [`hidden`], [`bool`], [`false`], [every thing], [Skipped by screen readers, with everything inside. It can still be seen.],
+    [`hint`], [`Words`], [_unset_], [every thing], [More for screen readers to say after the name.],
+    [`id`], [`string`], [_unset_], [every thing], [A name for \[Camera.follow\], for `focus.to`, for tests and for tools. Nobody sees it.],
+    [`in_front`], [`bool`], [`false`], [`Pin`], [Shown also if something hides the place.],
+    [`inert`], [`bool`], [`false`], [every thing], [Not there for presses, keys, the focus and screen readers, with everything inside. What is behind it can be pressed.],
+    [`kind`], [`LightKind`], [`.sun`], [`Light`], [How it shines.],
+    [`label`], [`Label`], [_required_], [`Scene3D`], [What it shows, for people who can't see it. `.decorative` if it says nothing.],
+    [`label`], [`Label`], [_unset_], [every thing], [The name that screen readers say. Something to press needs it.],
+    [`level`], [`int`], [_unset_], [every thing], [How deep the item of a tree is, from 1. 0, the default, is none.],
+    [`live`], [`Live`], [`.off`], [every thing], [Has screen readers say what changes inside.],
+    [`look_at`], [`float3`], [`.zero`], [`Light`], [Where it shines to, from `at`. Straight down if both are the same place.],
+    [`material`], [`Material`], [`Material()`], [`Mesh`], [What it is made of.],
+    [`opacity`], [`Ratio`], [`100%`], [every thing], [Of all of it together, so what is inside doesn't show through.],
+    [`origin`], [`Align?`], [`none`], [`Mesh`], [The point of it that lies at `at`: `.bottom` stands there. `none` is the middle.],
+    [`origin`], [`Align`], [`.center`], [`Pin`], [The point of them that lies at `at`. `.bottom` lets them stand there.],
+    [`picture`], [`image?`], [`none`], [`Mesh`], [What is on it, multiplied with the color of the material: as large as each side of a box or a panel, and once around whatever is round.],
+    [`role`], [`Role`], [`.generic`], [every thing], [What it is for screen readers. With `on click` it is a `.button` by itself, and with a `label` a picture.],
+    [`roll`], [`deg`], [`0deg`], [every thing], [Clockwise as seen from its front. The first of the three angles.],
+    [`scale`], [`float`], [`1`], [every thing], [How large it is, with 1 as its normal size.],
+    [`selected`], [`bool`], [`false`], [every thing], [Whether it is the chosen one.],
+    [`shadows`], [`bool`], [`true`], [`Light`], [Whether things keep its light from what is behind them.],
+    [`shape`], [`Shape`], [_required_], [`Mesh`], [What shape a thing has.],
+    [`tab_index`], [`int`], [`0`], [every thing], [Its turn with Tab: `-1` leaves it out, and above 0 comes before all others.],
+    [`tilt`], [`deg`], [`0deg`], [every thing], [Raises its front, until it looks up at 90deg.],
+    [`turn`], [`deg`], [`0deg`], [every thing], [Turns its front to the right side. The last of the three angles.],
+    [`value_max`], [`float`], [_unset_], [every thing], [The greatest that `value_now` can be.],
+    [`value_min`], [`float`], [_unset_], [every thing], [The least that `value_now` can be.],
+    [`value_now`], [`float`], [_unset_], [every thing], [The value of something like a slider, between `value_min` and `value_max`.],
+    [`value_text`], [`Words`], [_unset_], [every thing], [The value of something like a slider in words, instead of `value_now`.],
+    [`wheel_zooms`], [`bool`], [`false`], [`Scene3D`], [The wheel comes closer. Otherwise it scrolls the page, and comes closer only with Control or Command.],
+  )
+}
+
 #let argument-types = {
   set text(size: 8pt)
   set par(justify: false)
@@ -197,12 +256,13 @@
     [`Cursor`], [enum], [`auto`, `arrow`, `pointer`, `text`, `grab`, `grabbing`, `crosshair`, `move`, `resize_horizontal`, `resize_vertical`, `resize_diagonal_up`, `resize_diagonal_down`, `not_allowed`, `wait`, `hidden`],
     [`Drag`], [struct], [`phase: DragPhase`, `start: Point`, `position: Point`, `offset: Point`, `delta: Point`, `velocity: Point`, `size: Size`, `claimed: bool = false`],
     [`DragPhase`], [enum], [`started`, `moved`, `ended`, `cancelled`],
-    [`DropItem`], [enum], [`text(string)`, `file(name: string, data: Bytes)`],
+    [`DropItem`], [enum], [`text(string)`, `file(File)`],
     [`Extent`], [enum], [`auto`, `hug`, `weight(fr)`, `length(px)`, `part(Ratio)`],
     [`FillRule`], [enum], [`nonzero`, `even_odd`],
     [`Fit`], [enum], [`cover`, `contain`, `fill`, `natural`],
     [`Font`], [struct], [`family: string = "system"`, `size: px = 16px`, `line: px = 24px`, `weight: int = 400`, `tracking: px = 0px`, `italic: bool = false`, `tabular: bool = false`, `ligatures: bool = true`],
     [`IconData`], [struct], [`name: string`, `size: float = 24.0`, `path: string`, `stroke: float = 2.0`, `fill_rule: FillRule = .nonzero`, `mirrored: bool = false`],
+    [`ImageError`], [enum], [`unknown(format: string?)`, `broken(why: string)`, `too_large`, `unknown(format)`, `broken(_)`, `too_large`],
     [`InputKind`], [enum], [`text`, `email`, `url`, `phone`, `number`, `decimal`, `search`, `password`, `new_password`, `one_time_code`, `name`, `username`, `given_name`, `family_name`, `organization`, `street`, `city`, `region`, `postal_code`, `country`, `card_name`, `card_number`, `card_expiry`, `card_code`],
     [`Insets`], [struct], [`top: px = 0px`, `end: px = 0px`, `bottom: px = 0px`, `start: px = 0px`],
     [`Justify`], [enum], [`start`, `center`, `end`, `between`, `around`, `evenly`],
@@ -217,6 +277,7 @@
     [`Offset`], [struct], [`length: px = 0px`, `part: Ratio = 0%`],
     [`Overflow`], [enum], [`wrap`, `ellipsis`, `clip`],
     [`Paint`], [enum], [`solid(Color)`, `linear(angle: deg, stops: List<Stop>)`, `radial(x: Ratio, y: Ratio, radius: Ratio, stops: List<Stop>)`, `conic(x: Ratio, y: Ratio, angle: deg, stops: List<Stop>)`, `layers(List<Paint>)`, `picture(image)`],
+    [`Pixels`], [struct], [`width: int`, `data: Bytes`, `case done => .ok(made.data)`, `case _ => .error(problem_of(made, []))`, `}`, `}`],
     [`Pointer`], [struct], [`position: Point`, `window_position: Point`, `view_size: Size`, `kind: PointerKind = .mouse`, `button: PointerButton = .primary`, `pressure: float = 1.0`, `modifiers: Modifiers = Modifiers()`, `id: int = 0`, `clicks: int = 1`],
     [`PointerButton`], [enum], [`primary`, `secondary`, `middle`],
     [`PointerKind`], [enum], [`mouse`, `touch`, `pen`, `keyboard`, `assistive`],
@@ -237,5 +298,24 @@
     [`Transition`], [struct], [`opacity: Ratio = 100%`, `offset_x: Offset = 0px`, `offset_y: Offset = 0px`, `scale: float = 1.0`, `rotate: deg = 0deg`, `collapse: bool = false`, `motion: Motions? = none`, `delay: Duration = 0ms`, `repeats: Repeat = .once`, `with_parent: bool = false`],
     [`Tristate`], [enum], [`unset`, `off`, `on`, `mixed`],
     [`Wheel`], [struct], [`delta: Point`, `modifiers: Modifiers = Modifiers()`],
+  )
+}
+
+#let space-types = {
+  set text(size: 8pt)
+  set par(justify: false)
+  table(
+    columns: (80pt, 34pt, 1fr),
+    inset: (x: 3.5pt, y: 3.2pt),
+    table.header[Type][Kind][Cases, or fields with their defaults],
+    [`Camera`], [struct], [`turn: deg = 0deg`, `tilt: deg = 15deg`, `zoom: float = 1`, `look_at: float3? = none`, `follow: string = ""`, `shows: float? = none`, `parallel: bool = false`],
+    [`Cover`], [enum], [`auto`, `glass`, `shadow`],
+    [`Drag3D`], [struct], [`pointer: Drag`, `over: Hit? = none`, `began: float3`, `taken: float3`, `eye: float3`, `way: float3`],
+    [`Environment`], [struct], [`kind: Surroundings`, `strength: float = 1`, `lamp: float = 1`, `visible: bool = false`],
+    [`Hit`], [struct], [`at: float3`, `scene_at: float3`, `normal: float3`, `pointer: Pointer`],
+    [`LightKind`], [enum], [`sun`, `point(reach: float, fades: bool = true)`, `spot(angle: deg, reach: float)`],
+    [`Material`], [struct], [`color: Color = .white`, `roughness: float = 0.5`, `metal: float = 0`, `coat: float = 0`, `glow: Color = .black`, `lit: bool = true`, `both_sides: bool = false`, `cover: Cover = .auto`],
+    [`Shape`], [enum], [`box(width: float, height: float, depth: float, radius: float = 0)`, `sphere(radius: float)`, `cylinder(radius: float, height: float)`, `cone(radius: float, height: float)`, `capsule(radius: float, height: float)`, `rod(from: float3, to: float3, radius: float)`, `plane(width: float, depth: float)`, `panel(width: float, height: float)`, `disc(radius: float, hole: float = 0)`, `ring(radius: float, thickness: float)`, `triangles(points: List<float3>, corners: List<int>)`, `heights(values: List<float32>, across: int, width: float, depth: float)`],
+    [`Surroundings`], [enum], [`studio`, `sky(sun: float3)`, `even(color: Color)`],
   )
 }

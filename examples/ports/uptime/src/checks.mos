@@ -62,7 +62,7 @@ export func request(monitor: Monitor, fresh: string) -> Result<Request, string> 
       case head => .head
     },
     headers: headers,
-    body: if has_body { question.body } else { "" },
+    body: if has_body { .text(question.body) } else { .empty },
     timeout: monitor.timeout,
   ))
 }

@@ -18,9 +18,10 @@ use mosaic_scene::{Input, Size};
 
 use super::surface::Surface;
 use super::var;
-use crate::ops::{self, Answer, Sharing};
+use crate::ops::{self, Answer, Scheduled, Sharing};
 use crate::runtime::{at_work, with};
 use crate::services::clock::Fake;
+use crate::services::later::Planned;
 use crate::services::{self, Wish};
 use crate::turns::{self, Appearance};
 
@@ -64,7 +65,7 @@ pub(super) struct Headless {
     /// What the front did for the program, as lines.
     pub done: Vec<String>,
     /// What the user chooses the next time that the program asks for files.
-    pub files: Vec<(String, Vec<u8>)>,
+    pub files: Vec<PathBuf>,
     /// When the window wants its next frame.
     next: Option<f64>,
     is_closed: bool,
@@ -137,7 +138,7 @@ impl Headless {
 
     /// Somebody wants to see this place. False if the program has none like it.
     pub fn open_place(&mut self, place: &str) -> bool {
-        let is_place = turns::open_place(0, place);
+        let is_place = turns::arrive(0, place);
         self.settle();
         is_place
     }
@@ -238,7 +239,7 @@ impl Headless {
         while !self.is_closed {
             if with(|rt| rt.images.are_coming() || rt.ops.work_goes_on()) {
                 last = Instant::now();
-            } else if services::watch::waiting() == 0 || last.elapsed() > LOOK {
+            } else if with(|rt| rt.ops.listening()) == 0 || last.elapsed() > LOOK {
                 return;
             }
             if ops::has_arrivals() {
@@ -284,6 +285,11 @@ impl Headless {
                     self.is_closed = true;
                 }
                 Wish::OpenUrl(url) => done(format!("opens {url}")),
+                Wish::FullScreen { ticket, window, on } => {
+                    done(format!("full screen: {}", if on { "on" } else { "off" }));
+                    turns::input(window, Input::WindowFull(on));
+                    answer(ticket, Answer::Done(true));
+                }
                 Wish::Copy { ticket, text } => {
                     done(format!("clipboard: {text}"));
                     self.clipboard = text;
@@ -301,6 +307,23 @@ impl Headless {
                     done(format!("asks for files: {}", types.join(" ")));
                     let mut files = std::mem::take(&mut self.files);
                     files.truncate(if many { usize::MAX } else { 1 });
+                    answer(ticket, Answer::Files(services::files::chosen(&files)));
+                }
+                Wish::Pick {
+                    ticket,
+                    name,
+                    is_folder,
+                } => {
+                    let what = if is_folder { "a folder" } else { "a place for" };
+                    done(format!("asks for {what} {name}").trim_end().to_owned());
+                    let mut files = std::mem::take(&mut self.files);
+                    files.truncate(1);
+                    let files = if is_folder {
+                        services::files::chosen(&files)
+                    } else {
+                        let places = files.iter().map(|path| services::files::chosen_place(path));
+                        places.collect()
+                    };
                     answer(ticket, Answer::Files(files));
                 }
                 Wish::SaveAs { ticket, name, data } => {
@@ -319,6 +342,14 @@ impl Headless {
                     done(format!("notification: {title}: {text}"));
                     answer(ticket, Answer::Done(true));
                 }
+                Wish::Plan(ticket, planned) => {
+                    let Planned {
+                        id, title, text, ..
+                    } = planned;
+                    done(format!("plans the notification {id}: {title}: {text}"));
+                    answer(ticket, Answer::Scheduled(Scheduled::WhileRunning));
+                }
+                Wish::Withdraw(id) => done(format!("takes back the notification {id}")),
                 Wish::Share {
                     ticket,
                     text,

@@ -1,6 +1,10 @@
 //! Scenes in space.
 #![forbid(unsafe_code)]
 
+// Tests share scenes that are made with what is public.
+#[cfg(test)]
+extern crate self as mosaic_3d;
+
 mod environment;
 mod error;
 mod frame;
@@ -14,6 +18,7 @@ mod material;
 pub mod math;
 mod mesh;
 mod model;
+mod outline;
 mod paint;
 mod particles;
 mod raster;
@@ -28,6 +33,8 @@ mod view;
 
 pub use environment::{Environment, Panorama};
 pub use error::Error;
+#[cfg(feature = "gltf")]
+pub use gltf::About;
 #[cfg(feature = "gpu")]
 pub use gpu::{GpuPainter, Stats};
 pub use hit::Ray;
@@ -35,7 +42,7 @@ pub use light::{Light, Shape};
 pub use material::{Cover, Material};
 pub use math::{Bounds, Matrix, Place, Turn, Vec3, vec3};
 pub use mesh::{Bones, Form, Mesh, Parts, Vertex};
-pub use model::{Between, Change, Channel, Clip, Model, Node, Playing, Skin};
+pub use model::{Between, Change, Channel, Clip, Model, Node, Part, Playing, Skin, Stand};
 pub use paint::Painter;
 pub use particles::{Bearing, Particles, Source};
 pub use scene::{Hit, Id, Many, Scene, Thing};

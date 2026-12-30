@@ -140,8 +140,9 @@ kernel double(n: int) -> int {
   impl portabel = n + n
   verify exhaustive
 }
->> kernel.target 4:8 `gpu`: there is no kind of processor called `gpu`
->>   note: after `impl` stands `portable` for any processor, or `simd`, `avx2`, `sse4`, `neon` or `wasm_simd` for code that works on lanes
+>> kernel.target 4:8 `gpu`: `impl gpu` has no code of its own
+>>   note: what runs on a graphics card is made from the reference
+>>   fix (likely): leave the code out: 4:11 ` = n + n` -> ``
 >> kernel.target 5:8 `sse`: there is no kind of processor called `sse`
 >>   fix (likely): use `sse4`: 5:8 `sse` -> `sse4`
 >> kernel.target 6:8 `portabel`: there is no kind of processor called `portabel`
@@ -554,3 +555,83 @@ func f(n: int, xs: List<int>) -> int {
 >>   fix (likely): remove `over`: 3:18 `.over` -> ``
 >> type.mismatch 4:30 `"a"`: `b` must be a `List<int>`, or an `int` for all of them, and this is a `string`
 >>   1:22 `b`: declared here
+
+## for graphics cards
+kernel light(red: uint8, green: uint8) -> int {
+  reference = (int(red) * 77 + int(green) * 179) >> 8
+  impl gpu
+}
+export struct Pixel { light: float32, is_dark: bool }
+kernel darker(pixel: Pixel, by: float32) -> Pixel {
+  reference = Pixel(pixel.light * by, pixel.light * by < 0.1)
+  impl gpu
+  verify sampled(1000) within 2
+}
+kernel around(at: int, field: List<int>) -> int {
+  reference = field[at] + at
+  impl gpu
+}
+export func all(red: List<uint8>, pixels: List<Pixel>) -> (List<int>, List<Pixel>, List<int>) =
+  (light.over(red, 0), darker.over(pixels, float32(0.5)), around.over([0, 1], [7, 8, 9]))
+
+## cards round, and nothing says how far
+kernel half(n: float) -> float { reference = n / 3.0; impl gpu }
+kernel third(n: float32) -> float32 {
+  reference = n / 3.0
+  impl gpu
+  impl portable = n / 3.0
+  verify sampled(10)
+}
+export func all(xs: List<float>, ys: List<float32>) -> (List<float>, List<float32>) = (half.over(xs), third.over(ys))
+>> kernel.within 1:60 `gpu`: nothing says how far the numbers from a graphics card may be off
+>>   note: cards don't all round `float` and `float32` in the same way, and compute with 32 bits; `within 2` allows two units in the last place of a `float32`
+>>   fix (likely): allow two units: 1:63 `` -> `; verify sampled(10000) within 2`
+>> kernel.within 4:8 `gpu`: nothing says how far the numbers from a graphics card may be off
+>>   note: cards don't all round `float` and `float32` in the same way, and compute with 32 bits; `within 2` allows two units in the last place of a `float32`
+>>   fix (likely): allow two units: 6:21 `` -> ` within 2`
+
+## what a card doesn't have
+func words(n: int) -> int = "$n".count
+kernel digits(n: int) -> int { reference = words(n); impl gpu }
+kernel split(n: int) -> List<int> { reference = [n / 10, n % 10]; impl gpu }
+export func all(xs: List<int>) -> (List<int>, List<List<int>>) = (digits.over(xs), split.over(xs))
+>> gpu.unsupported 1:29 `"$n"`: text can't be used on a graphics card
+>>   2:44 `words(n)`: called from here
+>>   2:59 `gpu`: this asks for it
+>>   note: It has no memory for texts, and nothing that could show them.
+>> gpu.unsupported 3:72 `gpu`: a graphics card can't give a list for each item
+>>   3:8 `split`: the result has a list in it
+
+## `impl gpu` written wrongly
+kernel a(n: int) -> int { reference = n + n; impl gpu = 2 * n }
+kernel b(n: int) -> int {
+  reference = n + n
+  impl gpu
+  impl gpu
+}
+kernel c(n: int) -> int {
+  reference = n + n
+  impl portable = 2 * n
+  verify solver within 2
+}
+kernel d(n: int) -> int { reference = n + n; impl metal = 2 * n }
+kernel f(n: int) -> int { reference = n + n; impl gpu; verify sampled(10) within 0 }
+kernel e(n: int) -> int {
+  reference = n + n
+  verify sampled(10) within 2
+}
+>> kernel.target 1:51 `gpu`: `impl gpu` has no code of its own
+>>   note: what runs on a graphics card is made from the reference
+>>   fix (likely): leave the code out: 1:54 ` = 2 * n` -> ``
+>> syntax.duplicate 5:8 `gpu`: `gpu` is given twice
+>> kernel.verify 10:24 `2`: `within` is only for a kernel with `impl gpu`
+>>   note: versions for processors give the same result as the reference, to the last bit
+>> kernel.target 12:51 `metal`: there is no kind of processor called `metal`
+>>   note: `impl gpu` is for every graphics card, and made from the reference
+>>   fix (likely): use `impl gpu`, without code: 12:51 `metal = 2 * n` -> `gpu`
+>> kernel.unverified 12:51 `metal`: nothing says how `impl metal` is compared with the reference
+>>   note: `verify exhaustive` tries all inputs, `verify solver` looks for a proof, and `verify sampled(10000)` tries that many
+>>   fix (likely): add `verify exhaustive`: 12:64 `` -> `\nverify exhaustive`
+>> kernel.verify 13:82 `0`: `within` needs a whole number from 1 up
+>>   note: it says how many units in the last place of a `float32` a result from a graphics card may be off
+>>   fix (likely): try 2: 13:82 `0` -> `2`

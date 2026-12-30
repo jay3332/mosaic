@@ -197,7 +197,7 @@ async func brew(n: int) -> Result<int, string> { return .ok(n) }
 async func tray() -> Tray { return Tray([1]) }
 async func a(id: int) -> Result<string, string> needs { http } {
   let answer = await http.get("https://example.com/$id").map_error(e => e.message)?
-  return .ok(answer.body)
+  return .ok(answer.text)
 }
 async func b() -> int needs { } { return tray().cups.count }
 async func c() -> int needs { } { return await tray().cups[0] }

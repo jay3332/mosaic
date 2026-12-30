@@ -7,7 +7,7 @@ use std::rc::Rc;
 use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
 use mosaic_interp::platform::{
-    Answer, Files, Memory, OperationId, Platform, Request, StorageProblem, decode_picture,
+    Answer, Memory, OperationId, Platform, Request, SocketCall, StorageProblem, decode_picture,
     has_same_picture,
 };
 use mosaic_interp::value::Image;
@@ -28,6 +28,8 @@ pub struct Offstage {
     pub time: Time,
     /// What was asked for and has no answer: `GET https://example.com/people`.
     pub unanswered: Vec<String>,
+    /// The same for the requests that somebody still waits for.
+    open: HashMap<OperationId, String>,
     /// Where the pictures are that come with the program, by the names that it has for them.
     pub assets: Rc<HashMap<String, PathBuf>>,
     /// For a test, the folders of the modules, where the pictures are that it compares with.
@@ -43,9 +45,21 @@ impl Offstage {
             memory,
             time: around.time,
             unanswered: Vec::new(),
+            open: HashMap::new(),
             assets: Rc::default(),
             folders: None,
         }
+    }
+
+    /// What a request is for that the program waits for.
+    pub fn request(&self, id: OperationId) -> Option<&str> {
+        self.open.get(&id).map(String::as_str)
+    }
+
+    /// Nobody will answer this request.
+    fn leave_open(&mut self, id: OperationId, what: String) {
+        self.open.insert(id, what.clone());
+        self.leave(what);
     }
 
     /// The outside for a test, which is as `mosaic test` has it: what it asks for and can't have makes it fail, and it goes by clocks of its
@@ -58,6 +72,7 @@ impl Offstage {
                 offset: 0.0,
             },
             unanswered: Vec::new(),
+            open: HashMap::new(),
             assets: Rc::default(),
             folders: Some(folders),
         }
@@ -101,16 +116,17 @@ impl Platform for Offstage {
         let files = &self.memory.files;
         let what = match &request {
             Request::Http { method, url, .. } => format!("{method} {url}"),
-            Request::ReadFile(path) if files.read(path).is_err() => {
-                self.leave(format!("the file {path:?}"));
-                return Ok(());
-            }
-            Request::ListFolder(path)
-                if *files == Files::default() || files.list(path).is_err() =>
+            Request::ReadFile(path) | Request::ReadPart { path, .. } | Request::Entry(path)
+                if !files.exists(path) =>
             {
-                self.leave(format!("the files in {path:?}"));
+                self.leave_open(id, format!("the file {path:?}"));
                 return Ok(());
             }
+            Request::Entries(path) if files.is_empty() || files.entries(path).is_err() => {
+                self.leave_open(id, format!("the files in {path:?}"));
+                return Ok(());
+            }
+            Request::Socket(SocketCall::Open { url, .. }) => format!("a connection to {url}"),
             Request::Foreign { function, .. } => {
                 format!("`{}` of {}", function.name, function.source)
             }
@@ -118,7 +134,7 @@ impl Platform for Offstage {
         };
         match self.memory.start(id, request) {
             Err(stop) if stop.code() == Code::TestOutside => {
-                self.leave(what);
+                self.leave_open(id, what);
                 Ok(())
             }
             result => result,
@@ -130,7 +146,16 @@ impl Platform for Offstage {
     }
 
     fn cancel(&mut self, id: OperationId) {
+        self.open.remove(&id);
         self.memory.cancel(id);
+    }
+
+    fn close_socket(&mut self, line: i32) {
+        self.memory.close_socket(line);
+    }
+
+    fn close_http(&mut self, line: i32) {
+        self.memory.close_http(line);
     }
 
     fn stored(&mut self, key: &str) -> Option<Str> {
@@ -159,6 +184,10 @@ impl Platform for Offstage {
 
     fn open_url(&mut self, url: &str) {
         self.memory.open_url(url);
+    }
+
+    fn withdraw(&mut self, id: &str) {
+        self.memory.withdraw(id);
     }
 
     fn name(&self) -> &str {

@@ -1,0 +1,197 @@
+//! What the system opens with a program: addresses of its own, and files.
+
+app Todo {
+  schemes = ["todo", "com.example.todo"]
+  file_types = [FileType("To-do list", endings: ["todo"], mime: "application/x-todo", is_own: true)]
+  route "/" => Start()
+  route "/lists/:id" => Text("list ${route.id}")
+  route "/*rest" => Text("page ${route.rest}")
+  window Main { Pages() }
+}
+
+component Start {
+  "start"
+}
+
+component Pages {
+  consume router
+  Column {
+    Text(router.path, id: "path")
+    Router()
+  }
+}
+
+test "an address of the program is a place" {
+  let view = render Pages()
+  expect view.open("todo:/lists/7?as=table#end")
+  expect view.by_id("path").text == "/lists/7?as=table#end"
+  expect view.text.contains("list 7")
+  // However many slashes there are, and as for all schemes, large letters are the same.
+  for address in ["todo://lists/8", "todo:///lists/8", "ToDo:lists/8", " com.example.todo:/lists/8 "] {
+    expect view.open("todo:")
+    expect view.by_id("path").text == "/"
+    expect view.open(address)
+    expect view.by_id("path").text == "/lists/8"
+  }
+}
+
+test "nothing else is one" {
+  let view = render Pages()
+  let others = [
+    "",
+    "todo",
+    "/lists/7",
+    "other:/lists/7",
+    "todo.example:/lists/7",
+    "https://example.com/lists/7",
+    "file:///lists/7.todo",
+    "javascript:alert(1)",
+    "todo:/lists/7\n",
+    "todo:/lists\u{0}/7",
+    "todo:/lists\u{85}/7",
+    "to\tdo:/lists/7",
+    "todo:/\\example.com",
+    "todo:/${"a".repeated(65536)}",
+  ]
+  for address in others {
+    expect !view.open(address)
+    expect view.by_id("path").text == "/"
+  }
+}
+
+/// Keeps its place until somebody presses the button.
+component Unsaved {
+  consume router
+  state is_saved = false
+  mount {
+    while !is_saved { let _ = await router.leaving() }
+  }
+  Column {
+    Text(router.path, id: "path")
+    Button("Save", on click => is_saved = true)
+  }
+}
+
+test "a page that keeps its place keeps it" {
+  let view = render Unsaved()
+  let _ = view.open("todo:/lists/7")
+  expect view.by_id("path").text == "/"
+}
+
+/// Waits for the answer to its own question, as somebody does who signs in.
+component SignIn {
+  consume arrivals
+  property expected: string
+  state answer = "nothing"
+  mount {
+    while true {
+      let place = await arrivals.place("/signed-in")
+      if place == "/signed-in?code=1&state=$expected" {
+        answer = place
+        break
+      }
+    }
+  }
+  Text("$expected: $answer")
+}
+
+component Several {
+  consume router
+  state has_first = true
+  Column {
+    Text(router.path, id: "path")
+    if has_first { SignIn(expected: "a") }
+    SignIn(expected: "b")
+    Button("Cancel", on click => has_first = false)
+  }
+}
+
+test "an answer goes to who waits, and the router stays" {
+  let view = render SignIn(expected: "a")
+  expect view.open("todo:/signed-in?code=1&state=a")
+  expect view.text == "a: /signed-in?code=1&state=a"
+}
+
+test "a wrong answer is not taken" {
+  let view = render SignIn(expected: "a")
+  expect view.open("todo:/signed-in?code=9&state=x")
+  expect view.text == "a: nothing"
+  expect view.open("todo:/signed-in?code=1&state=a")
+  expect view.text == "a: /signed-in?code=1&state=a"
+}
+
+test "each answer goes to one, the first that waits" {
+  let view = render Several()
+  expect view.open("todo:/signed-in?code=1&state=a")
+  expect view.text.contains("a: /signed-in?code=1&state=a")
+  expect view.text.contains("b: nothing")
+  expect view.open("todo:/signed-in?code=1&state=b")
+  expect view.text.contains("b: /signed-in?code=1&state=b")
+  expect view.by_id("path").text == "/"
+  // Nobody waits any more.
+  expect view.open("todo:/signed-in?code=2")
+  expect view.by_id("path").text == "/signed-in?code=2"
+}
+
+test "who goes away does not wait any more" {
+  let view = render Several()
+  view.find(.button, "Cancel").click()
+  expect view.open("todo:/signed-in?code=1&state=b")
+  expect view.text.contains("b: /signed-in?code=1&state=b")
+}
+
+test "another place goes to its route while somebody waits" {
+  let view = render Several()
+  expect view.open("todo:/lists/7")
+  expect view.by_id("path").text == "/lists/7"
+  expect view.text.contains("a: nothing")
+}
+
+component Editor {
+  consume arrivals
+  state groups: List<string> = []
+  mount {
+    while true {
+      let files = await arrivals.opened()
+      groups.push(files.map(file => file.name).join("+"))
+    }
+  }
+  Text(groups.join(", "))
+}
+
+component Later {
+  state is_open = false
+  Column {
+    Button("Edit", on click => is_open = true)
+    if is_open { Editor() }
+  }
+}
+
+const lists = ["/a.todo": "a".to_bytes(), "/b.todo": "b".to_bytes(), "/c.todo": "c".to_bytes()]
+
+test "files that are opened together come together" {
+  let view = render Editor() with { files: TestFiles(lists) }
+  view.open_files(["/a.todo", "/b.todo"])
+  view.open_files(["/c.todo"])
+  expect view.text == "a.todo+b.todo, c.todo"
+}
+
+test "of files that nobody asks for, the last hundred groups wait" {
+  let view = render Later() with { files: TestFiles(lists) }
+  view.open_files(["/a.todo"])
+  view.open_files(["/b.todo"])
+  for _ in 0..<99 { view.open_files(["/c.todo"]) }
+  view.find(.button, "Edit").click()
+  expect !view.text.contains("a.todo")
+  expect view.text.contains("b.todo, c.todo")
+}
+
+test "files wait until somebody asks" {
+  let view = render Later() with { files: TestFiles(lists) }
+  view.open_files(["/a.todo", "/gone.todo", "/b.todo"])
+  view.open_files(["/gone.todo"])
+  view.open_files([])
+  view.open_files(["/c.todo"])
+  view.find(.button, "Edit").click()
+  expect view.text.contains("a.todo+b.todo, c.todo")
+}

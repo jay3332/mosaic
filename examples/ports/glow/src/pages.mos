@@ -2,7 +2,7 @@
 
 import actions.{name_of_key}
 import line_view.{kept}
-import look.{cell_height, cell_width}
+import look.{bar_height, bar_pad, cell_height, cell_width}
 import pager_view.{Logo}
 import session.{Draft}
 
@@ -12,9 +12,9 @@ export component ErrorPage {
   event close()
   Column(
     width: .fill,
-    pad_y: cell_height,
-    pad_x: cell_width * 3,
-    gap: cell_height,
+    pad_y: cell_height(),
+    pad_x: cell_width() * 3,
+    gap: cell_height(),
     align: .start,
     role: .alert,
     label: "Error: $message",
@@ -60,13 +60,13 @@ export component AskPage {
     width: .fill,
     height: .fill,
     clip: true,
-    pad_y: cell_height,
-    pad_x: cell_width * 3,
+    pad_y: cell_height(),
+    pad_x: cell_width() * 3,
     // A click beside the line would take the focus away, and then no key did anything.
     on pointer_down => focus.to("line"),
   ) {
     Row { Logo() }
-    Row(pad_y: cell_height) {
+    Row(pad_y: cell_height()) {
       Text(kept("glow "), color: color.glow.prompt)
       TextInput(
         id: "line",
@@ -89,17 +89,17 @@ export component AskPage {
       )
     }
     if problem != "" {
-      Text(problem, color: color.glow.red, live: .assertive, pad_bottom: cell_height)
+      Text(problem, color: color.glow.red, live: .assertive, pad_bottom: cell_height())
     } else if is_busy {
-      Text("Loading document...", color: color.glow.bar_text, live: .polite, pad_bottom: cell_height)
+      Text("Loading document...", color: color.glow.bar_text, live: .polite, pad_bottom: cell_height())
     }
     Column(fill: true, clip: true) {
       // See `PagerView`: what doesn't fit is cut off, and the keys below stay in the window.
       Column(height: 0px, width: .fill) {
         for (word, text) in usage {
-          Row(min_height: cell_height) {
+          Row(min_height: cell_height()) {
             if width >= 70 {
-              Text(word, width: cell_width * 27, color: color.glow.normal)
+              Text(word, width: cell_width() * 27, color: color.glow.normal)
               Text(text, color: color.glow.bar_text)
             } else {
               // No room for both columns: the names of the options say enough.
@@ -109,7 +109,7 @@ export component AskPage {
         }
       }
     }
-    Row(pad_top: cell_height) {
+    Row(pad_top: cell_height()) {
       for (key, text) in [("enter", "open"), ("esc", "cancel")] {
         Text(kept("$key "), color: color.glow.normal)
         Text(kept("$text   "), color: color.glow.bar_text)
@@ -162,14 +162,14 @@ export component EditorPage {
         caret_color: glow.fuchsia,
         color: glow.normal,
         width: .fill,
-        min_height: self.height - cell_height,
-        pad_x: cell_width * 2,
-        pad_y: cell_height,
+        min_height: self.height - bar_height(),
+        pad_x: cell_width() * 2,
+        pad_y: cell_height(),
         on change => is_warned = false,
       )
     }
     Row(
-      height: cell_height,
+      height: bar_height(),
       background: glow.bar,
       color: glow.bar_text,
       on pointer_down => focus.to("text"),
@@ -185,7 +185,7 @@ export component EditorPage {
         },
         fill: true,
         overflow: .ellipsis,
-        pad_x: cell_width,
+        pad_x: cell_width(),
         live: .polite,
       )
       EditorKey(key: "ctrl+s", text: "save", on click => save(text))
@@ -200,6 +200,7 @@ component EditorKey {
   event click()
   Text(
     kept(" $key $text "),
+    pad_y: bar_pad(),
     label: text.capitalized(),
     background: color.glow.help_button,
     cursor: .pointer,

@@ -431,8 +431,8 @@ fn code_of_something_unknown() {
             "{code}: {found:?}"
         );
         // Two mistakes: the unknown thing, and nothing about the name in it, which isn't there yet.
-        let codes: Vec<_> = looked.checked.diagnostics.iter().map(|d| d.code).collect();
-        assert_eq!(codes.len(), 1, "{code}: {codes:?}");
+        let found = &looked.checked.diagnostics;
+        assert_eq!(found.len(), 1, "{code}: {found:?}");
     }
 }
 

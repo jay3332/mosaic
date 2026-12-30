@@ -1,17 +1,11 @@
 // Paints what changed, a few lines at a time, in 16 bits for each pixel: 5 of red, 6 of green, 5 of blue.
 #include "scene.h"
 
-// The pixels that are being made. More lines need fewer walks over the views, and more memory.
-#ifndef MCU_LINES
-#define MCU_LINES 16
-#endif
-#ifndef MCU_WIDTH
-#define MCU_WIDTH 320
-#endif
+// The pixels that are being made.
 static uint16_t pixels[MCU_WIDTH * MCU_LINES];
 static box band; // what they show. It is as wide as what has to be painted
 
-enum { PARTS = 4 };
+enum { PARTS = 4, RING = 4 }; // RING: 2 px of it, and as many between it and the view
 static box damaged[PARTS];
 static int damaged_count;
 
@@ -34,7 +28,7 @@ static int area(box b) { return (b.x1 - b.x0) * (b.y1 - b.y0); }
 
 void mcu_damage(box b) {
   if (is_empty(b)) return;
-  b.x0 -= 3, b.y0 -= 3, b.x1 += 3, b.y1 += 4; // small shadows and rings around it
+  b.x0 -= RING, b.y0 -= RING, b.x1 += RING, b.y1 += RING; // small shadows and rings around it
   b = cut(b, mcu_window);
   if (is_empty(b)) return;
   // Joins what costs little to paint together, and otherwise the two that cost least when there is no place left.
@@ -54,7 +48,9 @@ typedef struct ink { uint16_t color; uint8_t alpha; } ink; // `alpha` from 0 to 
 
 static ink ink_of(mos_color c, uint32_t opacity) { // 0 to 255
   uint32_t alpha = ((c & 255) * opacity * 32 + 32512) / 65025;
-  return (ink){(uint16_t)((c >> 16 & 0xF800) | (c >> 13 & 0x07E0) | (c >> 11 & 0x001F)), (uint8_t)alpha};
+  // The nearest color that 16 bits have: cutting off the lower bits would make everything darker, and gray a little blue.
+  uint32_t red = ((c >> 24) * 249 + 1014) >> 11, green = ((c >> 16 & 255) * 253 + 505) >> 10, blue = ((c >> 8 & 255) * 249 + 1014) >> 11;
+  return (ink){(uint16_t)(red << 11 | green << 5 | blue), (uint8_t)alpha};
 }
 MOS_INLINE void blend(uint16_t *at, uint32_t color, uint32_t alpha) {
   uint32_t under = *at, over = (color | color << 16) & 0x07E0F81F;
@@ -177,7 +173,7 @@ static void text(const look *l, const char *p, const char *end, fx pen, int base
     if (left >= clip.x1) return;
     int from = clip.y0 > top ? clip.y0 - top : 0, to = clip.y1 - top < g->height ? clip.y1 - top : g->height;
     int x0 = clip.x0 > left ? clip.x0 - left : 0, x1 = clip.x1 - left < g->width ? clip.x1 - left : g->width;
-    const uint8_t *row = l->font->bits + g->at + from * ((g->width + 1) / 2);
+    const uint8_t *row = l->font->bits + g->at * 4 + from * ((g->width + 1) / 2);
     for (int y = from; y < to; y++, row += (g->width + 1) / 2) {
       uint16_t *at = pixels + (top + y - band.y0) * (band.x1 - band.x0) + (left - band.x0);
       for (int x = x0; x < x1; x++) {
@@ -267,6 +263,40 @@ static void words(const node *n, ink i, box clip) {
   }
 }
 
+// Where the next letter comes, at the end of a text field that has the focus.
+static void caret(const node *n, box clip) {
+  const look *l = &n->look;
+  fx left = l->pad[START] + l->border[START], inner = n->w - left - l->pad[END] - l->border[END];
+  fx width = l->paint.has_value ? mcu_text_width(l, l->text->text, l->text->text + l->text->bytes) : 0;
+  int x = FX_ROUND(FX(n->shown.x0) + left + (width < inner ? width : inner)), y = (n->shown.y0 + n->shown.y1 - FX_ROUND(l->line)) / 2;
+  shape s = {x, y, x + 1, y + FX_ROUND(l->line), {0}};
+  fill_shape(&s, NULL, ink_of(l->paint.color, 255), clip);
+}
+
+// The ring around what has the focus, if that is in this layer or in the root. It comes after everything else there.
+static void ring(uint32_t within, box clip) {
+  if (!mcu_focus || !mcu_is_by_key) return;
+  const node *n = mcu_node(mcu_focus);
+  mos_color color = n->look.paint.ring;
+  for (uint32_t p = mcu_focus; p != within; p = mcu_node(p)->parent) {
+    const node *of = mcu_node(p);
+    if (mcu_is_apart(of) || !of->parent) return;
+    const node *around = mcu_node(of->parent);
+    if (around->kind == MOS_NODE_SCROLL || around->look.clip) clip = cut(clip, around->shown);
+  }
+  // What is around a layer says the color for it too.
+  for (uint32_t p = n->parent; p && !color; p = mcu_node(p)->parent) color = mcu_node(p)->look.paint.ring == UNSEEN ? 0 : mcu_node(p)->look.paint.ring;
+  if (!(color & 255) || is_empty(clip)) return;
+  box b = n->shown;
+  shape out = {b.x0 - RING, b.y0 - RING, b.x1 + RING, b.y1 + RING, {0}}, in = {b.x0 - 2, b.y0 - 2, b.x1 + 2, b.y1 + 2, {0}};
+  int most = (b.x1 - b.x0 < b.y1 - b.y0 ? b.x1 - b.x0 : b.y1 - b.y0) / 2;
+  for (int i = 0; i < 4; i++) {
+    int radius = n->look.paint.radius[i] > most ? most : n->look.paint.radius[i];
+    if (radius) out.radius[i] = (uint8_t)(radius + RING), in.radius[i] = (uint8_t)(radius + 2);
+  }
+  fill_shape(&out, &in, ink_of(color, 255), clip);
+}
+
 static void paint(uint32_t number, box clip, uint32_t opacity) {
   const node *n = mcu_node(number);
   if (n->top >= clip.y1 || n->bottom <= clip.y0) return;
@@ -289,6 +319,7 @@ static void paint(uint32_t number, box clip, uint32_t opacity) {
     }
   }
   if (n->kind == MOS_NODE_TEXT || n->kind == MOS_NODE_TEXT_INPUT) words(n, ink_of(l->paint.color, opacity), clip);
+  if (n->kind == MOS_NODE_TEXT_INPUT && number == mcu_focus) caret(n, clip);
   if (n->kind == MOS_NODE_ICON) icon(n, ink_of(l->paint.color, opacity), clip);
   if (n->kind == MOS_NODE_SCROLL || l->clip) {
     clip = cut(clip, n->shown);
@@ -306,11 +337,11 @@ void mcu_paint(uint32_t root, const uint16_t *layers, int layer_count, mos_color
     for (band = part; band.y0 < part.y1; band.y0 = band.y1) {
       band.y1 = (int16_t)(part.y1 - band.y0 < lines ? part.y1 : band.y0 + lines);
       fill(pixels, 0, width * (band.y1 - band.y0), ink_of(behind, 255));
-      paint(root, band, 255);
+      paint(root, band, 255), ring(root, band);
       for (int k = 0; k < layer_count; k++) {
         const node *n = mcu_node(layers[k]);
         if (n->look.paint.scrim & 255) fill(pixels, 0, width * (band.y1 - band.y0), ink_of(n->look.paint.scrim, 255));
-        paint(layers[k], band, 255);
+        paint(layers[k], band, 255), ring(layers[k], band);
       }
       board_lines(band.x0, band.y0, width, band.y1 - band.y0, pixels);
     }

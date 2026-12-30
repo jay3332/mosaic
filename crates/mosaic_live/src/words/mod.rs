@@ -55,6 +55,8 @@ pub struct Question {
     pub paint: Option<Paint>,
     /// What has happened after this [entry](Moment::entry). 0 is everything that the program still knows.
     pub since: Option<u64>,
+    /// Everything that has happened in the last so many ms, one after the other.
+    pub log: Option<f64>,
 }
 
 /// Something that a person would do. A whole gesture each, so that nothing stays pressed when a tool goes away.
@@ -134,16 +136,23 @@ pub struct Wait {
     pub until: Until,
     /// At most so many ms.
     pub within: f64,
+    /// Not so long if nothing is left in the program that could bring it.
+    pub gives_up: bool,
 }
 
 /// What to wait for.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Until {
     /// Only that the time is over.
     #[default]
     Over,
-    /// That nothing moves any more and no code of the program is about to go on.
-    Rest,
+    /// That nothing goes on by itself any more: no request, no motion, no timer that is due within the time. What goes on for ever, like a
+    /// clock, doesn't count.
+    Idle,
+    /// That a view has this text in it.
+    Text(String),
+    /// That none has it any more.
+    Gone(String),
 }
 
 /// How to say which views are meant, by the rules of tests: chapter 19 of the specification.
@@ -166,6 +175,9 @@ pub struct Look {
     pub inside: Option<u64>,
     /// At most so many: those that can be seen, and then those nearest to them.
     pub most: u32,
+    /// Also how names find each of them ([`View::item`]). It takes time to find that out, and only what says why an action can't be done has a
+    /// use for it.
+    pub named: bool,
 }
 
 impl Default for Look {
@@ -173,6 +185,7 @@ impl Default for Look {
         Self {
             inside: None,
             most: 2_000,
+            named: false,
         }
     }
 }
@@ -208,6 +221,10 @@ pub struct Moment {
     pub is_old: bool,
     /// Why [`act`](Question::act) wasn't done.
     pub refused: Option<Refused>,
+    /// What was typed or set by [`act`](Question::act) is a password, so nobody else may hear of it. Views and states have `•••` for it already.
+    pub is_secret: bool,
+    /// What came of [waiting](Question::wait) for more than some time.
+    pub waited: Option<Waited>,
     /// The views for each name of [`find`](Question::find), in the order of the screen.
     pub found: Vec<Vec<u64>>,
     /// The views, each before what is inside of it. The window itself is the first. They are where they come to rest if something moves, and
@@ -241,8 +258,42 @@ pub struct Moment {
     pub sent: Vec<Sent>,
     /// What went out of the program since then: requests, stored values, printed lines.
     pub happened: Vec<Happened>,
+    /// What [`Question::log`] asked for, the oldest first.
+    pub log: Vec<Logged>,
+    /// How many lines there were before that.
+    pub log_left_out: u64,
+    /// For how many ms the program notes what happens. A program does that from the first time on that a tool looks at it.
+    pub log_noted: f64,
     /// Why the program has stopped.
     pub stop: Option<Stop>,
+}
+
+/// Something that has happened in a program, with what came of it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Logged {
+    /// How many ms ago it began.
+    pub ago: f64,
+    /// `click button "Save"`, `a timer`, `asked for GET https://example.com`, `a late frame`.
+    pub what: String,
+    /// What came with it, such as the text of a field.
+    pub data: String,
+    /// A tool did it, and not a person.
+    pub by_tool: bool,
+    /// How often the same happened again directly after it. The rest is about all of them: the first and the last value of a state, and the
+    /// most time.
+    pub again: u32,
+    /// How many ms there are from the first to the last of them.
+    pub lasted: f64,
+    /// How many ms the code needed.
+    pub took: f64,
+    /// How many views got something new.
+    pub updated: u32,
+    /// States that are different.
+    pub changed: Vec<Changed>,
+    /// Events that components of the program have sent.
+    pub sent: Vec<Sent>,
+    /// Why the program stopped, or a frame came late.
+    pub why: Option<String>,
 }
 
 /// A window that is open.
@@ -309,12 +360,13 @@ pub struct View {
     pub items: Option<(Vec<Range<u32>>, u32)>,
     /// Events that the program listens to.
     pub events: Vec<EventId>,
-    /// As names find it. Nothing if they don't: it is hidden, behind a dialog, or says nothing by itself.
+    /// As names find it. Nothing if they don't: it is hidden, behind a dialog, or says nothing by itself. Only for a [`Look`] that is
+    /// `named`.
     pub item: Option<Item>,
 }
 
 /// Everything that [`View::states`] can say.
-pub const STATES: [&str; 16] = [
+pub const STATES: [&str; 17] = [
     "checked",
     "unchecked",
     "mixed",
@@ -331,6 +383,7 @@ pub const STATES: [&str; 16] = [
     "inert",
     "leaving",
     "behind",
+    "secret",
 ];
 
 /// What names find a view by.
@@ -357,6 +410,8 @@ pub enum Spot {
     Closed,
     /// Its container leaves it out.
     None,
+    /// In the space of a scene, whose picture shows it.
+    Space,
 }
 
 /// How far something is scrolled.
@@ -462,6 +517,45 @@ pub struct Refused {
     pub hit: Vec<u64>,
     /// The view doesn't exist any more, so somebody who looks again may find another one.
     pub is_gone: bool,
+}
+
+/// What came of waiting.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Waited {
+    /// How many ms it took.
+    pub time: f64,
+    /// It is as somebody wanted it. Otherwise the time is over, or nothing is left that could bring it.
+    pub came: bool,
+    /// The view that says the text, unless only several say it together.
+    pub view: Option<u64>,
+    /// What still goes on in the program, or will: what somebody could wait for before what never ends.
+    pub open: Vec<Open>,
+    /// How many more there are.
+    pub open_left_out: usize,
+}
+
+/// Something that goes on by itself in a program, or will.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Open {
+    /// `request`, `picture`, `timer`, `frames`, `work` for code in the background, `motion`, `pointer` for a hint or a long press that comes soon, or `change` for something that
+    /// isn't on the window yet.
+    pub kind: String,
+    /// What it is, if there is more to say than where it is: `GET https://example.com/people`.
+    pub what: String,
+    /// Where the program waits for it, or makes what moves.
+    pub place: Option<Place>,
+    /// The view that moves.
+    pub view: Option<u64>,
+    /// In how many ms it comes, if that is known.
+    pub due: Option<f64>,
+    /// How many ms there are between two of them.
+    pub every: Option<f64>,
+    /// How often it has come back meanwhile.
+    pub times: u32,
+    /// It has no end.
+    pub is_endless: bool,
+    /// How many are just like it, besides itself.
+    pub more: usize,
 }
 
 /// A state with another value than before.
@@ -571,7 +665,7 @@ impl fmt::Debug for Pixels {
 }
 
 /// Which words there are. A larger number has more of them: every version still knows those before.
-pub const WORDS: u32 = 1;
+pub const WORDS: u32 = 2;
 
 /// Who a program is. It says so itself, also while it is busy.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

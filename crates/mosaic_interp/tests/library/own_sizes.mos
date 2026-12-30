@@ -243,3 +243,27 @@ test "padding counts, and the columns of a grid don't" {
   let w = render Row { Padded(); Box(width: 1000px, height: 10px, id: "after") } at (150px, 100px)
   expect w.by_id("padded").bounds.width == 14px
 }
+
+/// A field that is only there while there is room for it, and something that knows its own size in its place.
+component Roomy {
+  state name = ""
+  consume focus
+  Column(width: .fill, height: .fill) {
+    if self.width >= 600px { TextInput(label: "Name", value: bind name) } else { Narrow() }
+    Text(if focus.is_typing { "typing" } else { "keys" })
+  }
+}
+
+component Narrow {
+  Column(width: .fill) { Text("${self.width.floor()} wide", id: "wide") }
+}
+
+test "a field with the focus goes with the space for it" {
+  let v = render Roomy() at (800px, 400px)
+  v.find(.text_field, "Name").type("Ada")
+  expect v.has(.text, "typing")
+  v.resize(width: 300px, height: 400px)
+  expect !v.has(.text_field, "Name")
+  expect v.by_id("wide").text == "300px wide"
+  expect v.has(.text, "keys")
+}

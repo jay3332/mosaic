@@ -20,7 +20,7 @@ use mosaic_rt::notices::Notice;
 use super::about::about;
 use super::folder::Folder;
 use super::native_fonts::{How as Fonts, native_files};
-use super::{Content, Options, Said, level, parts};
+use super::{Content, Options, Said, level, parts, scene_in};
 use crate::answer::Failure;
 use crate::files::{describe, shown};
 use crate::fonts::{Fonts as OfPackage, Shown};
@@ -42,6 +42,18 @@ pub fn build(
     };
     // Neither has fonts of its own.
     let in_terminal = target == "terminal" || app.is_command;
+    let only = MonoOptions {
+        target: Some(Symbol::new(target)),
+        ..MonoOptions::app()
+    };
+    let what = if in_terminal {
+        "programs in a terminal"
+    } else {
+        "native programs"
+    };
+    if let Some(found) = scene_in(&checked.program, &only, what) {
+        return Ok(Err(vec![found]));
+    }
     let cache = Loader::default().cache.join("build");
     let optimize = options.optimize.as_deref().map_or(app.optimize, level);
     let shown = if in_terminal || options.develop {
@@ -80,7 +92,7 @@ pub fn build(
     };
     let mut about = about(workspace, checked, app)?;
     let goals = goals(target, options.develop);
-    if target == "android" && uses_network(checked) {
+    if target == "android" && uses_network(checked, false) {
         about
             .permissions
             .push((mosaic_bundle::Permission::Internet, String::new()));
@@ -113,6 +125,7 @@ pub fn build(
     });
     let mut programs = Vec::new();
     let mut card = None;
+    let mut has_kernels = false;
     for goal in &goals {
         let place_of_one = match &work {
             Some(work) => work.join(goal.rust_name()),
@@ -147,7 +160,10 @@ pub fn build(
         };
         let built = whole::build(checked.program.clone(), workspace.sources(), &whole);
         match built {
-            Ok(built) => card = card.or(built.card),
+            Ok(built) => {
+                card = card.or(built.card);
+                has_kernels |= built.kernels;
+            }
             Err(error) => {
                 _ = list.iter().try_for_each(fs::remove_file);
                 return wrong(error).map(Err);
@@ -155,7 +171,12 @@ pub fn build(
         }
         programs.push(program);
     }
-    about.notices = notices(goals[0], front, card.is_some(), &taken.notices);
+    about.notices = notices(
+        goals[0],
+        Some(front),
+        [card.is_some(), has_kernels],
+        &taken.notices,
+    );
     let program = &programs[0];
     let mut content = Content {
         notes: taken.notes.clone(),
@@ -239,7 +260,7 @@ fn why(card: Card, workspace: &Workspace) -> String {
 
 /// The systems and processors that a program is built for. A phone that is simulated has the processor of this computer, and is the only one that
 /// matters while looking for mistakes.
-fn goals(target: &str, develop: bool) -> Vec<Target> {
+pub fn goals(target: &str, develop: bool) -> Vec<Target> {
     let own = Target::host().arch;
     let ios = |simulator, arch| Target {
         system: System::Ios { simulator },
@@ -294,9 +315,10 @@ fn shown_letters(
 }
 
 /// Whether something that isn't left out of a program for Android sends requests, for which it has to have the permission.
-fn uses_network(checked: &Checked) -> bool {
+pub fn uses_network(checked: &Checked, is_library: bool) -> bool {
     let only = MonoOptions {
         target: Some(Symbol::new("android")),
+        exported: is_library,
         ..MonoOptions::app()
     };
     let left = mono_with(checked.program.clone(), &only);
@@ -364,7 +386,7 @@ fn pack(
 }
 
 /// A package is a part of the result, with what there is to say about it.
-fn put(package: mosaic_bundle::Package, folder: &mut Folder, content: &mut Content) {
+pub fn put(package: mosaic_bundle::Package, folder: &mut Folder, content: &mut Content) {
     let name = package
         .path
         .file_name()
@@ -477,14 +499,22 @@ impl Ready {
     }
 }
 
-/// The licenses of everything in a program, with those of the fonts that it brings.
-pub fn notices(host: Target, front: Front, has_card: bool, fonts: &[Notice]) -> String {
+/// The licenses of everything in a program, with the renderer or kernels for graphics cards if it has them, and with those of the fonts that it brings.
+///
+/// Without a front, it is a library that only paints pictures.
+pub fn notices(
+    host: Target,
+    front: Option<Front>,
+    [has_card, has_kernels]: [bool; 2],
+    fonts: &[Notice],
+) -> String {
     // As `mosaic_c::whole` makes the library.
     let mut features = match front {
-        Front::Line => vec!["command-line"],
-        Front::Asks => vec!["images", "terminal", "command-line"],
-        Front::Terminal => vec!["images", "terminal"],
-        _ => vec![
+        None => vec!["images", "shaping", "picture-emoji"],
+        Some(Front::Line) => vec!["command-line"],
+        Some(Front::Asks) => vec!["images", "terminal", "command-line"],
+        Some(Front::Terminal) => vec!["images", "terminal"],
+        Some(_) => vec![
             "images",
             "shaping",
             "picture-emoji",
@@ -496,6 +526,9 @@ pub fn notices(host: Target, front: Front, has_card: bool, fonts: &[Notice]) -> 
     };
     if has_card {
         features.push("gpu");
+    }
+    if has_kernels {
+        features.push("kernels");
     }
     // Icons are a part of the usual controls.
     let mut all = mosaic_rt::notices::notices(host.rust_name(), &features, true);
@@ -592,7 +625,7 @@ fn the_sentence_of_a_library_without_context() {
     assert_eq!(without_context("error: `atexit` isn't there"), None);
 }
 
-fn refused(error: &mosaic_bundle::Error) -> Failure {
+pub fn refused(error: &mosaic_bundle::Error) -> Failure {
     Failure::tool(format!("the package can't be made: {error}"))
 }
 

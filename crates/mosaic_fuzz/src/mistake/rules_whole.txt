@@ -105,6 +105,9 @@ Button(label: «"‹alpha¦charlie›"», on click => {}) { "alpha" }
 component Alpha { state a = 0px; Box(width: 40px, height: 40px, offset_x: a, «on drag(d) => a += d.‹position¦delta›.x») }
 === focus.no_view warning
 component Alpha { consume focus; Column { Box(id: "‹bravo¦charlie›", focusable: true) { "a" }; Button(on click => focus.to(«"bravo"»)) { "b" } } }
+=== shortcut.browser warning
+component Alpha { state n = 0; Button("$n", command: Command("a", keys: «Shortcut("‹k¦n›")», run: () => n += 1)) }
+app Bravo { targets { web }; window Main(title: "a") { Alpha() } }
 === key_up.unused warning view
 Box(focusable: true, ‹on key(k) => k.is(.up), ¦›«on key_up(k) => print(k.text)»)
 === access.heading_jump warning view
@@ -146,6 +149,8 @@ kernel alpha(n: bool) -> bool { reference = !n; impl portable = !n; verify ‹ex
 kernel alpha(n: bool) -> bool { reference = !n; impl portable = !n; verify sampled(‹10¦0›) }
 === kernel.refuted prove
 kernel alpha(n: bool) -> bool { reference = !n; impl portable = ‹!n¦n›; verify exhaustive }
+=== kernel.within
+kernel alpha(x: float) -> float { reference = x / 3.0; impl «gpu»‹; verify sampled(10) within 2¦› }
 === kernel.too_many_inputs prove
 kernel alpha(n: ‹bool¦string›) -> int { reference = 1; impl portable = 1; verify exhaustive }
 === kernel.keep
@@ -229,6 +234,11 @@ app Alpha { ‹title¦colour› = "Alpha"; window Main() { "alpha" } }
 app Alpha { title = ‹"Alpha"¦2›; window Main() { "alpha" } }
 === app.setting
 app Alpha { title = "Alpha"‹¦; title = "Bravo"›; window Main() { "alpha" } }
+=== app.setting
+app Alpha { schemes = [«"alpha‹¦:›"»]; window Main() { "alpha" } }
+=== app.files_unasked warning
+component Bravo { ‹mount { while true { let _ = await arrivals.opened() } }; ¦›"bravo" }
+app Alpha { file_types = «[FileType("Alpha", endings: ["alpha"], mime: "text/alpha")]»; window Main() { Bravo() } }
 === app.duplicate
 app Alpha { window Main() { "alpha" } }
 ‹¦app Bravo { window Main() { "bravo" } }›

@@ -217,9 +217,14 @@ match 5 {
 }
 === json.same_name package
 --- main.mos
-import json
+import std.json
 struct Alpha { line2: string, ‹line3¦line_2›: string }
 func alpha(a: Alpha) -> string = json.encode(a, names: «.camel»)
+=== json.two_rests package
+--- main.mos
+import std.json
+struct Alpha { one: json.Rest, two: ‹List<json.Rest>¦json.Rest› }
+func alpha(a: Alpha) -> string = json.«encode»(a)
 === annotation.place package
 --- main.mos
 «‹¦@allow(import.unused, "a") ›»import bravo

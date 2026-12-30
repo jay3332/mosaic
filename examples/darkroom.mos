@@ -1,9 +1,8 @@
 //! A photo editor: everything that takes long runs beside the window, on all processors, and the photo follows the sliders as fast as it can.
 
-import std.binary.{ByteOrder, Bytes, encode}
-import std.drawing.{Canvas, Rect, Size}
-import std.threads.{in_background}
-import std.ui.{Button, Slider, Spinner}
+import std.paths.{stem}
+import std.style.{Pixels}
+import std.test.{TestFiles}
 
 /// A photo as light: three numbers for each pixel, for red, green and blue, from 0 to 1. Twice as much light is a number twice as large.
 struct Photo {
@@ -120,26 +119,23 @@ func lake(x: float, y: float) -> (float, float, float) {
   return (r * dim, g * dim, b * dim)
 }
 
-/// The print as a file that every program for pictures opens: a head of 54 bytes, then the rows from the bottom up, each filled to four bytes.
-func bitmap(print: Print) -> Bytes {
-  let (width, height) = (print.width, print.pixels.count / max(print.width * 4, 1))
-  let rows = (0..<height).map(y => {
-    let from = (height - 1 - y) * width * 4
-    var row: Bytes = []
-    for x in 0..<width {
-      row.push(print.pixels[from + x * 4 + 2])
-      row.push(print.pixels[from + x * 4 + 1])
-      row.push(print.pixels[from + x * 4])
+/// The light of a photo from a file. What is clear in it is white, as paper.
+func light_of(pixels: Pixels) -> Photo {
+  // The way back from `shown`, for each of the numbers that a screen has.
+  let lights = (0..<256).map(level => (float(level) / 255.0).pow(2.2))
+  let rows = (0..<pixels.height).map(y => {
+    var row: List<float32> = []
+    for x in 0..<pixels.width {
+      let at = (y * pixels.width + x) * 4
+      let paper = 1.0 - float(pixels.data[at + 3]) / 255.0
+      for channel in 0..<3 {
+        let light = lights[int(pixels.data[at + channel])]
+        row.push((light + (1.0 - light) * paper).to_float32())
+      }
     }
-    while row.count % 4 != 0 { row.push(0) }
     return row
   })
-  let body = rows.flat_map(row => row)
-  let little = ByteOrder.little
-  let sizes = [54 + body.count, 0, 54, 40, width, height].flat_map(n => encode(n, little))
-  let kind = encode(uint16(1), little).concat(encode(uint16(24), little))
-  let rest = [0, body.count, 2835, 2835, 0, 0].flat_map(n => encode(n, little))
-  return "BM".to_bytes().concat(sizes).concat(kind).concat(rest).concat(body)
+  return Photo(pixels.width, light: rows.flat_map(row => row))
 }
 
 export component App {
@@ -147,25 +143,54 @@ export component App {
   property across: int = 480
   property down: int = 300
   consume files
+  /// The photo that somebody has opened, and its name.
+  state opened: Photo? = none
+  state name = "lake"
   state look = Look()
+  state opens = false
   state saves = false
   state note = ""
 
-  async computed photo = in_background(() => evening(across, down))
-  async computed developed = develop(photo.value, look)
+  async computed lake = in_background(() => evening(across, down))
+  computed photo = opened ?? lake.value
+  async computed developed = develop(photo, look)
 
   async func develop(photo: Photo?, look: Look) -> Print? {
     let photo = photo else { return none }
     return await in_background(() => photo.developed(by: look))
   }
 
+  /// Opens a photo from a file. A large one is made smaller, so that it follows the sliders.
+  async func open() {
+    let types = ["jpg", "jpeg", "png", "webp", "gif", "svg"]
+    let file = (await files.choose(types: types)).first else { return }
+    opens = true
+    note = match await files.read_bytes(file.path) {
+      case ok(data) => match await image.decode(data, max_side: 1000) {
+        case ok(pixels) {
+          opened = await in_background(() => light_of(pixels))
+          name = stem(file.name)
+          look = Look()
+          ""
+        }
+        case error(e) => "${e.message}"
+      }
+      case error(e) => "${e.message}"
+    }
+    opens = false
+  }
+
   /// Saves what is there at the moment of the press, whatever happens to the sliders meanwhile.
   async func save() {
-    let photo = photo.value else { return }
+    let photo = photo else { return }
     saves = true
     let look = look
-    let data = await in_background(() => bitmap(photo.developed(by: look)))
-    note = if await files.save_as("lake.bmp", data) { "Saved, ${data.count / 1000} kB" } else { "Not saved" }
+    let print = await in_background(() => photo.developed(by: look))
+    note = match await Pixels(print.width, data: print.pixels).png() {
+      case ok(data) =>
+        if await files.save_as("$name.png", data) { "Saved, ${data.count / 1000} kB" } else { "Not saved" }
+      case error(e) => "${e.message}"
+    }
     saves = false
   }
 
@@ -183,16 +208,17 @@ export component App {
       Text("Darkroom", font: font.label, fill: true)
       Text(note, font: font.caption, color: color.text_muted, live: .polite)
       Button("Reset", use Quiet, disabled: look == Look(), on click => look = Look())
-      Button("Save", busy: saves, disabled: photo.value == none, on click => save())
+      Button("Open", use Quiet, busy: opens, on click => open())
+      Button("Save", busy: saves, disabled: photo == none, on click => save())
     }
     if is_wide {
       Row(fill: true, align: .stretch) {
-        Paper(developed.value ?? none)
+        Paper(developed.value ?? none, name: name)
         Column(width: 280px, border_start: color.line) { Controls(look: bind look, counts: counts) }
       }
     } else {
       Column(fill: true, align: .stretch) {
-        Paper(developed.value ?? none)
+        Paper(developed.value ?? none, name: name)
         Column(height: 50%, border_top: color.line) { Controls(look: bind look, counts: counts) }
       }
     }
@@ -203,11 +229,12 @@ export component App {
 
 component Paper {
   property print: Print?
+  property name: string
   Column(fill: true, pad: space.lg, align: .center, justify: .center, background: color.surface_sunken) {
     if let print = print {
       Image(
         image.pixels(print.pixels, width: print.width),
-        label: "A lake in the evening",
+        label: name,
         width: .fill,
         height: .fill,
         fit: .contain,
@@ -282,22 +309,45 @@ test "more light makes everything brighter, but not beyond white" {
   expect forall pair in before.pixels.zip(after.pixels) { pair.0 <= pair.1 }
 }
 
-test "a file has its head and all rows" {
-  let data = bitmap(evening(5, 3).developed(by: Look()))
-  // Five pixels take 15 bytes, and a row is filled to 16.
-  expect data.count == 54 + 16 * 3
-  expect data.slice(0, 2) == "BM".to_bytes()
+test "a photo from a file is the same without a look" {
+  let pixels = Pixels(2, data: [0, 9, 128, 255, 200, 254, 255, 255, 7, 7, 7, 0, 1, 2, 3, 255])
+  let print = light_of(pixels).developed(by: Look())
+  // Where nothing was, there is paper.
+  expect print.pixels == pixels.data.slice(0, 8).concat([255, 255, 255, 255, 1, 2, 3, 255])
 }
 
 test "the photo follows the sliders" {
   let view = render App(across: 24, down: 16)
-  expect view.has(.image, "A lake in the evening")
+  expect view.has(.image, "lake")
   expect view.find(.button, "Reset").disabled
   view.find(.slider, "Exposure").focus()
   view.press(.right)
   expect !view.find(.button, "Reset").disabled
   view.find(.button, "Reset").click()
   expect view.find(.button, "Reset").disabled
+}
+
+test "opens a photo from a file, and makes one of it" {
+  let drawing =
+    "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='2'><rect width='4' height='1' fill='#f00'/></svg>"
+  let files = TestFiles(["photos/flag.svg": drawing.to_bytes()], chosen: ["photos/flag.svg"])
+  let view = render App(across: 24, down: 16) with { files }
+  view.find(.button, "Open").click()
+  expect view.has(.image, "flag")
+  expect view.has(.image, "Histogram")
+  // Nobody is there who would choose a place.
+  view.find(.button, "Save").click()
+  expect view.text.contains("Not saved")
+}
+
+test "a file that is no photo leaves the one that is there" {
+  let start = ["notes.txt": "Milk".to_bytes(), "a.heic": "0000ftypheic0000".to_bytes()]
+  for (path, says) in [("notes.txt", "isn't a picture"), ("a.heic", "HEIC")] {
+    let view = render App(across: 24, down: 16) with { files: TestFiles(start, chosen: [path]) }
+    view.find(.button, "Open").click()
+    expect view.text.contains(says)
+    expect view.has(.image, "lake")
+  }
 }
 
 app Darkroom {

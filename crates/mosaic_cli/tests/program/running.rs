@@ -1,4 +1,4 @@
-//! A program that runs, and what `apps`, `tree`, `render`, `try` and `state` do with it.
+//! A program that runs, and what `apps`, `tree`, `render`, `try`, `state` and `log` do with it.
 
 use std::io::{BufRead, BufReader};
 use std::process::{Child, ChildStdout, Command, Stdio};
@@ -271,4 +271,109 @@ fn what_makes_no_sense_for_a_running_program() {
             .contains("can't be done: there is no button \"Remove\""),
         "{ran:?}"
     );
+}
+
+const FILLED: &str = "type \"Password\" \"hunter2\"";
+
+/// What has happened since the first look, and nothing of a password in any answer.
+#[test]
+fn what_has_happened_is_told_without_passwords() {
+    let login = "\
+export component App {
+  state word = \"\"
+  state said = \"\"
+  Column(gap: 8px, pad: 16px) {
+    TextField(label: \"Password\", value: bind word, input: .password)
+    Button(\"Log in\", on click { said = \"Welcome, $word\"; print(said); word = \"\" })
+    Text(said)
+  }
+}
+";
+    let folder = Folder::package(login);
+    let mut program = Running::start(&folder, &[]);
+    program.number();
+    let empty = run(&folder, &["log", "1"]).ended(0);
+    assert!(empty.contains("nothing has happened"), "{empty}");
+    let actions = "type \"Password\" \"hunter2\"; click button \"Log in\"; wait text \"Welcome\"";
+    let mut answers = vec![run(&folder, &["try", "1", actions]).ended(0)];
+    for command in [
+        &["log", "1"][..],
+        &["log", "1", "--json"],
+        &["tree", "1"],
+        &["tree", "1", "--json"],
+        &["state", "1"],
+        &["state", "1", "--json"],
+        &["try", "1", "hover button \"Log in\"", "--json"],
+        // And of one that isn't running.
+        &["tree", "src/main.mos", "--after", FILLED, "--json"],
+        &[
+            "render",
+            "src/main.mos",
+            "--after",
+            FILLED,
+            "--dark",
+            "both",
+            "--out",
+            "a.png",
+        ],
+        &[
+            "render",
+            "src/main.mos",
+            "--after",
+            FILLED,
+            "--json",
+            "--out",
+            "b.png",
+        ],
+        &["try", "src/main.mos", "hover \"Log in\"", "--after", FILLED],
+        &[
+            "try",
+            "src/main.mos",
+            "hover \"Log in\"",
+            "--after",
+            FILLED,
+            "--json",
+        ],
+        &["why", "src/main.mos", "text_field", "--after", FILLED],
+        &[
+            "why",
+            "src/main.mos",
+            "text_field",
+            "value",
+            "--after",
+            FILLED,
+            "--json",
+        ],
+        &["profile", "src/main.mos", FILLED],
+        &["try", "src/main.mos", actions],
+        &[
+            "tree",
+            "src/main.mos",
+            "--after",
+            "type \"Password\" \"hunter2\"; click button \"Log in\"",
+        ],
+        &[
+            "why",
+            "src/main.mos",
+            "--updates",
+            "type \"Password\" \"hunter2\"",
+        ],
+    ] {
+        answers.push(run(&folder, command).ended(0));
+    }
+    for answer in &answers {
+        assert!(!answer.contains("hunt"), "{answer}");
+    }
+    let log = &answers[1];
+    for expected in [
+        "change text_field \"Password\" •••  by a tool",
+        "App.said: \"\" -> \"Welcome, •••\"",
+        "printed Welcome, •••",
+    ] {
+        assert!(log.contains(expected), "{expected} in {log}");
+    }
+    let ran = run(&folder, &["log", "src/main.mos"]);
+    assert_eq!(ran.code, Some(2), "{ran:?}");
+    let ran = run(&folder, &["log", "1", "--since", "soon"]);
+    assert!(ran.err.contains("`soon` isn't a time"), "{ran:?}");
 }

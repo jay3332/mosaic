@@ -221,6 +221,24 @@ impl Made {
         })
     }
 
+    /// Runs it until nothing is under way, with servers on this machine in reach, and gives what it prints.
+    pub fn run_with_server(&self) -> Result<String, String> {
+        let path = self.folder.join("script.txt");
+        std::fs::write(&path, "finish\n").map_err(|e| e.to_string())?;
+        let mut command = self.command();
+        command
+            .env("MOSAIC_SCRIPT", &path)
+            // Its files are in here, too, where there is such a place.
+            .env("XDG_DATA_HOME", self.folder.join("data"))
+            .env("NO_PROXY", "127.0.0.1,localhost");
+        let done = Self::output(&mut command)?;
+        let errors = String::from_utf8_lossy(&done.stderr);
+        if !done.status.success() || !errors.is_empty() {
+            return Err(format!("{}\n{errors}", done.status));
+        }
+        Ok(String::from_utf8_lossy(&done.stdout).replace("> finish\n", ""))
+    }
+
     fn picture(&self, step: usize) -> PathBuf {
         self.folder.join(format!("{step}.png"))
     }

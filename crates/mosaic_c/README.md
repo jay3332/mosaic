@@ -45,7 +45,7 @@ long each step takes for a large random program.
 | `driver/` | Finds a compiler, compiles in parallel with a cache, links, and says what is missing. `rust` lets cargo build what is written in Rust. `links` has the settings of `[link.x]`, `library` makes static and shared libraries |
 | `target.rs` | Systems and processors |
 | `runtime/` | The core in C, with its own README and tests |
-| `device/` | An experiment: a small runtime for microcontrollers, which runs in QEMU. `run.py` says how |
+| `device/` | A small runtime for microcontrollers, for `--target device`. `run.py` tests it in QEMU |
 
 Functions are translated each on its own, many at the same time. The result is text and a list of `Item`s that it needs. `Pieces::need` in
 `file.rs` then writes these.

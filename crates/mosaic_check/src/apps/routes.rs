@@ -25,12 +25,14 @@ enum Part<'p> {
 }
 
 /// The address of a route as it is written.
+#[derive(Clone)]
 pub(crate) struct Address<'p> {
     pieces: Vec<Piece<'p>>,
     /// All of it, with `$` for each value.
     shape: String,
 }
 
+#[derive(Clone)]
 enum Piece<'p> {
     Text(&'p str),
     /// Something that is only known when the constants are.

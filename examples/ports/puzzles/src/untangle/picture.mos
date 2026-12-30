@@ -48,9 +48,15 @@ export draw Web(
       for (i, dot) in dots.enumerated() {
         if dot.look != look { continue }
         if numbers {
-          let font = font.heading.with(size: 17px, weight: 600)
-          canvas.fill_circle(at(dot), 12px, ground)
-          canvas.text("$i", at: Point(at(dot).x, at(dot).y + 6px), font: font, color: paint, align: .center)
+          let size = font.heading.size * 17 / 20
+          canvas.fill_circle(at(dot), size * 12 / 17, ground)
+          canvas.text(
+            "$i",
+            at: Point(at(dot).x, at(dot).y + size * 6 / 17),
+            font: font.heading.with(size: size, weight: 600),
+            color: paint,
+            align: .center,
+          )
         } else {
           canvas.fill_circle(at(dot), radius + radius / 4, untangle.rim)
           canvas.fill_circle(at(dot), radius, paint)

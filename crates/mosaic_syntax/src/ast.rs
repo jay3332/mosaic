@@ -98,6 +98,7 @@ pub struct Item {
 
 /// The kinds of [`Item`].
 #[derive(Clone, Debug)]
+#[allow(clippy::large_enum_variant)] // A file has few kernels.
 pub enum ItemKind {
     /// `import a.b.{C, D as E}`
     Import(Import),
@@ -890,8 +891,12 @@ pub struct Kernel {
     pub reference: Option<FuncBody>,
     /// `impl avx2 { … }`, `impl portable = e`
     pub impls: Vec<(Ident, FuncBody)>,
+    /// `impl gpu`: the name
+    pub gpu: Option<Ident>,
     /// `verify exhaustive`, `verify sampled(1000)`
     pub verify: Option<Expr>,
+    /// `verify … within 2`
+    pub within: Option<Expr>,
     /// `keep if e`
     pub keep: Option<Expr>,
 }

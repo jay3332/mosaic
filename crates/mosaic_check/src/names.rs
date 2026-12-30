@@ -4,6 +4,7 @@ use std::hash::Hash;
 
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::ViewKind;
 use mosaic_syntax::ast::{self, Ident, ItemKind};
 
 use crate::candidates::{Exported, Origin};
@@ -12,7 +13,7 @@ use crate::decl::{Def, Entry, Inside, ModuleId};
 use crate::hash::Map;
 use crate::import_place::{add_import, import_place};
 use crate::index::DefinitionId;
-use crate::library::{Home, homes};
+use crate::library::{Home, SCENE, homes};
 use crate::suggest::{Foreign, ONLY_CALLED, Use, foreign};
 use crate::text::{is_inside, list_of_names, similar};
 use crate::types::Wanted;
@@ -46,13 +47,14 @@ const SIGN: &str = "`$` puts a value into a text, and the character itself is wr
 
 impl<'a> Checker<'a> {
     /// Reports a name that isn't known in a module. `locals` are names that are known at this place besides those of the
-    /// module.
+    /// module, and `holds` is the kind of the views around it, if it can be one of them.
     pub fn unknown_name(
         &mut self,
         name: Ident,
         module: ModuleId,
         wanted: Wanted,
         locals: &[Symbol],
+        holds: Option<ViewKind>,
     ) {
         if name.name == Symbol::EMPTY {
             return;
@@ -75,7 +77,8 @@ impl<'a> Checker<'a> {
             format!("there is no {} `{text}` here", wanted.what()),
         );
 
-        let Some(mut diagnostic) = self.missing_import(diagnostic, name, module, wanted) else {
+        let Some(mut diagnostic) = self.missing_import(diagnostic, name, module, wanted, holds)
+        else {
             return;
         };
 
@@ -194,8 +197,12 @@ impl<'a> Checker<'a> {
         name: Ident,
         module: ModuleId,
         wanted: Wanted,
+        holds: Option<ViewKind>,
     ) -> Option<Diagnostic> {
         let (mut found, hidden) = self.elsewhere(name.name, module, wanted);
+        if holds == Some(ViewKind::Flat) && is_view_elsewhere(name.name) {
+            found.retain(|e| !is_in_space(e));
+        }
         if wanted == Wanted::Value && !self.stands_in_call(name.span) {
             // `search` alone can also be a variable that is missing, so an import isn't certain.
             let is_function =
@@ -478,6 +485,30 @@ impl<'a> Checker<'a> {
         true
     }
 
+    /// What a name means that lacks nothing but an import from `std.scene3d`. Only what things are is worth knowing before the import is
+    /// there. Among flat views, a name that other toolkits have for one of them isn't ours.
+    pub fn not_imported(
+        &self,
+        name: Ident,
+        from: ModuleId,
+        wanted: Wanted,
+        holds: Option<ViewKind>,
+    ) -> Option<Def> {
+        if holds == Some(ViewKind::Flat) && is_view_elsewhere(name.name) {
+            return None;
+        }
+        let after = &self.project.sources.file(name.span.file).text[name.span.end as usize..];
+        let is_called = after.starts_with(['(', '{']) || after.starts_with(" {");
+        if !is_called && !name.name.as_str().starts_with(char::is_uppercase) {
+            return None;
+        }
+        let (found, hidden) = self.elsewhere(name.name, from, wanted);
+        match found.as_slice() {
+            [one] if hidden.is_none() && is_in_space(one) => Some(one.def),
+            _ => None,
+        }
+    }
+
     /// How a module is imported that a name in front of a dot means, if there is one with this last name. One that has what stands behind the
     /// dot comes first, and then those of the program.
     fn module_called(&self, name: Ident, from: ModuleId) -> Option<String> {
@@ -652,6 +683,16 @@ fn is_place_for<T: Eq + Hash>(
     }
     reported.insert(what, place);
     true
+}
+
+/// Whether something of the library is a thing in space or belongs to one.
+fn is_in_space(found: &Exported) -> bool {
+    found.origin == Origin::Library && found.path.rsplit('.').next() == Some(SCENE)
+}
+
+/// Whether other toolkits have a view with this name, as they have a `Group` for flat views.
+pub fn is_view_elsewhere(name: Symbol) -> bool {
+    foreign(name.as_str(), Use::Component).is_some()
 }
 
 /// The elements of HTML that people write out of habit, as far as they have a component here.

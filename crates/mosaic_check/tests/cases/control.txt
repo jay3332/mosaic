@@ -518,6 +518,45 @@ func d(s: Shape) -> int = match s {
 >> match.duplicate_name 15:15 `a`: this pattern binds `a` twice
 >>   15:12 `a`: the first time here
 
+## `True`, `False` and `None` in a pattern
+enum Answer { case True  case False }
+func a(x: bool) -> int = match x { case True => 1  case False => 0 }
+func b(x: bool?) -> int = match x { case True => 1  case False => 0  case None => 2 }
+func c(x: bool) -> bool = x is True
+func d(x: (bool, int)) -> int = match x { case (True, n) => n  case (False, _) => 0 }
+func e(x: Answer) -> int = match x { case True => 1  case False => 0 }
+func f(x: bool) -> int = match x { case True | False => 1 }
+func g(x: int) -> int = match x { case True => 1  case _ => 0 }
+func h(x: bool) -> int { if let True = x { return 1 } return 0 }
+func i(x: bool?) -> int { let False = x else { return 1 } return 0 }
+>> naming.case 1:20 `True`: case names are written in snake_case, unlike `True`
+>> naming.case 1:31 `False`: case names are written in snake_case, unlike `False`
+>> syntax.keyword 2:41 `True`: `True` is written `true`
+>>   fix (certain): write `true`: 2:41 `True` -> `true`
+>> syntax.keyword 2:57 `False`: `False` is written `false`
+>>   fix (certain): write `false`: 2:57 `False` -> `false`
+>> syntax.keyword 3:42 `True`: `True` is written `true`
+>>   fix (certain): write `true`: 3:42 `True` -> `true`
+>> syntax.keyword 3:58 `False`: `False` is written `false`
+>>   fix (certain): write `false`: 3:58 `False` -> `false`
+>> syntax.none 3:75 `None`: `None` is written `none`
+>>   fix (certain): write `none`: 3:75 `None` -> `none`
+>> syntax.keyword 4:32 `True`: `True` is written `true`
+>>   fix (certain): write `true`: 4:32 `True` -> `true`
+>> syntax.keyword 5:49 `True`: `True` is written `true`
+>>   fix (certain): write `true`: 5:49 `True` -> `true`
+>> syntax.keyword 5:70 `False`: `False` is written `false`
+>>   fix (certain): write `false`: 5:70 `False` -> `false`
+>> syntax.keyword 7:41 `True`: `True` is written `true`
+>>   fix (certain): write `true`: 7:41 `True` -> `true`
+>> syntax.keyword 7:48 `False`: `False` is written `false`
+>>   fix (certain): write `false`: 7:48 `False` -> `false`
+>> match.pattern_type 8:40 `True`: `True` is written `true`, and an `int` is never `true`
+>> syntax.keyword 9:33 `True`: `True` is written `true`
+>>   fix (certain): write `true`: 9:33 `True` -> `true`
+>> syntax.keyword 10:31 `False`: `False` is written `false`
+>>   fix (certain): write `false`: 10:31 `False` -> `false`
+
 ## is
 enum Shape { case circle(int), case dot }
 func a(s: Shape) -> bool = s is circle

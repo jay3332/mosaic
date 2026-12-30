@@ -59,9 +59,9 @@ async func main(args: List<string>) -> int needs { cli, files } {
     case ok(options) => options
     case error(code) => return code
   }
-  match await files.list(options.folder) {
-    case ok(names) => {
-      let shown = names.filter(name => options.hidden || !name.starts_with("."))
+  match await files.entries(options.folder) {
+    case ok(all) => {
+      let shown = all.map(file => file.name).filter(name => options.hidden || !name.starts_with("."))
       for name in shown.take(options.most) { cli.print(name) }
       return 0
     }
@@ -137,27 +137,31 @@ Displays in machines, cars and kitchens, on a Raspberry Pi and larger. The same 
 
 A target `device`. A board has 200 to 500 kB of memory, some flash, one or two slow cores and often no unit for `float`, which has 64 bits in Mosaic.
 
-- **A second runtime**, `mosaic_mcu`, in C without a system: a clock, a heap in one block that the program is given, and three functions that the board brings: give me the time, here are finished lines, this was touched. No threads, no files.
+- **A second runtime**, `mosaic_mcu`, in C without a system: a clock, a heap in one block that the program is given, and three functions that the board brings: give me the time, here are finished lines, this was touched. Keys come the same way as touches, for boards that have buttons or a knob: next, back and press reach everything. No threads, no files.
 - **Painting line by line.** No whole picture in memory: only lines that changed are painted, a few at a time, in 16 bits per pixel, and sent while the next ones are made. Rounded corners, pictures and text work. `blur`, `pixel` and 3D don't, and the compiler says so.
 - **Fonts and pictures at build time.** Letters that a program can show are drawn when it is compiled, in the sizes that it uses. The compiler knows all texts that stand in the code. For what a user or a server writes, `mosaic.toml` names the characters. Shaping (Arabic, Hindi) happens for fixed texts only.
 - **`float32`** as a type in `std.num`. Layout on `device` counts in fractions of a pixel, without `float`. A program that computes with `float` gets a warning there, not another result.
 - **Memory that is known before.** `max_memory = "128 kB"` in `mosaic.toml` fails a build like `--max-script` does for a page. The compiler counts what the views, states and fonts need, and names lists that can grow without end, with a way out: a length, or the newest 100. Nobody else in this field does that, and it fits a language that proves things.
-- **The rest of the firmware** is C or Rust. `mosaic build --target device --lib` gives C files and a header for the project of the board: ESP-IDF, Zephyr, STM32Cube, Arduino or Embassy. Mosaic doesn't replace those. Whole firmware in Mosaic, with interrupts, isn't a goal.
-- **To try without a board:** `mosaic run --target device --size 320x240` shows the same painter in a window, with 16-bit colors and the speed of the display.
+- **The rest of the firmware** is C or Rust. `mosaic build --target device` gives C files and a header, `board.h`, for the project of the board: ESP-IDF, Zephyr, STM32Cube, Arduino or Embassy. Mosaic doesn't replace those. Whole firmware in Mosaic, with interrupts, isn't a goal.
+- **To try without a board:** `mosaic render --target device --size 320x240` makes a picture with the same C, in 16-bit colors. `mosaic run --target device` shows it in a window that somebody can touch, and begins anew with each change. The speed of the display isn't played.
 
 **Steps**
 
 | | What | Works then |
 | --- | --- | --- |
 | 1 | **Find out.** Write `counter` and `settings` by hand against a small C runtime, in QEMU for a Cortex-M. Measure flash, memory, and time for a frame | Whether the goals hold: a counter in 300 kB of flash and 64 kB of memory beside its lines, a frame in 16 ms at 320 × 240 (goals) |
-| 2 | Paint line by line on a computer, compared pixel by pixel with the normal painter | `--target device` in a window |
+| 2 | Paint line by line on a computer, compared pixel by pixel with the normal painter. **Built** | `mosaic build --target device`, pictures with `mosaic render --target device`, and a window with `mosaic run --target device` |
 | 3 | The runtime, `float32`, fonts at build time | Examples on QEMU, in CI |
 | 4 | Three boards: a Pico with a display, an ESP32-S3, an STM32 | Examples in the hand. This needs the boards |
-| 5 | The count of the memory, and its warnings | A build that fails before the device does |
+| 5 | The count of the memory, and its warnings. **Begun**: `mosaic build --target device` says how much a program needs at least, about. The lines are known, the heap is measured in the played program until it waits for the first touch, and stack and fixed data are those of a small program on a chip. Nothing is worked out from the source yet, and there is no `max_memory` | A build that fails before the device does |
 
 If step 1 misses its goals by more than twice, stop there and keep Linux without a desktop.
 
 **Measured** on 29 December 2026 in QEMU, with the C that the compiler writes today on a small scene for chips ([report](../work/local/microcontroller.md)). The counter needs 50 kB of flash on a Cortex-M4F and 61 kB on a Cortex-M0+, and 10 kB of memory beside 10 kB of lines. `settings` needs 192 kB of flash and 57 kB of memory on a Cortex-M4F. Instructions are counted, and times are estimated from them: a whole frame of the counter takes 4 to 5 ms at 100 MHz, a scrolled page of `settings` 7 to 12 ms, and the frame that opens a dialog 62 to 79 ms. Sending a whole frame by SPI with 40 MHz takes 31 ms, so 16 ms hold for what changes, and not for a whole picture on such a display. No goal of the counter is missed by more than twice, so the recommendation is to go on. Nothing has run on a real chip yet.
+
+**Step 2 is built** ([report](../work/local/device.md)). The compiler refuses what a device can't do, at the place in the program that asks for it: `blur`, `rotate`, `draw` with `paint` or `pixel`, pictures, text with parts that look different, `http`, `files`, the clipboard, a second window. The letters and icons that a program can show are drawn at build time already, by the same painter as elsewhere. An app can't name `device` among its `targets` yet, so only `--target device` builds it.
+
+**The window of `mosaic run --target device`** ([report](../work/local/device-run.md)) is one of `mosaic_shell`, as for other programs, and has only the display in it. The program is a process of its own, which gets the time, touches and keys through its standard input and gives back the lines that it paints. So it is the program of `mosaic render --target device`, with somebody else as its clock. It can hang or stop without the window, and the rest of the C has no idea of a window. What is wrong is told in the terminal and not over the program, and state doesn't stay when a file changes, because the program is compiled anew. Tools such as `mosaic tree` can't look into it.
 
 ## 5 Games
 
@@ -335,7 +339,7 @@ A list that Jay found good, with what is there today and what it takes. It is ne
 | 9 | Promises about versions | None | From 1.0 on: what compiles today compiles tomorrow. `language = "2027"` in `mosaic.toml`, and `mosaic fix` moves a program on |
 | 10 | Playground | On the site | Links to what somebody wrote |
 | 11 | Templates | Eight: program, phone with sign-in, dashboard, terminal, command line, game, library, site | |
-| 12 | A part of an existing program | `mosaic build --lib` for C on Linux, macOS and Windows. A guide for each, whose programs were built and used on GitHub: [React](../guide/into-react.md), [SwiftUI](../guide/into-swiftui.md) and [Android](../guide/into-android.md) with a page inside, [Qt](../guide/into-qt.md) with the library | Web and React components: nothing makes them yet, and [web-parts.md](web-parts.md) is the plan. A library for iOS and Android. For the library: screen readers, Tab that leaves again, the natural size, the pointer's form and unfinished input. Lists of texts and structs across the border to C |
+| 12 | A part of an existing program | `mosaic build --lib` for C on Linux, macOS and Windows. A guide for each, whose programs were built and used on GitHub: [React](../guide/into-react.md), [SwiftUI](../guide/into-swiftui.md) and [Android](../guide/into-android.md) with a page inside, [Qt](../guide/into-qt.md) with the library | Web and React components: nothing makes them yet, and [web-parts.md](web-parts.md) is the plan. A library for iOS and Android. For the library, see the list in [embed.md](../work/local/embed.md) |
 | 13 | Profiler | `mosaic profile` counts the steps of each action by line and function, and `mosaic why --updates` says which state caused an update | What layout and painting take, apart from each other. The same for a program that is built |
 | 14–19 | 3D, compute, sound, pads, physics, games | Renderer and compute exist | Section 5. Not needed for a first release |
 

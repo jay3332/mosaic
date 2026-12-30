@@ -256,6 +256,11 @@ impl Cx<'_> {
         self.runtime.settle_window(window)
     }
 
+    /// Lets the program go on until it is idle, if the code of a test calls. In a turn, it does that anyway.
+    pub fn settle_now(&mut self) -> Result<(), Trap> {
+        self.runtime.follow_test()
+    }
+
     /// Changes the size of the window of a test, and lets the program run until it is idle.
     pub fn resize(&mut self, window: u32, size: Size) -> Result<(), Trap> {
         self.runtime.resize_test(window, size)
@@ -269,6 +274,16 @@ impl Cx<'_> {
     /// Whether the window of a test would close. If not, what waits for that goes on.
     pub fn close(&mut self, window: u32) -> Result<bool, Trap> {
         self.runtime.close_test(window)
+    }
+
+    /// The system opens an address with the program that is in the window of a test. False if it isn't one of the program's.
+    pub fn open(&mut self, window: u32, address: &str) -> Result<bool, Trap> {
+        self.runtime.open_in_test(window, address)
+    }
+
+    /// The system opens files with the program that is in the window of a test. `paths` is a list of texts.
+    pub fn open_files(&mut self, window: u32, paths: Value) -> Result<(), Trap> {
+        self.runtime.open_files_in_test(window, paths)
     }
 
     /// The title that the components of a window say with `page`, or an empty text.

@@ -31,28 +31,30 @@ export service library {
   /// Finds the documents in a folder and in all folders in it. `take` gets those of each folder as soon as they are known.
   async func search(folder: string, shows_all: bool, take: (List<Document>) -> void) -> Result<void, string> {
     let start = if folder == "." || folder == "" { "" } else { "${folder.trim_suffix("/")}/" }
-    let names = (await files.list(folder)).map_error(e => "$folder: ${reason(e)}")?
+    let first = (await files.entries(folder)).map_error(e => "$folder: ${reason(e)}")?
     let ignored =
       if shows_all { Ignored() } else { Ignored.read((await files.read("$start.gitignore")).or("")) }
-    var folders: List<(string, List<string>)> = [("", names)]
+    var folders: List<(string, List<File>)> = [("", first)]
     var depth = 0
     while !folders.is_empty && depth < deepest {
       depth += 1
-      var next: List<(string, List<string>)> = []
-      for (inside, names) in folders {
-        let paths = names
-          .filter(name => shows_all || !name.starts_with(".") && name != "node_modules")
-          .map(name => inside + name)
+      var next: List<(string, List<File>)> = []
+      for (inside, all) in folders {
+        let found = all
+          .filter(file => shows_all || !file.name.starts_with(".") && file.name != "node_modules")
+          .filter(file => !ignored.has(inside + file.name, is_folder: file.is_folder))
         take(
-          paths
-            .filter(path => is_listed(path) && !ignored.has(path, is_folder: false))
-            .map(path => Document(start + path, name: path)),
+          found
+            .filter(file => !file.is_folder && is_listed(file.name))
+            .map(
+              file =>
+                Document(start + inside + file.name, name: inside + file.name, written_at: file.changed),
+            ),
         )
-        // The names don't say which ones are folders. What can be listed is one.
-        let others = paths.filter(path => !is_listed(path) && !ignored.has(path, is_folder: true))
-        let lists = await others.map_async(async path => await files.list(start + path))
+        let others = found.filter(file => file.is_folder).map(file => inside + file.name)
+        let lists = await others.map_async(async path => await files.entries(start + path))
         for (i, list) in lists.enumerated() {
-          if let .ok(names) = list { next.push(("${others[i]}/", names)) }
+          if let .ok(all) = list { next.push(("${others[i]}/", all)) }
         }
       }
       folders = next
@@ -72,7 +74,7 @@ export service library {
 
   /// The text of a page.
   async func fetch(url: string) -> Result<string, string> = match await http.get(url) {
-    case ok(answer) => .ok(answer.body)
+    case ok(answer) => .ok(answer.text)
     case error(.status(code, _)) => .error("HTTP status $code")
     case error(e) => .error("unable to get url: ${e.message}")
   }
@@ -84,7 +86,7 @@ export service library {
   async func open(source: Source) -> Result<Found, string> {
     match source {
       case file(path) {
-        if (await files.list(path)) is .ok { return .ok(.folder(path)) }
+        if (await files.entries(path)) is .ok { return .ok(.folder(path)) }
         let document = Document(path, name: path)
         match await files.read(path) {
           case ok(body) => return .ok(.document(document, body))
@@ -105,8 +107,8 @@ export service library {
     let question = question_for(source) else { return none }
     let answer = (await http.get(question)).value else { return none }
     return if source is .github {
-      json.decode<GithubReadme>(answer.body).value?.download_url
-    } else if let project = json.decode<GitlabProject>(answer.body).value {
+      json.decode<GithubReadme>(answer.text).value?.download_url
+    } else if let project = json.decode<GitlabProject>(answer.text).value {
       raw_address(project.readme_url)
     } else {
       none

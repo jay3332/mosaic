@@ -125,7 +125,7 @@ const fn is_comparison(op: BinaryOp) -> bool {
     )
 }
 
-/// A function of `TestClock` or `TestRandom`, whose state the library keeps for each instance.
+/// A function of `TestClock`, `TestRandom`, `TestHttp` or `TestSocket`, whose state the library keeps for each instance.
 pub(super) fn service_function(
     cx: &Cx,
     shape: &Shape,
@@ -160,6 +160,9 @@ pub(super) fn service_function(
         "testclock.leap" => format!("  mos_test_clock_skip({of}, {}, {at});\n", names[0]),
         "testclock.sleep" => start(&format!("mos_test_clock_sleep(op, {of}, {})", names[0])),
         "testclock.frame" => start(&format!("mos_test_clock_frame(op, {of})")),
+        "testhttp.settle" | "testsocket.settle" => {
+            "  MOS_UNUSED(self);\n  mos_test_follow();\n".to_owned()
+        }
         "testrandom.float" => format!("  return mos_test_random({of});\n"),
         _ => return Made::default(),
     };

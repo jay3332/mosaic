@@ -74,3 +74,38 @@ test "a drawing is still there the next time" {
   let again = render Main() with { clock, storage } at (1280px, 800px)
   expect again.has(.image, board(1))
 }
+
+test "the board can be pressed between the menu and the tools" {
+  let clock = TestClock()
+  let view = render Main() with { clock } at (1280px, 800px)
+  view.type("t")
+  let menu = view.find(.button, "Menu").bounds
+  view.find(.image, board(0)).click(at: Point(menu.x + menu.width + 40px, menu.y + menu.height / 2))
+  view.type("Here")
+  view.press(.escape)
+  expect view.has(.image, board(1))
+}
+
+test "the menu at the pointer offers only what can be done there" {
+  let clock = TestClock()
+  let view = render Main() with { clock } at (1280px, 800px)
+  view.find(.image, board(0)).context_menu()
+  expect view.find_all(.menu_item).map(e => e.label)
+    == [
+      "Paste",
+      "Select all",
+      "Zoom to fit all elements",
+      "Toggle grid",
+      "Arrow binding",
+      "Snap to midpoints",
+    ]
+  view.press(.escape)
+  view.type("r")
+  view.find(.image, board(0)).drag(by: pull)
+  view.find(.image, board(1)).context_menu()
+  expect view.find_all(.menu_item).map(e => e.label)
+    == [
+      "Cut", "Copy", "Paste", "Copy styles", "Send to back", "Send backward", "Bring forward",
+      "Bring to front", "Flip horizontal", "Flip vertical", "Duplicate", "Lock", "Delete",
+    ]
+}

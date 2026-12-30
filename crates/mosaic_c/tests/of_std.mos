@@ -327,6 +327,17 @@ func named_back(n: Spelled, names: json.Names) -> bool = json.decode<Spelled>(js
 func pascal_back(n: Spelled) -> bool = json.decode<Spelled>(json.encode(n, names: .pascal), names: .pascal) == .ok(n)
 /// Names of another kind than expected: what is said about them, and where.
 func named_wrong(n: Spelled, a: json.Names, b: json.Names) -> string = match json.decode<Spelled>(json.encode(n, names: a), names: b) { case ok(x) => "${x == n}", case error(e) => "${e.message} ${e.path}" }
+/// What a struct doesn't know: names in any order and more than once, with values that are right or wrong.
+struct Kept { some_words: string = "-", rest: json.Rest, line_2: int?, more: List<Kept> = [] }
+func kept_json(k: Kept, pretty: bool, names: json.Names) -> string = json.encode(k, pretty: pretty, names: names)
+func kept_back(picks: List<(int, int)>, other: string, value: json.Json, names: json.Names) -> string {
+  let keys = ["some_words", "someWords", "line_2", "line2", "more", "rest", "__proto__", "2", "1", other]
+  let values = ["\"a\"", "1", "null", "\"\\ud83d\"", "[{\"rest\":{},\"2\":2,\"1\":1}]", "{\"x\":[null]}", json.encode(value)]
+  let entries = picks.map(p => json.encode(keys[p.0.modulo(keys.count)]) + ":" + values[p.1.modulo(values.count)])
+  let text = "{" + entries.join(",") + "}"
+  return match json.decode<Kept>(text, names: names) { case ok(x) => json.encode(x, names: names), case error(e) => "${e.path}: ${e.message}" }
+}
+func rest_back(rests: List<json.Rest>, one: json.Rest?) -> bool = json.decode<(List<json.Rest>, json.Rest?)>(json.encode((rests, one))) == .ok((rests, one))
 enum Piece {
   case heading(words: string, number: string = "", at: List<int> = [1, 2])
   case line(string, int = 3)

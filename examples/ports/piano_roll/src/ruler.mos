@@ -10,10 +10,11 @@ import std.drawing.{Canvas, Path, Point, Rect, Size, Stroke}
 import std.input.{Pointer}
 import std.ui.{MenuItem}
 
-export const ruler_height: px = 32px
+/// A line for the measures, and one for the time signatures.
+export func ruler_height() -> px = font.caption.line * 2
 
 /// How far to the right of its line a time signature can be pressed.
-const flag_reach: px = 20px
+func flag_reach() -> px = font.caption.size * 5 / 3
 
 /// A time signature as it is seen.
 export struct SignatureFlag {
@@ -24,7 +25,7 @@ export struct SignatureFlag {
 
 /// The flag that is pressed at `x`. When they are close, it is the last one.
 export func flag_at(flags: List<SignatureFlag>, x: px) -> SignatureFlag? =
-  flags.filter(f => f.x < x && f.x + flag_reach >= x).last
+  flags.filter(f => f.x < x && f.x + flag_reach() >= x).last
 
 struct RulerInk {
   line: Color
@@ -74,11 +75,11 @@ draw RulerPaint(
     for flag in flags {
       let is_chosen = flag.id == chosen
       let wide = canvas.measure(flag.text, ink.bold) + 10px
-      let body = Rect(flag.x + 1px, size.height - 15px, wide, 14px)
+      let body = Rect(flag.x + 1px, size.height - ink.bold.line + 1px, wide, ink.bold.line - 2px)
       canvas.fill_rect(body, if is_chosen { ink.accent } else { ink.flag }, 3px)
       canvas.text(
         flag.text,
-        Point(body.x + 5px, body.bottom - 3.5px),
+        Point(body.x + 5px, body.bottom - ink.bold.size * 7 / 24),
         ink.bold,
         if is_chosen { ink.on_accent } else { ink.flag_text },
       )
@@ -159,7 +160,7 @@ export component Ruler {
 
   Box(
     width: .fill,
-    height: ruler_height,
+    height: ruler_height(),
     clip: true,
     border_bottom: color.line,
     role: .slider,

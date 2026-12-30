@@ -431,7 +431,9 @@ fn item<'a>(item: &'a Item, v: Visitor<'_, 'a>) {
             ret,
             reference,
             impls,
+            gpu,
             verify,
+            within,
             keep,
         }) => {
             v(Node::Ident(name));
@@ -442,7 +444,9 @@ fn item<'a>(item: &'a Item, v: Visitor<'_, 'a>) {
                 v(Node::Ident(name));
                 body(it, v);
             }
+            gpu.iter().for_each(|name| v(Node::Ident(name)));
             verify.iter().for_each(|e| v(Node::Expr(e)));
+            within.iter().for_each(|e| v(Node::Expr(e)));
             keep.iter().for_each(|e| v(Node::Expr(e)));
         }
         ItemKind::Test(Test { with, body, .. }) => {

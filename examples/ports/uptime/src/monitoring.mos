@@ -163,7 +163,7 @@ export service monitoring {
     let result = await http.send(question)
     let took = float(((clock.now() - begin) / 1ms).round())
     return match result {
-      case ok(response) => judge(monitor, Reply(response.status, body: response.body), took)
+      case ok(response) => judge(monitor, Reply(response.status, body: response.text), took)
       // To a monitor, a code such as 404 is an answer like any other
       case error(.status(code, body)) => judge(monitor, Reply(code, body: body), took)
       case error(error) => judge_failure(error, monitor.timeout)

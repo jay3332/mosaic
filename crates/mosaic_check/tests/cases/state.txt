@@ -96,15 +96,15 @@ component A {
   state fine = Making(make: () => Text("x"))
   Column { one; for m in many { m }; entry.icon; fine.make(); if let m = maybe { m.title } }
 }
->> state.view 3:17 `View`: a context can't hold a `View`, which belongs to the place where it is made
+>> state.view 3:17 `View`: a context can't hold a view, which belongs to the place where it is made
 >>   note: keep what the view shows, and make the view from it where it is shown
->> state.view 5:9 `one`: a state can't hold a `View`, which belongs to the place where it is made
+>> state.view 5:9 `one`: a state can't hold a view, which belongs to the place where it is made
 >>   note: keep what the view shows, and make the view from it where it is shown
->> state.view 6:9 `many`: a state can't hold a `View`, which belongs to the place where it is made
+>> state.view 6:9 `many`: a state can't hold a view, which belongs to the place where it is made
 >>   note: keep what the view shows, and make the view from it where it is shown
->> state.view 7:9 `entry`: a state can't hold a `View`, which belongs to the place where it is made
+>> state.view 7:9 `entry`: a state can't hold a view, which belongs to the place where it is made
 >>   note: keep what the view shows, and make the view from it where it is shown
->> state.view 8:9 `maybe`: a state can't hold a `View`, which belongs to the place where it is made
+>> state.view 8:9 `maybe`: a state can't hold a view, which belongs to the place where it is made
 >>   note: keep what the view shows, and make the view from it where it is shown
 >> view.key 10:17 `for m in many`: this shows a view that can be anything, also one with a state, and nothing says which item it belongs to
 >>   note: write `key` and something that is different for each item
@@ -314,7 +314,7 @@ component Lister { property run: () -> void; property name: (int) -> string; Tex
 enum Problem { case bad }
 async func load(page: int) -> Result<List<string>, Problem> needs { http } {
   let response = await http.get("https://example.com/$page")
-  return if let .ok(r) = response { .ok([r.body]) } else { .error(.bad) }
+  return if let .ok(r) = response { .ok([r.text]) } else { .error(.bad) }
 }
 async func count() -> int needs { } { return 3 }
 component A {
@@ -659,8 +659,8 @@ const has_keyboard = window.active
 >>   note: a function gets it as an argument, from the component that calls it
 >> name.unknown 3:59 `dark`: `dark` is only known in components
 >>   note: a function gets it as an argument, from the component that calls it
->> type.unknown_member 4:30 `depth`: `window` has `width`, `height`, `visible` and `active`, and no `depth`
->> name.not_a_value 4:39 `window`: `window` isn't a value; it has the parts `window.width`, `window.height`, `window.visible` and `window.active`
+>> type.unknown_member 4:30 `depth`: `window` has `width`, `height`, `visible`, `active` and `full_screen`, and no `depth`
+>> name.not_a_value 4:39 `window`: `window` isn't a value; it has the parts `window.width`, `window.height`, `window.visible`, `window.active` and `window.full_screen`
 >> name.unknown 7:23 `window.visible`: `window.visible` is only known in components and services
 >>   note: a function gets it as an argument, from the component that calls it
 >> name.unknown 8:22 `window.active`: `window.active` is only known in components and services
@@ -756,7 +756,7 @@ component A {
   Button(on click { unsent.push("a"); query = "b"; count += 1; draft.text = "c" }) { "$shown $count $id ${draft.text}" }
   watch unsent {
     for text in unsent {
-      if await http.post("https://example.com", body: text) is .ok { unsent.remove(at: 0) }
+      if await http.post("https://example.com", body: .text(text)) is .ok { unsent.remove(at: 0) }
     }
   }
   watch query { query = query.trim(); await clock.sleep(1s); shown = query }
@@ -773,9 +773,8 @@ component A {
     }
   }
 }
-import std.ui.{Button}
->> warning watch.stops_itself 16:70 `unsent.remove(at: 0)`: this changes `unsent`, which starts this `watch` again and stops what it still does
->>   16:10 `await http.post("https://example.com", body: text)`: the run that has made the change stops here
+>> warning watch.stops_itself 16:77 `unsent.remove(at: 0)`: this changes `unsent`, which starts this `watch` again and stops what it still does
+>>   16:10 `await http.post("https://example.com", body: .text(text))`: the run that has made the change stops here
 >>   note: change `unsent` as the last thing, or watch another state, such as a number that goes up when there is something to do
 >> warning watch.stops_itself 19:17 `query = query.trim()`: this changes `query`, which starts this `watch` again and stops what it still does
 >>   19:39 `await clock.sleep(1s)`: the run that has made the change stops here
@@ -885,7 +884,7 @@ import std.ui.{Button}
 component Names { property all: Load<List<string>, string>; Column { for name in all { Text(name) } } }
 component Page {
   consume files
-  async computed names = files.list("/")
+  async computed names = names_of("/")
   async computed text = files.read("a.txt")
   Column {
     for name in names { Text(name) }
@@ -898,6 +897,9 @@ component Page {
     "${names.length} ${names.map(n => n.count).count}"
     for name in names.value ?? [] { Text(name) }
   }
+}
+async func names_of(folder: string) -> Result<List<string>, FileError> needs { files } {
+  return match await files.entries(folder) { case ok(all) => .ok(all.map(file => file.name)), case error(e) => .error(e) }
 }
 >> type.not_iterable 1:82 `all`: `for` can't go through a `Load<List<string>, string>`
 >>   note: it is loading, loaded or failed: `match all { case loading => …, case ready(all) => …, case failed(e) => … }` handles each of them

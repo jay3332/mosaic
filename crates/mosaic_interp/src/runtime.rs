@@ -4,6 +4,7 @@ mod again;
 mod carry;
 mod cells;
 mod changes;
+mod commands;
 mod convert;
 mod cycles;
 mod drive;
@@ -15,10 +16,12 @@ mod locale;
 mod make;
 mod names;
 mod nodes;
+mod open;
 mod page;
 mod pixels;
 mod remove;
 mod routes;
+mod secrets;
 mod services;
 mod spent;
 mod tasks;
@@ -51,7 +54,7 @@ use crate::drawing::Images;
 use crate::exec::TICKS;
 use crate::instance::{Level, Scope};
 use crate::plan::{Plans, ProvidePlan};
-use crate::platform::Platform;
+use crate::platform::{OperationId, Platform};
 use crate::stack::Stack;
 use crate::task::Task;
 use crate::views::NodeView;
@@ -62,6 +65,9 @@ pub(crate) use self::convert::wants_motion;
 pub(crate) use self::drive::Usual;
 pub(crate) use self::events::FocusWish;
 pub use self::keep::{CellRole, CellState, InstanceState, Lost, Restored, Snapshot};
+pub use self::open::{Awaits, Open};
+pub(crate) use self::secrets::is_secret;
+pub use self::secrets::{HIDDEN, Secrets};
 pub(crate) use self::spent::Counter;
 pub use self::spent::{IsOwn, Spent, Took};
 pub use self::trace::{Change, Ran, Seen, Sent, Turn, Updated, Writer};
@@ -71,6 +77,14 @@ use self::cells::Global;
 use self::theme::InForce;
 pub(crate) use self::windows::Seat;
 use self::windows::{Around, Window};
+
+/// The numbers of the connections for answers that come in parts.
+#[derive(Default)]
+pub(crate) struct HttpLines {
+    pub last: i32,
+    /// Those with which something was sent, and that nobody has closed.
+    pub open: Vec<i32>,
+}
 
 /// A running program: its instances, tasks and windows.
 ///
@@ -115,6 +129,8 @@ pub struct Runtime {
     shaders: pixels::Shaders,
     shader_runner: Option<&'static (dyn Any + Send + Sync)>,
     spirv: Option<Translate>,
+    /// The answers that come in parts.
+    pub(crate) http_lines: HttpLines,
     /// What tokens are for the drawing whose pixels are being computed.
     given_tokens: Rc<[(TokenId, Value)]>,
 
@@ -173,7 +189,9 @@ pub struct Runtime {
     held: Vec<Rc<Task>>,
     /// Those that keep a window open with `window.closing`, with its number, in the order in which they began to wait.
     closing: Vec<(Rc<Task>, u32)>,
-    /// How many of them have gone on since the turn began to settle.
+    /// Wishes for a full screen, or for its end, that have no answer yet: which operation it is, and the window.
+    filling: Vec<(OperationId, u32, bool)>,
+    /// How many of those in `closing` have gone on since the turn began to settle.
     let_go: u32,
     wanted_focus: Option<(FocusWish, Option<Rc<Scope>>)>,
 
@@ -187,7 +205,7 @@ pub struct Runtime {
     /// What was there at once, and is given to those who wait in a later turn.
     known: VecDeque<(u64, Rc<Task>, Value)>,
     frame_waiters: Vec<Rc<Task>>,
-    operations: BTreeMap<u64, Rc<Task>>,
+    operations: BTreeMap<u64, open::Operation>,
 
     // Works in the background
     /// Those that haven't arrived, by the numbers that timers and operations have too: in the order in which they were started.
@@ -214,6 +232,8 @@ pub struct Runtime {
     /// How many frames there were.
     frame_count: u64,
     just_sized: Vec<Rc<Scope>>,
+    /// Instances whose root view went away while the pointer, a press or the focus was in it.
+    rootless: Vec<Weak<Scope>>,
 
     // Tests and tools
     usual: drive::Usual,
@@ -237,6 +257,9 @@ pub struct Runtime {
     keeping: Option<Box<keep::Keeping>>,
     /// Notes what happens, if somebody wants to know.
     recorder: Option<Box<trace::Recorder>>,
+    watch: trace::Watch,
+    /// What was in fields for passwords.
+    secrets: secrets::Kept,
 }
 
 /// Makes words for Vulkan of both texts for OpenGL.
@@ -427,6 +450,7 @@ impl Runtime {
             ready_outside: VecDeque::new(),
             held: Vec::new(),
             closing: Vec::new(),
+            filling: Vec::new(),
             let_go: 0,
             wanted_focus: None,
             time: 0.0,
@@ -448,6 +472,7 @@ impl Runtime {
             is_sizing: false,
             frame_count: 0,
             just_sized: Vec::new(),
+            rootless: Vec::new(),
             usual: drive::Usual::default(),
             is_test: false,
             is_body: false,
@@ -460,6 +485,9 @@ impl Runtime {
             names: None,
             keeping: None,
             recorder: None,
+            http_lines: HttpLines::default(),
+            watch: Default::default(),
+            secrets: Default::default(),
             platform,
             program,
         };

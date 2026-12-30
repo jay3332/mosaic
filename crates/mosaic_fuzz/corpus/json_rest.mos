@@ -1,0 +1,57 @@
+// Chapter 4, "What a struct doesn't know": a field with the type `json.Rest` gets every entry that no other field has, and `encode` writes them
+// behind the fields. What another program has written isn't lost.
+import std.json
+
+struct Track {
+  title: string
+  rest: json.Rest
+  play_count: int = 0
+  note: string?
+}
+struct Library {
+  tracks: List<Track>
+  rest: json.Rest = json.Rest()
+}
+
+const text =
+  "{\"version\": 3, \"tracks\": [{\"id\": 7, \"title\": \"Sun\", \"rest\": null, \"__proto__\": {\"2\": 2, \"1\": 1}}, {\"title\": \"Rain\", \"play_count\": 2}], \"seen\": [1.5, \"é\\n\", {}]}"
+const at_build = json.encode(json.decode<Library>(text).value)
+
+func show(text: string, names: json.Names = .same) {
+  match json.decode<Track>(text, names: names) {
+    case ok(track) => print(json.encode(track, names: names))
+    case error(e) => print("${e.path}: ${e.message}")
+  }
+}
+
+func main() {
+  var library = json.decode<Library>(text).or(Library([]))
+  print("${json.encode(library) == at_build}")
+  library.tracks[0].title = "Moon"
+  library.tracks[0].rest.values["note"] = .text("the field counts")
+  library.tracks[1].rest.values["added"] = .bool(true)
+  print(json.encode(library))
+  print("${library.tracks[0].rest.values.keys.join(", ")} ${library.rest.values.count}")
+  show("{\"b\": \"\\ud83d\", \"title\": 1, \"c\": 2, \"b\": 3, \"title\": \"a\"}")
+  show("{\"title\": \"a\", \"b\": [{\"c\": \"\\ud83d\"}], \"note\": 1}")
+  show("{\"title\": \"a\", \"note\": 1, \"b\": \"\\ud83d\"}")
+  show("{\"b\": 1}")
+  show("{\"title\": \"a\", \"playCount\": 1, \"play_count\": 2, \"note\": null}", names: .camel)
+  show("{\"title\": \"a\", \"n\": [9007199254740993, 1.0, 1e3, 1e400]}")
+  let alone: List<json.Rest?> = [none, json.Rest(), json.Rest(["title": .null])]
+  print(json.encode(alone))
+  print(json.encode(json.decode<List<json.Rest?>>("[null, {\"b\": 1, \"a\": 2, \"b\": 3}]").value))
+}
+
+// prints "true"
+// prints "{\"tracks\":[{\"title\":\"Moon\",\"play_count\":0,\"id\":7,\"rest\":null,\"__proto__\":{\"2\":2,\"1\":1}},{\"title\":\"Rain\",\"play_count\":2,\"added\":true}],\"version\":3,\"seen\":[1.5,\"é\\n\",{}]}"
+// prints "id, rest, __proto__, note 2"
+// prints "{\"title\":\"a\",\"play_count\":0,\"b\":3,\"c\":2}"
+// prints "b.0.c: the text has half of a character in it"
+// prints "note: expected a text but found a number"
+// prints "title: there is no \"title\""
+// prints "{\"title\":\"a\",\"playCount\":1,\"play_count\":2}"
+// prints "{\"title\":\"a\",\"play_count\":0,\"n\":[9007199254740992,1,1000,null]}"
+// prints "[null,{},{\"title\":null}]"
+// prints "[null,{\"b\":3,\"a\":2}]"
+// ends

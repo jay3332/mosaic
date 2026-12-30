@@ -4,8 +4,12 @@ import formula.{Place, column_name}
 import sheet.{Area, columns, rows, sheet}
 import std.input.{Key}
 
-const line_height = 28px
-const number_width = 48px
+/// A line of text, with a little above and below it.
+func line_height() -> px = font.small.line + space.sm
+/// The numbers of the rows have to fit, also where text is large.
+func number_width() -> px = max(48px, font.caption.numeric.measure("$rows").width + space.sm * 2)
+/// How much larger than usual text is. The columns grow with it.
+func larger() -> float = font.small.line / 20px
 
 /// Where an arrow key goes from here, or `none` for other keys.
 func way(k: Key) -> (int, int)? = match k.named {
@@ -31,10 +35,14 @@ export component CellGrid {
   state widths: Map<int, px> = [0: 168px]
   /// Whether the mouse is held. Then the cells that it comes to are chosen too.
   state choosing = false
+  /// Whether the keys go to the cells.
+  state has_keys = false
 
-  func width(column: int) -> px = widths[column] ?? 96px
+  func width(column: int) -> px = (widths[column] ?? 96px) * larger()
 
-  func widen(column: int, by: px) { widths[column] = (width(column) + by).clamp(48px, 480px) }
+  func widen(column: int, by: px) {
+    widths[column] = ((widths[column] ?? 96px) + by / larger()).clamp(48px, 480px)
+  }
 
   mount { focus.to(area.from.name) }
   // After typing, the keys belong to the cells again.
@@ -62,6 +70,8 @@ export component CellGrid {
     height: .fill,
     role: .table,
     label: "Cells",
+    on focus => has_keys = true,
+    on blur => has_keys = false,
     on pointer_up => choosing = false,
     on pointer_cancel => choosing = false,
     on key(k) {
@@ -88,7 +98,13 @@ export component CellGrid {
   ) {
     Column(lazy: true, align: .start) {
       Row(sticky: .top, z: 2, background: color.surface_sunken, border_bottom: color.line_strong) {
-        Box(width: number_width, height: line_height, sticky: .start, z: 1, background: color.surface_sunken)
+        Box(
+          width: number_width(),
+          height: line_height(),
+          sticky: .start,
+          z: 1,
+          background: color.surface_sunken,
+        )
         for column in 0..<columns key column {
           ColumnHead(
             name: column_name(column),
@@ -104,8 +120,8 @@ export component CellGrid {
         Row(role: .table_row) {
           Text(
             "${row + 1}",
-            width: number_width,
-            height: line_height,
+            width: number_width(),
+            height: line_height(),
             sticky: .start,
             z: 1,
             pad_end: space.sm,
@@ -126,7 +142,7 @@ export component CellGrid {
               focusable: true,
               tab_index: if place == area.from { 0 } else { -1 },
               width: width(column),
-              height: line_height,
+              height: line_height(),
               align: .center,
               border_end: color.line,
               border_bottom: color.line,
@@ -155,7 +171,12 @@ export component CellGrid {
                 )
               }
               if place == area.from {
-                Box(width: 100%, height: 100%, border: Border(color.accent, 2px), hidden: true)
+                Box(
+                  width: 100%,
+                  height: 100%,
+                  border: Border(if has_keys { color.accent } else { color.line_strong }, 2px),
+                  hidden: true,
+                )
               }
             }
           }
@@ -171,7 +192,7 @@ component ColumnHead {
   event click()
   event widen(by: px)
 
-  Box(height: line_height, align: .center, border_end: color.line) {
+  Box(height: line_height(), align: .center, border_end: color.line) {
     Text(
       name,
       role: .button,
@@ -180,18 +201,21 @@ component ColumnHead {
       text_align: .center,
       font: font.caption.semibold,
       color: if chosen { color.text_accent } else { color.text_muted },
+      focus_ring: color.focus_edge,
+      when focus_visible { set shadow = shadow.focus },
       on click,
     )
     Box(
       role: .slider,
       label: "Width of column $name",
       focusable: true,
-      width: 8px,
+      // Wide enough for a finger, and only its edge is seen.
+      width: 24px,
       height: 100%,
       align_self: .top_end,
       cursor: .resize_horizontal,
-      when hovered { set background = color.accent },
-      when focus_visible { set background = color.accent },
+      when hovered { set border_end = Border(color.accent, 8px) },
+      when focus_visible { set border_end = Border(color.accent, 8px) },
       on drag(d) => widen(d.delta.x),
       on increment => widen(8px),
       on decrement => widen(-8px),

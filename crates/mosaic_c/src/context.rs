@@ -47,6 +47,8 @@ pub struct Options {
     pub library: Option<Linked>,
     /// What a program with a window is painted with.
     pub renderer: Renderer,
+    /// Lets a graphics card compute kernels with `impl gpu`, for programs that are linked with the feature `kernels` of the library.
+    pub kernels: bool,
     /// Names that nothing in the C gets.
     pub reserved: Vec<String>,
     /// Makes `T_show` for the results of the exported functions, for the tests of this crate.
@@ -82,6 +84,7 @@ impl Options {
             tests: false,
             library: None,
             renderer: Renderer::Auto,
+            kernels: false,
             reserved: Vec::new(),
             show_results: false,
             cut_all: false,
@@ -257,6 +260,7 @@ const MADE: &[&str] = &[
     "same_at",
     "same_key",
     "same_key_at",
+    "seek",
     "set",
     "set_some",
     "shader",
@@ -265,6 +269,7 @@ const MADE: &[&str] = &[
     "some_type",
     "spread",
     "start",
+    "states",
     "tell",
     "theme",
     "tokens",

@@ -12,7 +12,7 @@ mod words;
 use mosaic_base::diagnostic::closest;
 use mosaic_base::{FileId, SourceMap};
 use mosaic_check::Project;
-use mosaic_check::library::{is_apart, is_part};
+use mosaic_check::library::{MODULES, Public, is_apart, is_part};
 
 use crate::answer::Failure;
 use crate::declarations::{Declaration, Kind, Part, PartKind, declarations, first_sentence};
@@ -43,6 +43,8 @@ pub struct Page {
     pub name: String,
     /// The package that it is from. `None` is the standard library.
     pub package: Option<String>,
+    /// The module of the library that it is from, if other files of the library have to import it too: `std.scene3d`.
+    pub import: Option<String>,
     /// Whether each target implements it: `Row`, `Text`, `Layer`, and `View` for what all views take.
     pub is_built_in: bool,
     /// What has this name.
@@ -162,6 +164,11 @@ impl<'a> Library<'a> {
             if is_part(&name_in_std) && prefix(path).is_none() {
                 continue;
             }
+            let of = |module: &&Public| path.strip_prefix("std/") == Some(&*module.main_file());
+            let import = match is_apart(&name_in_std) {
+                true => MODULES.iter().find(of).map(Public::path),
+                false => None,
+            };
             let is_open = package.as_ref().is_some_and(|(is_open, _)| *is_open);
             let module = &project.parsed(file).module;
             let all = declarations(project.sources(), file, module);
@@ -209,11 +216,7 @@ impl<'a> Library<'a> {
                         found.docs = docs.trim_end().to_owned();
                     }
                     // As they are written after an import of the module: `json.encode`, `paths.name`.
-                    let before = match is_apart(&name_in_std) {
-                        true => project.import_path(&found.name, file, file),
-                        false => prefix(path).map(str::to_owned),
-                    };
-                    if let Some(before) = before
+                    if let Some(before) = import.as_deref().or(prefix(path))
                         && found.kind == Kind::Func
                     {
                         let before = before.trim_start_matches("std.");
@@ -224,7 +227,7 @@ impl<'a> Library<'a> {
                 }
                 let is_built_in = package.is_none() && path == "std/ui/views.mos";
                 let package = package.as_ref().map(|(_, name)| name.as_str());
-                library.add(found, package, is_built_in);
+                library.add(found, package, import.as_deref(), is_built_in);
             }
         }
         library.describe();
@@ -256,16 +259,24 @@ impl<'a> Library<'a> {
         );
     }
 
-    fn add(&mut self, found: Declaration, package: Option<&str>, is_built_in: bool) {
-        let same = self
-            .pages
-            .iter_mut()
-            .find(|page| page.name == found.name && page.package.as_deref() == package);
+    fn add(
+        &mut self,
+        found: Declaration,
+        package: Option<&str>,
+        import: Option<&str>,
+        is_built_in: bool,
+    ) {
+        let same = self.pages.iter_mut().find(|page| {
+            page.name == found.name
+                && page.package.as_deref() == package
+                && page.import.as_deref() == import
+        });
         match same {
             Some(page) => page.declarations.push(found),
             None => self.pages.push(Page {
                 name: found.name.clone(),
                 package: package.map(str::to_owned),
+                import: import.map(str::to_owned),
                 is_built_in,
                 declarations: vec![found],
             }),
@@ -311,8 +322,11 @@ impl<'a> Library<'a> {
                 }
                 for (i, part) in declaration.parts.iter().enumerate() {
                     index.add(number, &part.name, 1.5 * importance);
-                    // A hundred arguments or tokens have a word for every question, but `View` and `Base` answer none of them.
-                    if !page.is_view() && part.kind != PartKind::Token {
+                    // A hundred arguments or tokens have a word for every question, but `View`, `ScenePart` and `Base` answer none of
+                    // them.
+                    let is_for_all =
+                        page.is_view() || page.import.is_some() && page.name == show::THINGS;
+                    if !is_for_all && part.kind != PartKind::Token {
                         index.add(number, &part.docs, importance);
                     }
                     if !stands_alone(page, part) {
@@ -596,8 +610,13 @@ impl<'a> Library<'a> {
             }
         }
         let mut known = self.known_elsewhere(question);
-        // `Toggle` is a component elsewhere, and only looks like the function `Set.toggle`.
-        if !known.is_empty() && !named.iter().any(|topic| *topic == topic.whole()) {
+        // `Toggle` is a component elsewhere, and only looks like the function `Set.toggle`. `@State` is the word of the
+        // language, but `@Environment` has nothing to do with the type.
+        let is_ours = |topic: &Topic| match question.starts_with('@') {
+            true => matches!(topic, Topic::Language(_)),
+            false => *topic == topic.whole(),
+        };
+        if !known.is_empty() && !named.iter().any(is_ours) {
             // `justify-content` is the `justify` of several containers.
             if known.len() == 1 || known.iter().all(|topic| self.is_built_in(*topic)) {
                 return Ok(Docs::found(self, question, known, named));
@@ -609,6 +628,15 @@ impl<'a> Library<'a> {
             return Ok(Docs::tokens(self));
         }
         let found = self.search(question);
+        if named.is_empty()
+            && let Some(sound) = sound_in(question)
+            && !found
+                .iter()
+                .any(|topic| self.name(*topic).to_lowercase().contains(&sound))
+        {
+            return Err(Failure::usage("there is nothing for sounds yet")
+                .hint("On the web, a function in JavaScript can play one: `mosaic docs extern`."));
+        }
         if named.is_empty() && found.is_empty() {
             let failure = Failure::usage(format!("nothing is documented about `{question}`"));
             let language = self.language.iter().flat_map(|entry| &entry.names);
@@ -625,6 +653,13 @@ impl<'a> Library<'a> {
     }
 }
 
+/// The word of a question that asks for sounds.
+fn sound_in(question: &str) -> Option<String> {
+    let sounds = ["sound", "sounds", "audio", "music", "mp3", "wav"];
+    let mut words = question.split_whitespace().map(str::to_lowercase);
+    words.find(|word| sounds.contains(&&**word))
+}
+
 /// What the name of a function begins with if it is only found through something else.
 fn prefix(path: &str) -> Option<&'static str> {
     match path {
@@ -636,6 +671,11 @@ fn prefix(path: &str) -> Option<&'static str> {
 }
 
 impl Page {
+    /// What has to be imported for it.
+    fn origin(&self) -> Option<&str> {
+        self.package.as_deref().or(self.import.as_deref())
+    }
+
     /// Whether it has the arguments and events of every view.
     fn is_view(&self) -> bool {
         self.is_built_in && self.name == "View"

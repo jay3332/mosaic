@@ -1,6 +1,7 @@
 //! Task 7: a sheet whose cells add up numbers and other cells, as in `A1 + 3 - B2`.
 
-import std.ui.{Base}
+/// Wide enough for a number with 6 decimals.
+func column_width() -> px = font.small.size * 50 / 7
 
 const columns = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".graphemes()
 
@@ -57,14 +58,14 @@ struct Sheet {
 export component Cells {
   state sheet = Sheet()
 
-  Scroll(axis: .both, font: font.small.numeric, background: color.surface_raised, border: color.line) {
+  Scroll(axis: .both, font: font.small.numeric, background: color.surface_raised, border: color.line_strong) {
     Column(lazy: true, align: .start) {
       Row(sticky: .top, z: 1, background: color.surface_sunken) {
         Head("", sticky: .start, z: 1)
-        for column in columns { Head(column, width: 100px) }
+        for column in columns { Head(column, width: column_width()) }
       }
       for row in 0..99 {
-        Row(border_top: color.line) {
+        Row(border_top: color.line_strong) {
           Head("$row", sticky: .start, z: 1)
           for column in columns key column {
             let cell = "$column$row"
@@ -105,9 +106,9 @@ component CellField {
   TextInput(
     label: name,
     value: draft ?? shown,
-    width: 100px,
+    width: column_width(),
     pad: space.xs,
-    border_start: color.line,
+    border_start: color.line_strong,
     when focused { set background = color.selection },
     on focus => draft = formula,
     on change(text) => draft = text,

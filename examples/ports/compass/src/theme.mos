@@ -27,6 +27,10 @@ export theme Ink: Base {
   font {
     title = Font("system_rounded", size: 32px, line: 38px, weight: 600, tracking: -0.6px)
     heading = Font("system_rounded", size: 19px, line: 26px, weight: 600, tracking: -0.1px)
+    /// The name of the app on its pictures.
+    brand: Font = Font("system_rounded", size: 26px, line: 32px, weight: 600, tracking: -0.6px)
+    /// The day on the date of a trip.
+    day: Font = Font("system_rounded", size: 22px, line: 24px, weight: 600, tracking: -0.1px)
     /// Names on the pictures of places.
     place: Font = Font("system_rounded", size: 17px, line: 21px, weight: 650, tracking: 0.2px)
     /// Small words above a name, in capitals.

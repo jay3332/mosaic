@@ -49,7 +49,7 @@ export component Toolbar {
       TrackSlider(label: "Pan", controller: pan, usual: 64)
     }
     Spacer()
-    Row(gap: space.sm, align: .center) {
+    Flow(gap: space.sm, align: .center) {
       ToolPicker()
       SnapPicker(choice: desk.snap_choice, on change(to) => desk.set_snap(to))
       FollowButton()
@@ -88,7 +88,7 @@ component TrackTitle {
       value: text,
       label: "Track Name",
       autofocus: true,
-      width: 160px,
+      width: font.small.size * 80 / 7,
       font: font.small,
       pad: space.sm,
       border: color.line_strong,
@@ -111,7 +111,7 @@ component TrackTitle {
       track_name(editor.track),
       font: font.body.semibold,
       min_width: 48px,
-      max_width: 200px,
+      max_width: font.body.size * 25 / 2,
       max_lines: 1,
       overflow: .ellipsis,
       role: .button,
@@ -156,7 +156,8 @@ component TrackSlider {
   }
 
   Box(
-    width: 112px,
+    // Both fit on a phone
+    width: min(font.small.size * 8, window.width / 2 - space.xl),
     on double_click => change(usual),
     on pointer_down {
       editor.begin()

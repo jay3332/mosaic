@@ -1,0 +1,51 @@
+//! The first page of a product. Behind its words, shapes turn slowly, and lean toward the pointer.
+
+import std.scene3d.{Camera, Material, Mesh, Scene3D, Shape}
+
+export component Landing {
+  event start()
+  state lean = 0.0
+
+  Box(
+    width: .fill,
+    height: .fill,
+    on pointer_move(p) => lean = p.window_position.x / max(window.width, 1px) - 0.5,
+  ) {
+    Scene3D(
+      .decorative,
+      camera: Camera(turn: if reduced_motion { 0deg } else { 10deg * lean }, shows: 3),
+      animate: motion.page,
+      opacity: 60%,
+    ) {
+      Turning(.ring(1.3, 0.76), at: float3(-3.6, 1.3, -1), tint: color.data_1)
+      Turning(.box(1.5, 1.5, 1.5, radius: 0.25), at: float3(3.8, -1.2, -2), tint: color.data_2)
+      Turning(.capsule(0.5, 2.2), at: float3(3.1, 2.1, -4), tint: color.data_4)
+      Mesh(.sphere(0.7), at: float3(-3.2, -1.9, 1), material: .glass(color.data_6.faded(50%)))
+    }
+    Column(align: .center, justify: .center, gap: space.lg) {
+      Text("Every note in its place", font: font.display)
+      Button(use Primary, use Large, on click => start()) { "Start writing" }
+    }
+  }
+}
+
+component Turning {
+  property shape: Shape
+  property tint: Color
+
+  Mesh(
+    shape,
+    material: Material(tint, roughness: 0.25, coat: 1),
+    tilt: 65deg,
+    roll: 25deg,
+    enter: Transition(rotate: 360deg, motion: linear(60s), repeats: .forever),
+  )
+}
+
+test "the words can be read, and the shapes say nothing" {
+  let view = render Landing() at (1100px, 700px)
+  expect !view.has(.image)
+  view.find(.button, "Start writing").click()
+  expect view.events.count == 1
+  expect view.matches_picture("landing")
+}

@@ -31,13 +31,13 @@ export service FakeGitHub for http {
     }
     if request.headers["Authorization"] != "Token $token" { return .error(.status(401, "")) }
     let id = if path == "" { "424242131313" } else { path.slice(1) }
-    sent.push(request.body)
-    gists[id] = answer(id, owner: "test", body: request.body)
+    sent.push(request.text)
+    gists[id] = answer(id, owner: "test", body: request.text)
     return found(gists[id] ?? "")
   }
 }
 
-func found(body: string) -> Result<Response, HttpError> = .ok(Response(status: 200, headers: [:], body: body))
+func found(body: string) -> Result<Response, HttpError> = .ok(Response(status: 200, body: .text(body)))
 
 func answer(id: string, owner: string, body: string) -> string =
   "{\"id\":\"$id\",\"owner\":{\"login\":\"$owner\"},${body.slice(1)}"

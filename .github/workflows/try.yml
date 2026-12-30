@@ -4,8 +4,11 @@ name: Try
 # - a push whose newest message ends with `[test mosaic_media mosaic_solver]`
 # - `gh workflow run try.yml --ref local/look-media -f crates='mosaic_media mosaic_solver'`, also for other systems.
 #   `-f skip='gallery::sizes'` leaves tests out that are known to fail, or need more memory than there is. Say so in the report
+#   `-f library=true` runs only the tests in the crates themselves: on Windows, the programs in C of `mosaic_rt` can't be linked
 #   `-f update=true` writes the expected texts of the parser, the checker, JavaScript, C and `mosaic bind` anew. They are in the artifact `expected`,
 #   as a patch: read every line before you keep it
+#   `-f features='mosaic_fuzz/js mosaic_fuzz/c'` turns on features that aren't on by themselves. With these two, random programs are compared
+#   on pages and as native programs too
 on:
   push:
     branches: ["local/**"]
@@ -16,9 +19,14 @@ on:
         required: true
       skip:
         description: Names of tests that don't run, with spaces between them
+      library:
+        description: Whether only the tests in the crates themselves run, and not those in their folder `tests`
+        type: boolean
       update:
         description: Whether expected texts are written anew
         type: boolean
+      features:
+        description: Features that are on too, such as `mosaic_fuzz/js`, with spaces between them
       system:
         description: Where the tests run
         default: ubuntu-latest
@@ -31,6 +39,8 @@ permissions:
 env:
   CARGO_INCREMENTAL: 0
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  # Tests take several times as long as compiling. Checks of numbers and `debug_assert` stay, as they don't depend on this.
+  CARGO_PROFILE_DEV_OPT_LEVEL: 2
   RUST_MIN_STACK: 16777216
 
 jobs:
@@ -60,6 +70,7 @@ jobs:
         env:
           ASKED: ${{ inputs.crates || github.event.head_commit.message }}
           SKIP: ${{ inputs.skip }}
+          MORE: ${{ inputs.features }}
         run: |
           # Only names of crates that are there, whatever else the text says.
           parts=
@@ -69,7 +80,8 @@ jobs:
           [ -n "$parts" ] || { echo "::error::no crate is named"; exit 1; }
           # Without these, cargo leaves some of the tests out and says nothing. `whole.yml` has the same.
           features=
-          for feature in mosaic_interp/check mosaic_prove/check mosaic_rt/test-host mosaic_tui/pictures; do
+          for feature in mosaic_interp/check mosaic_prove/check mosaic_rt/test-host mosaic_tui/pictures \
+            $(printf '%s' "$MORE" | grep -oE 'mosaic_[a-z0-9_]+/[a-z0-9-]+'); do
             case "$parts " in *" ${feature%/*} "*) features="$features --features $feature" ;; esac
           done
           echo "PARTS=$parts" >> "$GITHUB_ENV"
@@ -85,7 +97,20 @@ jobs:
           echo "MOSAIC_BROWSER=1" >> "$GITHUB_ENV"
       - if: inputs.update
         run: printf 'UPDATE=1\nUPDATE_GOLDEN=1\nMOSAIC_BLESS=1\n' >> "$GITHUB_ENV"
-      - run: cargo test $PARTS $FEATURES --no-fail-fast $SKIP
+      - run: cargo test $PARTS $FEATURES ${{ inputs.library && '--lib' || '' }} --no-fail-fast $SKIP
+      # What the runtime of pages says about itself, as in CI. The bundler comes from the benchmarks.
+      - if: always() && runner.os == 'Linux' && contains(env.PARTS, 'mosaic_js')
+        timeout-minutes: 10
+        run: |
+          npm ci --prefix bench/web
+          NAMES=1 node crates/mosaic_js/runtime/tests/run.mjs
+      # Chapter 11 of the specification, written down as a program, on random trees.
+      - if: always() && runner.os == 'Linux' && contains(env.PARTS, 'mosaic_layout')
+        run: |
+          for kinds in "" "limits" "grids limits"; do
+            python3 spec/model/check_layout.py 1 6000 $kinds || failed=1
+          done
+          exit ${failed:-0}
       - if: always() && inputs.update
         run: git diff -- crates > expected.patch
       - if: always() && inputs.update

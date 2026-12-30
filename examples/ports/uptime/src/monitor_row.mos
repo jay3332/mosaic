@@ -47,7 +47,7 @@ gesture Lift {
 
 /// Every line knows how high it is, so the list can tell which one is under the pointer.
 export func row_height(monitor: Monitor, bar_place: BarPlace) -> px {
-  let words = if monitor.tags.is_empty { 48px } else { 66px }
+  let words = font.body.line + if monitor.tags.is_empty { 24px } else { font.caption.line + 26px }
   return if bar_place is .bottom { words + 22px } else { words }
 }
 
@@ -180,7 +180,7 @@ export component MonitorRow {
           overflow: .ellipsis,
         )
         if !monitor.tags.is_empty {
-          Row(gap: space.xs, height: 20px, clip: true) {
+          Row(gap: space.xs, height: font.caption.line + 4px, clip: true) {
             for tag in labels(monitor.tags, config.tags) { TagChip(tag) }
           }
         }
@@ -188,7 +188,8 @@ export component MonitorRow {
           Box(opacity: faded) { BeatBar(record.beats) }
         }
       }
-      if bar_place is .normal {
+      // Where text is large, the name needs its room
+      if bar_place is .normal && self.width >= font.label.size * 21 {
         Box(width: if line.depth > 1 { 108px } else { 126px }, opacity: faded) { BeatBar(record.beats) }
       }
     }

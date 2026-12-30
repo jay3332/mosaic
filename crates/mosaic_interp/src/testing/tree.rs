@@ -85,7 +85,7 @@ pub(super) fn is_shown(scene: &Scene, node: NodeId) -> bool {
 
 /// Whether a view is laid out. A `Span` is, though it has no box of its own.
 pub(super) fn has_place(scene: &Scene, node: NodeId) -> bool {
-    scene.kind(node) == Some(NodeKind::Span) || scene.rect(node).is_some()
+    scene.kind(node) == Some(NodeKind::Span) || scene.is_placed(node)
 }
 
 /// The box of a view in the window. For a `Span`, only what can be seen is known.
@@ -165,10 +165,36 @@ fn role(scene: &Scene, node: NodeId) -> Role {
         Some(NodeKind::Text) if level(scene, node) != 0 => Role::Heading,
         Some(NodeKind::Text) if !paragraph(scene, node).is_empty() => Role::Text,
         Some(NodeKind::Image | NodeKind::Icon) if is_labelled() => Role::Image,
-        Some(NodeKind::Text | NodeKind::Span | NodeKind::Image | NodeKind::Icon) => Role::None,
+        // A picture, unless something in it can be read by itself.
+        Some(kind) if in_space(kind) && is_labelled() => match has_items(scene, node) {
+            true => Role::Group,
+            false => Role::Image,
+        },
+        Some(
+            NodeKind::Text
+            | NodeKind::Span
+            | NodeKind::Image
+            | NodeKind::Icon
+            | NodeKind::SceneView,
+        ) => Role::None,
         _ if is_labelled() => Role::Group,
         _ => Role::None,
     }
+}
+
+/// Whether it is a scene in space, or something in one without a box of its own.
+fn in_space(kind: NodeKind) -> bool {
+    kind == NodeKind::SceneView || kind.is_thing() && !kind.is_laid_out_alone()
+}
+
+/// Whether something in a view is there for screen readers.
+fn has_items(scene: &Scene, node: NodeId) -> bool {
+    let is_out =
+        |node| yes(&scene.prop(node, PropId::Hidden)) || yes(&scene.prop(node, PropId::Inert));
+    let children = scene.children(node);
+    children.into_iter().any(|child| {
+        !is_out(child) && (role(scene, child) != Role::None || has_items(scene, child))
+    })
 }
 
 fn level(scene: &Scene, node: NodeId) -> i32 {
@@ -208,7 +234,9 @@ fn texts_inside(scene: &Scene, node: NodeId) -> String {
         }
         match scene.kind(at) {
             Some(NodeKind::Text | NodeKind::Span) => all.push(paragraph(scene, at)),
-            Some(NodeKind::Image | NodeKind::Icon) => all.push(string(scene, at, PropId::Label)),
+            Some(NodeKind::Image | NodeKind::Icon | NodeKind::SceneView) => {
+                all.push(string(scene, at, PropId::Label));
+            }
             _ => {
                 let from = work.len();
                 work.extend(scene.children(at));
@@ -412,6 +440,11 @@ pub(crate) fn only(scene: &Scene, found: Vec<NodeId>, what: &str) -> Result<Node
 
 /// Most views that a message lists.
 const MOST_LISTED: usize = 100;
+
+/// What a message calls a view: `button "Save"`.
+pub(crate) fn name_of(scene: &Scene, view: NodeId) -> String {
+    name(&describe(scene, view))
+}
 
 /// What a message calls an item.
 fn name(item: &Item) -> String {

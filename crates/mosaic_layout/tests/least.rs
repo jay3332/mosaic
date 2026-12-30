@@ -2,7 +2,7 @@
 
 use mosaic_abi::NodeKind::{self, *};
 use mosaic_abi::{Align, Axis, Extent};
-use mosaic_layout::{Edges, LayoutStyle, Size, Tracks};
+use mosaic_layout::{Edges, LayoutStyle, Limit, Size, Tracks};
 
 mod common;
 use common::{Arena, Program};
@@ -88,7 +88,7 @@ fn what_is_cut_makes_room_in_a_column() {
     arena.style_mut(list).pad = Edges::all(3.0);
     arena.style_mut(0).height = Extent::Px(22.0);
     assert_eq!(sizes(&arena, [list])[0].1, 6.0);
-    arena.style_mut(list).min_height = 50.0;
+    arena.style_mut(list).min_height = Limit::px(50.0);
     assert_eq!(sizes(&arena, [list])[0].1, 50.0);
     // Without `clip` nothing gives way.
     let mut whole = inner;
@@ -190,7 +190,7 @@ fn what_fills_a_box_is_as_large_as_the_rest() {
     assert_eq!(sizes(&arena, [card, cover]), [(120.0, 16.0), (120.0, 16.0)]);
     // What it says about its least size still holds.
     *arena.style_mut(cover) = LayoutStyle {
-        min_height: 40.0,
+        min_height: Limit::px(40.0),
         ..fills()
     };
     assert_eq!(sizes(&arena, [card, cover]), [(80.0, 40.0); 2]);
@@ -221,7 +221,7 @@ fn a_long_word_breaks_where_a_text_has_its_line_for_itself() {
         for style in [plain(), fills()] {
             *arena.style_mut(word) = style;
             assert_eq!(widths(&arena), [120.0, 24.0], "{kind:?}");
-            arena.style_mut(word).max_width = 150.0;
+            arena.style_mut(word).max_width = Limit::px(150.0);
             assert_eq!(widths(&arena), [150.0, 24.0], "{kind:?}");
         }
         *arena.style_mut(word) = plain();

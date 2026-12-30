@@ -155,7 +155,7 @@ component SongRow {
   Row(
     role: .list_item,
     width: .fill,
-    height: if show_album { 60px } else { 52px },
+    min_height: if show_album { 60px } else { 52px },
     gap: space.md,
     pad_x: space.sm,
     border_bottom: color.line,

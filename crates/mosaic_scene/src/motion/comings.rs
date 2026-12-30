@@ -236,7 +236,14 @@ impl Scene {
     }
 
     /// Whether a view that moves forever may be seen now, or at another moment of its movement.
-    pub(super) fn may_be_seen(&self, ix: u32) -> bool {
+    pub(super) fn may_be_seen(&self, mut ix: u32) -> bool {
+        // Things have no box, but the scene that they are in has one.
+        while self.nodes[ix].is_thing() {
+            let Some(around) = self.nodes.parent(ix) else {
+                return false;
+            };
+            ix = around;
+        }
         let geometry = self.geometry();
         let window = self.window.pixels();
         let Some(found) = geometry.locate(ix, When::Now, window) else {
@@ -257,7 +264,7 @@ impl Scene {
     }
 
     /// Whether a node plays its `enter` again and again.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "space"))]
     pub(crate) fn is_repeating(&self, ix: u32) -> bool {
         let going = super::moving(self, ix).and_then(|moving| moving.going.as_ref());
         going.is_some_and(Going::repeats)

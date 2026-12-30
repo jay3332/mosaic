@@ -4,7 +4,6 @@
 
 #include "../board.h"
 
-int main(int argc, char **argv); // of the program
 void count_from(void);
 
 #define WIDTH 320
@@ -55,7 +54,7 @@ void start(void) {
   memset(_bss, 0, (size_t)((char *)_bss_end - (char *)_bss));
   mcu_memory(heap, sizeof heap);
   count_from();
-  main(WIDTH, (char **)HEIGHT);
+  mcu_run(WIDTH, HEIGHT);
   leave(0);
 }
 static void fault(void) { say("stops: a fault of the processor\n"), leave(3); }

@@ -12,18 +12,22 @@ const LAST: Duration = Duration::from_secs(1);
 /// How many times as long as its patience a watchdog waits for a program that gets hardly any time from a busy machine.
 const SLOWEST: u32 = 4;
 
-/// Looks from another thread how long the program has been busy.
+/// Looks from another thread how long the program has been busy, and sleeps while the program waits.
 #[derive(Debug)]
 pub struct Watchdog {
     shared: Arc<Shared>,
     begun: Instant,
-    /// The thread ends when this is gone.
-    _is_needed: Sender<()>,
+    /// Wakes the thread, which ends when this is gone.
+    wake: Sender<()>,
 }
 
 struct Shared {
     /// When the program began with something, in ms and never 0. 0 when it waits.
     since: AtomicU64,
+    /// The thread has seen that the program waits, and sleeps until somebody wakes it.
+    sleeps: AtomicBool,
+    #[cfg(test)]
+    looks: AtomicU64,
     /// What stops it.
     cancel: Mutex<Arc<AtomicBool>>,
     /// Says whether somebody wants it to end.
@@ -48,17 +52,31 @@ impl Watchdog {
     fn measured(patience: Duration, computed: fn() -> Option<Duration>) -> std::io::Result<Self> {
         let shared = Arc::new(Shared {
             since: AtomicU64::new(0),
+            sleeps: AtomicBool::new(false),
+            #[cfg(test)]
+            looks: AtomicU64::new(0),
             cancel: Mutex::default(),
             is_over: Mutex::default(),
             was_ended: AtomicBool::new(false),
         });
         let begun = Instant::now();
-        let (needed, is_needed) = channel();
+        let (wake, woken) = channel();
         let of_thread = shared.clone();
         let look = move || {
             // What it is busy with, and how long it had computed when that was first seen.
             let mut seen = (0, None);
-            while is_needed.recv_timeout(patience / 20) == Err(RecvTimeoutError::Timeout) {
+            loop {
+                // Each side writes its own value before it reads the other one's, so one of them sees that there is something to do.
+                of_thread.sleeps.store(true, Ordering::SeqCst);
+                if of_thread.since.load(Ordering::SeqCst) == 0 && woken.recv().is_err() {
+                    return;
+                }
+                of_thread.sleeps.store(false, Ordering::SeqCst);
+                if woken.recv_timeout(patience / 20) == Err(RecvTimeoutError::Disconnected) {
+                    return;
+                }
+                #[cfg(test)]
+                of_thread.looks.fetch_add(1, Ordering::Relaxed);
                 let since = of_thread.since.load(Ordering::Acquire);
                 let now = begun.elapsed().as_millis() as u64;
                 let busy = Duration::from_millis(now.saturating_sub(since));
@@ -94,7 +112,7 @@ impl Watchdog {
         Ok(Self {
             shared,
             begun,
-            _is_needed: needed,
+            wake,
         })
     }
 
@@ -136,7 +154,13 @@ impl Watchdog {
     /// The program does something, which has to end.
     pub fn during<R>(&self, work: impl FnOnce() -> R) -> R {
         let now = self.begun.elapsed().as_millis() as u64;
-        self.shared.since.store(now.max(1), Ordering::Release);
+        self.shared.since.store(now.max(1), Ordering::SeqCst);
+        if self.shared.sleeps.load(Ordering::SeqCst)
+            && self.shared.sleeps.swap(false, Ordering::SeqCst)
+        {
+            // It only fails if the thread is gone, and then nobody has to be told.
+            let _ = self.wake.send(());
+        }
         let result = work();
         self.shared.since.store(0, Ordering::Release);
         result
@@ -186,6 +210,30 @@ mod tests {
         let begun = Instant::now();
         while computed().unwrap() < before + Duration::from_millis(50) {
             assert!(begun.elapsed() < Duration::from_secs(60));
+        }
+    }
+
+    #[test]
+    fn sleeps_while_the_program_waits() {
+        let dog = Watchdog::new(Duration::from_millis(200)).unwrap();
+        let looks = || dog.shared.looks.load(Ordering::Relaxed);
+        let begun = Instant::now();
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(looks(), 0);
+        for _ in 0..3 {
+            let mut seen = looks();
+            dog.during(|| {
+                while looks() == seen {
+                    assert!(begun.elapsed() < Duration::from_secs(60));
+                    thread::sleep(Duration::from_millis(5));
+                }
+            });
+            // It sees that the program waits again, and then nothing more.
+            while seen != looks() {
+                assert!(begun.elapsed() < Duration::from_secs(60));
+                seen = looks();
+                thread::sleep(Duration::from_millis(300));
+            }
         }
     }
 

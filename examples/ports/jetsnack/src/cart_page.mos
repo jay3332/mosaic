@@ -5,7 +5,7 @@
 
 import cart.{OrderLine, cart, shipping}
 import controls.{Above, Gradient, QuantitySelector, Round}
-import feed.{DestinationBar, destination_height}
+import feed.{DestinationBar}
 import pictures.{SnackPicture}
 import places.{address_of}
 import snack_collection.{SnackCollectionRow}
@@ -20,8 +20,10 @@ export component Cart {
   consume cart
   computed lines = cart.order.lines
 
-  Box(size: .fill, background: color.surface) {
-    Scroll(height: .fill, pad_top: destination_height, pad_bottom: raw 64px) {
+  // The original has the bar at the bottom in front of the list, where it hides what has the focus
+  Column(size: .fill, background: color.surface) {
+    Scroll(fill: true) {
+      DestinationBar(shown: !covered)
       Heading(use Above, text: "Order (${count_text(lines.count)})", level: 1, font: font.heading)
       // What is below a line that leaves moves up
       for line in lines key line.snack.id {
@@ -30,7 +32,6 @@ export component Cart {
       Summary(subtotal: cart.order.subtotal, animate: motion.settle)
       SnackCollectionRow(collection: inspired_by_cart, highlight: false, animate: motion.settle)
     }
-    if !covered { DestinationBar() }
     CheckoutBar()
   }
 }
@@ -61,8 +62,8 @@ component CartItem {
           SnackPicture(snack.name, size: 100px)
           Box(fill: true) {
             Column(width: .fill) {
-              Text(snack.name, font: font.name, pad_end: raw 48px)
-              Text(snack.tagline, color: color.text_muted, pad_end: raw 48px)
+              Text(snack.name, font: font.name, pad_end: raw 40px)
+              Text(snack.tagline, color: color.text_muted, pad_end: raw 40px)
               // In a narrow window the amount goes below the price
               Flow(gap: space.sm, justify: .between, align: .baseline, pad_top: space.sm) {
                 Text(format_price(snack.price), font: font.name, color: color.brand)
@@ -114,7 +115,7 @@ component Summary {
 }
 
 component CheckoutBar {
-  Column(align_self: .bottom, width: .fill, background: color.surface.faded(95%)) {
+  Column(width: .fill, background: color.surface) {
     Divider()
     Row(justify: .end, pad_x: space.md, pad_y: space.sm) {
       // It leads nowhere yet, as in the original

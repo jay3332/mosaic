@@ -36,6 +36,9 @@ Settings have the form `name = e`, with a constant expression:
   [`terminal_dark_theme`], [`Theme`], [made from `terminal_theme`], [The same for terminals that say that their background is dark. `dark` says there what the terminal says, and is true if it says nothing],
   [`fidelity`], [`Fidelity`], [`.balanced`], [See #sec("apps-fidelity")],
   [`optimize`], [`Optimize`], [`.balanced`], [See #sec("apps-optimize")],
+  [`schemes`], [`List<string>`], [`[]`], [How the app's own addresses begin: with `["todo"]`, the system opens `todo:/lists/7` with it. See #sec("apps-arrivals")],
+  [`file_types`], [`List<FileType>`], [`[]`], [The kinds of files that the system opens with it. See #sec("apps-arrivals")],
+  [`once`], [`bool`], [whether there are `schemes`], [Starting the app again gives the one that runs what the second was started for. See #sec("apps-arrivals")],
   [`run`], [a function], [windows], [The program is this function, for the command line: see #sec("apps-run")],
 )
 
@@ -61,7 +64,7 @@ The place is a text like `/notes/17?sort=date#end`: `router.path`. `router.push`
 A text for them that doesn't begin with `/` is relative to the current place, as the address of a link is on a page of a browser (RFC 3986). At this place, `?sort=name` means `/notes/17?sort=name`, `#top` means `/notes/17?sort=date#top`, `18` means `/notes/18`, and `../` means `/`. So the current place always begins with `/`.
 `push(p)` does nothing if `p` is the current place. `back()` goes to the place before, if there is one. `back(to: p)` goes to the last time that `p` was shown and forgets what came after it, and if `p` isn't in the history, it is the only place in it afterwards.
 These three are wishes: a watch of the service carries them out, in the order of the calls. So it happens in the turn of the call and after the code that called them, and this code still reads the old place.
-A link whose `href` begins with `/` or `#` (#sec("input-controls")) and an address of this kind that the platform hands to the program go to `router.push`, on every target. So `href: "/notes"` is all that a link needs.
+A link whose `href` begins with `/` or `#` (#sec("input-controls")) goes to `router.push`, on every target. For addresses that the system opens with the program, see #sec("apps-arrivals"). So `href: "/notes"` is all that a link needs.
 A pattern starts with `/`. Between its `/`s, each part is either a fixed text or `:` and a name. The last part can also be `*` and a name.
 
 #algorithm("Match a route", takes: [a pattern and a place], gives: [the values of the names, or no match])[
@@ -117,7 +120,7 @@ The built-in component `Router` shows the view of the current route. It has no r
 A build for release on the web looks at every address on the pages that it writes, `404.html` among them, and at those that a `Redirect` leads to, also if the program puts them together or writes them with the `site` in front. One that isn't there is an error of the build, with the same code. So is an address with a `#` and a name behind it if no view on that page has this `id`, as long as the page needs no script.
 
 *On the web* the place is the part of the address after the host. The program starts at the place that was opened. Each entry of `router.history` is one in the history of the browser. If the user goes back or forward there, this is a cause that sets `router.history`.
-*Elsewhere* the program starts at `/`, or at the place that a link to the app gives it.
+*Elsewhere* the program starts at `/`. If it was started for an address of its own, that arrives as soon as the first window is open (#sec("apps-arrivals")).
 
 #example[`/files` and `/files/a/b.txt` show `Folder`, with the paths `""` and `"a/b.txt"`. Every place that nothing else matches shows `NotFound`.
 ```mosaic-part
@@ -147,7 +150,7 @@ app Blog {
 }
 ```
 
-- `http.get(a)` with an address $a$ of a file gives a `Response` with the status 200 and what is in the file, on every target and in tests, without a network. A query and a fragment of $a$ don't count. Bytes that aren't UTF-8 give an empty `body`.
+- `http.get(a)` with an address $a$ of a file gives a `Response` with the status 200 and what is in the file, on every target and in tests, without a network. A query and a fragment of $a$ don't count. Its `body` follows from the bytes as that of any other answer (#sec("async-builtin")).
 - On the web each file is also written beside the pages, at its address, and the browser opens a link to it. The type that a server gives it follows from the end of its name.
 - A file is no place in the app: `Router` never shows one.
 
@@ -172,6 +175,26 @@ $z$ is a name of the time zone database, such as `Europe/Vienna`, and the system
 
 #error-rule("zone.unknown", severity: "warning")[The argument `zone` of `facts.is_open` is a literal that is no name of the time zone database.]
 
+== What the system opens <apps-arrivals>
+
+Outside of the web, the system can open an address or files with the program, while it runs or to start it. The packages register the `schemes` and `file_types` of the `app` for that.
+
+A _scheme_ is a small letter and then at least one more small letter, digit, `+`, `-` or `.`. An #term[address of the app] is a text of at most 65536 bytes without control characters that has, after spaces at both ends are taken away, one of the `schemes`, whose letters may be large there, and a colon. What follows the colon, without the slashes that it begins with, is a place in the app when one `/` is put before it, unless it begins with `\\`. So `todo:/lists/7`, `todo://lists/7` and `TODO:lists/7` all lead to `/lists/7`. Any other address does nothing.
+
+When the system opens an address of the app, `arrivals.arrive(p)` is called with the place $p$, in a turn of its own. A program that doesn't use the service `arrivals` gets `router.push(p)`, and one that uses neither gets nothing. By default, `arrive` does this:
+
+- If calls of `arrivals.place(q)` wait, and the parts of $p$ and $q$ before the first `?` or `#` are the same, the one of them that has waited longest ends with $p$, and nothing else happens. The next address goes to the next one.
+- Otherwise it calls `router.push(p)`, so a call of `router.leaving()` can keep the page.
+
+`FileType(name, endings, mime, is_own)` is a kind of file, with at least one ending of letters and digits. `is_own` says that the program has invented it. When the system opens files with the program, `arrivals.arrive_files(paths)` is called once for those that were opened together. `arrivals.opened()` waits for such a group and gives its files, as `files.entry` gives them, without those that aren't there. If none of them is, it waits for the next group. Groups wait until somebody asks, in their order. At most 100 wait: when another one comes, the oldest is forgotten.
+
+With `once`, whoever starts the program on `linux` or `windows` while it runs already for the same user gets the one that runs, with the addresses and files that the second start was for, and the second one ends before it has done anything. #choice[If the one that runs doesn't answer soon, the second one goes on as if it were alone.] The other systems start a program only once anyway.
+While the program is ending, it takes nothing any more, so the second one goes on; while `window.closing()` keeps its window, it takes what comes as always, and whoever ends it after that has seen it.
+
+Anybody can have the system open an address, whatever is in it. #note[So an app must not change, send or buy anything only because it was opened at a place.]
+
+#error-rule("app.files_unasked", severity: "warning")[The app has `file_types`, and nothing in the package mentions `arrivals.opened`.]
+
 == Windows <apps-windows>
 
 `window Name(args) { … }` declares a window with its content. The content is a block that shows one thing, like the root block of a component (#sec("components-instances")). `state`, `consume` and other members belong in a component.
@@ -192,8 +215,9 @@ An app without a `window` has one with `Router()` as its content.
 - The content of a window lies beside what the system covers: a clock, a camera, rounded corners, a keyboard on the screen. The background of the window goes to its edges.
 - Each window has its own scene, focus, size, `dark` and `direction`. `window.width` and so on are those of the window in which the instance is. Services are common to all.
 - `window.visible` is `false` while the window is minimized, or is in a tab or a program in the background. A window behind another one is visible. `window.active` is `true` if the window is visible and has the keyboard, so at most one window of a program is active. In a service, each of them is `true` if it is for any window; while no window is open, they stay as they were.
-- Both are `true` when a window opens in front. They change in a turn of the window. If the window loses the keyboard with that, keys are let go (#sec("input-keys")) after this turn. Where the system stops programs in the background, as on phones, it does so after the turn in which `window.visible` becomes `false`: what a `watch` gives to `storage` there is kept.
-- In a terminal both are `true`, except while the terminal reports that it doesn't have the keyboard, or the program is suspended.
+- `window.full_screen` says whether the window fills the screen, without a title bar. The user can change that at any time, so what a view shows must come from this cell, and not from the last `window.set_full_screen`. In a service, it is `true` if it is for any window. It is `false` in a terminal, and where the window isn't the program's own.
+- `window.visible` and `window.active` are `true` when a window opens in front. They change in a turn of the window. If the window loses the keyboard with that, keys are let go (#sec("input-keys")) after this turn. Where the system stops programs in the background, as on phones, it does so after the turn in which `window.visible` becomes `false`: what a `watch` gives to `storage` there is kept.
+- In a terminal these two are `true`, except while the terminal reports that it doesn't have the keyboard, or the program is suspended.
 - Closing a window removes its content (#sec("execution-life")). When the last one is closed, or the first one, the program ends.
 
 == Programs for the command line <apps-run>
@@ -281,7 +305,7 @@ func main(args: List<string>) -> int needs { cli } {
 
 == Targets <apps-targets>
 
-`targets { … }` lists the targets that the app is made for: `web`, `macos`, `windows`, `linux`, `ios`, `android`, `terminal`. Without it, these are all.
+`targets { … }` lists the targets that the app is made for: `web`, `macos`, `windows`, `linux`, `ios`, `android`, `terminal` and `device`. Without it, these are all but `device`, which is a small chip with a screen, and for which a program is only built if somebody asks for it.
 
 #error-rule("app.target")[A name in `targets` isn't one of these or appears twice, or a build is asked for a target that the app doesn't list.]
 
@@ -294,9 +318,10 @@ All rules of the language are the same on all targets, unless they name one. The
   [`macos`], [The shortcut key is Command, elsewhere it is Control (#sec("input-keyboard"))],
   [`ios` `android`], [One window, without a mouse unless one is attached. Going back on Android calls `router.back()` if `can_go_back`, and otherwise leaves the app, which `window.closing()` can keep from happening. Nothing else that ends an app there waits for it],
   [`terminal`], [Lengths are whole cells (#sec("layout-rounding")). All fonts are the one of the terminal. Pictures, shadows, blur, `rotate` and `scale` can be left out or shown in a simpler way. Colors are the nearest ones that the terminal has],
+  [`device`], [One window, as large as the screen. A build fails with `program.unsupported` if the program uses a function or a property that a chip can't do, such as `blur`, pictures or files. There are no views of the platform],
 )
 
-What a target doesn't have never stops a program. A function that can't do its work says so by its result, as in the table of #sec("async-builtin").
+What a target doesn't have never stops a running program. A function that can't do its work says so by its result, as in the table of #sec("async-builtin").
 
 == Fidelity <apps-fidelity>
 
@@ -341,7 +366,7 @@ A page contains the first screen as HTML, so that it can be seen before the scri
 + *Input before that.* What was typed into a text field, chosen or scrolled is kept: after the first turn, it is given to the program as `change`. Links work as links. Other input is lost.
 
 #algorithm("Make the HTML", takes: [a program and a place], gives: [elements])[
-  + Make the root instance as in the first turn, in the interpreter, with the cells of the window, `dark`, `reduced_motion`, `can_hover`, the sizes from `Font.measure` (#sec("text-measure")), which are those of the visitor's fonts, and the results of all services _unknown_. `system.platform()` is `"web"`, and `window.visible` and `window.active` are `true`.
+  + Make the root instance as in the first turn, in the interpreter, with the cells of the window, `dark`, `reduced_motion`, `can_hover`, the sizes from `Font.measure` (#sec("text-measure")), which are those of the visitor's fonts, and the results of all services _unknown_. `system.platform()` is `"web"`, `window.visible` and `window.active` are `true`, and `window.full_screen` is `false`.
   + No `mount`, `watch` or handler runs. `async computed` values are `loading`, and nothing is called for them.
   + If a block, or a `state` that a block shows, needs an unknown value, leave out this block.
   + Write the rest as HTML, with the styles that it needs.

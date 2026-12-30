@@ -232,6 +232,12 @@ impl Scene {
         self.input.focus.around = old.into_iter().skip(1).collect();
     }
 
+    /// Whether something in this view had the focus and is gone, and the focus wasn't given to anything since.
+    #[cfg(test)]
+    pub(crate) fn waits_for_blur(&self, node: NodeId) -> bool {
+        self.input.focus.around.contains(&node)
+    }
+
     /// Notes what had the focus before it went into layers.
     fn note_entering(&mut self, to: u32, was: Option<NodeId>) {
         if self.layers.is_empty() {
@@ -289,7 +295,7 @@ impl Scene {
     }
 
     /// Whether it is a control or has `focusable`, or keys can pick it up.
-    pub(super) fn wants_keys(&self, ix: u32) -> bool {
+    pub(crate) fn wants_keys(&self, ix: u32) -> bool {
         self.wants_keys_with(ix, &self.part(ix))
     }
 
@@ -314,7 +320,12 @@ impl Scene {
 
     /// Whether keys can get to a view, by where it is.
     pub(super) fn is_reachable(&self, ix: u32, modal: Option<usize>) -> bool {
-        if self.is_off(ix) || !self.around(ix).all(|at| self.lets_focus_in(at)) {
+        !self.is_off(ix) && self.is_in_front(ix, modal)
+    }
+
+    /// The same, whether it is disabled or not.
+    pub(super) fn is_in_front(&self, ix: u32, modal: Option<usize>) -> bool {
+        if !self.around(ix).all(|at| self.lets_focus_in(at)) {
             return false;
         }
         match modal {

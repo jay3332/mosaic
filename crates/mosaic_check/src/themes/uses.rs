@@ -15,6 +15,7 @@ use crate::templates::{TemplateId, Used};
 use crate::tokens::TokenInfo;
 
 /// A `use` of a theme.
+#[derive(Clone)]
 pub(crate) struct ThemeUse<'a> {
     pub theme: ThemeId,
     pub ast: &'a ast::Use,
@@ -44,7 +45,7 @@ impl<'a> Checker<'a> {
                 let Some(on) = self.template_target(target, module) else {
                     continue;
                 };
-                if Some(on) == self.lang.every_view {
+                if self.lang.every.contains(&Some(on)) {
                     self.report(
                         Diagnostic::error(
                             "template.unknown",

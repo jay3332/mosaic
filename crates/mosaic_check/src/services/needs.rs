@@ -613,7 +613,7 @@ fn holds(program: &Program, ty: TyId, is_inside: bool, seen: &mut Set<(TyId, boo
     let of = program.types.get(ty);
     let mut inside = |ty: TyId| holds(program, ty, true, seen);
     let has_view = match of {
-        Ty::View => true,
+        Ty::View | Ty::ScenePart => true,
         Ty::Param(..) | Ty::SelfTy => !is_inside,
         Ty::Struct(id, _) => (program.structs[*id].fields.iter()).any(|field| inside(field.ty)),
         Ty::Enum(id, _) => {

@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{find, sample};
+use common::{ROOT, column, find, sample};
 use mosaic_base::Span;
 use mosaic_ir::{
     builder::*,
@@ -464,6 +464,9 @@ fn contexts_of_the_app() {
         files: vec![],
         own_answer: None,
         site: None,
+        schemes: Vec::new(),
+        file_types: Vec::new(),
+        once: None,
         provides: vec![],
         contexts: vec![(context, Code::constant(int(3)))],
         on_stop: None,
@@ -479,6 +482,47 @@ fn contexts_of_the_app() {
     assert_eq!(value(&p.contexts.raw[0].default), 3);
     let in_tests = p.tests.iter().map(|test| value(&test.contexts[0].1));
     assert_eq!(in_tests.collect::<Vec<_>>(), [1, 2]);
+}
+
+/// Behind this pass, nothing has to know that views have two types.
+#[test]
+fn things_in_space_become_views() {
+    let (program, ..) = common::space();
+    let p = mono(program).unwrap();
+    assert_valid(&p, Stage::Mono);
+    let bar = p.comps.iter().find(|c| c.name == "Bar").unwrap();
+    assert_eq!(bar.shows, ViewKind::Thing);
+    assert_eq!(bar.cells.raw[0].ty, T::VIEW);
+}
+
+/// A backend that can't paint a scene says where the program calls it, and not where the library has it.
+#[test]
+fn the_first_scene_is_where_it_is_called() {
+    let (mut program, bar, chart) = common::space();
+    let at = |start| Span::new(mosaic_base::FileId(1), start, start + 1);
+    // Nobody calls the component with the scene.
+    assert_eq!(first_scene(&program), None);
+    let caller = |name: &str, comp, span| {
+        let mut usage = instance(comp, Vec::new());
+        usage.span = span;
+        let shown = View::Comp(Box::new(usage));
+        let mut around = program.comps[chart].clone();
+        around.name = name.into();
+        around.blocks.raw.truncate(1);
+        around.blocks[ROOT].views = vec![View::Node(Box::new(column(vec![shown])))];
+        around
+    };
+    let callers = [
+        caller("Late", chart, at(20)),
+        caller("Early", chart, at(10)),
+        caller("Other", bar, at(5)),
+    ];
+    let [late, early, other] = callers;
+    program.comps.push(other);
+    assert_eq!(first_scene(&program), None);
+    program.comps.push(late);
+    program.comps.push(early);
+    assert_eq!(first_scene(&program), Some(at(10)));
 }
 
 /// Tests use `TestClock` in the place of the clock, also when they don't name it.

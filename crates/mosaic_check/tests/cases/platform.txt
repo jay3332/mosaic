@@ -223,3 +223,16 @@ import std.ui.{Button}
 >> extern.target 44:23 `android`: the app calls `buzz`, which is written in Swift and can't run on `android`
 >>   39:24 `buzz()`: called here
 >>   note: Swift runs on `macos` and `ios`; call something else when `system.platform()` is `"android"`
+
+## a small chip has no views of its own
+platform Map {
+  impl web "MapView"
+  impl device "MapView"
+}
+component Home { Map() }
+app Small {
+  targets { web, device }
+  window Main { Home() }
+}
+>> platform.impl 3:8 `device`: a device has no views of its own, so there is nothing to implement
+>>   note: programs for a device can't show platform views

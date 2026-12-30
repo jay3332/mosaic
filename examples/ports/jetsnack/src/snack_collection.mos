@@ -11,9 +11,12 @@ import snacks.{Snack, SnackCollection}
 import std.style.{Paint}
 import std.ui.{Heading, IconButton}
 
-/// The width of a highlighted card, and the gap after it.
-const card_width = 170px
-const card_step = card_width + 16px
+/// The width of a highlighted card: 170px, and more where text is large.
+func card_width() -> px = font.body.size * 85 / 8
+/// With the gap after it.
+func card_step() -> px = card_width() + space.lg
+/// Below the name of a highlighted snack.
+func note() -> Font = font.body.with(line: font.body.line * 5 / 7)
 
 /// The part of a snack that moves between its card and its page. Both places give it the same name.
 export func shared_name(part: string, address: string) -> string = "$part of $address"
@@ -52,13 +55,18 @@ component HighlightedSnacks {
   state scrolled = 0px
 
   Scroll(axis: .horizontal, role: .list, label: collection.name, on change(to) => scrolled = to.offset.x) {
-    Row(pad_x: space.xl, pad_top: space.xs, pad_bottom: space.lg, gap: card_step - card_width) {
+    Row(pad_x: space.xl, pad_top: space.xs, pad_bottom: space.lg, gap: space.lg) {
       for (i, snack) in collection.snacks.enumerated() key snack.id {
         // The colors go over six cards, and scroll more slowly than these
         HighlightSnackItem(
           snack: snack,
           origin: collection.id,
-          sky: part_of(colors, span: card_step * 6, from: card_step * i - scrolled / 3, width: card_width),
+          sky: part_of(
+            colors,
+            span: card_step() * 6,
+            from: card_step() * i - scrolled / 3,
+            width: card_width(),
+          ),
         )
       }
     }
@@ -75,8 +83,8 @@ component HighlightSnackItem {
   Box(
     role: .button,
     label: snack.name,
-    width: card_width,
-    height: 250px,
+    width: card_width(),
+    height: 186px + font.heading.line + note().line * 2,
     radius: radius.card,
     cursor: .pointer,
     on click => router.push(address),
@@ -105,7 +113,7 @@ component HighlightSnackItem {
           Text(snack.name, font: font.heading, overflow: .ellipsis, shared: shared_name("name", address))
           Text(
             snack.tagline,
-            font: font.body.with(line: 20px),
+            font: note(),
             color: color.text_muted,
             max_lines: 2,
             overflow: .ellipsis,

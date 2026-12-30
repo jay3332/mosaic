@@ -53,7 +53,7 @@ component Marked {
   property icon: IconData
   property tint: Color
   Row(gap: space.xs, align: .start) {
-    Icon(icon, size: 16px, color: tint, offset_y: 4px)
+    Icon(icon, size: 16px, color: tint, offset_y: (font.body.line - 16px) / 2)
     Text(text, fill: true, selectable: true)
   }
 }

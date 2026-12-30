@@ -312,10 +312,10 @@ Without `measure`, the content of the view is 0 by 0, and its size comes from it
 
 #choice[The form of the classes for the other targets. An implementation generates an interface for them from the declaration.]
 
-On a target without an `impl`, and always in a `terminal`, a platform view is an empty box with its label.
+On a target without an `impl`, and always in a `terminal`, a platform view is an empty box with its label. A build for `device` fails if the program shows one.
 
-#error-rule("platform.target", severity: "warning")[The app names a target for which a platform view has no `impl`, and a call of it can be reached. `terminal` isn't reported.]
-#error-rule("platform.impl")[The name after `impl` isn't a target or is `terminal`, or there are two for one target.]
+#error-rule("platform.target", severity: "warning")[The app names a target for which a platform view has no `impl`, and a call of it can be reached. `terminal` and `device` aren't reported.]
+#error-rule("platform.impl")[The name after `impl` isn't a target or is `terminal` or `device`, or there are two for one target.]
 #error-rule("platform.name")[A property has the name of a universal argument, or a property and an event have the same name.]
 
 In tests and in pictures made by tools, it is an empty box with its label too. For a spec, its content can have any size.

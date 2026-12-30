@@ -23,6 +23,8 @@ pub struct Case {
     pub shows: Option<String>,
     /// More modules of a single file: the name of each, and the file that has it.
     pub modules: Vec<(&'static str, PathBuf)>,
+    /// A text of its files, and what stands there instead.
+    pub instead: Option<(&'static str, &'static str)>,
 }
 
 /// A program that is checked.
@@ -58,6 +60,7 @@ impl Case {
             path: path.to_owned(),
             shows: None,
             modules: Vec::new(),
+            instead: None,
         }
     }
 
@@ -76,6 +79,15 @@ impl Case {
         for (name, file) in &self.modules {
             let text = std::fs::read_to_string(file).map_err(|error| error.to_string())?;
             loaded.project.add_file(loaded.packages[0].id, name, text);
+        }
+        if let Some((old, new)) = self.instead {
+            let changed = {
+                let mut files = loaded.project.sources().iter();
+                let has_it = files.find(|(_, file)| file.text.contains(old));
+                has_it.map(|(id, file)| (id, file.text.replace(old, new)))
+            };
+            let (id, text) = changed.ok_or_else(|| format!("no file has `{old}`"))?;
+            loaded.project.set_file(id, text);
         }
         let checked = mosaic_check::check(&loaded.project);
         // Some scenarios of the model have sizes that depend on themselves, to say what happens then.

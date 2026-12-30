@@ -99,7 +99,14 @@ pub(crate) fn where_it_is(name: &str) -> Option<String> {
                 _ => None,
             });
             let modules: Vec<String> = modules.collect();
-            format!("`{name}` is in {}", list_of_names(modules.iter()))
+            let modules = list_of_names(modules.iter());
+            // `files` is a service, and a function of `std.markdown`.
+            match homes.iter().find(|home| !matches!(home, Home::Module(_))) {
+                Some(known) => {
+                    format!("{}; another one is in {modules}", note_of(name, &[*known])?)
+                }
+                None => format!("`{name}` is in {modules}"),
+            }
         }
     })
 }
@@ -156,9 +163,13 @@ impl Checker<'_> {
                 let title = format!("import it from `{into}`");
                 diagnostic.fix_edits(FixStatus::Certain, title, edits)
             }
-            (None, [Home::Prelude | Home::Behind]) => {
+            (None, homes) if homes.iter().any(|home| !matches!(home, Home::Module(_))) => {
                 let title = format!("remove `{}` from the import", name.name);
-                diagnostic.fix_edits(FixStatus::Certain, title, vec![without])
+                let status = match homes {
+                    [_] => FixStatus::Certain,
+                    _ => FixStatus::Likely,
+                };
+                diagnostic.fix_edits(status, title, vec![without])
             }
             _ => match self.imported_elsewhere(diagnostic.clone(), module, item, name) {
                 Some(moved) => moved,
@@ -167,7 +178,8 @@ impl Checker<'_> {
         };
         self.report(diagnostic);
         // What it is, is known, so nothing follows from this.
-        let entry = homes.first().and_then(|home| match home {
+        let known = homes.iter().find(|home| !matches!(home, Home::Module(_)));
+        let entry = known.or(homes.first()).and_then(|home| match home {
             Home::Module(module) => {
                 let of = self.public_called(module)?;
                 self.item_in(Inside::Public(of), name.name)

@@ -168,7 +168,7 @@ component NowPanel {
     }
     let word =
       Row(
-        height: 52px,
+        height: font.number.line + 16px,
         min_width: 140px,
         pad_x: space.xl,
         justify: .center,

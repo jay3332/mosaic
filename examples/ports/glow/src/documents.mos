@@ -11,7 +11,7 @@ export struct Document {
   path: string
   /// How it is called on the screen: its path in the folder.
   name: string
-  /// When it was written, as far as this program knows: the system doesn't say.
+  /// When it was written, if the system says so.
   written_at: Instant? = none
 
   /// `.md`, or nothing.

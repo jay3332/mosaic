@@ -2,7 +2,7 @@
 
 You have a program with SwiftUI for iPhone, iPad or Mac, and want one part of it in Mosaic. This page puts a component in, gives it values, hears its events, and ships it.
 
-> **What exists today.** Mosaic makes whole programs for iOS and macOS, and a library for C on a Mac. There is no view for SwiftUI, UIKit or AppKit yet, and no library for iOS. So the component is a page here, which comes with your program and is shown in a `WKWebView`. It needs no network. [At the end](#without-a-page) is what the library can do.
+> **What exists today.** There are two ways. A page in a `WKWebView` works in programs for iOS and macOS, and most of this chapter is about it. For iPhone and iPad there is also `mosaic build --lib --target ios`: a library for Xcode, and a `UIView` that shows its components without a browser. It is new, and [a section of its own](#without-a-page) has all of it. There is no finished view for AppKit yet.
 
 The example is `Review`: the title of a book, and stars to give. SwiftUI says which book it is and how many stars it has, and hears how many somebody gives.
 
@@ -261,9 +261,64 @@ Nothing is loaded from elsewhere, so the program needs no permission for it.
 
 ## Without a page
 
-On a Mac, `mosaic build --lib` makes a library for C of the same component, which Swift can call: `review_new`, `review_set_title`, `review_on_rate`, and functions that you export. It draws into memory, and your program gives it the mouse and the keys, as [Into Qt](into-qt.md) shows. In SwiftUI you would have to write that for an `NSView`. VoiceOver finds nothing in such a picture, so a page is better for almost everything.
+On a Mac with Xcode, this makes a library for iPhone, iPad and their simulator from the same component. `main.mos` and `host.js` aren't needed for it:
 
-`mosaic_open_window` and `mosaic_run` of the library are for programs that have no windows yet. A program with SwiftUI has its own loop, so don't call them there.
+```sh
+mosaic build mosaic --lib --target ios --out books
+```
+
+The folder has `books.xcframework`, with the name from `mosaic.toml`, `MosaicView.swift`, and `licenses.txt`, whose texts belong into your app. If the component shows pictures or brings fonts, there is a folder `assets` too.
+
+Drag `books.xcframework` and `MosaicView.swift` into your project, and `assets` as a folder, as above for `review`. Swift finds the functions of the component with `import books`: `review_new`, `review_set_title`, `review_on_rate`, and those that you export. Xcode links what they need.
+
+`MosaicView` is a `UIView` that shows any component. It takes touches, a mouse and the keys, shows the keyboard for a text field, tells VoiceOver what is inside, and follows light and dark. A small class gives it the names and types of yours:
+
+```swift uikit/ReviewView.swift
+import SwiftUI
+import books
+
+final class ReviewView: MosaicView {
+  var title = "" { didSet { change { review_set_title(instance, title) } } }
+  var stars = 0 { didSet { change { review_set_stars(instance, Int32(stars)) } } }
+  var onRate: (Int) -> Void = { _ in }
+
+  convenience init() {
+    self.init(review_new, view: review_view, free: review_free)
+    review_on_rate(
+      instance,
+      { context, stars in
+        MosaicView.hear(context) { (view: ReviewView) in view.onRate(Int(stars)) }
+      }, context)
+  }
+}
+
+/// The same for SwiftUI.
+struct Review: UIViewRepresentable {
+  let title: String
+  let stars: Int
+  let onRate: (Int) -> Void
+
+  func makeUIView(context: Context) -> ReviewView { ReviewView() }
+
+  func updateUIView(_ view: ReviewView, context: Context) {
+    view.title = title
+    view.stars = stars
+    view.onRate = onRate
+  }
+}
+```
+
+With **UIKit**, `ReviewView()` is a view like any other. Its height follows from the content. With **SwiftUI**, `Review` is used as above.
+
+- **Values** that the type of a property doesn't allow stop the program, as a wrong index of a list does. `review_set_title` says `false` for them, if you want to ask first.
+- **All of it is for the main thread**, as for every view.
+- **What a component wants from the system** happens: `open` shows an address, `copy` and `share` do what they say. `MosaicLoop.shared.onAsk` hears it first, and is the only way for messages to the user, as `"notify"`.
+- **Put all components into one package.** Two such libraries in one app have functions with the same names, and the linker refuses that.
+- Text has the size that the component gives it: Dynamic Type doesn't change it yet. The marks for selected text and the menu of the system for it aren't there either.
+
+`MosaicView.swift` is written again by each build, so don't change it.
+
+On a Mac, `mosaic build --lib` makes the same library for programs of the Mac. There you would have to write the view for AppKit yourself: [Into Qt](into-qt.md) shows what it has to do.
 
 A whole program is made by `mosaic build --target ios`: see [Ship it](19-shipping.md).
 

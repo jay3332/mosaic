@@ -16,7 +16,7 @@ export component SettingsScreen {
   /// None is the list of the parts. A wide window shows the first one instead.
   property part: SettingsPart?
   consume router
-  computed is_wide = self.width >= 760px
+  computed is_wide = self.width >= font.body.size * 95 / 2
 
   Scroll(width: .fill, height: .fill, role: .main) {
     if is_wide {

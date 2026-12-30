@@ -6,11 +6,14 @@
 
 mod act;
 mod journal;
+mod log;
 mod notation;
 mod outside;
 mod running;
+mod secrets;
 mod state;
 mod views;
+mod wait;
 
 use mosaic_base::{SourceMap, Span};
 use mosaic_interp::tools::Session;
@@ -18,13 +21,17 @@ use mosaic_interp::{Code, Trap};
 use mosaic_live::{Moment, Place, Problem, Question, Stop, Window};
 use mosaic_scene::{NodeId, ProblemKind};
 
-pub use act::{act, act_of, named};
+pub use act::{Acted, act, act_of, named};
 pub use journal::Journal;
+pub use log::Log;
 pub use notation::read_value;
 pub(crate) use outside::request_of;
 pub use outside::{Trace, Watched};
 pub use running::{App, Meant, Running, failure, is_number, open};
+pub use secrets::hide;
+pub(crate) use secrets::{SECRET, act_aloud, aloud, types_secret, without_text};
 use views::Views;
+pub use wait::{lookout, waited};
 
 use crate::position::{MARK, line_col};
 use crate::report;

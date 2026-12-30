@@ -1,0 +1,659 @@
+//! Things in space: `import std.scene3d.{Scene3D, Mesh, Camera}`. X goes to the right, Y up and Z toward the viewer.
+//! Lengths have no unit.
+
+/// Things in space, seen by a camera. What is in it is a [Mesh], a [Light], a [Group], a [Pin] with
+/// flat views, or a component that shows one.
+export component Scene3D {
+  /// What it shows, for people who can't see it. `.decorative` if it says nothing.
+  property label: Label
+  /// From where it is seen. With `camera: bind camera`, people can turn it, come closer and move it.
+  property camera: Camera = Camera()
+  /// The light from all around, and what shiny things reflect.
+  property environment: Environment = .studio
+  /// The wheel comes closer. Otherwise it scrolls the page, and comes closer only with Control or Command.
+  property wheel_zooms: bool = false
+  /// The things in it.
+  property children: ScenePart
+  /// Somebody wants to see it from elsewhere. Keep the camera, or one that is like it.
+  event camera_change?(camera: Camera)
+  state seen = Seen()
+
+  /// What is in the middle of the picture.
+  computed middle = camera.look_at ?? if camera.follow == "" { seen.middle } else { .zero }
+  /// How far away the camera is at `zoom: 1`.
+  computed far = camera.shows.map(radius => radius / half_angle.sin()) ?? seen.far(camera.tilt)
+
+  func turned(by: Point) -> Camera = camera.with(
+    turn: camera.turn - 180deg * (by.x / seen.size.width),
+    tilt: (camera.tilt + 90deg * (by.y / seen.size.height)).clamp(-89deg, 89deg),
+  )
+  /// What is in the middle stays under the finger.
+  func moved(by: Point) -> Camera {
+    let unit = 2 * far * half_angle.tan() / camera.zoom / (seen.size.shortest / 1px)
+    let way = camera.up * (by.y / 1px) - camera.right * (by.x / 1px)
+    let around = if camera.follow == "" { .zero } else { seen.middle }
+    return camera.with(look_at: seen.limited(middle + way * unit + around) - around)
+  }
+
+  SceneView(
+    label: label,
+    turn: camera.turn,
+    tilt: camera.tilt,
+    middle: middle,
+    follow: camera.follow,
+    distance: far / camera.zoom,
+    parallel: camera.parallel,
+    environment: environment,
+    wheel_zooms: if camera_change == none { .unset } else if wheel_zooms { .on } else { .off },
+    on measure(now) => seen = now,
+    on wheel_zoom(times) => camera_change(camera.nearer(times)),
+    use Hands(
+      works: camera_change != none,
+      in_scroll: seen.in_scroll,
+      on turn(by) => camera_change(turned(by)),
+      on move(by) => camera_change(moved(by)),
+      on pinch(times) => camera_change(camera.nearer(times)),
+    ),
+  ) {
+    children
+    if camera_change != none {
+      Backdrop {
+        TurnKeys(
+          turn: camera.turn,
+          on step(x, y) => camera_change(camera.with(
+            turn: camera.turn + 15deg * x,
+            tilt: (camera.tilt + 15deg * y).clamp(-89deg, 89deg),
+          )),
+          // A tenth of the picture.
+          on move(x, y) => camera_change(moved(Point(-x * seen.size.width / 10, y * seen.size.height / 10))),
+          on zoom(times) => camera_change(camera.nearer(times)),
+        )
+      }
+    }
+  }
+}
+
+/// From where a scene is seen.
+export struct Camera {
+  /// How far it has gone around what it looks at: 0deg is the front, 90deg the right side. `animate` takes the
+  /// shorter way around.
+  turn: deg = 0deg
+  /// 0deg is level with it, 90deg looks down from straight above.
+  tilt: deg = 15deg
+  /// How much closer people came: 2 is half as far away.
+  zoom: float = 1
+  /// What is in the middle. `none` is the middle of everything.
+  look_at: float3? = none
+  /// The `id` of a thing that it goes along with, without turning with it. `look_at` counts from there then.
+  follow: string = ""
+  /// What is seen at `zoom: 1`: a ball with this radius. `none` is everything.
+  shows: float? = none
+  /// Far things are as large as near ones, as in a plan.
+  parallel: bool = false
+
+  /// From what it looks at toward the camera, with the length 1.
+  computed toward: float3 = float3(turn.sin() * tilt.cos(), tilt.sin(), turn.cos() * tilt.cos())
+  /// To the right in the picture.
+  computed right: float3 = float3(turn.cos(), 0, -turn.sin())
+  /// Up in the picture.
+  computed up: float3 = toward.cross(right)
+
+  func nearer(times: float) -> Camera = with(zoom: (zoom * times).clamp(0.25, 8))
+}
+
+/// Half of what a camera sees along the shorter side.
+const half_angle = 20deg
+
+/// What the view tells about itself when its size changes, and when things come or go.
+struct Seen {
+  /// Where there is room for things.
+  size: Size = Size(1px, 1px)
+  /// An upright cylinder around everything.
+  middle: float3 = .zero
+  radius: float = 1
+  height: float = 0
+  /// Something around it can scroll up or down.
+  in_scroll: bool = false
+
+  /// How far away a camera sees all of the cylinder, from all sides.
+  func far(tilt: deg) -> float {
+    let (sin, cos, half) = (tilt.sin(), tilt.cos(), height / 2)
+    let across = half_angle.tan() * (size.width / size.shortest)
+    let upright = half_angle.tan() * (size.height / size.shortest)
+    var far = radius * (1 / across.pow(2) + cos.pow(2)).sqrt() + half * sin.abs()
+    for (r, h) in [(radius, half), (radius, -half), (-radius, half), (-radius, -half)] {
+      far = max(far, (h * cos - r * sin).abs() / upright + r * cos + h * sin)
+    }
+    return far
+  }
+  /// The place in the cylinder that is nearest to another one.
+  func limited(place: float3) -> float3 {
+    let away = place - middle
+    let aside = float2(away.x, away.z).length
+    let back = if aside > radius { radius / aside } else { 1.0 }
+    return middle + float3(away.x * back, away.y.clamp(-height / 2, height / 2), away.z * back)
+  }
+}
+
+
+/// One finger or the mouse turns. Two fingers, or the mouse with Shift, move, and two fingers come closer.
+gesture Hands(works: bool, in_scroll: bool) {
+  event turn(by: Point)
+  event move(by: Point)
+  event pinch(times: float)
+  /// In the window, because there `x` grows to the right in every language.
+  state places: Map<int, Point> = [:]
+  state start: Point = .zero
+  state moves = false
+
+  /// The middle of the fingers, and how far the first two are apart.
+  func measured() -> (Point, px) {
+    let all = places.values
+    if all.count < 2 { return (all.first ?? .zero, 0px) }
+    return (Point((all[0].x + all[1].x) / 2, (all[0].y + all[1].y) / 2), max(all[0].distance(all[1]), 1px))
+  }
+
+  when idle {
+    on pointer_down(p) {
+      places = [p.id: p.window_position]
+      start = p.window_position
+      moves = p.modifiers.shift
+      if works { go pressed }
+    }
+  }
+  when pressed {
+    on pointer_down(p) {
+      places[p.id] = p.window_position
+      claim()
+      go pulling
+    }
+    on pointer_move(p) {
+      let way = p.window_position - start
+      let far = way.x.abs() > way.y.abs() || !(p.kind is .touch && in_scroll)
+      if far && p.window_position.distance(start) > if p.kind is .mouse { 3px } else { 10px } { go near }
+    }
+    on pointer_up => go idle
+  }
+  // What is under the pointer comes first: a thing that hears `drag` takes the press before the next movement.
+  when near {
+    on pointer_down(p) {
+      places[p.id] = p.window_position
+      claim()
+      go pulling
+    }
+    on pointer_move(p) {
+      claim()
+      pull(p)
+      go pulling
+    }
+    on pointer_up => go idle
+  }
+  when pulling {
+    on pointer_down(p) {
+      places[p.id] = p.window_position
+      claim()
+    }
+    on pointer_move(p) => pull(p)
+    on pointer_up(p) {
+      places.remove(p.id)
+      if places.is_empty { go idle }
+    }
+  }
+
+  func pull(p: Pointer) {
+    if places[p.id] == none { return }
+    let (from, before) = measured()
+    places[p.id] = p.window_position
+    let (to, after) = measured()
+    if before > 0px { pinch(after / before) }
+    if moves || before > 0px { move(to - from) } else { turn(to - from) }
+  }
+}
+
+/// Turns the camera without a pointer. It lies behind everything, so a press beside all things gives it the keyboard.
+component TurnKeys {
+  property turn: deg
+  /// In steps to the right and up.
+  event step(x: float, y: float)
+  event move(x: float, y: float)
+  event zoom(times: float)
+  computed degrees = (turn / 1deg).round().modulo(360)
+
+  Box(
+    size: 100%,
+    role: .slider,
+    label: "Turn",
+    value_now: float(degrees),
+    value_max: 360,
+    value_text: "$degrees degrees",
+    focusable: true,
+    on increment => step(1, 0),
+    on decrement => step(-1, 0),
+    on key(k) {
+      if k.command || k.modifiers.control || k.modifiers.alt || k.modifiers.meta { return false }
+      if k.text == "+" || k.text == "=" || k.text == "-" {
+        zoom(if k.text == "-" { 0.8 } else { 1.25 })
+        return true
+      }
+      let (x, y) = match k.named {
+        case left => (-1.0, 0.0)
+        case right => (1.0, 0.0)
+        case up => (0.0, 1.0)
+        case down => (0.0, -1.0)
+        case _ => return false
+      }
+      if k.modifiers.shift { move(x, y) } else { step(x, y) }
+      return true
+    },
+  )
+}
+
+/// What [Scene3D] is made of: the picture, with everything in it.
+intrinsic component SceneView {
+  property turn: deg
+  property tilt: deg
+  property middle: float3
+  /// The `id` of a thing, and `middle` counts from there. Empty for none.
+  property follow: string
+  property distance: float
+  property parallel: bool
+  property environment: Environment
+  /// `.on` if the wheel alone comes closer, `.off` if only with a key, and `.unset` if it never does.
+  property wheel_zooms: Tristate
+  property children: ScenePart
+  /// After the layout, if something in it is new.
+  event measure(seen: Seen)
+  /// The wheel comes closer, so many times.
+  event wheel_zoom(times: float)
+}
+
+/// Flat views as large as the scene, behind all things.
+intrinsic component Backdrop {
+  property children: View
+}
+
+/// The light from all around.
+export struct Environment {
+  kind: Surroundings
+  strength: float = 1
+  /// Its own lamp, which casts soft shadows. 0 turns it off.
+  lamp: float = 1
+  /// Whether it is seen behind everything. Otherwise the `background` of the view is.
+  visible: bool = false
+
+  /// A gray room with large lamps.
+  const studio: Environment = Environment(.studio)
+  /// A clear sky, with the sun in this direction.
+  static func sky(sun: float3) -> Environment = Environment(.sky(sun))
+  /// The same light from everywhere.
+  static func even(color: Color) -> Environment = Environment(.even(color))
+}
+
+/// Where the light of an [Environment] comes from.
+export enum Surroundings {
+  /// [Environment.studio]
+  case studio
+  /// [Environment.sky]
+  case sky(sun: float3)
+  /// [Environment.even]
+  case even(color: Color)
+}
+
+/// What every thing accepts, as [View] says it for flat views.
+export intrinsic component ScenePart {
+  /// Where it is, in what it is in.
+  property at: float3 = .zero
+  /// Turns its front to the right side. The last of the three angles.
+  property turn: deg = 0deg
+  /// Raises its front, until it looks up at 90deg.
+  property tilt: deg = 0deg
+  /// Clockwise as seen from its front. The first of the three angles.
+  property roll: deg = 0deg
+  /// How large it is, with 1 as its normal size.
+  property scale: float = 1
+  /// Of all of it together, so what is inside doesn't show through.
+  property opacity: Ratio = 100%
+  /// What the pointer looks like over it.
+  property cursor: Cursor = .auto
+  /// How changes of its own values move, such as `motion.quick`: `.instant`, the default, is at once. It isn't for what is inside. With
+  /// [Motions], `place` is for where it is, its angles and its `scale`, `size` for its shape, and `color` for its material.
+  property animate: Motions = .instant
+  /// Where it comes from when it is added, such as `.fade`. `rotate` is its `turn`. It only moves if what it is in was there before.
+  property enter: Transition = Transition()
+  /// Where it goes when it is taken away, such as `.fade`.
+  property exit: Transition = Transition()
+  // Meaning
+  /// What it is for screen readers. With `on click` it is a `.button` by itself, and with a `label` a picture.
+  property role: Role = .generic
+  /// The name that screen readers say. Something to press needs it.
+  property label: Label = .text("")
+  /// More for screen readers to say after the name.
+  property hint: Words = ""
+  /// The value of something like a slider in words, instead of `value_now`.
+  property value_text: Words = ""
+  /// The value of something like a slider, between `value_min` and `value_max`.
+  property value_now: float = 0.0
+  /// The least that `value_now` can be.
+  property value_min: float = 0.0
+  /// The greatest that `value_now` can be.
+  property value_max: float = 0.0
+  /// How deep the item of a tree is, from 1. 0, the default, is none.
+  property level: int = 0
+  /// Whether something like a switch is on. `.unset`, the default, is for all that is none.
+  property checked: Tristate = .unset
+  /// Whether it is the chosen one.
+  property selected: bool = false
+  /// Whether what it opens is open. `none`, the default, is for all that opens nothing.
+  property expanded: bool? = none
+  /// Can't be used now, with everything inside: no presses, no keys and no focus.
+  property disabled: bool = false
+  /// Has screen readers say what changes inside.
+  property live: Live = .off
+  /// Skipped by screen readers, with everything inside. It can still be seen.
+  property hidden: bool = false
+  /// Not there for presses, keys, the focus and screen readers, with everything inside. What is behind it can be pressed.
+  property inert: bool = false
+  // Focus
+  /// It can have the keyboard focus. With `on click` it can anyway, and then `false` leaves it out for Tab.
+  property focusable: bool = false
+  /// Takes the keyboard focus when it is made.
+  property autofocus: bool = false
+  /// Its turn with Tab: `-1` leaves it out, and above 0 comes before all others.
+  property tab_index: int = 0
+  /// One stop for Tab, with arrow keys moving inside along this axis.
+  property focus_group: Axis? = none
+  /// Color of the ring around its picture while it has the focus from the keyboard, and of those inside. `.clear` turns it off.
+  property focus_ring: Color = #00000000
+  /// A name for [Camera.follow], for `focus.to`, for tests and for tools. Nobody sees it.
+  property id: string = ""
+
+  /// Pressed and released, or Enter or Space while it has the focus. It needs a `label`. Of several around each other, only the
+  /// innermost gets it. From the keyboard, the hit is in the middle of what is seen of it.
+  event click(hit: Hit)
+  /// Pressed twice in a row. `on click` runs both times too, before it.
+  event double_click(hit: Hit)
+  /// Held for half a second without moving. No `click` follows.
+  event long_press(hit: Hit)
+  /// The right button, the key for menus, or a finger that is held where there is no `on long_press`.
+  event context_menu(hit: Hit)
+  /// Pressed and moved. The camera stays where it is meanwhile.
+  event drag(d: Drag3D)
+  /// The pointer comes, with `true`, or goes, with `false`. For another look, `when hovered` is enough.
+  event hover(inside: bool)
+  /// A key goes down while it or something inside has the focus. Give `true` if you have used it.
+  event key(k: Key)
+  /// The keyboard focus has come to it or to something inside.
+  event focus()
+  /// The keyboard focus has left it and everything inside.
+  event blur()
+  /// A screen reader asks for the next value, or Up or Right went down without an `on key` using it.
+  event increment()
+  /// A screen reader asks for the previous value, or Down or Left went down without an `on key` using it.
+  event decrement()
+  /// It is there for the first time.
+  event appear()
+  /// It was taken away.
+  event disappear()
+}
+
+/// Things that are placed, turned, made larger and faded together.
+export intrinsic component Group {
+  property children: ScenePart
+}
+
+/// A shape made of a material.
+export intrinsic component Mesh {
+  property shape: Shape
+  property material: Material = Material()
+  /// What is on it, multiplied with the color of the material: as large as each side of a box or a panel, and once around whatever is round.
+  property picture: image? = none
+  /// The point of it that lies at `at`: `.bottom` stands there. `none` is the middle.
+  property origin: Align? = none
+  property children: ScenePart? = none
+}
+
+/// What a [Mesh] is. Its middle lies at `at`, unless `origin` says otherwise. For a rod, triangles and heights, `at` is the 0 of their places.
+export enum Shape {
+  /// `radius` makes its edges round.
+  case box(width: float, height: float, depth: float, radius: float = 0)
+  /// A ball.
+  case sphere(radius: float)
+  /// Stands upright, with a flat top.
+  case cylinder(radius: float, height: float)
+  /// Stands upright, with a point at the top.
+  case cone(radius: float, height: float)
+  /// Its height includes the round ends.
+  case capsule(radius: float, height: float)
+  /// A cylinder from one place to another.
+  case rod(from: float3, to: float3, radius: float)
+  /// Lies flat and looks up.
+  case plane(width: float, depth: float)
+  /// Stands and looks to the front.
+  case panel(width: float, height: float)
+  /// Lies flat and looks up. With a `hole` it is a flat ring.
+  case disc(radius: float, hole: float = 0)
+  /// A donut that lies flat, with a tube of this thickness.
+  case ring(radius: float, thickness: float)
+  /// `corners` has three numbers of `points` for each triangle, against the clock as seen from outside. A triangle with a number that no
+  /// point has isn't there.
+  case triangles(points: List<float3>, corners: List<int>)
+  /// Land, as [Shape.land] makes it: rows of heights with this many `across`, the first row at the back.
+  case heights(values: List<float32>, across: int, width: float, depth: float)
+
+  /// Land from a function that says how high it is at `x` and `z`. It is asked `steps` times each way. The 0 of its heights lies at `at`.
+  static func land(width: float, depth: float, steps: int = 128, height: (float, float) -> float) -> Shape {
+    let at = (i: int, long: float) => long * (float(i) / float(steps - 1) - 0.5)
+    let all = (0..<steps * steps).map(i => height(at(i % steps, width), at(i / steps, depth)).to_float32())
+    return .heights(all, across: steps, width: width, depth: depth)
+  }
+}
+
+/// How a surface looks. Only numbers, so that it can be compared, and be the result of a function.
+export struct Material {
+  /// One sees through it where this isn't opaque.
+  color: Color = .white
+  /// 0 is a mirror, and 1 is like chalk.
+  roughness: float = 0.5
+  metal: float = 0
+  /// A clear layer on top.
+  coat: float = 0
+  /// Light of its own.
+  glow: Color = .black
+  /// `false` is exactly its color, whatever light there is, and casts no shadow: for data, and for lamps.
+  lit: bool = true
+  /// Whether a flat shape is there from behind too: for the eye and the light.
+  both_sides: bool = false
+  cover: Cover = .auto
+
+  /// Light takes the color on its way through, and reflections stay.
+  static func glass(color: Color = .white) -> Material = Material(color, roughness: 0.05, cover: .glass)
+  /// Nothing but the shadows that fall on it, for a floor that isn't seen.
+  const shadow: Material = Material(cover: .shadow)
+}
+
+/// How a [Material] covers what is behind it.
+export enum Cover {
+  /// Its color says how much one sees through it.
+  case auto
+  /// [Material.glass]
+  case glass
+  /// [Material.shadow]
+  case shadow
+}
+
+/// A lamp besides the one of the environment. Of what things accept it has `at`, `animate`, `enter`, `exit` and `id`.
+export component Light {
+  /// How it shines.
+  property kind: LightKind = .sun
+  /// Where it shines to, from `at`. Straight down if both are the same place.
+  property look_at: float3 = .zero
+  /// A darker one shines less.
+  property color: Color = .white
+  /// Whether things keep its light from what is behind them.
+  property shadows: bool = true
+
+  Lamp(beam: Beam(kind, shadows: shadows), middle: look_at, material: Material(color))
+}
+
+/// What kind of lamp a [Light] is.
+export enum LightKind {
+  /// Equally strong everywhere.
+  case sun
+  /// To all sides. A white thing at the distance `reach` is white. Without `fades` it is as strong everywhere.
+  case point(reach: float, fades: bool = true)
+  /// In a cone that is so wide.
+  case spot(angle: deg, reach: float)
+}
+
+/// What a [Light] says.
+struct Beam {
+  kind: LightKind
+  shadows: bool
+}
+
+/// What [Light] is made of.
+intrinsic component Lamp {
+  property beam: Beam
+  property middle: float3
+  /// Its color is that of the light.
+  property material: Material
+}
+
+/// Flat views at a place, in their own size and toward the viewer. What hears nothing in it lets presses through. Of
+/// what things accept it has `at`, `opacity`, `animate`, `enter`, `exit`, `id`, `hidden` and `inert`.
+export intrinsic component Pin {
+  property children: View
+  /// The point of them that lies at `at`. `.bottom` lets them stand there.
+  property origin: Align = .center
+  /// Shown also if something hides the place.
+  property in_front: bool = false
+}
+
+/// Where a thing was hit.
+export struct Hit {
+  /// In the thing that has the handler, so a [Pin] in it can stand there. For [Drag3D.over] it is where the thing's
+  /// own `at` would be.
+  at: float3
+  /// In the whole scene.
+  scene_at: float3
+  /// Where the surface looks to, counted as `at`.
+  normal: float3
+  /// What flat views get, with positions in the scene's box.
+  pointer: Pointer
+}
+
+/// A drag of a thing. Places count as its `at` does, also in a [Group] that is turned.
+export struct Drag3D {
+  /// What flat views get: how far the pointer went in the picture, and how fast.
+  pointer: Drag
+  /// What lies under its `at`, past the thing itself and all that is `inert`.
+  over: Hit? = none
+  /// Its `at` when it was taken, and the place where it was taken.
+  began: float3
+  taken: float3
+  /// The pointer is seen from `eye` in the direction `way`, which has the length 1.
+  eye: float3
+  way: float3
+
+  computed phase: DragPhase = pointer.phase
+  /// Where its `at` belongs if it stays on its level, so that it doesn't slip from under the pointer.
+  computed place: float3 = across(float3(0, 1, 0))
+
+  /// The same for another plane, by the direction at a right angle to it. `camera.toward` is the plane of the picture.
+  func across(normal: float3) -> float3 {
+    let side = normal.normalized
+    let reach = 10 * (taken - eye).length
+    let meets = (taken - eye).dot(side) / way.dot(side)
+    // Toward the horizon it would go away without end.
+    let far = if meets > 0 && meets < reach { meets } else { reach }
+    let moved = eye + way * far - taken
+    return began + moved - side * moved.dot(side)
+  }
+  /// The same for a line in this direction, as for a drawer.
+  func along(axis: float3) -> float3 {
+    let line = axis.normalized
+    let reach = 10 * (taken - eye).length
+    let same = line.dot(way)
+    // The point of the line that is nearest to what the pointer sees.
+    let far = (same * (taken - eye).dot(way) - (taken - eye).dot(line)) / max(1 - same.pow(2), 0.0001)
+    return began + line * far.clamp(-reach, reach)
+  }
+}
+
+export extend float3 {
+  /// At a right angle to both.
+  func cross(other: float3) -> float3 =
+    float3(y * other.z - z * other.y, z * other.x - x * other.z, x * other.y - y * other.x)
+  /// The `turn` of something that looks in this direction.
+  computed turn: deg = x.atan2(z)
+  /// The `tilt` of something that looks in this direction.
+  computed tilt: deg = y.atan2((x * x + z * z).sqrt())
+}
+
+test "the camera is as near as shows everything" {
+  for (radius, height, width, tilt) in [
+    (6.5, 5.0, 700px, 28deg),
+    (0.5, 0.9, 800px, 15deg),
+    (5.7, 1.0, 300px, 89deg),
+    (2.1, 8.0, 400px, -60deg),
+    (1.0, 0.0, 420px, 0deg),
+  ] {
+    let seen = Seen(Size(width, 420px), radius: radius, height: height)
+    let across = half_angle.tan() * (width / seen.size.shortest)
+    let upright = half_angle.tan() * (420px / seen.size.shortest)
+    let camera = Camera(tilt: tilt)
+    // Each point of its two edges needs so much.
+    var needed = 0.0
+    for i in 0..<720 {
+      let angle = 0.5deg * i
+      for y in [-height / 2, height / 2] {
+        let p = float3(radius * angle.sin(), y, radius * angle.cos())
+        let near = p.dot(camera.toward)
+        needed = max(needed, near + max(p.dot(camera.right).abs() / across, p.dot(camera.up).abs() / upright))
+      }
+    }
+    expect (seen.far(tilt) / needed - 1).abs() < 0.0001
+  }
+}
+
+test "the camera's directions are at right angles to each other" {
+  for (turn, tilt) in [(0deg, 0deg), (35deg, 15deg), (200deg, -70deg), (-90deg, 89deg)] {
+    let camera = Camera(turn, tilt)
+    let directions = [camera.toward, camera.right, camera.up]
+    for a in 0..<3 {
+      let (one, other) = (directions[a], directions[(a + 1) % 3])
+      expect one.dot(other).abs() < 0.000001 && (one.length - 1).abs() < 0.000001
+    }
+    // The angles of a direction are those of a camera that is there.
+    expect (Camera(camera.toward.turn, camera.toward.tilt).toward - camera.toward).length < 0.000001
+  }
+}
+
+/// A drag of something that stands on the floor at (1, 0, 2), seen in this direction.
+func drag_seen(way: float3) -> Drag3D = Drag3D(
+  Drag(.moved, .zero, .zero, .zero, .zero, .zero, .zero),
+  began: float3(1, 0, 2),
+  taken: float3(1.2, 0.6, 2.1),
+  eye: float3(3, 4, 9),
+  way: way.normalized,
+)
+
+test "what was taken stays under the pointer" {
+  let beside = (d: Drag3D, at: float3) => (d.taken + (at - d.began) - d.eye).cross(d.way).length
+  for way in [float3(-1, -2, -4), float3(0.5, -0.4, -3), float3(-2, -3, -1)] {
+    let d = drag_seen(way)
+    let wall = d.across(float3(0, 0, 1))
+    let drawer = d.along(float3(2, 0, 0))
+    expect beside(d, d.place) < 0.000001 && d.place.y.abs() < 0.000001
+    expect beside(d, wall) < 0.000001 && (wall.z - 2).abs() < 0.000001
+    // Beside a line there is no nearer place on it.
+    expect drawer.y == 0 && drawer.z == 2
+    for by in [-0.01, 0.01] { expect beside(d, drawer) < beside(d, drawer + float3(by, 0, 0)) }
+  }
+}
+
+test "something that is dragged toward the horizon doesn't jump" {
+  // 1px of a picture that is 600px high has about 0.0012.
+  let places = (0..<60).map(i => drag_seen(float3(0, -0.05 + 0.0012 * float(i), -1)).place)
+  for (a, b) in places.zip(places.drop(1)) { expect (b - a).length < 8 && b.length < 100 }
+}

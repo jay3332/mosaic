@@ -35,9 +35,10 @@ mod windows;
 mod xml;
 mod zip;
 
-pub use android::{Signing, classes_dex};
+pub use android::{AndroidLibrary, Signing, android_library, classes_dex};
 pub use app::{App, Category, File, FileType, Permission};
 pub use error::Error;
+pub use macos::{IosLibrary, ios_library};
 pub use program::{Arch, Program, System};
 pub use zip::zlib;
 
