@@ -352,8 +352,11 @@ impl Play {
     }
 
     /// Whether a [`Stage`](super::Stage) shows it in the cells of a terminal: if somebody wants that, or it is only made for one. A test
-    /// runs as with `mosaic test`, which knows only windows.
+    /// runs as with `mosaic test`, which knows only windows, and so does the playground in a browser.
     pub fn is_in_cells(&self) -> bool {
+        if cfg!(target_family = "wasm") {
+            return false;
+        }
         let is_test = matches!(self.subject, Subject::Test { .. });
         !is_test && (self.around.terminal || is_only_in_cells(&self.program))
     }

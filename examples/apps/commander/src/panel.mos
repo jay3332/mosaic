@@ -54,7 +54,8 @@ export func first_line(cursor: int, lines: int, count: int, before: int) -> int 
   return before.clamp(min(low, high), max(low, high)).clamp(0, max(count - lines, 0))
 }
 
-const cell = 16px
+/// In a window as high as its letters, and as a mouse needs it.
+export func cell() -> px = max(font.code.line, control.target)
 
 export component Panel {
   property place: Place
@@ -65,7 +66,7 @@ export component Panel {
   event open(index: int)
 
   state top = 0
-  computed lines = max((self.height / cell).floor() - 3, 1)
+  computed lines = max((self.height / cell()).floor() - 3, 1)
   computed files = entries.filter(e => !e.is_folder)
   computed folders = entries.filter(e => e.is_folder && e.name != "..")
 
@@ -83,7 +84,7 @@ export component Panel {
     on wheel(w) => top = (top + if w.delta.y > 0px { 3 } else { -3 }).clamp(0, max(entries.count - lines, 0)),
   ) {
     Row(
-      height: cell,
+      height: cell(),
       pad_x: space.sm,
       gap: space.sm,
       background: if active { color.accent } else { color.surface_sunken },
@@ -104,7 +105,7 @@ export component Panel {
         )
       }
     }
-    Row(height: cell, pad_x: space.sm, gap: space.sm, color: color.text_muted) {
+    Row(height: cell(), pad_x: space.sm, gap: space.sm, color: color.text_muted) {
       if place.marked.is_empty {
         Text(
           "${files.count.of("file", "files")}, ${folders.count.of("folder", "folders")}",
@@ -130,14 +131,14 @@ component Line {
     label: entry.name,
     selected: here,
     checked: if marked { .on } else { .off },
-    height: cell,
+    height: cell(),
     pad_x: space.sm,
     gap: space.sm,
     background: if here { color.accent_soft } else { .clear },
     color: if marked { color.text_accent } else { color.text },
     on click,
   ) {
-    Text(if marked { "*" } else { "" }, width: 8px)
+    Text(if marked { "*" } else { "" }, width: font.code.line / 2)
     Text(
       if entry.is_folder { "${entry.name}/" } else { entry.name },
       font: if entry.is_folder { font.code.bold } else { font.code },

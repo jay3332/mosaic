@@ -15,6 +15,7 @@ A seed gives the same program on every machine and in every build.
 | `changed` | Two forms of a program: other names, another order of declarations, a value with a name, `if` as `match`, a view in a component of its own, code that never runs, expressions that read nothing as constants | That both do the same |
 | `grammar` | Texts from the productions of the chapters, also damaged | What the grammar says, as `spec/check_grammar.py` does |
 | `facts` | Values that a condition has tested, something that changes them behind it, and a refinement type that asks for them (`src/facts`) | No value of a refinement type breaks its condition: the interpreter looks again at each one that the checker has proved (`Options::checks_proofs`). What the section "What is known" of chapter 4 promises is accepted |
+| `unfinished` | Programs of the repository in which something is missing, is there twice or is another word (`src/unfinished`) | That everything that looks at a file while somebody writes it gives an answer, soon, and about places that exist |
 
 Mistakes are made in two ways: from the tables `src/mistake/rules_*.txt`, in which `‹right¦wrong›` is the change, and by breaking the tree of a random program (`src/mistake/changes.rs`). One of the latter is a constant that stops only if an expression of the program is evaluated right while compiling. `src/mistake/codes.rs` lists the codes of appendix C that have no program, with the reason. A test fails if a code of the specification is in neither, and another if the checker doesn't find a change of the tables where it should. Changes with the word `open` behind their code are those that it doesn't find yet: `mosaic-fuzz rules` tries them all, and names those that it finds by now.
 
@@ -37,6 +38,20 @@ cargo run --profile fuzz -p mosaic_fuzz -- hunt ui --from 1000000 --count 100000
 A mistake that random programs come upon all the time hides others. Until it is corrected, its feature can be left out with `--without`. What is known to be wrong is in `corpus/open`.
 
 `shrink` works on the tree of the program and finds out anew what each smaller one must print, so the result is a right program with a right expectation. `reduce file command` does it for any text and any command.
+
+## Unfinished programs
+
+People write unfinished programs all day, and the server for editors checks each of them. `unfinished` takes the examples, the cases of the checker and other programs of the repository, or those in the paths behind it:
+
+```sh
+cargo run --profile fuzz -p mosaic_fuzz -- hunt unfinished --count 1000000 --chunk 2000
+cargo run --profile fuzz -p mosaic_fuzz -- run unfinished examples --count 5000 --parts together
+cargo run --profile fuzz -p mosaic_fuzz -- shrink unfinished 42
+```
+
+It has parts of its own. `together` checks 32 as modules of one package, which is by far the fastest, `format` formats a text, `check` checks it alone, makes the fixes that are offered and checks that, and `editor` types it into the server, and asks for everything that an editor can at a few places. A finding is a panic, a place that isn't there, or a check that takes more than 5 seconds, or `--within`. What doesn't end at all ends the process: use `hunt`, which goes on.
+
+A panic is told with its place in the source of Mosaic. One that comes only if some programs are checked together is told with the smallest group for which it does (`src/caught.rs`). A build with `panic = "abort"`, as that for releases, can't catch any: it says the place and ends, and `hunt` finds out which program it was.
 
 ## Refinement types
 
@@ -135,4 +150,4 @@ The last line is `ends`, `stops with` and a code, `takes too long`, or `breaks "
 
 ## Features of the crate
 
-`syntax`, `check` and `interp` each bring in a part of Mosaic to compare, and all are on by default. `js` and `c` add the generators; the tests of the crate then compare those too, and need Node, clang and GCC. Writing programs, predicting them and running commands with `--backend` needs none of them.
+`syntax`, `check`, `interp` and `editor` each bring in a part of Mosaic to compare, and all are on by default. `js` and `c` add the generators; the tests of the crate then compare those too, and need Node, clang and GCC. Writing programs, predicting them and running commands with `--backend` needs none of them.

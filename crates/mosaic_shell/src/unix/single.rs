@@ -30,7 +30,7 @@ pub(super) enum Start {
     /// The program that runs has what this one was started for.
     IsElsewhere,
     /// This is the program. With a name, others hand over to it.
-    Goes(Option<Single>),
+    Goes(Option<Box<Single>>),
 }
 
 /// The name that others find us by.
@@ -82,12 +82,12 @@ pub(super) fn begin(options: &Options) -> Start {
     });
     let answer = bus.answer(call, SHORT);
     match answer.and_then(|answer| answer.body().u32()) {
-        Some(IS_OURS) => Start::Goes(Some(Single {
+        Some(IS_OURS) => Start::Goes(Some(Box::new(Single {
             bus: Some(bus),
             path,
             token: None,
             calls: Vec::new(),
-        })),
+        }))),
         Some(IS_TAKEN) if hand_over(&mut bus, &name, &path, addresses) => Start::IsElsewhere,
         _ => Start::Goes(None),
     }
