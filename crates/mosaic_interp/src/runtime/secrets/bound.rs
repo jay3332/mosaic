@@ -3,8 +3,12 @@
 //!
 //! This follows a value as long as it is only handed on, through properties, computed values, parts of a struct and services. What code does with
 //! it is up to [`Secrets`](super::Secrets).
+//!
+//! The same is done for the `selection` of such a field, which says how long a password is. No text says that it is one, so it is hidden by where
+//! it is.
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use mosaic_abi::{InputKind, NodeKind, PropId};
 use mosaic_ir::visit::{Visitor, read};
@@ -13,7 +17,9 @@ use mosaic_ir::{
 };
 use mosaic_scene::Str;
 
+use super::HIDDEN;
 use crate::Value;
+use crate::value::Fields;
 
 /// The way to a part of a value, by the numbers of fields.
 type Path = Vec<u32>;
@@ -40,6 +46,8 @@ enum Says {
 #[derive(Debug, Default)]
 pub(super) struct Bound {
     found: HashMap<CompId, Vec<(CellId, Path)>>,
+    /// What is selected in a field. A property that has it only for some kinds of fields is here with what decides that.
+    chosen: HashMap<CompId, Vec<(CellId, Path, When)>>,
 }
 
 impl Bound {
@@ -50,16 +58,6 @@ impl Bound {
             read::walk_component(&mut all, comp);
             views.insert(id, all);
         }
-        let mut finder = Finder {
-            program,
-            known: HashSet::new(),
-            open: Vec::new(),
-        };
-        for (comp, all) in &views {
-            for field in &all.fields {
-                finder.field(*comp, field);
-            }
-        }
         // Who uses which component.
         let mut uses: HashMap<CompId, Vec<(CompId, &CompUse)>> = HashMap::new();
         for (comp, all) in &views {
@@ -67,16 +65,33 @@ impl Bound {
                 uses.entry(usage.comp).or_default().push((*comp, usage));
             }
         }
-        while let Some((comp, cell, path, when)) = finder.open.pop() {
-            for (user, usage) in uses.get(&comp).into_iter().flatten() {
-                finder.usage(*user, usage, cell, &path, when);
+        let all_with = |prop: PropId| {
+            let mut finder = Finder {
+                program,
+                known: HashSet::new(),
+                open: Vec::new(),
+            };
+            for (comp, all) in &views {
+                for field in &all.fields {
+                    finder.field(*comp, field, prop);
+                }
             }
-        }
+            while let Some((comp, cell, path, when)) = finder.open.pop() {
+                for (user, usage) in uses.get(&comp).into_iter().flatten() {
+                    finder.usage(*user, usage, cell, &path, when);
+                }
+            }
+            finder.known
+        };
         let mut bound = Self::default();
-        for (comp, cell, path, when) in finder.known {
+        for (comp, cell, path, when) in all_with(PropId::Value) {
             if when == When::Always {
                 bound.found.entry(comp).or_default().push((cell, path));
             }
+        }
+        for (comp, cell, path, when) in all_with(PropId::SelectionStart) {
+            let chosen = bound.chosen.entry(comp).or_default();
+            chosen.push((cell, path, when));
         }
         bound
     }
@@ -97,6 +112,57 @@ impl Bound {
         for (_, path) in found.filter(|(other, _)| *other == cell) {
             texts_at(value, path, texts);
         }
+    }
+
+    /// The value of a cell for others: without what is selected in a password. `cell_now` gives other cells of the instance, as far as they are
+    /// known.
+    pub fn told(
+        &self,
+        comp: CompId,
+        cell: CellId,
+        value: &Value,
+        cell_now: &dyn Fn(CellId) -> Option<Value>,
+    ) -> Value {
+        let mut told = value.clone();
+        for (other, path, when) in self.chosen.get(&comp).into_iter().flatten() {
+            if *other == cell && when.holds(cell_now) {
+                told = without(&told, path);
+            }
+        }
+        told
+    }
+}
+
+impl When {
+    /// Whether it is one now. What isn't known counts as yes.
+    fn holds(self, cell_now: &dyn Fn(CellId) -> Option<Value>) -> bool {
+        let Self::If(cell) = self else { return true };
+        match cell_now(cell).map(Value::into_option) {
+            Some(Some(Value::Bool(yes))) => yes,
+            Some(Some(Value::Enum(case, _))) => is_password(case),
+            Some(None) => false,
+            _ => true,
+        }
+    }
+}
+
+fn is_password(case: u32) -> bool {
+    [InputKind::Password as u32, InputKind::NewPassword as u32].contains(&case)
+}
+
+/// A value with [`HIDDEN`] at a place in it, unless nothing is there.
+fn without(value: &Value, path: &[u32]) -> Value {
+    match (value, path) {
+        (Value::None | Value::Void, _) => value.clone(),
+        (Value::Some(value), _) => Value::Some(Rc::new(without(value, path))),
+        (Value::Struct(parts), [first, rest @ ..]) => {
+            let mut parts = parts.as_slice().to_vec();
+            if let Some(part) = parts.get_mut(*first as usize) {
+                *part = without(part, rest);
+            }
+            Value::Struct(Fields::from(parts))
+        }
+        _ => Value::Str(HIDDEN.into()),
     }
 }
 
@@ -145,7 +211,8 @@ struct Finder<'a> {
 }
 
 impl Finder<'_> {
-    fn field(&mut self, comp: CompId, field: &Node) {
+    /// Finds what a field for passwords gets for `prop`: its text, or what is selected in it.
+    fn field(&mut self, comp: CompId, field: &Node, prop: PropId) {
         let rules = field.rules.iter().flat_map(|rule| &rule.attrs);
         let attrs: Vec<_> = field.attrs.iter().chain(rules).collect();
         let says = |prop: PropId| {
@@ -168,10 +235,13 @@ impl Finder<'_> {
         {
             whens.push(When::Always);
         }
-        let values = attrs.iter().filter(|attr| attr.prop == PropId::Value);
-        for value in values {
+        for value in attrs.iter().filter(|attr| attr.prop == prop) {
+            let given = match prop {
+                PropId::SelectionStart => whole_range(&value.value.expr),
+                _ => &value.value.expr,
+            };
             for when in &whens {
-                self.moves(comp, &value.value.expr, &[], *when);
+                self.moves(comp, given, &[], *when);
             }
         }
     }
@@ -268,6 +338,17 @@ impl Finder<'_> {
     }
 }
 
+/// The `TextRange?` that the checker has taken a `selection_start` from.
+fn whole_range(start: &Expr) -> &Expr {
+    match &start.kind {
+        ExprKind::Match(range, _) | ExprKind::Field(range, _) => range,
+        ExprKind::Some(inner) | ExprKind::Convert(_, inner) | ExprKind::Block(_, Some(inner)) => {
+            whole_range(inner)
+        }
+        _ => start,
+    }
+}
+
 /// Whether `secure` or `input` with this value makes a field one for passwords.
 fn says(expr: &Expr) -> Says {
     let both = |all: Vec<Says>| match all.split_first() {
@@ -277,13 +358,10 @@ fn says(expr: &Expr) -> Says {
     match &expr.kind {
         ExprKind::Const(Const::Bool(true)) => Says::Yes,
         ExprKind::Const(Const::Bool(false)) => Says::No,
-        ExprKind::Variant(case, _) => {
-            let passwords = [InputKind::Password as u32, InputKind::NewPassword as u32];
-            match passwords.contains(case) {
-                true => Says::Yes,
-                false => Says::No,
-            }
-        }
+        ExprKind::Variant(case, _) => match is_password(*case) {
+            true => Says::Yes,
+            false => Says::No,
+        },
         ExprKind::Cell(cell) => Says::Like(*cell),
         ExprKind::Block(_, Some(last)) => says(last),
         ExprKind::If(_, then, Some(or_else)) => both(vec![says(then), says(or_else)]),
