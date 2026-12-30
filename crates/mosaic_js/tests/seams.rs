@@ -234,17 +234,30 @@ component Main {
 }
 "#;
 
-/// What these controls show is in their grounds and shadows, and a system that forces its own colors on a page takes both away.
+/// What these views show is in their grounds and shadows, and a system that forces its own colors on a page takes both away.
 const FORCED: &str = r#"
 component Main {
   state on = false
   state way = 2
   state part = 25
-  Column(pad: 20px, gap: 20px) {
+  state tint: Color? = #dc2626
+  // The options of `Segments` begin at whole pixels.
+  Column(pad: 19px, gap: 12px) {
     Switch(label: "Sounds", value: bind on, hide_label: true)
     Progress(label: "Loading", value: 25%)
     Slider(label: "Volume", value: bind part, hide_label: true)
     Segments(label: "Way", options: [1, 2, 3], name: n => "$n", value: way, on change(to) => way = to)
+    Tabs(label: "Parts", options: ["One", "Two"], name: n => n, value: "One", on change(_) {}) { Text("Part") }
+    Row(gap: 12px) {
+      Button(active: true, on click {}) { "Bold" }
+      Button(active: false, on click {}) { "Italic" }
+    }
+    Row(gap: 12px) {
+      Box(role: .button, label: "Here", selected: true, size: 40px, on click {})
+      Box(role: .button, label: "There", selected: false, size: 40px, on click {})
+    }
+    Divider()
+    ColorField(label: "Tint", value: tint, swatches: [("Red", #dc2626), ("Blue", #2563eb)], on change(to) => tint = to)
   }
 }
 "#;

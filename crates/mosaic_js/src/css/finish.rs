@@ -48,30 +48,66 @@ const EMPTY_PART: &str = ".ep:empty{line-height:0!important}";
 /// The element for a gradient that goes outward, which can be asked for its size.
 const GRADIENT: &str = ".g{position:absolute;inset:0;z-index:-1;border-radius:inherit;overflow:clip;container-type:size}\
 .g::before{content:\"\";position:absolute;inset:0;background:var(--paint)}";
-/// Where the system forces its own colors on a page, grounds and shadows are gone, and with them what these controls show. By the name of the role: what
-/// brings it back, in colors of the system. The knob of a switch is the empty box that is alone in another.
-const FORCED: [(&str, &str); 4] = [
+/// A box that is empty and alone in another: the knob of a switch, and the circle of a radio button.
+macro_rules! knob {
+    () => {
+        ":is(div,span)>:is(div,span):empty:only-child:not(.e)"
+    };
+}
+/// What says of itself that it is chosen, without the lines of a `RadioGroup`, where the circle shows it.
+macro_rules! chosen {
+    () => {
+        concat!(
+            ":is([aria-selected=true],[aria-current],[aria-pressed=true],[role=radio][aria-checked=true]:not(:has(",
+            knob!(),
+            ")))"
+        )
+    };
+}
+/// Where the system forces its own colors on a page, grounds and shadows are gone, and with them what some views show. By what a program has: what brings
+/// it back, in colors of the system. `chosen` is everything that can be `selected`, or pressed and stay so.
+const FORCED: [(&[&str], &str); 6] = [
     (
-        "switch",
-        "[role=switch] :is(div,span):has(>:is(div,span):empty:only-child:not(.e)){outline:1px solid ButtonText;outline-offset:-1px}\
+        &["switch"],
+        concat!(
+            "[role=switch] :is(div,span):has(>:is(div,span):empty:only-child:not(.e)){outline:1px solid ButtonText;outline-offset:-1px}\
 [role=switch][aria-checked=true] :is(div,span):has(>:is(div,span):empty:only-child:not(.e)){background:Highlight!important}\
-[role=switch][aria-checked=false] :is(div,span)>:is(div,span):empty:only-child:not(.e){background:ButtonText!important}",
+[role=switch][aria-checked=false] ",
+            knob!(),
+            "{background:ButtonText!important}"
+        ),
     ),
     (
-        "progressbar",
+        &["progressbar"],
         "[role=progressbar]{outline:1px solid ButtonText;outline-offset:-1px}\
 [role=progressbar]>:is(div,span):empty{background:Highlight!important}",
     ),
+    // One with nothing but room around its thumb shows what it means in its own ground, such as the colors to choose from.
     (
-        "slider",
+        &["slider"],
         "[role=slider]>:is(div,span):empty{background:ButtonText!important}\
-[role=slider]>:is(div,span):empty:first-child{background:Highlight!important}",
+[role=slider]>:is(div,span):empty:first-child{background:Highlight!important}\
+[role=slider]:has(>:empty+:empty+:empty){forced-color-adjust:none}\
+[role=slider]:has(>:empty+:empty+:empty)>:is(div,span):empty{background:none!important}",
     ),
-    // The ring of the focus takes the place of this one, and is thicker.
+    // So does a choice without words.
     (
-        "radio",
-        "[role=radio][aria-checked=true]{outline:2px solid Highlight!important;outline-offset:0!important}\
-[role=radio][aria-checked=true]:focus-visible{outline-width:4px!important}",
+        &["radio"],
+        "[role=radio]:empty,[role=radio]:has(>svg:only-child){forced-color-adjust:none}",
+    ),
+    (
+        &["separator"],
+        "[role=separator]:empty,[role=separator]>:is(div,span):empty{background:CanvasText!important}",
+    ),
+    // The ring of the focus takes the place of this edge, and is thicker.
+    (
+        &["radio", "chosen"],
+        concat!(
+            chosen!(),
+            "{outline:2px solid Highlight!important;outline-offset:-2px!important}",
+            chosen!(),
+            ":focus-visible{outline-width:4px!important;outline-offset:-4px!important}"
+        ),
     ),
 ];
 /// It also reaches under the border.
@@ -541,7 +577,9 @@ impl Page<'_, '_, '_> {
             }
             out.rule(&rule.selector, &rule.decls);
         }
-        for (_, css) in (FORCED.iter()).filter(|(role, _)| self.css.elements.contains(*role)) {
+        let is_there =
+            |names: &&(&[&str], &str)| names.0.iter().any(|name| self.css.elements.contains(*name));
+        for (_, css) in FORCED.iter().filter(is_there) {
             out.inside(&["@layer".into(), "@media(forced-colors:active)".into()]);
             for rule in rules::parse(css) {
                 out.rule(&rule.selector, &rule.decls);

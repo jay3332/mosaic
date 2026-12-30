@@ -249,7 +249,8 @@ impl<'p> Css<'p> {
 
     /// Says that the page has elements with this name, for which the browser's own look has to be taken away. Classes of the runtime count too: `away` for text
     /// that is only there for assistive technology, `drag` for what can be dragged, `mirrored` for icons that follow the line, and `e` for text that can be empty.
-    /// So do the roles `switch`, `progressbar`, `slider` and `radio`, which need more where a system forces its own colors on a page.
+    /// So do the roles `switch`, `progressbar`, `slider`, `radio` and `separator`, and `chosen` for what can be, which need more where a system forces its own colors on
+    /// a page.
     pub fn element(&mut self, name: &str) {
         if !self.elements.contains(name) {
             self.elements.insert(name.into());

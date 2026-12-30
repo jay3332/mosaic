@@ -431,7 +431,7 @@ impl Visitor for Asks<'_> {
             && let Some(role) = element::case(e).and_then(|case| Role::from_u8(case as u8))
             && matches!(
                 role,
-                Role::Switch | Role::Progress | Role::Slider | Role::Radio
+                Role::Switch | Role::Progress | Role::Slider | Role::Radio | Role::Separator
             )
         {
             self.roles.insert(element::aria(role));
