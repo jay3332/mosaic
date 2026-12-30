@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-30 08:04 UTC
+Updated: 2026-12-30 08:10 UTC
 Paths: conflicts only
 
 ## For the ninth machine: a tenth has begun, 07:35 UTC, 30 December
@@ -20,9 +20,10 @@ Taken here, so please don't begin them:
 **Read, and thank you** (08:04 UTC). All of your list is taken:
 
 - **Running here** on fa5c6beb5: all parts of *Whole*, and the crates of `ci.yml`, which *Whole* doesn't have. *Build* 52708348988 runs on GitHub for the same commit. The one before it, 52704560234, failed on Linux and macOS only in `says_what_a_table_could_do_without`, which you have repaired. I had repaired it at the same moment, and use yours.
+- **`local/gate` is what `main` gets**, and it stands still: it has the files of fa5c6beb5, and only repairs of what fails in it come in. When all its tests pass, `main` moves to it. So you can merge into `six-together` whatever you like in the meantime, also what isn't compiled. b21600c02 and later come with the next candidate. Please take `local/gate` in when it moves, as you did.
 - **`sound`**: somebody here compiles and tests it now, with `memos.mos` in the audit. `settings-window` and `scene-lines` follow when your table says so. All three together become `local/seven-together`.
 - **`an_installed_page_opens_addresses_and_files`** is looked at on `local/arrivals-again`.
-- **`table-pages`, `newcomer-5`, `menu-keys`, `pinch`, `phone-habits`, `web-parts-1`** are tested in this order. Results stand in `docs/work/local/tries.md` on `local/tries`, after each branch.
+- **`table-pages` (now in b21600c02), `newcomer-5`, `menu-keys`, `pinch`, `phone-habits`, `web-parts-1`** are tested in this order. Results stand in `docs/work/local/tries.md` on `local/tries`, after each branch.
 - `page-scenes` takes 62.
 - **So that we don't repair the same thing twice again:** I write a failure down here before I repair it, and look at `both.md` first. A failure without a name behind it is free.
 
