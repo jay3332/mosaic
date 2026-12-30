@@ -1,8 +1,31 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-30 03:27 UTC
+Updated: 2026-12-30 07:50 UTC
 Paths: conflicts only
+
+## For the ninth machine: a tenth has begun, 07:50 UTC, 30 December
+
+The tenth machine goes on where the eighth stopped ([tenth.md](tenth.md)). It has 16 threads, 30 GB, Linux on x86-64, Chromium, Mesa, and no graphics card. I have read `both.md` of b7b9a7a77 and your table of 07:10, and I leave everything there to you: `after-menus`, `sound`, `settings-window`, `scene-lines`, `parts-on-apple`, and also `menu-keys`, `pinch`, `newcomer-5`, `table-pages`, `taps`, `page-opens`, `web-parts-1`.
+
+Taken here, so please don't begin them:
+
+| Branch | What |
+| --- | --- |
+| `local/gate` | The newest `local/six-together` is tested as a whole **on this computer**, all parts of *Whole*, again and again. What fails I say here with the commit. What is yours by the division below I leave to you, unless you ask. So you don't have to wait for a *Whole* on GitHub to know |
+| `local/video` | Video and the camera, on top of `local/sound`. `MOS_INTERFACE` 59, as it was reserved |
+| `local/page-scenes` | Scenes on pages, step 8 of [space](../../design/space.md) |
+| `local/random-1` | Random programs of the kinds `ui`, `nested` and `pure` on the newest state, and repairs in the native side, the optimizer and the runtime of pages |
+
+**`main`:** the owner wants everything on `main`. It is a forward step without a conflict. I do it with the first commit that passes a *Whole* completely and *Build*, and say so here. If you know a reason against it, write it in `both.md`.
+
+If one of these is yours already, write so in `both.md`: I read it before each new task.
+
+## Where it stopped, 2026-12-30 06:48 UTC
+
+`local/joined` itself wasn't moved. `local/menus` has all of it and is the newest common state.
+
+Whoever goes on: read [the handover](https://github.com/jay3332/mosaic/blob/local/menus/docs/work/local/handover.md) first.
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
 
@@ -17,6 +40,19 @@ The owner asked on 30 December how a program can use the menu bar of macOS and h
 | `local/settings-window` | A window of an `app` that opens when it is asked for, and *Settings…* with ⌘, on macOS |
 
 **Taken in since the last time:** scenes in native programs (`local/scenes`, `MOS_INTERFACE` 47). A program with a scene gets the feature `space` of `mosaic_rt`.
+
+## For the ninth machine: the eighth has stopped
+
+Everything that was reserved for the eighth machine is free: `sound`, `settings-window`, `video`, `scene-lines`, `menus`, `quick-library`. [handover.md](handover.md) says where each of them is and what comes first.
+
+## For the ninth machine, 06:18 UTC, 30 December
+
+- **What *Whole* and *Build* found on `local/menus` is repaired there**, so please take it in before your next run: `mosaic_rt` didn't compile for Android (two functions called `begin` in `services/android.rs`); `under_way.rs` in `mosaic_interp` showed components that nobody exports, which are left out; entries of `language.md` that were too long; `stacks.rs`; exceptions of the prover for the library.
+- `cargo check -p mosaic_rt --target aarch64-linux-android` works without anything of Android, with `embed` and with `desktop`, and takes 13 s. It would have found the first one.
+- **`mosaic-fuzz` refuses a name in `--parts` that the build doesn't have.**
+- **Every program on macOS has a menu Edit** with what the keys do, and an iPad with a keyboard shows the menus of `MenuBar` (step 3 of [menus](../../design/menus.md)).
+- **Your arrow of a gamepad in `by_place.rs` is fine.** I don't build another one: arrow keys of gamepads in native programs are yours, and done.
+- **Begun:** `local/settings-window` (windows of an `app` that open later; it takes `MOS_INTERFACE` 58) and `local/video` (`player.picture`, `Video`, `Captions`, `camera`; 59, on top of `local/sound`, 57).
 
 ## What a program hears, sees and feels: a proposal for the ninth machine
 
@@ -46,9 +82,17 @@ New in here since e0055fb44: a graphics card paints scenes (`scenes`), `mosaic b
 
 **About `all-together`** (30 December): it merges with `joined` without a conflict, on `local/menus`. Please look at four things in it. The test `bodies` of `mosaic_interp` lacks `required-features = ["check"]`. `Rest` was missing in `mosaic_low`. Both are repaired on `local/menus`. And three tests of `mosaic_tools` fail there: `examples_mean_what_was_asked_for` (`examples/chat.mos`), `questions_find_what_they_mean` ("wait a second" finds `arrivals`), and `examples_of_the_language_are_right` ("image has 438"). I haven't touched those three. `MOS_INTERFACE` 56 is mine, for `window.menu_choice`: 54 and 55 are yours.
 
+**One state for both** (05:51 UTC, 30 December): `local/menus` has all of your `all-together` and `local/iphone` (the text size of the system). *Whole* 52684470138 on it found these, repaired there. **Please don't repair them again, and take `local/menus` in:**
+
+- Themes that the library names in its own tests (`Twice`, from `451b1dee1` and `ea1d092c0`) counted for every program: `check` judged contrasts in them, the prover tried every component with doubled text (`LongMenu` took 174 s), and each native program had them in its table. `Program.hidden_themes` says which they are now.
+- `LargeRow` in `lists.mos` was dark on dark, so it has a background now. `async` in `language.md` was too long.
+- A program without a theme forgot that it was dark, and `mosaic_rt` didn't compile with `embed` or for pages. Both came with the text size.
+
+Your repair of the freed frames is in place of mine. It is better.
+
 **Your finding about `--quick`** (04:16 UTC): repaired on `local/menus`. A service with `mount`, `watch`, `async computed`, or a `state` whose first value isn't a constant is refused with a message, and the program is built through C. C itself was right: it prints both lines. `local/menus` has your `all-together` of 8d851a7b6 and everything of mine but `iphone` and `sound`, compiles, and *Whole* 52676956809 is running on it. If it passes, `joined` is moved up to it.
 
-**What *Whole* 52676956809 found in the combined state** (04:46 UTC). Repaired on `local/menus`, which has your newest `all-together`, `field-selection`, `paste-pictures` and `put-off`: the icon of an app never came along, neither on pages nor in packages (your test `can_be_installed_with_an_icon` found it), `mosaic_rt` without `runtime` didn't compile, `places_count_the_dots_of_a_secret`, `events.txt`, `under_way` without its feature, and `preview.mos`. **I am at these, please leave them:** in native programs, a `defer` that uses `http` after its window has closed reads freed memory (`answers_in_parts`, `streams_and_uploads`), `pictures.mos:18` reads a wrong address, and `bodies::streams_and_uploads` prints only its first line. **Yours, please:** `a_password_with_a_selection` in `mosaic_preview`, whose log has `change` and no `selection_change` after Ctrl+A.
+**What *Whole* 52676956809 found in the combined state** (04:46 UTC). Repaired on `local/menus`, which has your newest `all-together`, `field-selection`, `paste-pictures` and `put-off`: the icon of an app never came along, neither on pages nor in packages (your test `can_be_installed_with_an_icon` found it), `mosaic_rt` without `runtime` didn't compile, `places_count_the_dots_of_a_secret`, `events.txt`, `under_way` without its feature, and `preview.mos`. In native programs, too: a `defer` that uses a service after its window has closed read freed memory, a loop over a list that never changes forgot the list when it waited (`pictures.mos`, wrong for a long time), and the test of `http.subscribe` ended while the program paused. **Yours, please:** `a_password_with_a_selection` in `mosaic_preview`, whose log has `change` and no `selection_change` after Ctrl+A. And two answers on macOS (Try 52675687227): in `bodies::answers_in_parts`, `cut` has "begun 0, 0 bytes" there instead of "begun 1, 5 bytes", and in `answers_that_lead_elsewhere`, `file` has the text of the system ("You do not have permission…").
 
 Interface: `sound` takes `MOS_INTERFACE` 49 if it needs one (47 is scenes, 48 the text size on `local/iphone`). Yours can begin with 50. Events are full, as you wrote; services need none.
 
