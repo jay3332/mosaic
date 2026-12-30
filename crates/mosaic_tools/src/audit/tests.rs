@@ -190,7 +190,11 @@ export component App {
 fn findings(number: &str, views: &str) -> Vec<String> {
     let main =
         format!("app Tried {{ window Main {{ Main() }} }}\ncomponent Main {{\n{views}\n}}\n");
-    let workspace = open(&main);
+    findings_in(&main, number)
+}
+
+fn findings_in(main: &str, number: &str) -> Vec<String> {
+    let workspace = open(main);
     let audit = audit(&workspace, "", false).unwrap();
     assert_eq!(audit.not_tried, Vec::<String>::new());
     let row = audit.rows.iter().find(|row| row.criterion.number == number);
@@ -391,7 +395,7 @@ test \"a name\" {{
     assert_eq!(failed.not_tried.len(), 1);
 }
 
-/// It says where, because `mosaic test` has nothing against the test.
+/// The test has its own window until its end, so it can press what is only there in a wide one. What it leaves is looked at in a narrow one.
 #[test]
 fn a_test_that_only_fits_a_wide_window() {
     let workspace = open(
@@ -400,6 +404,44 @@ export component Page {
   state count = 0
   Column(gap: 8px, width: .fill) {
     if self.width > 600px { Button(\"More\", on click => count += 1) }
+    Text(\"$count\")
+    if self.width < 600px { Text(\"Faint\", opacity: 40%) }
+  }
+}
+test \"counts\" {
+  let view = render Page()
+  view.find(.button, \"More\").click()
+  expect view.text.contains(\"1\")
+}
+",
+    );
+    let audit = audit(&workspace, "", false).unwrap();
+    assert_eq!(audit.not_tried, Vec::<String>::new());
+    let row = audit
+        .rows
+        .iter()
+        .find(|row| row.criterion.number == "1.4.3");
+    let found = row.unwrap().findings.iter();
+    let seen: Vec<_> = found.flat_map(|finding| finding.seen.clone()).collect();
+    let after = "the test \"counts\", 320 px wide".to_owned();
+    assert!(seen.contains(&after), "{seen:?}");
+}
+
+/// It says where, because `mosaic test` has nothing against the test.
+#[test]
+fn a_program_that_stops_in_a_narrow_window() {
+    let workspace = open(
+        "\
+export component Page {
+  state count = 0
+  Column(
+    gap: 8px,
+    width: .fill,
+    on resize(size) {
+      if size.width < 600px { panic(\"no room\") }
+    },
+  ) {
+    Button(\"More\", on click => count += 1)
     Text(\"$count\")
   }
 }
@@ -411,11 +453,10 @@ test \"counts\" {
 ",
     );
     let audit = audit(&workspace, "", false).unwrap();
-    let [why] = &audit.not_tried[..] else {
-        panic!("{:?}", audit.not_tried);
-    };
-    let start = "the test \"counts\", 320 px wide, stops: the test fails here: ";
-    assert!(why.starts_with(start), "{why}");
+    // The component stops there too.
+    let start = "the test \"counts\", 320 px wide, stops: ";
+    let said = |why: &String| why.starts_with(start) && why.contains("no room");
+    assert!(audit.not_tried.iter().any(said), "{:?}", audit.not_tried);
 }
 
 /// The box has room for two lines, and the text needs three with more space between its letters.
@@ -822,11 +863,18 @@ fn what_scrolls_sideways_has_a_name() {
         &format!("Scroll(axis: .horizontal, focusable: false) {{ {wide} }}"),
         // Tab goes to what is in it.
         &format!("Scroll(axis: .horizontal) {{ {wide}\n Button(\"Go\", on click {{}}) }}"),
+        // Its strip has the name that it was given.
+        "Carousel(\"Rooms\", item_width: 340px) { for i in 0..<6 { Card { Text(\"$i\") } } }",
         // Nothing to scroll.
         "Scroll(axis: .horizontal) { Text(\"a\") }",
     ] {
         none(&of(views));
     }
+    // A component without a program, as in a library, can be for pages too.
+    let alone = format!(
+        "export component Plan {{ Column(width: .fill) {{ Scroll(axis: .horizontal) {{ {wide} }} }} }}\n"
+    );
+    assert_eq!(findings_in(&alone, "4.1.2").len(), 1);
 }
 
 /// The numbers come first, then level A, then the rest. What one change solves is said once, however often it was seen.

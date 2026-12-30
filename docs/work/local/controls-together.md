@@ -58,6 +58,6 @@ None.
 
 - **Two time fields in a `Row`** need 472px with text of 200 %, and stick out of a phone. Before, they stayed inside and nobody could read them. In a `Flow` in a `ListRow`, the end of the first still sticks out, because `RowParts` leaves what is longer than a line beside the words.
 - **Tab in tables and lists** (engine, `input/order.rs`): the arrow keys go from row to row, and Tab to the buttons in the row. But the buttons of every other row are a stop, too: `Edit a`, `Edit b`, `Edit c`. A table with 200 rows needs 200 presses to leave it. Only the row that has the focus should have a stop.
-- **Themes:** in dark, the edge of a checked box in a chosen row has a contrast of 2.9 (`#296cd8` on `#1b2a43`). `#2f70d9` would be enough.
+- **Themes:** in dark, the edge of a checked box in a chosen row has a contrast of 2.9 (`#296cd8` on `#1b2a43`). Repaired in [keys-rest](keys-rest.md): the row is darker now, `#16253d`, which makes 3.1.
 - **High contrast:** the shell reads `high_contrast` from the system, but no theme and no program gets it. So there was nothing to look at.
 - **`mosaic tree`:** an open `ChipField` gets "listens to `pointer_down`, but can't be reached with the keyboard". That is wrong, because its field keeps the keyboard on purpose.

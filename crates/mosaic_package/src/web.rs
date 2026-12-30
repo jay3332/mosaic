@@ -15,12 +15,23 @@ use super::tree::{brief, show};
 
 type Get<T> = Result<T, Problem>;
 
-/// How long a file may take. A megabyte in a second is enough for the largest one.
+/// How long a server may say next to nothing. Tests don't wait that long.
+const PATIENCE: Duration = Duration::from_secs(if cfg!(test) { 4 } else { 30 });
+/// How long a file may take: twice that, and as long as it takes with so many bytes in a second, but not longer than this.
+const SLOWEST: u64 = 50 << 10;
 const LONGEST: Duration = Duration::from_secs(15 * 60);
 /// What `curl` needs, with what it has read of an answer.
 const MOST_MEMORY: u64 = 512 << 20;
 /// Written behind everything else on the error output of `curl`, with the status and where the answer leads.
 const MARK: &str = "mosaic-status:";
+
+// What to do about a problem, as a sentence without a point.
+
+pub(crate) const LATER: &str = "Try it again in some minutes. If it stays like this, tell whoever looks after the list that `MOSAIC_PACKAGES` names";
+pub(crate) const LOOK: &str =
+    "Look at the address in `MOSAIC_PACKAGES`, and whether there is a network";
+const MOVED: &str =
+    "Ask whoever looks after the list for its new address, and name that in `MOSAIC_PACKAGES`";
 
 /// Where the files of a list are.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -80,22 +91,29 @@ fn fetch(address: &str, most: u64) -> Get<Option<Vec<u8>>> {
     if is_own {
         command.args(["--noproxy", "*"]);
     }
-    // A server that says nothing more is given up long before the end.
     command.args(["--connect-timeout", "20"]);
-    command.args(["--speed-limit", "100", "--speed-time", "30"]);
+    // A server that says nothing more is given up long before the end.
+    let patience = PATIENCE.as_secs().to_string();
+    command.args(["--speed-limit", "100", "--speed-time", &patience]);
+    let time = LONGEST.min(PATIENCE * 2 + Duration::from_secs(most / SLOWEST));
+    command.args(["--max-time", &time.as_secs().to_string()]);
     command.args(["--max-filesize", &most.to_string()]);
     let mark = format!("%{{stderr}}\\n{MARK}%{{http_code}} %{{redirect_url}}\\n");
     command.args(["--write-out", &mark, "--url", address]);
     let limits = Limits {
-        time: LONGEST,
+        // `curl` says more about it, so it has the first word.
+        time: time + PATIENCE,
         memory: MOST_MEMORY,
         folder: None,
     };
     let ended = process::run(command.stdin(Stdio::null()), &limits, most);
     let ended = ended.map_err(|why| match why {
-        Problem::NoGit => problem(address, "needs the program `curl`, which isn't installed"),
-        Problem::Git(why) => problem(address, &format!("can't be asked: {why}")),
-        Problem::Refused(why) => problem(address, &format!("can't be used: {why}")),
+        Problem::NoGit => {
+            let why = "needs the program `curl`, which isn't installed";
+            problem(address, why, "Install it")
+        }
+        Problem::Git(why) => problem(address, &format!("can't be asked: {why}"), LATER),
+        Problem::Refused(why) => problem(address, &format!("can't be used: {why}"), LATER),
         other => other,
     })?;
     let told = String::from_utf8_lossy(&ended.errors);
@@ -105,13 +123,13 @@ fn fetch(address: &str, most: u64) -> Get<Option<Vec<u8>>> {
         ("404" | "410", _) => return Ok(None),
         (_, leads) if !leads.is_empty() => {
             let why = format!("leads to {}, which isn't followed", show(leads));
-            return Err(problem(address, &why));
+            return Err(problem(address, &why, MOVED));
         }
         // Without an answer it is `000`, and `curl` says more.
         ("000" | "" | "200", _) => {}
         (status, _) => {
             let why = format!("has the answer {status} and no file");
-            return Err(problem(address, &why));
+            return Err(problem(address, &why, LATER));
         }
     }
     if ended.output.len() as u64 > most {
@@ -123,11 +141,14 @@ fn fetch(address: &str, most: u64) -> Get<Option<Vec<u8>>> {
     // `curl: (18) end of response with 5 bytes missing`
     let mut lines = told.lines().filter_map(|line| line.strip_prefix("curl: "));
     let line = lines.next().unwrap_or("it stopped without a message");
-    if line.starts_with("(63)") {
-        return Err(too_much(address, most));
-    }
-    let why = line.split_once(") ").map_or(line, |(_, why)| why);
-    Err(problem(address, &format!("can't be read: {why}")))
+    let (number, why) = line.split_once(") ").unwrap_or(("", line));
+    Err(match number {
+        "(63" => too_much(address, most),
+        "(28" => problem(address, "is too slow", LATER),
+        // No such name, and nobody there.
+        "(6" | "(7" => problem(address, &format!("can't be reached: {why}"), LOOK),
+        _ => problem(address, &format!("can't be read: {why}"), LATER),
+    })
 }
 
 fn too_much(address: &str, most: u64) -> Problem {
@@ -135,10 +156,11 @@ fn too_much(address: &str, most: u64) -> Problem {
         0 => format!("{most} bytes"),
         most => format!("{most} MB"),
     };
-    problem(address, &format!("sends more than {most}"))
+    problem(address, &format!("sends more than {most}"), LATER)
 }
 
-/// What is wrong with a file, as a sentence without a point.
-fn problem(address: &str, why: &str) -> Problem {
-    Problem::Files(brief(&format!("`{address}` {why}")))
+/// What is wrong with a file, and what to do about it.
+fn problem(address: &str, why: &str, advice: &str) -> Problem {
+    let why = brief(&format!("`{address}` {why}"));
+    Problem::Files(format!("{why}. {advice}"))
 }

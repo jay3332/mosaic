@@ -153,8 +153,6 @@ pub fn program(source: &Path) -> Option<PathBuf> {
             "IOSurface",
             "Metal",
             "QuartzCore",
-            "Security",
-            "UserNotifications",
         ] {
             command.args(["-framework", name]);
         }

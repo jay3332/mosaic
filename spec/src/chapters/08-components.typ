@@ -309,7 +309,7 @@ A #term[context] is a value that a view gives to everything inside it. `context 
 
 #algorithm("Look up a context", takes: [a context and an instance], gives: [its value])[
   + Start at the place where the instance is shown, and go outward through everything it is inside.
-  + At the first `provide` for this context, the value is what its expression gives now.
+  + At the first `provide` for this context, the value is what its expression gave when the views around it were updated last.
   + If there is none, the value is the one from the `app`, or in a test the one after `with`.
   + If there is none either, the value is that of the declaration. A required context has none, and the program stops with a message that names it.
 ]
@@ -317,7 +317,31 @@ A #term[context] is a value that a view gives to everything inside it. `context 
 Going outward follows the places where things are shown, not where they are written. So a component can provide a context for its children, although its owner wrote them.
 A component that provides a context doesn't see its own `provide`. Code in a slot reads the consumed cells of the component where it is written, which are looked up from that component's place.
 
-When the provided value changes, every instance that reads the context follows, as with a property.
+A provided value changes only when the views of its provider are updated (#sec("execution-updates")), as a property does, and every instance that reads the context follows. So a handler that changes what a value is made of still reads the old one from the context. Whoever needs the new one at once reads the state itself.
+
+#example[A click prints "outside 1" and then "inside 0". After it, `level` is 1.
+```mosaic
+context level: int = 0
+
+component Steps {
+  event next()
+  consume level
+  Button("Up", on click {
+    next()
+    print("inside $level")
+  })
+}
+
+component App {
+  state count = 0
+  provide level = count {
+    Steps(on next {
+      count += 1
+      print("outside $count")
+    })
+  }
+}
+```]
 
 #error-rule("context.not_consumed")[A context or a service is used in a component without `consume`, or in a function without `needs`.]
 #error-rule("context.type")[The value of a `provide` doesn't fit the type of the context.]

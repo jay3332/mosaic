@@ -120,6 +120,29 @@ fn a_link_with_a_button_in_it_stays_as_it_was() {
     assert!(html.contains("role=link"), "{html}");
 }
 
+/// Such as a `ListRow` with a switch in it.
+#[test]
+fn a_row_that_leads_nowhere_is_no_stop() {
+    let row = |href: &str| {
+        only(&format!(
+            "component Main {{ state n = 0
+  Row(role: if n == 0 {{ .generic }} else {{ .link }}, href: {href}) {{
+    Text(\"a\")
+    Box(role: .button, on click => n += 1) {{ \"b\" }}
+  }}
+}}"
+        ))
+    };
+    let stops = |html: &str| {
+        let rows = tags(html, "div");
+        rows.iter().filter(|tag| tag.contains("tabindex=0")).count()
+    };
+    let html = row("if n == 0 { \"\" } else { \"/a\" }");
+    assert_eq!(stops(&html), 0, "{html}");
+    let html = row("if n == 0 { \"/a\" } else { \"\" }");
+    assert_eq!(stops(&html), 1, "{html}");
+}
+
 #[test]
 fn headings_are_of_the_level_that_a_component_is_given() {
     let html = only(

@@ -30,7 +30,10 @@ import android.view.inputmethod.InputMethodManager;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * The activity of a program that draws its own pixels: it hands everything that happens to native code, and does what that asks for.
@@ -42,12 +45,13 @@ import java.util.Locale;
  */
 public class MosaicActivity extends Activity
         implements SurfaceHolder.Callback2, Choreographer.FrameCallback, View.OnApplyWindowInsetsListener {
+    /** The action of the intents that say what the user did with a notification. */
+    static final String NOTIFICATION = "dev.mosaic.NOTIFICATION";
+
     private MosaicView view;
     private Files files;
-    /** Only there when the program has shown a notification. */
-    private Notes notes;
-    /** Null until the program asks where the device is. */
-    private Position position;
+    /** By their names. */
+    private final Map<String, Part> parts = new HashMap<>();
     private boolean framePosted;
     private boolean fullscreen;
     /** The keyboard is to be shown as soon as the window has the focus. */
@@ -87,17 +91,17 @@ public class MosaicActivity extends Activity
 
     native void chosen(int request, String[] paths);
 
-    /** What happened to a notification: see {@link Notes}. */
+    /** What happened to a notification: see {@code Notes}. */
     native void notification(int number, int event);
 
-    /** Whether the program may know where the device is: 0, or why not, as in {@link Position}. */
+    /** Whether the program may know where the device is: 0, or why not, as in {@code Position}. */
     native void locationAllowed(int why);
 
     /** Where the device is, if {@code why} is 0. The accuracy is less than 0 if nobody knows it. */
     native void located(int why, double latitude, double longitude, double accuracy, long time);
 
     /** The user wants to see what a notification of another run is about. */
-    private native void place(String place);
+    native void place(String place);
 
     /** Phases: 0 over the window, 1 gone, 2 dropped. */
     native void dragged(int phase, float x, float y, String[] paths, String text);
@@ -245,11 +249,8 @@ public class MosaicActivity extends Activity
     @Override
     protected void onDestroy() {
         Choreographer.getInstance().removeFrameCallback(this);
-        if (notes != null) {
-            notes.end();
-        }
-        if (position != null) {
-            position.stop();
+        for (Part part : parts.values()) {
+            part.end();
         }
         destroyed();
         super.onDestroy();
@@ -306,21 +307,21 @@ public class MosaicActivity extends Activity
 
     @Override
     public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
-        if (position != null && request == Position.QUESTION) {
-            position.onAnswer();
-        } else if (notes == null || !notes.onAnswer(request)) {
-            super.onRequestPermissionsResult(request, permissions, results);
+        // The answer may lead to another one.
+        for (Part part : new ArrayList<>(parts.values())) {
+            if (part.onAnswer(request)) {
+                return;
+            }
         }
+        super.onRequestPermissionsResult(request, permissions, results);
     }
 
     private void sendIntent(Intent intent) {
-        if (intent != null && Notes.isAbout(intent)) {
-            // One of another run starts the program, and says where to.
-            if (notes == null || !notes.onUsed(intent)) {
-                String place = Notes.placeOf(this, intent);
-                if (place != null) {
-                    place(place);
-                }
+        if (intent != null && NOTIFICATION.equals(intent.getAction())) {
+            try {
+                part("Notes").onIntent(intent);
+            } catch (ReflectiveOperationException e) {
+                // It is from somebody else: this program shows none.
             }
             return;
         }
@@ -501,20 +502,17 @@ public class MosaicActivity extends Activity
         view.setKeepScreenOn(on);
     }
 
-    void askLocation(boolean exact, String reason) {
-        if (position == null) {
-            position = new Position(this);
+    /**
+     * One of the classes that only some programs have in their package, by its name. Native code calls its methods. Any other program can start the
+     * activity with an intent, so a name that isn't there is no mistake.
+     */
+    Part part(String name) throws ReflectiveOperationException {
+        Part part = parts.get(name);
+        if (part == null) {
+            part = (Part) Class.forName("dev.mosaic." + name).getDeclaredConstructor(MosaicActivity.class).newInstance(this);
+            parts.put(name, part);
         }
-        position.ask(exact, reason);
-    }
-
-    /** Measures, or doesn't any more. */
-    void locate(boolean on, boolean exact) {
-        if (position != null && on) {
-            position.start(exact);
-        } else if (position != null) {
-            position.stop();
-        }
+        return part;
     }
 
     /** Follows what the person has set for touches, and needs no permission. The number is that of a case of {@code Tap}. */
@@ -599,33 +597,6 @@ public class MosaicActivity extends Activity
 
     boolean choose(int request, boolean save, boolean many, String[] extensions, String name) {
         return files.choose(request, save, many, extensions, name);
-    }
-
-    void showNotification(int number, String title, String text, String[] actions, String place) {
-        if (notes == null) {
-            notes = new Notes(this);
-        }
-        notes.show(number, title, text, actions, place);
-    }
-
-    void planNotification(int number, String name, long time, String title, String text, String place) {
-        if (notes == null) {
-            notes = new Notes(this);
-        }
-        notes.plan(number, name, time, title, text, place);
-    }
-
-    void withdrawPlanned(String name) {
-        if (notes == null) {
-            notes = new Notes(this);
-        }
-        notes.withdrawPlanned(name);
-    }
-
-    void withdrawNotification(int number) {
-        if (notes != null) {
-            notes.withdraw(number);
-        }
     }
 
     Files files() {

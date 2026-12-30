@@ -21,7 +21,7 @@ There are no margins and no positions. Containers place their children, `gap` se
 | `320px`, `50%` | Fixed; part of the parent |
 | `min_width: max_width:` | Limits: `320px`, `50%` or `.hug`, never `.fill`. A minimum wins. Beside a long text without `fill: true`, the label of a button, badge or switch wraps: `min_width: .hug` keeps it in one line. A percentage of a container that is only as wide as its content is always too little: limit that container |
 
-`fill: true` in a `Row` or `Column` takes the remaining space along it:
+`fill: true` in a `Row` or `Column` takes the remaining space along it. Views with it share the space equally, and one with `fill: 2fr` gets twice as much:
 
 ```mosaic
 component Header {

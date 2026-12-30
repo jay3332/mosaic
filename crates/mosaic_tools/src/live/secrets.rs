@@ -127,10 +127,18 @@ pub(crate) fn without_text(action: &Action) -> Option<String> {
         Action::Paste(None, Handed::Text(_)) => format!("paste {HIDDEN}"),
         Action::Paste(Some(target), Handed::Text(_)) => format!("paste {target} {HIDDEN}"),
         Action::Drop(target, Handed::Text(_)) => format!("drop {target} {HIDDEN}"),
-        Action::Press(keys) if keys.named == NamedKey::Character => format!("press {HIDDEN}"),
+        Action::Press(_) if types_sign(action) => format!("press {HIDDEN}"),
+        Action::Hold(_) if types_sign(action) => format!("hold {HIDDEN}"),
+        Action::Release(_) if types_sign(action) => format!("release {HIDDEN}"),
         Action::Set(cell, _) => format!("set {cell} {HIDDEN}"),
         _ => return None,
     })
+}
+
+/// Whether the key of an action types something.
+fn types_sign(action: &Action) -> bool {
+    let key = action.key();
+    key.is_some_and(|keys| keys.named == NamedKey::Character)
 }
 
 /// Whether an action types into a field for a password. Ask before it is done.
@@ -146,9 +154,7 @@ pub(crate) fn types_secret(session: &mut Session, action: &Action) -> bool {
         Action::Type(None, _) | Action::Paste(None, Handed::Text(_)) => {
             session.scene().focused().into_iter().collect()
         }
-        Action::Press(keys) if keys.named == NamedKey::Character => {
-            session.scene().focused().into_iter().collect()
-        }
+        _ if types_sign(action) => session.scene().focused().into_iter().collect(),
         _ => return false,
     };
     views.into_iter().any(|view| has_field(session, view))
