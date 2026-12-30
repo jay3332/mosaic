@@ -44,3 +44,4 @@ None.
 
 - A `Menu` or `MenuButton` that is opened with a key has the keyboard itself and marks no entry until the first arrow key. The ARIA practices mark the first one. It is left as it is, because it would change all menus.
 - Entries of menus and titles are 32 and 28 px high for fingers too. `mosaic render --touch` asks for 44 px.
+- **Merging with `local/settings-window`** has conflicts in `mosaic_preview/src/window.rs` and in `docs/design/menus.md` and `docs/guide/12-screens.md`. In `window.rs` both belong together: find the menus with its `own.or_else(…)`, then go on with `menus.map(|(_, number, menus)| …)` from here. `mosaic_rt` merges by itself in this way. In the documents both sides stay.
