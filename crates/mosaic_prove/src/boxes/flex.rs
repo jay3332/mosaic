@@ -164,10 +164,6 @@ impl Geometry<'_> {
                 let space = g.room_x(parent);
                 g.cx.mul(p, &space)
             }
-            Ext::Fill(_) if scrolls && !is_false(&style.min_width.set) => {
-                let natural = g.content_width(id, true);
-                g.cx.ite(&style.min_width.set, natural, Term::zero())
-            }
             Ext::Fill(_) => Term::zero(),
             Ext::Auto | Ext::Hug => g.content_width(id, true),
         });

@@ -486,13 +486,7 @@ fn line_item<T: Tree>(child: &Child<'_, T>, space: f32, scrolls: bool) -> Item {
             if let Extent::Fill(weight) = fill_or_content {
                 // In unlimited space nothing is narrower than its content.
                 let least = if scrolls { widths.natural } else { least };
-                let base = if scrolls && !min_width.is_nan() {
-                    widths.natural
-                } else {
-                    0.0
-                };
-                Item::new(base, inset, or(min_width, least), max)
-                    .flexible(weight.max(0.0), !scrolls)
+                Item::new(0.0, inset, or(min_width, least), max).flexible(weight.max(0.0), !scrolls)
             } else {
                 Item::new(widths.natural, inset, or(min_width, least), max).flexible(0.0, !scrolls)
             }

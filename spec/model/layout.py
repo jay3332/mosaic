@@ -249,7 +249,7 @@ def line_item(c, S, scroll):
     m = 0 if t in ("px", "%") or c.kind in ("Image", "Icon") else min(l, M)
     if scroll and t == "fr": m = n
     if c.min_width is not None: m = limit_width(c.min_width, S, (n, l))
-    b = X[1] if t == "px" else X[1] * S if t == "%" else 0 if t == "fr" and not (scroll and c.min_width is not None) else n
+    b = X[1] if t == "px" else X[1] * S if t == "%" else 0 if t == "fr" else n
     return dict(b=b, e=c.frame_x, m=m, M=M, g=X[1] if t == "fr" else 0, shrinks=t not in ("px", "%") and not scroll)
 
 def side(c, p):

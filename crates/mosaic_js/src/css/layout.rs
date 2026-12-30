@@ -566,19 +566,16 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
             look.set(name, limit.text());
         }
     }
-    let fills_x = filled || look.classes.has(C::FX);
-    let fills_y = filled || look.classes.has(C::FY);
-    // A least size takes the place of the size of the content, which would stick out where all of it can be scrolled to. So the view starts from
-    // that size, and only grows.
-    if parent.has(C::Y) && fills_y && state.limit(PropId::MinHeight).is_some() {
+    let fills = |look: &Look, class| filled || look.classes.has(class);
+    // `min-height` takes the place of the height of the content, which would stick out where all of it can be scrolled to. So the view starts from
+    // that height, and only grows. A width is different: with a least one, what is inside breaks its lines.
+    if parent.has(C::Y) && fills(&look, C::FY) && state.limit(PropId::MinHeight).is_some() {
         look.set("flex-basis", "auto");
         look.set("flex-shrink", "0");
-    } else if parent.has(C::X) && fills_x && state.limit(PropId::MinWidth).is_some() {
-        look.set("flex-basis", "auto");
     }
     let along = [
-        (parent.has(C::OX) && fills_x, OTHERS_X),
-        (parent.has(C::OY) && fills_y, OTHERS_Y),
+        (parent.has(C::OX) && fills(&look, C::FX), OTHERS_X),
+        (parent.has(C::OY) && fills(&look, C::FY), OTHERS_Y),
     ];
     for (_, names) in along.into_iter().filter(|(is_so, _)| *is_so) {
         for (name, prop) in names {

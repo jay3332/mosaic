@@ -10,7 +10,7 @@ Four things that newcomers and ports missed. Each is a commit of its own.
 
 - **Weights** (L 12) were there: `fill: 2fr`. The guide, the documentation of `fill` and the skill say so now. Equal parts that all have room for their words are a `Grid(columns: 2, width: .hug)`, because views that fill take no part in how wide a `Row` is.
 - **`gap` below 0** (44) stays without effect, and the checker warns: `style.gap`. Views overlap by standing in boxes that are smaller than they are. The guide has the faces as an example.
-- **`min_height` in a `Scroll`** (60) can only make a view higher, never less high than its content. The same with `min_width` sideways. Before, `min_height: 100%` on something that fills kept a long page as high as the window, and nobody could scroll to its end. `fill: true` alone is already "at least as high as the window", and the guide shows a footer with it.
+- **`min_height` in a `Scroll`** (60) can only make a view higher, never less high than its content. Sideways, `min_width` is what it was: lines break at that width, as in a `Table` with a `least_width`. Before, `min_height: 100%` on something that fills kept a long page as high as the window, and nobody could scroll to its end. `fill: true` alone is already "at least as high as the window", and the guide shows a footer with it.
 - **Holding on** (9): when something above what is seen comes, goes or grows, a `Scroll` in the scene moves along, as browsers do. At its start it stays there, and with `stick_to_end` at its end.
 
 ## What to know
