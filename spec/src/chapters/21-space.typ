@@ -2,14 +2,14 @@
 
 = Things in space <space>
 
-A `Scene3D` shows things that have a place in space, as a camera sees them. This chapter says which views are things, and where they are seen.
+A `Scene3D` shows things that have a place in space, as a camera sees them. This chapter says which views are things, where they are seen, what they are told, and how assistive technology and tests find them.
 The names are those of the standard module `scene3d` (#sec("declarations-prelude")).
 
 == Two kinds of views <space-kinds>
 
 A #term("flat view")[flat view] has a box in the window and the type `View`. A #term[thing] has a place in space and the type `ScenePart`. Every view is one or the other, and neither type converts to the other.
 
-`Group`, `Mesh` and `Light` are things. All other built-in views are flat. The children of a `Scene3D` and of things are things.
+`Group`, `Mesh`, `Light` and `Pin` are things. All other built-in views are flat. The children of a `Scene3D` and of things are things, except for those of a `Pin`, which are flat.
 
 - _A component is what its root view is._ It is a thing if its root statement (#sec("components-instances")) can show one, with all branches of `if`, `match` and `provide`. If it can only show nothing or itself, it is flat. The root statement alone decides this, and for a function in it, the type of its result.
 - _A slot_ whose type is `ScenePart`, `ScenePart?` or a function that returns `ScenePart` holds things. What #sec("components-properties") says about `View` in slots is true for it too.
@@ -19,11 +19,11 @@ A #term("flat view")[flat view] has a box in the window and the type `View`. A #
 #error-rule("space.flat")[A string or a flat view stands where a thing belongs.]
 #error-rule("space.mixed")[The root statement of a component can show a thing and a flat view.]
 
-Things accept the arguments in #sec("appendix-properties-things"), and no others. Layout doesn't know them, so they have no size.
+Things accept the arguments and events in #sec("appendix-properties-things"), and no others. Layout doesn't know them, so they have no size.
 
-#error-rule("space.argument")[A call of a thing has an argument or a handler that it doesn't accept, or `.stretch` or `.baseline` for `origin`, or an `offset_x`, `offset_y` or `collapse` in `enter` or `exit`. Or a component that is a thing uses `self.width`, `self.height`, `self.hovered`, `self.pressed` or `self.focused`.]
+#error-rule("space.argument")[A call of a thing has an argument or a handler that it doesn't accept, or `.stretch` or `.baseline` for `origin`, or an `offset_x`, `offset_y` or `collapse` in `enter` or `exit`. Or a component that is a thing uses `self.width` or `self.height`.]
 
-#example[`Bar` is a thing, so it accepts `at`, though it doesn't declare it.
+#example[`Bar` is a thing, so it accepts `at` and `label`, though it declares neither.
 ```mosaic
 import scene3d.{Mesh, Scene3D}
 
@@ -36,7 +36,7 @@ component Chart {
   property values: List<float>
   Scene3D("Rain in mm") {
     for (i, value) in values.enumerated() {
-      Bar(high: value, at: float3(i, 0, 0))
+      Bar(high: value, at: float3(i, 0, 0), label: "$value mm")
     }
   }
 }
@@ -70,7 +70,7 @@ $ d = (sin a cos b, sin b, cos a cos b) quad r = (cos a, 0, -sin a) quad u = d t
 
 Let $w$ and $h$ be the width and the height of the content box of the scene, and $f = min(w, h) \/ (2 tan 20 degree)$. For a place $p$, let $q = p - m$. Its _depth_ is $z = D - q dot.c d$, and it is seen at the point $(w\/2 + f (q dot.c r)\/z, h\/2 - f (q dot.c u)\/z)$, counted from the top left. With `parallel`, that point has $D$ in the place of $z$. What isn't deeper than 0 isn't seen.
 
-- $m$ is `look_at`, or the middle of everything if that is `none`.
+- $m$ is `look_at`, or the middle of everything if that is `none`. With `follow`, if a thing in the scene has this `id`, $m$ is the place of its origin in the scene, plus `look_at` if there is one.
 - $D$ is $F$ divided by `zoom`. With `shows`, $F$ is `shows` divided by $sin 20 degree$. Otherwise it is the smallest distance from which all of everything is seen, whatever `turn` is, to within 0.01%.
 
 _Everything_ is an upright cylinder. It comes from the _corners_: those of the boxes around the shape of each `Mesh`, where they are in the scene. A `Light` has none, and neither has a `Mesh` with the material `.shadow`.
@@ -81,7 +81,21 @@ _Everything_ is an upright cylinder. It comes from the _corners_: those of the b
   + Its radius is the smallest one with which all corners and the cylinder from before are inside.
 ]
 
-So everything doesn't become smaller while things only move. Without corners it is at 0, with the radius 1 and the height 0.
+So everything doesn't become smaller while things only move. Without corners it is at 0, with the radius 1 and the height 0. During a press that began in the scene, it stays as it was.
+
+With a handler for `camera_change`, people move the camera. The scene asks for another one with this event, and shows the one that it is given.
+
+#table(
+  columns: (1.2fr, 1fr),
+  table.header[What people do][What changes],
+  [press beside what hears of it, or on a thing without `drag`, and move], [`turn` by 180deg for the width of the scene, and `tilt` by 90deg for its height, from -89deg to 89deg],
+  [the same with Shift, or with two fingers], [`look_at`: what is in the middle goes with the pointer, but not out of everything],
+  [move two fingers apart or together; the wheel with Control or Command, or always with `wheel_zooms`], [`zoom`, from 0.25 to 8],
+  [arrow keys while the slider has the focus (#sec("space-picture")), and the same with Shift], [`turn` and `tilt` by 15deg, and `look_at` by a tenth of the picture],
+  [`+` and `-` there], [`zoom` by a quarter],
+)
+
+The press belongs to the camera after 3px, or 10px for a finger. A finger that moves up or down in a scene that something around it can scroll belongs to that.
 
 == Light <space-light>
 
@@ -119,10 +133,80 @@ The colors of the `picture` of a `Mesh` are multiplied with the color of its mat
 - The place of a thing is its `at` alone. A change among its siblings moves nothing.
 - In `enter` and `exit`, `rotate` is added to `turn`.
 
-*The camera* moves with `animate` of the `Scene3D`. Let $m$ be what it looks at. It moves like a place, and `tilt` like a number. `turn` goes to the angle that differs from the new one by a multiple of 360deg and is nearest to the one that is shown. $D$ goes from $D_0$ to $D_1$ as $D_0 (D_1\/D_0)^p$. `parallel` changes at once.
+*The camera* moves with `animate` of the `Scene3D`. Let $m$ be what it looks at. It moves like a place, and `tilt` like a number. `turn` goes to the angle that differs from the new one by a multiple of 360deg and is nearest to the one that is shown. $D$ goes from $D_0$ to $D_1$ as $D_0 (D_1\/D_0)^p$. `parallel` changes at once, and so does all of the camera during a press that began in the scene. A thing that `follow` names takes $m$ along at once.
+
+== What is hit <space-hit>
+
+A press or a pointer that is in the box of a `Scene3D` hits this:
+
+#algorithm("Hit in a scene", takes: [a point in the box of a `Scene3D`], gives: [a view])[
+  + Go through the pins that are shown (#sec("space-pins")), from the front to the back. If a view in one is hit, and it or a view around it in the pin hears of presses, the pointer or the wheel, or can have the focus, that is the result.
+  + Follow the ray from the camera through the point, to the first surface of a `Mesh`. Leave out what is `inert` or in something `inert`, what has the material `.shadow`, and flat shapes that are met from behind and whose material doesn't have `both_sides`.
+  + If there is such a surface, the result is its `Mesh`.
+  + Otherwise it is the scene.
+]
+
+The chain of a view in a pin goes on with the things around the pin. That of a thing goes on with the things around it, then the scene, and the views around that.
+
+== Events of things <space-events>
+
+#table(
+  columns: (1fr, 1fr),
+  table.header[Event][The handler gets],
+  [`click`, `double_click`, `long_press`, `context_menu`], [a `Hit`],
+  [`drag`], [a `Drag3D`],
+  [`hover`, `key`, `focus`, `blur`, `increment`, `decrement`, `appear`, `disappear`], [the same as in a flat view],
+)
+
+They are offered as #sec("input-events") says. All other events pass things by.
+
+*A hit.* Let $P$ be the place in the scene where the ray has met the surface. If a view in a pin was hit, it is the place of the pin. In the `Hit` that a thing gets, `at` is $P$ in the thing, `normal` is the direction in which the surface looks there, in the thing and with the length 1, `scene_at` is $P$, and `pointer` has positions and a size as for the scene. For a pin, `normal` leads to the camera.
+
+*A drag.* All places in a `Drag3D` count in what the thing is in:
+
+- `began` is the `at` that the thing had when the press began, and `taken` is $P$ of that moment.
+- `eye` and `way` are the ray through the pointer now: where it begins, and its direction with the length 1.
+- `over` is what is hit at the point where `began` was seen when the press began, moved by `offset`. Pins, the thing itself and what is in it are left out. It is `none` if no thing is hit there.
+- `pointer` is what the scene would get.
+
+*Without a pointer.* A key, assistive technology and tests press a thing at a point in the box of its picture. Divide that box into 16 by 16 equal parts. Of the middles of these parts where the thing or something in it is hit, the point is the one nearest to the middle of the box. If there is none, a key and assistive technology press it at its origin, and `normal` leads to the camera.
+
+== Pins <space-pins>
+
+The views in a `Pin` are laid out like those in a layer that belongs to no view, with the content box of the scene as their room. The point of their box that `origin` names, with `start` on the left, is where the place of the pin is seen. They are never scaled or turned.
+
+They are painted after all things, those of deeper pins first, and those with `in_front` last. The scene cuts them only if it has `clip`.
+
+A pin with the depth $z$ isn't _shown_ if $z <= 0$, or if a surface with a depth of less than $0.99 z$ is before it, unless `in_front` is set or something in the pin has the focus. This doesn't count surfaces that can be seen through, nor those of a closed shape in which the place of the pin is. A pin that isn't shown isn't painted or hit. It is in the accessibility tree.
+
+== Boxes, focus and meaning <space-picture>
+
+The #term("box of a picture")[box of the picture] of a thing is the smallest upright rectangle around everything in it as it is seen, cut at the box of the scene. If nothing of it is seen, it is the box of the scene. It is the box for a focus ring, `bounds`, and assistive technology.
+
+The accessibility tree has things in the order of the program, whether they are seen or not. Their roles come after "any with `role`" in the table of #sec("tests-accessibility"):
+
+#table(
+  columns: (1.6fr, auto),
+  table.header[Node][Role],
+  [a `Scene3D` with a handler for `click`], [`.button`],
+  [other `Scene3D` with a label that isn't empty, and with an item in it], [`.group`],
+  [other `Scene3D` with a label that isn't empty], [`.image`],
+  [a thing with a handler for `click`], [`.button`],
+  [other things with a label that isn't empty], [`.group` if an item is in it, otherwise `.image`],
+)
+
+In the name of what is around it, the label of a thing with the role `.image` counts like that of a picture.
+
+A `Scene3D` with a handler for `camera_change` has one more item before all others: a `.slider` with the label "Turn", which has no box of a thing. Its value is `turn` in degrees.
 
 == Painting <space-painting>
 
-The picture of a scene covers its box inside of the border, over the `background`. Things have no items in the accessibility tree (#sec("tests-accessibility")): the label of the scene says what it shows.
+The picture of a scene covers its box inside of the border, over the `background`. Boxes, pins and what is hit are always those of the picture that is shown.
 
 #choice[The colors of a picture are those of the reference implementation, `mosaic_3d`, with its middle quality. In a window, a picture may come later than the frame it belongs to, and while something moves it may have fewer pixels. The picture that `matches_picture` compares has all of them.]
+
+For tests, #sec("tests-searching") has these additions:
+
+- Where it says that the mouse goes to the middle of a view, for a thing it goes to the point where the thing is pressed without a pointer. If there is none, the test fails with `test.gone`.
+- `f.drag` moves the mouse by `px` in the window.
+- Each frame of a test has its picture at once.

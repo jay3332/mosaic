@@ -184,3 +184,31 @@ test "presses go through what is inert, and through words" {
   // The pointer comes, but nothing is pressed.
   expect !view.has(.text, "back")
 }
+
+/// How far it went for each px that it was dragged, at the first step and at the last.
+component Away {
+  state at = float3.zero
+  state first = 0.0
+  state last = 0.0
+  state camera = Camera(tilt: 0deg)
+  Column(align: .start) {
+    Scene3D("Far", camera: bind camera, size: 200px) {
+      Mesh(.sphere(0.5), at: at, label: "Ball", on drag(d) {
+        let way = d.pointer.offset.x / 1px
+        if d.phase is .moved && way > 0 {
+          at = d.across(float3(0, 0, 1))
+          last = at.x / way
+          if first == 0 { first = last }
+        }
+      })
+      Mesh(.sphere(0.5), at: float3(0, 0, -3))
+    }
+    Text(if (last / first - 1).abs() < 0.05 { "as fast" } else { "$first and $last" })
+  }
+}
+
+test "the camera doesn't go away from what is dragged out of the picture" {
+  let view = render Away() at (200px, 260px)
+  view.find(.image, "Ball").drag(by: Point(90px, 0px))
+  expect view.has(.text, "as fast")
+}

@@ -16,6 +16,8 @@ use mosaic_scene::Size;
 
 /// What people do with things.
 const REACH: &str = include_str!("space/reach.mos");
+const RAIN: &str = include_str!("space/rain.mos");
+const TOWER: &str = include_str!("space/tower.mos");
 const CHART: &str = include_str!("space/chart.mos");
 /// The first page of a product, from the design.
 const LANDING: &str = include_str!("space/landing.mos");
@@ -100,19 +102,31 @@ fn a_landing_page_looks_the_same_every_time() {
 /// Presses, keys, drags and flat views at places in space.
 #[test]
 fn things_can_be_reached() {
-    let project = Project::single("reach.mos", REACH);
+    passes("reach.mos", REACH, 9);
+}
+
+/// The programs of the design, with their own tests.
+#[test]
+fn a_chart_tells_its_numbers() {
+    passes("rain.mos", RAIN, 1);
+}
+
+#[test]
+fn a_tower_can_be_built() {
+    passes("tower.mos", TOWER, 1);
+}
+
+/// Runs so many tests in a program.
+fn passes(name: &str, source: &str, count: usize) {
+    let project = Project::single(name, source);
     let program = compile(&project, OptLevel::Release);
-    let report = run_tests(
-        &program,
-        project.sources(),
-        &TestOptions::default(),
-        &mut |_| (),
-    );
-    assert_eq!(report.results.len(), 8);
-    let wrong: Vec<_> = (report.results.iter())
-        .filter(|result| !matches!(result.outcome, Outcome::Passed))
-        .map(|result| format!("{}: {:?}", result.name, result.outcome))
-        .collect();
+    let options = TestOptions::default();
+    let report = run_tests(&program, project.sources(), &options, &mut |_| ());
+    assert_eq!(report.results.len(), count);
+    let wrong = report.results.iter();
+    let wrong = wrong.filter(|result| !matches!(result.outcome, Outcome::Passed));
+    let wrong = wrong.map(|result| format!("{}: {:?}", result.name, result.outcome));
+    let wrong: Vec<_> = wrong.collect();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 

@@ -54,4 +54,6 @@ pub(crate) enum Step {
     Fetch,
     /// Pins may have to be somewhere else.
     Place,
+    /// All presses are over.
+    LetGo,
 }

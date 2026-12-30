@@ -37,6 +37,8 @@ pub(crate) struct Kept {
     pub(super) pins: Vec<NodeId>,
     /// Scenes whose pins may have to be somewhere else.
     pub(super) unplaced: Vec<NodeId>,
+    /// Scenes in which something changed during a press, which the program hears of when it is over.
+    untold: Vec<NodeId>,
     /// What had the focus when they were placed last, and whether it showed that.
     pub(super) focused: Option<(NodeId, bool)>,
 }
@@ -168,6 +170,7 @@ impl Scene {
                 scenes: Vec::new(),
                 pins: Vec::new(),
                 unplaced: Vec::new(),
+                untold: Vec::new(),
                 focused: None,
             })
         });
@@ -194,6 +197,18 @@ fn run(scene: &mut Scene, step: Step) -> bool {
         Step::Tell => return tell(scene),
         Step::Fetch => return fetch(scene),
         Step::Place => return scene.place_pins(),
+        Step::LetGo => {
+            let untold = scene
+                .spaces
+                .as_mut()
+                .map(|spaces| std::mem::take(&mut spaces.untold));
+            for id in untold.unwrap_or_default() {
+                if let Some(ix) = scene.there(id) {
+                    scene.mark_redraw(ix);
+                }
+            }
+            return true;
+        }
         Step::Paint(ix) => return paint(scene, ix),
     }
     .is_some()
@@ -250,7 +265,12 @@ fn gone(scene: &mut Scene, ix: u32) -> Option<()> {
     let spaces = scene.spaces.as_mut()?;
     spaces.keeper.get_mut().remove(number);
     spaces.name(number, None);
-    for list in [&mut spaces.scenes, &mut spaces.pins, &mut spaces.unplaced] {
+    for list in [
+        &mut spaces.scenes,
+        &mut spaces.pins,
+        &mut spaces.unplaced,
+        &mut spaces.untold,
+    ] {
         list.retain(|other| *other != id);
     }
     Some(())
@@ -535,10 +555,19 @@ fn tell(scene: &mut Scene) -> bool {
             continue;
         }
         let size = scene.drawing_size(ix);
+        let is_held = scene.is_held(ix);
         let in_scroll = scene.is_in_scroll(ix);
         let (Some(space), Some(spaces)) = (scene.nodes[ix].space(), &mut scene.spaces) else {
             continue;
         };
+        // Somebody drags in it: a camera that sees everything would go away from what is dragged out of the picture.
+        if is_held && space.told.is_some_and(|told| told.size == size) {
+            let id = scene.nodes.id(ix);
+            if !spaces.untold.contains(&id) {
+                spaces.untold.push(id);
+            }
+            continue;
+        }
         let seen = Seen {
             size,
             around: spaces.keeper.get_mut().around(space.thing.number),

@@ -262,8 +262,9 @@ Each other node becomes an _item_ if it has a role by this table. If not, the it
   [has a handler for `click`], [`.button`],
   [`Text` with a `level`], [`.heading`],
   [other `Text` that isn't empty], [`.text`],
-  [`Image`, `Icon` or `Scene3D` with a label that isn't empty], [`.image`],
-  [other `Image`, `Icon` or `Scene3D`], [none],
+  [`Image` or `Icon` with a label that isn't empty], [`.image`],
+  [other `Image` or `Icon`], [none],
+  [`Scene3D` and things in space], [see #sec("space-picture")],
   [any other with a label that isn't empty], [`.group`],
 )
 

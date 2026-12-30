@@ -778,6 +778,13 @@ impl Scene {
         }
     }
 
+    /// Whether a press that isn't over began in a view.
+    pub(crate) fn is_held(&self, ix: u32) -> bool {
+        let id = self.nodes.id(ix);
+        let mut presses = self.input.presses.iter();
+        presses.any(|press| press.path.is_in(id))
+    }
+
     // `pressed`.
 
     /// Sets `pressed` for those views that are, after presses have begun, ended or been claimed, and after views moved.
@@ -810,6 +817,9 @@ impl Scene {
             }
         }
         self.input.pressed = now;
+        if self.input.presses.is_empty() {
+            self.in_space(crate::space::Step::LetGo);
+        }
     }
 
     // Long presses.

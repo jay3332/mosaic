@@ -53,7 +53,7 @@ impl ToPicture {
         let [top, right, bottom, left] = geometry.borders(node).map(|v| v / geometry.scale);
         let rect = geometry.rect(ix, When::Now);
         let (width, height) = (rect.width - left - right, rect.height - top - bottom);
-        (width > 0.0 && height > 0.0).then(|| Self {
+        (width > 0.0 && height > 0.0).then_some(Self {
             left,
             top,
             x: shot.width as f32 / width,
