@@ -60,10 +60,10 @@ export function* openAnswer(id, request) {
   if (count) counted.set(id, count);
   const answer = { _abort: new AbortController, _reader: undefined, _isAlive: undefined };
   openAnswers.set(id, answer);
-  const { _tag, _0: value } = yield* inTime(answer, request.$timeout, (count?._ask ?? askServer)(request, answer._abort.signal, answer, count));
-  if (_tag) return { _tag, _0: whyNoAnswer(value) };
-  answer._reader = value.body?.getReader();
-  return { _tag, _0: received(value, noBytes) };
+  const result = yield* inTime(answer, request.$timeout, (count?._ask ?? askServer)(request, answer._abort.signal, answer, count)), value = result._0;
+  if (!result._tag) answer._reader = value.body?.getReader();
+  result._0 = result._tag ? whyNoAnswer(value) : received(value, noBytes);
+  return result;
 }
 /** The next bytes, or none at the end. */
 export function* hearAnswer(id, timeout) {
