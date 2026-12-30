@@ -12,7 +12,12 @@ Paths: `std/ui/markdown.mos`, `std/ui/markdown_look.mos`, `crates/mosaic_check/s
 - **A link to a file with the ending `.md` that isn't there is a warning now**, `asset.missing`, at its place in the Markdown file, with a fix if a similar file is there. It is the same warning as for a picture that isn't there, also without `at:`.
 
 ## How it was tested
-- By hand, with the changed files of the library as a program: all tests of the Markdown files that the change can touch pass, among them the new one for names, and the name is "Tabelle" in German. The page of a table that is too wide has the name of the heading at the table.
+- **Tool 52783353072** on 6b5680a47 compiles. With its command, by hand:
+  - The files of the new case in `texts.txt` give the three warnings that stand there, with their places and fixes. Links to files that are there, in code, to the web and out of the package give none.
+  - The same for a folder that `[assets]` names. Of many missing files, 20 are listed, and the rest are counted.
+  - A table has the name of the heading above it, and "Tabelle" in German.
+- All tests of the Markdown files that the change can touch pass, among them the new one for names.
+- Not run: the tests of the crates (`mosaic_check`, `mosaic_js`, `mosaic_interp`), where the new cases for links and for the stop on a page without a script are, and Tab in a browser.
 
 ## Questions
 
