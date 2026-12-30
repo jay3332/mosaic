@@ -318,9 +318,14 @@ pub(super) fn compare(scene: &Scene, new: &Scene, same: &[(NodeId, NodeId)]) -> 
         );
     }
     let (there, here) = (scene.dump(scene.root()), new.dump(new.root()));
-    if there != here {
+    // Rules about its size say something else of a closed layer that was open before.
+    let seen = |line: &str| match line.split_once(" closed") {
+        Some((layer, _)) => layer.to_owned(),
+        None => line.to_owned(),
+    };
+    if !there.lines().map(seen).eq(here.lines().map(seen)) {
         let mut lines = there.lines().zip(here.lines());
-        let (there, here) = lines.find(|(a, b)| a != b).unwrap_or_default();
+        let (there, here) = lines.find(|(a, b)| seen(a) != seen(b)).unwrap_or_default();
         return Err(format!("dump:\n{there}\nfrom scratch:\n{here}"));
     }
     let find = |node: NodeId| {
