@@ -43,7 +43,7 @@ An import that nothing uses is a warning, and `mosaic fix` takes it out.
 
 - **Tokens** such as `space.md` and `color.accent` belong to the theme `Base`. A file knows them as soon as it imports anything from `std.ui`, or if the package has a theme of its own that extends `Base`. Otherwise the message is ``there is no token `space.md` here``, and the fix imports `Base`.
 - **A theme of your own** without a parent extends `Plain`, which has only 8 tokens: ground, text, focus ring, font, three motions, and light or dark. If such a theme gives a value to a token of `Base`, the fix writes `theme Mine: Base`.
-- **An app without `theme`** has `Plain` now and not `Base`. It should look the same: the 8 tokens have the same values in both, and a component of the library takes all others from `Base`.
+- **An app without `theme`** has `Plain` now and not `Base`. It looks the same: the 8 tokens have the same values in both, and a component of the library takes all others from `Base`. A page with a `Button` and a `TextInput` was built with and without `theme = Base`, and came out the same byte for byte.
 
 ## For a branch from before the switch
 
