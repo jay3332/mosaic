@@ -9,7 +9,7 @@ The names are those of the standard module `scene3d` (#sec("declarations-prelude
 
 A #term("flat view")[flat view] has a box in the window and the type `View`. A #term[thing] has a place in space and the type `ScenePart`. Every view is one or the other, and neither type converts to the other.
 
-`Group`, `Mesh`, `Light` and `Pin` are things. All other built-in views are flat. The children of a `Scene3D` and of things are things, except for those of a `Pin`, which are flat.
+`Group`, `Mesh`, `Line`, `Light` and `Pin` are things. All other built-in views are flat. The children of a `Scene3D` and of things are things, except for those of a `Pin`, which are flat.
 
 - _A component is what its root view is._ It is a thing if its root statement (#sec("components-instances")) can show one, with all branches of `if`, `match` and `provide`. If it can only show nothing or itself, it is flat. The root statement alone decides this, and for a function in it, the type of its result.
 - _A slot_ whose type is `ScenePart`, `ScenePart?` or a function that returns `ScenePart` holds things. What #sec("components-properties") says about `View` in slots is true for it too.
@@ -73,7 +73,7 @@ Let $w$ and $h$ be the width and the height of the content box of the scene, and
 - $m$ is `look_at`, or the middle of everything if that is `none`. With `follow`, if a thing in the scene has this `id`, $m$ is the place of its origin in the scene, plus `look_at` if there is one.
 - $D$ is $F$ divided by `zoom`. With `shows`, $F$ is `shows` divided by $sin 20 degree$. Otherwise it is the smallest distance from which all of everything is seen, whatever `turn` is, to within 0.01%.
 
-_Everything_ is an upright cylinder. It comes from the _corners_: those of the boxes around the shape of each `Mesh`, where they are in the scene. A `Light` has none, and neither has a `Mesh` with the material `.shadow`.
+_Everything_ is an upright cylinder. It comes from the _corners_: those of the boxes around the shape of each `Mesh`, where they are in the scene, and the points of each `Line`. A `Light` has none, and neither has a `Mesh` with the material `.shadow`.
 
 #algorithm("Find everything", takes: [the corners, and the cylinder from before], gives: [a cylinder])[
   + If a thing has come or gone, forget the cylinder from before. If not, and no corner is outside of it, it is the result.
@@ -111,6 +111,12 @@ The `environment` of a scene gives light from all sides, and has a lamp of its o
 
 A light and a thing keep light from what is behind the thing, unless the light has `shadows: false` or the material is `lit: false`.
 
+== Lines <space-lines>
+
+A `Line` goes from each of its `points` to the next, in what it is in, moved by its `at`. In the picture it is `width` wide from everywhere, on both sides of the points together, and round at its corners. If it has at least four points and the last one is equal to the first, there is a corner there too. Otherwise its ends are cut straight. One that is narrower than a pixel is a pixel wide, and covers what is behind it by the share of a pixel that it would take.
+
+It has its `color`, whatever light there is, and covers what is behind it once by the opacity of that, also where it crosses itself. It keeps no light from anything. Each of its points is painted as if it were nearer to the viewer by twice what is as large as `width` there. So a line on a surface isn't hidden by it.
+
 == Pictures on things <space-pictures>
 
 The colors of the `picture` of a `Mesh` are multiplied with the color of its material, and its opacity with that of the color. It covers each side of a box, and the whole of a panel, a plane or a disc. It goes once around a ball, a cylinder, a cone, a capsule and a rod, from the back over the left side to the front. On `.triangles` its first pixel is everywhere. Until it is there, the thing has the picture from before, or none.
@@ -141,7 +147,8 @@ At run time, names that the file doesn't have change nothing.
   table.header[Argument][What moves with `animate`],
   [`at`, `turn`, `tilt`, `roll`, `scale`, `opacity`, and `look_at` of a `Light`], [each number],
   [`shape`, and `kind` of a `Light`], [each number, if it is the same case. `.heights` and `.triangles` change at once],
-  [`material`, and `color` of a `Light`], [each number and each color],
+  [`points` and `width` of a `Line`], [each number, if there are as many points as before],
+  [`material`, and `color` of a `Light` or a `Line`], [each number and each color],
   [`environment`], [`strength` and `lamp`. The rest changes at once],
   [`clip`], [the share of each movement: the new one goes from 0 to 1, and those from before share the rest],
   [`poses`, `colors` and `materials`], [each number and each color, if the names are the same and in the same order],

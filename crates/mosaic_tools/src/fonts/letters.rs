@@ -725,6 +725,7 @@ impl Visitor for Look<'_> {
             | NodeKind::Group
             | NodeKind::Mesh
             | NodeKind::Lamp
+            | NodeKind::Stroke
             | NodeKind::Pin
             | NodeKind::Backdrop
             | NodeKind::Figure

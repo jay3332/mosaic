@@ -133,6 +133,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     ("Layer.dismiss", "escape outside close"),
     ("Layer.modal", "focus trap"),
+    ("Line", "polyline axis"),
     (
         "Link",
         "anchor hyperlink url href navigationlink routerlink navlink",

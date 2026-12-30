@@ -202,6 +202,7 @@
     [`camera`], [`Camera`], [`Camera()`], [`Scene3D`], [From where it is seen. With `camera: bind camera`, people can turn it, come closer and move it.],
     [`checked`], [`Tristate`], [`.unset`], [every thing], [Whether something like a switch is on. `.unset`, the default, is for all that is none.],
     [`color`], [`Color`], [`.white`], [`Light`], [A darker one shines less.],
+    [`color`], [`Color`], [_required_], [`Line`], [Exactly so, whatever light there is. What is behind it is seen through one with an opacity.],
     [`cursor`], [`Cursor`], [`.auto`], [every thing], [What the pointer looks like over it.],
     [`disabled`], [`bool`], [`false`], [every thing], [Can't be used now, with everything inside: no presses, no keys and no focus.],
     [`enter`], [`Transition`], [_unset_], [every thing], [Where it comes from when it is added, such as `.fade`. `rotate` is its `turn`. It only moves if what it is in was there before.],
@@ -231,6 +232,7 @@
     [`picture`], [`image`], [_required_], [`Figure`], [What lies on a mesh, multiplied with the color of its material. For a figure, the file of the model.],
     [`picture`], [`image?`], [`none`], [`Mesh`], [What is on it, multiplied with the color of the material: as large as each side of a box or a panel, and once around whatever is round.],
     [`playing`], [`(float, List<int>)`], [_required_], [`Figure`], [The clip of a model that runs again and again: how much of it there is, and its name. Without letters none runs.],
+    [`points`], [`List<float3>`], [_required_], [`Line`], [It goes from one to the next. If the last one is the first one again, its ends are joined.],
     [`poses`], [`List<(List<int>, float)>`], [_required_], [`Figure`], [The clips that stand still, each with its name and the moment, from 0 to 1.],
     [`role`], [`Role`], [`.generic`], [every thing], [What it is for screen readers. With `on click` it is a `.button` by itself, and with a `label` a picture.],
     [`roll`], [`deg`], [`0deg`], [every thing], [Clockwise as seen from its front. The first of the three angles.],
@@ -248,6 +250,7 @@
     [`value_now`], [`float`], [_unset_], [every thing], [The value of something like a slider, between `value_min` and `value_max`.],
     [`value_text`], [`Words`], [_unset_], [every thing], [The value of something like a slider in words, instead of `value_now`.],
     [`wheel_zooms`], [`bool`], [`false`], [`Scene3D`], [The wheel comes closer. Otherwise it scrolls the page, and comes closer only with Control or Command.],
+    [`width`], [`px`], [`2px`], [`Line`], [In the picture, from everywhere. A line with a body is a `Mesh` with the shape `.rod`.],
   )
 }
 

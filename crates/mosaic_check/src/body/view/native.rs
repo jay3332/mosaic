@@ -30,7 +30,7 @@ impl Checker<'_> {
     pub(crate) fn every_of(&self, sig: &ViewSig) -> Arc<ViewSig> {
         match sig.target {
             ViewTarget::Gesture(_) => nothing(),
-            ViewTarget::Comp(comp) if self.is_light(comp) => {
+            ViewTarget::Comp(comp) if self.is_only_placed(comp) => {
                 let names = ["at", "animate", "enter", "exit", "id"];
                 only(&self.every(ViewKind::Thing), &names)
             }
@@ -44,10 +44,11 @@ impl Checker<'_> {
         }
     }
 
-    /// Whether a component is `Light` of `scene3d`. It is a thing without a size and a front, so most of what things take says nothing about it.
-    fn is_light(&self, comp: CompId) -> bool {
+    /// Whether a component is `Light` or `Line` of `scene3d`. These are things without a size and a front, so most of what things take says nothing about
+    /// them.
+    fn is_only_placed(&self, comp: CompId) -> bool {
         let of = &self.program.comps[comp];
-        of.name == "Light" && self.project.is_std(of.span.file)
+        matches!(of.name.as_str(), "Light" | "Line") && self.project.is_std(of.span.file)
     }
 
     /// The default of a property of a built-in view, which has no component to ask.
