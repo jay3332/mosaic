@@ -10,8 +10,8 @@ use mosaic_scene::{ImageRef, Picture, Str};
 
 use super::{
     Alteration, Answer, Chosen, FileEntry, FileFailure, Heard, HttpFailure, HttpResponse,
-    OperationId, Platform, Request, Scheduled, SecretAsk, SecretTold, Sense, Sharing, Silence,
-    SocketCall, StorageProblem, TapeCall, decode_picture, made_picture,
+    OperationId, Platform, Request, Scheduled, SecretAsk, SecretTold, Seen, Sense, Sharing, Shot,
+    Sight, Silence, SocketCall, StorageProblem, TapeCall, decode_picture, made_picture,
 };
 use crate::foreign::{Name, Table};
 use crate::random::Random;
@@ -50,6 +50,10 @@ pub struct Memory {
     pub tapped: Vec<Tap>,
     /// Titles that the program gave to windows, in order.
     pub titles: Vec<(u32, String)>,
+    /// The program can have more than one window.
+    pub has_windows: bool,
+    /// What it wanted to open.
+    pub windows_opened: Vec<u32>,
     /// Windows that the program wanted to close.
     pub closed: Vec<u32>,
     /// What stands in for foreign functions.
@@ -121,6 +125,8 @@ impl Default for Memory {
             opened: Vec::new(),
             tapped: Vec::new(),
             titles: Vec::new(),
+            has_windows: false,
+            windows_opened: Vec::new(),
             closed: Vec::new(),
             assets: HashMap::new(),
             foreign: Table::default(),
@@ -468,6 +474,8 @@ impl Platform for Memory {
                 return Ok(());
             }
             Request::PlaceOfTape(_) => Answer::Place(0.0),
+            Request::NewsOfCamera(_) => Answer::Camera(Sight::new(Seen::Silent)),
+            Request::Photo(_) => Answer::Photo(Shot::default()),
             Request::NewsOfMicrophone(_) => Answer::Microphone(Heard::new(Sense::Silent)),
             Request::Secret(name, ask) => Answer::Secret(self.secret(&name, ask)),
             Request::Picture(call) => Answer::Converted(call.work()),
@@ -554,6 +562,13 @@ impl Platform for Memory {
 
     fn set_title(&mut self, window: u32, title: &str) {
         self.titles.push((window, title.to_owned()));
+    }
+
+    fn open_window(&mut self, window: u32) -> bool {
+        if self.has_windows {
+            self.windows_opened.push(window);
+        }
+        self.has_windows
     }
 
     fn close_window(&mut self, window: u32) {

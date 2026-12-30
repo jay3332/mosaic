@@ -2,6 +2,10 @@
 
 #[cfg(feature = "interp")]
 mod facts;
+#[cfg(feature = "prove")]
+mod fits;
+#[cfg(feature = "prove")]
+mod givens;
 #[cfg(feature = "syntax")]
 mod grammar;
 mod hunt;
@@ -36,6 +40,7 @@ mosaic-fuzz shrink <kind> <seed>    makes a program small for which something is
 mosaic-fuzz rules [code]            tries all programs with one mistake, each alone
 mosaic-fuzz try <file> [function]   shows what all parts say about a file
 mosaic-fuzz corpus [folder]         runs the programs that once showed a mistake
+mosaic-fuzz fits <path> [name]      asks the prover whether components fit, and shows how long each answer takes
 mosaic-fuzz reduce <file> <command> makes a file small while the command, which gets a path, ends with 0
 
 Kinds: pure      a function that uses all of the language without interfaces
@@ -45,11 +50,13 @@ Kinds: pure      a function that uses all of the language without interfaces
        changed   both, in two forms that mean the same
        grammar   texts from the productions, and programs with damage
        facts     values that must fit refinement types, after something may have changed them
+       givens    components with a value that a spec knows and with the same constant, for the prover
        unfinished [path ...]  programs that somebody has written, with something that is missing, as while they are
                  written: the checker, the formatter, the fixes and the server for editors must answer, and soon. Without
                  paths, it takes those of the repository around the current folder. Parts: together format check editor
 
-  --write folder         also writes the texts to files, for spec/check_grammar.py
+  --write folder         run also writes each program to a file there, with its seed as the name. For grammar, answers.txt says
+                         which are right, for spec/check_grammar.py. Not for mistakes and changed
 
   --from N --count N     the seeds
   --size N --depth N     how large programs are
@@ -66,6 +73,7 @@ Kinds: pure      a function that uses all of the language without interfaces
   --shrink               makes the first program of each kind of finding small
   --kind text            shows or shrinks only what has this in its kind
   --all                  shows more of each finding
+  --steps N              how hard fits tries: 2000000 without it
   --save folder          writes programs that were made small as files for the corpus
 
   --jobs N               how many processes hunt has at a time, instead of one for each core
@@ -86,6 +94,7 @@ struct Options {
     parts: Vec<String>,
     backends: Vec<(String, Vec<String>)>,
     all: bool,
+    steps: Option<u64>,
     shrink: bool,
     kind: String,
     write: Option<String>,
@@ -99,6 +108,17 @@ struct Options {
 }
 
 impl Options {
+    /// Writes a program to the folder of `--write`, if there is one.
+    fn write(&self, name: &str, text: &str) -> Result<(), String> {
+        let Some(folder) = &self.write else {
+            return Ok(());
+        };
+        let place = std::path::Path::new(folder).join(name);
+        std::fs::create_dir_all(folder)
+            .and_then(|()| std::fs::write(&place, text))
+            .map_err(|error| format!("{} can't be written: {error}", place.display()))
+    }
+
     /// What programs are compared with. Generators and their compilers only join if they are asked
     /// for by their names, because they take much longer than all others.
     fn parts(&self) -> Result<Parts, String> {
@@ -152,6 +172,7 @@ fn options(args: Vec<String>) -> Result<Options, String> {
         parts: Vec::new(),
         backends: Vec::new(),
         all: false,
+        steps: None,
         shrink: false,
         kind: String::new(),
         write: None,
@@ -207,6 +228,7 @@ fn options(args: Vec<String>) -> Result<Options, String> {
         };
         match arg.as_str() {
             "--from" => o.from = long()?,
+            "--steps" => o.steps = Some(long()?),
             "--count" => o.count = long()?,
             "--jobs" => o.jobs = number()?.max(1) as usize,
             "--chunk" => o.chunk = long()?.max(1),
@@ -308,6 +330,13 @@ pub fn on_large_stack<T: Send + 'static>(run: impl FnOnce() -> T + Send + 'stati
 fn answer(args: Vec<String>) -> ExitCode {
     let result = options(args).and_then(|o| {
         let what = [o.words.first(), o.words.get(1)].map(|w| w.map_or("", String::as_str));
+        let writes = matches!(what, ["run", kind] if !["mistakes", "changed"].contains(&kind));
+        if o.write.is_some() && !writes {
+            return Err(format!(
+                "`{} {}` has nothing for `--write`",
+                what[0], what[1]
+            ));
+        }
         match what {
             #[cfg(feature = "check")]
             ["rules", _] => Ok(variants::rules_alone(&o)),
@@ -331,6 +360,12 @@ fn answer(args: Vec<String>) -> ExitCode {
             ["show", "facts"] => facts::show(&o).map(|()| true),
             #[cfg(feature = "interp")]
             ["shrink", "facts"] => facts::shrink(&o).map(|()| true),
+            #[cfg(feature = "prove")]
+            ["run", "givens"] => givens::run(&o),
+            #[cfg(feature = "prove")]
+            ["show", "givens"] => givens::show(&o).map(|()| true),
+            #[cfg(feature = "prove")]
+            ["fits", _] => fits::fits(&o),
             #[cfg(feature = "interp")]
             ["try", _] => single::try_file(&o),
             #[cfg(feature = "interp")]
@@ -349,6 +384,46 @@ fn answer(args: Vec<String>) -> ExitCode {
         Err(message) => {
             eprintln!("{message}");
             ExitCode::from(2)
+        }
+    }
+}
+
+#[cfg(all(test, feature = "interp"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn write_leaves_the_programs_of_each_kind() {
+        let folder = std::env::temp_dir().join(format!("mosaic-fuzz-write-{}", std::process::id()));
+        let corpus = concat!(env!("CARGO_MANIFEST_DIR"), "/corpus");
+        for words in [
+            "run pure",
+            "run ui",
+            "run grammar",
+            "run facts",
+            &format!("run unfinished {corpus} --parts format"),
+            "run changed",
+        ] {
+            let place = folder.display().to_string();
+            let args = words.split(' ').map(str::to_owned);
+            let more = ["--from", "5", "--count", "2", "--write", &place];
+            let args: Vec<String> = args.chain(more.map(str::to_owned)).collect();
+            let code = on_large_stack(|| answer(args));
+            let written = |name: &str| {
+                std::fs::read_to_string(folder.join(name)).is_ok_and(|text| !text.is_empty())
+            };
+            let found = ["5.mos", "6.mos", "7.mos", "answers.txt"].map(written);
+            if words == "run changed" {
+                assert_eq!(format!("{code:?}"), format!("{:?}", ExitCode::from(2)));
+                assert!(!folder.exists());
+                continue;
+            }
+            assert_eq!(
+                found,
+                [true, true, false, words == "run grammar"],
+                "{words}"
+            );
+            std::fs::remove_dir_all(&folder).expect("the folder is there");
         }
     }
 }

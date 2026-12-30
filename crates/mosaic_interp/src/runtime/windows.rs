@@ -164,8 +164,8 @@ impl Storage {
 }
 
 impl Runtime {
-    /// Starts the program: provides the services of the app and opens its windows, or one with a component if there is no `app`. A stop is in
-    /// [`stopped`](Self::stopped). In a terminal, there is only the first window.
+    /// Starts the program: provides the services of the app and opens its first window, or one with a component if there is no `app`. A stop is in
+    /// [`stopped`](Self::stopped). In a terminal, there is only this window.
     ///
     /// Windows have no size until the first [`Input::Resize`]; send that before the first frame.
     pub fn start(&mut self, comp: Option<CompId>, now: f64) {
@@ -191,7 +191,8 @@ impl Runtime {
         for (at, window) in app.windows.iter().enumerate().take(most) {
             let seat = self.seat_of(at);
             let size = seat.map_or(self.usual.size, |seat| seat.size);
-            let is_closed = seat.is_some_and(|seat| seat.is_closed);
+            // The others open when somebody asks for them. In a program for the command line the second is there for what it shows below the prompt.
+            let is_closed = seat.map_or(at > 0 && !app.is_command, |seat| seat.is_closed);
             let was_titled = seat.is_some_and(|seat| seat.is_titled);
             let sight = seat.map_or(Sight::FRONT, |seat| seat.sight);
             // Also when the program has stopped: each window has its number then.
@@ -222,6 +223,30 @@ impl Runtime {
         let window = self.new_window(self.usual.size, self.look, None);
         self.show_in(window, comp, &props);
         self.stopped.is_none().then_some(window)
+    }
+
+    /// Opens a window of the app that isn't open, after [`Platform::open_window`](crate::Platform::open_window). False if it is open, or nothing
+    /// can open any more. It has no size until the first [`Input::Resize`].
+    pub fn open_window(&mut self, window: u32) -> bool {
+        let program = self.program.clone();
+        let of_app = program.app.as_ref();
+        let Some(of_app) = of_app.and_then(|app| app.windows.get(window as usize)) else {
+            return false;
+        };
+        let is_closed = |at: usize| self.windows.get(at).map(|window| window.is_closed);
+        // Without the first one, the program has ended.
+        let is_over = self.stopped.is_some() || is_closed(0) != Some(false);
+        if is_over || is_closed(window as usize) != Some(true) {
+            return false;
+        }
+        self.enter();
+        self.new_window(self.usual.size, self.look, None);
+        let new = self.windows.pop().expect("it was made");
+        let place = &mut self.windows[window as usize];
+        *place = new;
+        place.of_app = Some(window as usize);
+        self.show_in(window, of_app.comp, &[]);
+        true
     }
 
     /// Makes what a new window shows, in a turn.
@@ -833,7 +858,12 @@ impl Runtime {
         };
         match answer {
             Answer::Pad(PadNews::Came { pad, .. }) => self.pads.push(pad),
-            Answer::Pad(PadNews::Gone(pad)) => self.pads.retain(|other| *other != pad),
+            Answer::Pad(PadNews::Gone(pad)) => {
+                self.pads.retain(|other| *other != pad);
+                if self.pad_held.pad == pad {
+                    self.pad_held.buttons = 0;
+                }
+            }
             _ => {}
         }
         if let Some(at) = self.filling.iter().position(|(other, ..)| *other == id) {
@@ -867,14 +897,9 @@ impl Runtime {
         }
     }
 
-    /// The scene of a window of a test. It shows what the test has changed before, such as the state of a service.
+    /// The scene of a window of a test. It shows what the test has changed before, such as the state of a service. In a turn, such as for an
+    /// `until` that the test has spawned, it shows what the views were when they were updated last.
     pub(crate) fn scene(&mut self, window: u32) -> Result<&mut Scene, Trap> {
-        if self.is_in_turn && self.lent.is_none() {
-            return Err(Trap::new(
-                Code::Unsupported,
-                "only the code of a test can look at what it has rendered",
-            ));
-        }
         self.follow_test()?;
         Ok(self.scene_of(window))
     }

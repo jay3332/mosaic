@@ -262,6 +262,73 @@ component App {
     assert_eq!(program.looks, 5);
 }
 
+/// Here another window covers the first one, as on a phone.
+#[test]
+fn a_window_that_opens_later() {
+    let text = "\
+component First {
+  consume window
+  Button(\"More\", on click => window.open(.sound))
+}
+app Two {
+  window Main(width: 300px, height: 200px) { First() }
+  window Sound(title: \"Sound\") { Text(\"loud\") }
+}
+";
+    let tried = tried(text, "click \"More\"; click \"Close\"");
+    let answer = tried.text(Default::default());
+    assert!(answer.contains("dialog \"Sound\""), "{answer}");
+    assert!(
+        tried.steps.iter().all(|step| step.refused.is_none()),
+        "{answer}"
+    );
+}
+
+const HORN: &str = "\
+component App {
+  state is_loud = false
+  Column(focusable: true, id: \"horn\", on key(_) => sound(), on key_up(_) => is_loud = false) {
+    if is_loud { \"Toot\" } else { \"Hold a key\" }
+  }
+  func sound() -> bool {
+    is_loud = true
+    return true
+  }
+}
+";
+
+#[test]
+fn a_key_that_is_held() {
+    let answer = tried(HORN, "focus #horn; hold right; wait 1s; release right");
+    let text = answer.text(Default::default());
+    assert!(
+        text.contains("> hold right\n  App.is_loud: false -> true\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("> release right\n  App.is_loud: true -> false\n"),
+        "{text}"
+    );
+    assert!(answer.steps[2].states.is_empty(), "{text}");
+}
+
+/// A program that is running goes on after somebody has tried it, and nothing in it stays down.
+#[test]
+fn what_is_held_at_the_end_is_let_go() {
+    let mut stage = stage(HORN);
+    stage.begin_try();
+    for (actions, held) in [
+        ("focus #horn; hold right", 1),
+        ("hold right; release right", 0),
+    ] {
+        let mut attempt = Attempt::running(&mut stage, None).unwrap();
+        attempt.act_all(&Steps::read(actions).unwrap(), false);
+        assert_eq!(attempt.held.len(), held);
+        attempt.end();
+        assert!(stage.session().tree().contains("Hold a key"));
+    }
+}
+
 #[test]
 fn several_windows() {
     let text = "\
@@ -283,7 +350,12 @@ app Two {
 }
 ";
     let steps = "click \"Add\"; click \"Loud\"; click \"Add\"; click \"Close\"; click \"Add\"";
-    let tried = tried(text, steps);
+    let mut stage = stage(text);
+    stage.begin_try();
+    stage.session().open_windows();
+    let mut attempt = Attempt::running(&mut stage, None).unwrap();
+    attempt.act_all(&Steps::read(steps).unwrap(), true);
+    let tried = attempt.end();
     let windows: Vec<_> = tried
         .steps
         .iter()

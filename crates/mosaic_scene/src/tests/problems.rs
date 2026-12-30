@@ -805,6 +805,73 @@ fn what_stands_out_of_a_box_without_a_height() {
     expect("with a height", &mut plain([rows(5).high(10.0)]), &outside);
 }
 
+/// A text that is too high for its box can be read as long as nothing else is there.
+#[test]
+fn what_stands_out_and_lies_on_something() {
+    let low = || rows_without_a_height(3).high(10.0);
+    let white = 0xffff_ffff;
+    let on = |views: Vec<Spec>| {
+        let mut world = plain(views);
+        let found = problems(&mut world).into_iter();
+        let mut outside = found.filter(|problem| problem.kind == Kind::Outside);
+        let problem = outside.next().expect("it stands out");
+        assert_eq!(outside.next(), None);
+        problem
+            .over
+            .map(|over| (words(&world, over), problem.wrong))
+    };
+    let (over, wrong) = on(vec![low(), text("Below")]).expect("a text is there");
+    assert_eq!(over, "Below");
+    assert!(wrong.ends_with(" and lies on Text \"Below\"."), "{wrong}");
+    // It is said once, and the text below does nothing wrong.
+    let mut both = plain([low(), text("Below")]);
+    expect("once", &mut both, &[(Kind::Outside, "One of many")]);
+    let button = || block(100.0, 40.0, LIGHT.soft).on(EventId::Click);
+    let (over, _) = on(vec![low(), button().called("Add")]).expect("a button is there");
+    assert_eq!(over, "Add");
+    // What is painted later hides it.
+    let card = block(200.0, 40.0, white).p(PropId::Id, string("card"));
+    let (over, _) = on(vec![low(), card]).expect("a card is there");
+    assert_eq!(over, "card");
+    // Two texts in a view of their own, which are only as far apart as they should be.
+    let in_card = |spec: Spec| column().wide().with([spec]);
+    assert!(on(vec![in_card(low()), in_card(text("Below"))]).is_some());
+
+    let free = [
+        ("nothing is there", vec![low()]),
+        (
+            "it is further down",
+            vec![low(), column().size(200.0, 60.0), text("Below")],
+        ),
+        (
+            "it is beside",
+            vec![
+                low(),
+                text("Below").p(PropId::AlignSelf, Value::Enum(Align::End as u8)),
+            ],
+        ),
+        ("a badge", vec![low(), text("9").f(PropId::OffsetY, -4.0)]),
+        (
+            "in something moved",
+            vec![low(), in_card(text("9")).f(PropId::OffsetY, -4.0)],
+        ),
+        (
+            "raised",
+            vec![low().p(PropId::Z, Value::I32(1)), text("Below")],
+        ),
+    ];
+    for (name, views) in free {
+        assert_eq!(on(views), None, "{name}");
+    }
+    // A field that takes what is typed can lie over the rows of an editor. All in a box have the same place.
+    let one = view(NodeKind::Box).size(200.0, 100.0);
+    assert_eq!(on(vec![one.with([low(), button().called("Keys")])]), None);
+    // A color behind it is a picture for it.
+    let ground = block(200.0, 100.0, white);
+    let both = view(NodeKind::Box).size(200.0, 100.0);
+    assert_eq!(on(vec![both.with([ground, low()])]), None);
+}
+
 /// What stands out of a control can be hit too.
 #[test]
 fn controls_without_a_height() {
@@ -1082,6 +1149,7 @@ fn a_radio_button_with_a_drawing_needs_no_outline() {
         let radio = view(NodeKind::Box).size(32.0, 32.0).fill(0xf4f4_f6ff);
         let radio = radio.middle().is(Role::Radio).called("Thin");
         let radio = radio.p(PropId::Checked, Value::Enum(Tristate::Off as u8));
+        let radio = radio.p(PropId::FocusRing, Value::Color(LIGHT.accent));
         let drawing = view(NodeKind::Canvas).size(20.0, 20.0);
         let mut world = World::new(300.0, 300.0);
         world.host.draw = Some(Box::new(move |_, canvas, _| {
@@ -1091,7 +1159,10 @@ fn a_radio_button_with_a_drawing_needs_no_outline() {
             };
             canvas.fill_rect(line, &crate::Paint::Solid(color), 0.0);
         }));
-        let spec = column().pad(20.0).fill(0xffff_ffff);
+        let spec = column()
+            .pad(20.0)
+            .fill(0xffff_ffff)
+            .p(PropId::FocusRing, Value::Color(LIGHT.accent));
         world.add(spec.with([radio.on(EventId::Click).with([drawing])]));
         world.frame();
         expect("a drawing", &mut world, expected);

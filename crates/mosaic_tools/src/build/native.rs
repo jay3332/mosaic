@@ -52,7 +52,7 @@ pub fn build(
         return Ok(Err(vec![found]));
     }
     let uses = match target {
-        "ios" | "macos" | "android" if !in_terminal => Uses::of(checked, target, false),
+        "ios" | "macos" | "android" if !in_terminal => Uses::of(checked, target, None),
         _ => Uses::default(),
     };
     let unsaid = mosaic_check::reasons(workspace.project(), &checked.program, target, &uses.asks);
@@ -106,6 +106,7 @@ pub fn build(
         }
         about.reads_aloud = uses.voices;
         about.copies_pictures = uses.pictures;
+        about.java = (!options.develop).then_some(uses.java);
     }
     // Before the work, so that nobody waits for a mistake in the description.
     if !kinds.is_empty() {

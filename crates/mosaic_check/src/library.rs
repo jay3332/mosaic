@@ -281,8 +281,14 @@ pub const MODULES: [Public; 37] = [
     },
     Public {
         name: "media",
-        about: "Sound: short ones, and a player for long ones",
-        files: &["core.media", "ui.player"],
+        about: "Sound, video, the microphone and the camera",
+        files: &[
+            "core.media",
+            "core.camera",
+            "core.captions",
+            "ui.player",
+            "ui.video",
+        ],
         main: "core.media",
     },
     Public {
@@ -405,7 +411,7 @@ pub const MODULES: [Public; 37] = [
 ];
 
 /// The module of each name that isn't in the one of its file: the file, the name and the module. No file has what the checker makes.
-const ELSEWHERE: [(&str, &str, &str); 46] = [
+const ELSEWHERE: [(&str, &str, &str); 48] = [
     ("core.types", "Point", "drawing"),
     ("core.types", "Size", "drawing"),
     ("core.types", "Rect", "drawing"),
@@ -434,6 +440,7 @@ const ELSEWHERE: [(&str, &str, &str); 46] = [
     ("core.services", "Scheduled", "app"),
     ("core.services", "MessageAnswer", "app"),
     ("core.services", "Leaving", "app"),
+    ("core.services", "AppWindow", "app"),
     ("core.services", "arrivals", "app"),
     ("core.services", "FileType", "app"),
     ("core.services", "Problem", "app"),
@@ -442,6 +449,7 @@ const ELSEWHERE: [(&str, &str, &str); 46] = [
     ("core.media", "TestSounds", "test"),
     ("core.media", "TestPlayer", "test"),
     ("core.media", "TestMicrophone", "test"),
+    ("core.camera", "TestCamera", "test"),
     ("core.location", "TestLocation", "test"),
     ("core.haptics", "TestHaptics", "test"),
     ("core.speech", "TestSpeech", "test"),
@@ -459,13 +467,17 @@ const ELSEWHERE: [(&str, &str, &str); 46] = [
 const RENAMED: [(&str, &str, &str); 1] = [("markdown", "File", "Document")];
 
 /// What only the library itself needs, although its file exports it.
-const INSIDE: [&str; 6] = [
+const INSIDE: [&str; 10] = [
+    "CoveringWindow",
     "RegexPlace",
     "RegexPlain",
     "RegexPlan",
     "RegexScan",
     "RegexStep",
+    "WindowCover",
+    "still_picture",
     "tap_for",
+    "window_covers",
 ];
 
 /// Other words for the modules, as other languages have them. A word whose module comes to exist leaves the table.
@@ -702,9 +714,14 @@ pub(crate) fn renamed(module: &str, before: &str) -> Option<&'static str> {
     found.map(|(.., now)| *now)
 }
 
+/// Whether only the library itself needs something that its files export.
+pub fn is_inside(name: &str) -> bool {
+    INSIDE.contains(&name)
+}
+
 /// Where programs find something that a file of the library exports. `None` for what only the library itself uses.
 pub(crate) fn home_of(file: &str, name: &str) -> Option<Home> {
-    if INSIDE.contains(&name) || reach(file) == Reach::Inside {
+    if is_inside(name) || reach(file) == Reach::Inside {
         return None;
     }
     if PRELUDE.contains(&name) {

@@ -193,6 +193,8 @@ pub struct View {
     pub background: Background,
     /// How bright everything is, as a factor.
     pub exposure: f32,
+    /// How many pixels a [`Line`](crate::Line) takes that is 1 wide.
+    pub scale: f32,
     /// How much work goes into it.
     pub quality: Quality,
 }
@@ -207,6 +209,7 @@ impl View {
             content: None,
             background: Background::Clear,
             exposure: 1.0,
+            scale: 1.0,
             quality: Quality::MEDIUM,
         }
     }
@@ -255,7 +258,7 @@ impl View {
     }
 
     /// Takes places around the viewer to its space, where X goes to the right, Y up, and Z back.
-    fn around(&self) -> Matrix {
+    pub(crate) fn around(&self) -> Matrix {
         let place = Place {
             at: Vec3::ZERO,
             turn: self.camera.place.turn.normalized(),

@@ -816,6 +816,14 @@ impl Feeder {
                 .open()
                 .map_err(crate::Error::from)
                 .and_then(Decoder::open);
+            #[cfg(feature = "picture")]
+            let opened = opened.or_else(|error| match error {
+                crate::Error::Input(_) => Err(error),
+                // Perhaps it is a video without sound.
+                _ => (begun.track.source.open().map_err(crate::Error::from))
+                    .and_then(Decoder::silent)
+                    .map_err(|_| error),
+            });
             match opened {
                 Ok(decoder) => {
                     self.current = Some(Current { begun, decoder });

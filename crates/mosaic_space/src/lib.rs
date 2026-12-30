@@ -22,8 +22,8 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::thread;
 
 use mosaic_3d::{
-    Bounds, Cover, Environment, Id, Light, Material, Matrix, Mesh, Model, Painter, Part, Place,
-    Scene, Stand, Thing, Turn, Vec3, vec3,
+    Bounds, Cover, Environment, Id, Light, Line, Material, Matrix, Mesh, Model, Painter, Part,
+    Place, Scene, Stand, Thing, Turn, Vec3, vec3,
 };
 use mosaic_abi::{Align, Around, Between, File, Met, NodeKind, Pixels, PropId, Shot, Spot, Take};
 
@@ -89,6 +89,7 @@ struct One {
 enum Shown {
     Mesh(Form, Arc<Material>),
     Light(Light),
+    Line(Arc<Line>),
     Figure(Box<Figure>),
     /// The part of the figure around it that has this name.
     Limb(String),
@@ -338,6 +339,12 @@ impl Space {
                 let places = form.mesh.bounds().corners().map(|c| matrix.point(c));
                 corners.extend(places.into_iter().filter(|c| c.is_finite()));
             }
+            if let Some(Shown::Line(line)) = &one.shown
+                && !is_lost
+            {
+                let places = line.points.iter().map(|point| matrix.point(*point));
+                corners.extend(places.filter(|c| c.is_finite()));
+            }
             let here = Parent {
                 number,
                 object: Some(object),
@@ -519,6 +526,7 @@ impl One {
                 Thing::Mesh(form.mesh.clone(), material)
             }
             Some(Shown::Light(light)) => Thing::Light(*light),
+            Some(Shown::Line(line)) => Thing::Line(line.clone()),
             // The renderer gets a model once everything in it has its place.
             Some(Shown::Figure(_) | Shown::Limb(_)) | None => Thing::Group,
         }
@@ -657,6 +665,10 @@ impl mosaic_abi::Space for Space {
             let color = value(PropId::Material).unwrap_or(Numbers(&WHITE));
             let light = made::light(beam, color, place_of(PropId::Middle) - one.place.at);
             (Some(Shown::Light(light)), Vec3::ZERO)
+        } else if let Some(path) = value(PropId::Path) {
+            let color = value(PropId::Material).unwrap_or(Numbers(&WHITE));
+            let line = Arc::new(made::line(path, color));
+            (Some(Shown::Line(line)), Vec3::ZERO)
         } else if value(PropId::Room).is_some() {
             let mut figure = match one.shown.take() {
                 Some(Shown::Figure(figure)) => figure,
@@ -926,6 +938,7 @@ mod tests {
             width: 64,
             height: 48,
             room: [0, 0, 64, 48],
+            scale: 1.0,
         };
         let mut pixels = vec![7; 64 * 48];
         space.paint(scene, &shot, &mut pixels);
@@ -972,6 +985,7 @@ mod tests {
             width: 64,
             height: 48,
             room: [0, 0, 64, 48],
+            scale: 1.0,
         };
         // The first comes from something that isn't so anymore.
         put(&mut space, one, [1.0; 3], [5.0; 3], 0.0);
@@ -1108,6 +1122,7 @@ mod tests {
                 width: 64,
                 height: 48,
                 room: [0, 0, 64, 48],
+                scale: 1.0,
             };
             if space.ask(scene, &shot, false) {
                 while space.finished(&mut |_, _, _| {}) {
@@ -1174,6 +1189,7 @@ mod tests {
             width: 0,
             height: 9,
             room: [0; 4],
+            scale: 1.0,
         };
         space.paint(scene, &shot, &mut pixels);
         assert_eq!(pixels, [7; 3]);

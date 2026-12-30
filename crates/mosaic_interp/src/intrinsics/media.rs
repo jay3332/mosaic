@@ -1,4 +1,6 @@
-//! What is below the players and sounds of `std/core/media.mos`.
+//! What is below the players and sounds of `std/core/media.mos`, and below `std/core/camera.mos`.
+
+use std::rc::Rc;
 
 use super::Intrinsic::{Later, Now};
 use super::{Table, Wait};
@@ -17,6 +19,26 @@ fn call(cx: &mut Cx<'_>, call: TapeCall) -> Result<Value, Trap> {
 
 pub(super) const TABLE: &Table = &[
     (
+        "camera.news",
+        Later(|_, a| Ok(Wait::Operation(Request::NewsOfCamera(line(a)), sight))),
+    ),
+    (
+        "camera.shoot",
+        Later(|_, a| Ok(Wait::Operation(Request::Photo(line(a)), shot))),
+    ),
+    (
+        "camera.sight",
+        Now(|_, _| Ok(Value::Image(Rc::new(Image::Live(Image::CAMERA))))),
+    ),
+    (
+        "camera.start",
+        Now(|cx, a| call(cx, TapeCall::Watch(line(a), a[1].as_bool()))),
+    ),
+    (
+        "camera.stop",
+        Now(|cx, a| call(cx, TapeCall::EndWatching(line(a)))),
+    ),
+    (
         "microphone.close",
         Now(|cx, a| call(cx, TapeCall::EndRecording(line(a), a[1].as_bool()))),
     ),
@@ -28,6 +50,7 @@ pub(super) const TABLE: &Table = &[
         "microphone.open",
         Now(|cx, a| call(cx, TapeCall::Record(line(a), a[1].as_float()))),
     ),
+    ("still_picture", Now(|_, a| Ok(still(a)))),
     (
         "tape.adjust",
         Now(|cx, a| {
@@ -105,6 +128,10 @@ pub(super) const TABLE: &Table = &[
         Later(|_, a| Ok(Wait::Operation(Request::NewsOfTape(line(a)), news))),
     ),
     (
+        "tape.picture",
+        Now(|_, a| Ok(Value::Image(Rc::new(Image::Live(line(a)))))),
+    ),
+    (
         "tape.place",
         Later(|_, a| Ok(Wait::Operation(Request::PlaceOfTape(line(a)), place))),
     ),
@@ -144,9 +171,8 @@ fn news(_: &mut Cx<'_>, answer: Answer) -> Result<Value, Trap> {
         Value::case(news.what as u32, []),
         Value::Int(news.number.into()),
         Value::Float(news.place),
-        // Pictures of videos aren't shown here.
-        Value::Float(0.0),
-        Value::Float(0.0),
+        Value::Float(news.size.0),
+        Value::Float(news.size.1),
         Value::str(&news.text),
     ]))
 }
@@ -156,6 +182,49 @@ fn place(_: &mut Cx<'_>, answer: Answer) -> Result<Value, Trap> {
         panic!("the platform gave {answer:?} for a place");
     };
     Ok(Value::Float(place))
+}
+
+/// A gray picture of a size, or one clear pixel.
+fn still(a: &[Value]) -> Value {
+    let [width, height] = [0, 1].map(|i| a[i].as_float().clamp(0.0, 4096.0) as usize);
+    let (width, colors) = if width * height > 0 {
+        (width, [128, 128, 128, 255].repeat(width * height))
+    } else {
+        (1, vec![0; 4])
+    };
+    let Value::List(colors) = Value::bytes(colors) else {
+        unreachable!("bytes are a list");
+    };
+    Value::Image(Rc::new(Image::Pixels(width as i32, colors)))
+}
+
+/// `Sight` is `what`, `width`, `height`, `is_front`, `has_back`, `has_front` and `text`.
+fn sight(_: &mut Cx<'_>, answer: Answer) -> Result<Value, Trap> {
+    let Answer::Camera(sight) = answer else {
+        panic!("the platform gave {answer:?} for a camera");
+    };
+    Ok(Value::structure([
+        Value::case(sight.what as u32, []),
+        Value::Float(sight.width),
+        Value::Float(sight.height),
+        Value::Bool(sight.is_front),
+        Value::Bool(sight.has[0]),
+        Value::Bool(sight.has[1]),
+        Value::str(&sight.text),
+    ]))
+}
+
+/// `Shot` is `data`, `width`, `height` and `text`.
+fn shot(_: &mut Cx<'_>, answer: Answer) -> Result<Value, Trap> {
+    let Answer::Photo(shot) = answer else {
+        panic!("the platform gave {answer:?} for a photo");
+    };
+    Ok(Value::structure([
+        Value::bytes(shot.data),
+        Value::Float(shot.width),
+        Value::Float(shot.height),
+        Value::str(&shot.text),
+    ]))
 }
 
 /// Only what the system can show without the network.

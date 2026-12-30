@@ -858,6 +858,42 @@ component Nothing { if false { Text(\"a\") } }
     );
 }
 
+/// Whoever looks sees them all, each as large as the `app` says.
+#[test]
+fn windows_that_nobody_has_opened_yet() {
+    let app = "\
+app Two {
+  window Main(width: 600px, height: 400px) { Home() }
+  window Side(width: 300px, height: 200px) { Text(\"beside\") }
+}
+component Home {
+  consume window
+  Button(\"Open\", on click => window.open(.side))
+}
+";
+    let small = workspace(&[("app.mos", app)]);
+    let subject = Subject::of_package(&small).unwrap();
+    let sizes = |around: Surroundings| -> Vec<Size> {
+        let play = Play::new(&small, &subject, &around).unwrap();
+        let mut stage = Stage::to_look_at(play).unwrap();
+        let windows = stage.windows().into_iter();
+        let sizes = windows.map(|window| {
+            stage.session().use_window(window);
+            stage.session().scene().window_size()
+        });
+        sizes.collect()
+    };
+    let own = [Size::new(600.0, 400.0), Size::new(300.0, 200.0)];
+    assert_eq!(sizes(Surroundings::default()), own);
+    let around = Surroundings {
+        size: Some(Extent::PHONE),
+        ..Surroundings::default()
+    };
+    let both = sizes(around);
+    assert_eq!(both[0], both[1]);
+    assert_eq!(both[0].width, 390.0);
+}
+
 /// Checking only what is used of the library must not leave out something that is.
 #[test]
 fn components_of_the_library_are_whole() {

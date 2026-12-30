@@ -1,6 +1,6 @@
 //! Sound of a program that runs in the interpreter, over the same players as in native programs.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
@@ -8,12 +8,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use mosaic_interp::platform::{
-    Cover, Heard, HttpFailure, OperationId, Sense, Shown, TapeCall, TapeNews, TapeWhat,
+    Cover, Heard, HttpFailure, OperationId, Seen, Sense, Shot, Shown, Sight, TapeCall, TapeNews,
+    TapeWhat,
 };
+use mosaic_interp::value::Image;
 use mosaic_media::{
-    Captured, Controls, Deck, How, Input, Microphone, News, Output, Problem, Program, Recordings,
-    Refusal, Source, Told, Wish,
+    Blind, Camera, Captured, Controls, Deck, How, Lens, Microphone, News, Output, Problem, Program,
+    Recordings, Refusal, Source, Told, Wish,
 };
+use mosaic_scene::Picture;
 
 use super::http::{self, Call, UnderWay};
 use super::{Arrival, Found, Wake};
@@ -23,9 +26,12 @@ pub(super) struct Tapes {
     name: String,
     deck: Deck,
     recordings: Recordings,
+    camera: Camera,
     /// What the system shows of a player, with its number.
     controls: Option<(i32, Controls)>,
     assets: Arc<Mutex<HashMap<String, PathBuf>>>,
+    /// The last two that each player and the camera have shown: the memory of the older one can be used again.
+    pictures: HashMap<i32, VecDeque<Picture>>,
 }
 
 fn time(ms: f64) -> Duration {
@@ -41,7 +47,7 @@ fn ms(time: Duration) -> f64 {
 }
 
 /// Loads something from the web. It runs on a thread that may wait.
-fn load(url: &str) -> io::Result<Box<dyn Input>> {
+fn load(url: &str) -> io::Result<Arc<[u8]>> {
     let call = Call {
         method: "GET",
         url: url.to_owned(),
@@ -67,19 +73,27 @@ fn load(url: &str) -> io::Result<Box<dyn Input>> {
         }
         Err(HttpFailure::Other(why)) => return Err(io::Error::other(why)),
     };
-    Ok(Box::new(bytes))
+    Ok(bytes)
+}
+
+/// What painters call the pictures of a player. Other pictures have no such number.
+fn live_number(line: i32) -> u64 {
+    line.unsigned_abs().into()
 }
 
 impl Tapes {
     pub fn new(name: &str, output: Output, to_here: Sender<Arrival>, wake: Wake) -> Self {
         let to_here = Mutex::new(to_here);
-        let arrive = Arc::new(move |ticket, found| {
+        let see = Arc::new(move |id, found| {
             let to_here = to_here.lock().unwrap_or_else(PoisonError::into_inner);
-            if to_here.send((Some(OperationId(ticket)), found)).is_ok() {
+            if to_here.send((id, found)).is_ok() {
                 wake();
             }
         });
+        let send = Arc::clone(&see);
+        let arrive = Arc::new(move |ticket, found| send(Some(OperationId(ticket)), found));
         let heard = Arc::clone(&arrive);
+        let (looked, sees) = (Arc::clone(&arrive), Arc::clone(&see));
         let tell = move |ticket, news| arrive(ticket, Found::Tape(news));
         let assets: Arc<Mutex<HashMap<String, PathBuf>>> = Arc::default();
         let known = Arc::clone(&assets);
@@ -89,17 +103,59 @@ impl Tapes {
                 return Source::file(place);
             }
             let url = address.to_owned();
-            Source::new(address, move || load(&url))
+            Source::whole(address, move || load(&url))
         };
         Self {
             name: name.to_owned(),
-            deck: Deck::new(name, output, open, Arc::new(tell)),
+            deck: Deck::new(name, output, open, Arc::new(tell))
+                .with_pictures(move |line| see(None, Found::Frame(line))),
+            pictures: HashMap::new(),
             recordings: Recordings::new(name, move |ticket, news| {
                 heard(ticket, Found::Captured(news));
             }),
+            camera: Camera::new(
+                move |ticket, news| looked(ticket, seen(news)),
+                move || sees(None, Found::Frame(Image::CAMERA)),
+            ),
             controls: None,
             assets,
         }
+    }
+
+    /// Whether a view shows what a player or the camera has.
+    pub fn see(&mut self, line: i32, is_seen: bool) {
+        if line == Image::CAMERA {
+            self.camera.show(is_seen);
+        } else {
+            self.deck.show(line, is_seen);
+        }
+        if !is_seen {
+            self.pictures.remove(&line);
+        }
+    }
+
+    /// The newest picture of a player or the camera. The memory of the one before goes back, if it isn't shown any more.
+    pub fn frame(&mut self, line: i32) -> Option<Picture> {
+        let kept = self.pictures.entry(line).or_default();
+        let old = if kept.len() > 1 {
+            kept.pop_front()
+        } else {
+            None
+        };
+        let spare = old.and_then(Picture::into_pixels);
+        let next = if line == Image::CAMERA {
+            self.camera.frame(spare)
+        } else {
+            self.deck.frame(line, spare)
+        };
+        let mosaic_media::Picture {
+            width,
+            height,
+            pixels,
+        } = next?;
+        let picture = Picture::live(live_number(line), (width, height), pixels)?;
+        kept.push_back(picture.clone());
+        Some(picture)
     }
 
     /// Where the files of the program are now.
@@ -163,6 +219,10 @@ impl Tapes {
                 (self.recordings).open(number, Microphone::System, time(at_most));
             }
             TapeCall::EndRecording(number, keep) => self.recordings.close(number, keep),
+            TapeCall::Watch(number, is_front) => {
+                self.camera.start(number, Lens::System, is_front);
+            }
+            TapeCall::EndWatching(number) => self.camera.stop(number),
             // Whoever has this drops it.
             TapeCall::EndAll => {}
         }
@@ -208,6 +268,14 @@ impl Tapes {
         self.recordings.news(number, ticket);
     }
 
+    pub fn news_of_camera(&self, OperationId(ticket): OperationId, number: i32) {
+        self.camera.news(number, ticket);
+    }
+
+    pub fn shoot(&self, OperationId(ticket): OperationId, number: i32) {
+        self.camera.shoot(number, ticket);
+    }
+
     pub fn news(&mut self, OperationId(ticket): OperationId, line: i32) {
         self.deck.news(line, ticket);
     }
@@ -217,11 +285,53 @@ impl Tapes {
     }
 }
 
+/// What the camera says, as the program gets it.
+fn seen(news: mosaic_media::Seen) -> Found {
+    let sight = match news {
+        mosaic_media::Seen::Shot(shot) => {
+            return Found::Shot(shot.map_or_else(Shot::default, |shot| Shot {
+                data: shot.data,
+                width: shot.size.0.into(),
+                height: shot.size.1.into(),
+                text: String::new(),
+            }));
+        }
+        mosaic_media::Seen::Sight(sight) => sight,
+    };
+    let what = match sight {
+        mosaic_media::Sight::Opened(view) => {
+            return Found::Seen(Sight {
+                width: view.size.0.into(),
+                height: view.size.1.into(),
+                is_front: view.is_front,
+                has: [view.has_back, view.has_front],
+                ..Sight::new(Seen::Opened)
+            });
+        }
+        mosaic_media::Sight::Failed(Blind::Failed(text)) => {
+            return Found::Seen(Sight {
+                text,
+                ..Sight::new(Seen::Failed)
+            });
+        }
+        mosaic_media::Sight::Failed(Blind::Refused) => Seen::Refused,
+        mosaic_media::Sight::Failed(Blind::Unsupported) => Seen::Unsupported,
+        mosaic_media::Sight::Failed(Blind::NotFound) => Seen::NotFound,
+        mosaic_media::Sight::Failed(Blind::Busy) => Seen::Busy,
+        mosaic_media::Sight::Closed => Seen::Closed,
+    };
+    Found::Seen(Sight::new(what))
+}
+
 /// Texts of the program stay on its thread, so this happens there.
 pub(super) fn told(news: News) -> TapeNews {
     let News { number, what } = news;
+    let size = match what {
+        Told::Ready(_, Some((width, height))) => (width.into(), height.into()),
+        _ => (0.0, 0.0),
+    };
     let (what, place, text) = match what {
-        Told::Ready(length) => (TapeWhat::Ready, length.map_or(0.0, ms), String::new()),
+        Told::Ready(length, _) => (TapeWhat::Ready, length.map_or(0.0, ms), String::new()),
         Told::Waits => (TapeWhat::Waits, 0.0, String::new()),
         Told::Ended => (TapeWhat::Ended, 0.0, String::new()),
         Told::Followed => (TapeWhat::Followed, 0.0, String::new()),
@@ -247,6 +357,7 @@ pub(super) fn told(news: News) -> TapeNews {
         what,
         number,
         place,
+        size,
         text,
     }
 }

@@ -215,6 +215,7 @@ impl Terminal {
             Wish::Close(0) => self.close(cx),
             // There is one window.
             Wish::Title(..)
+            | Wish::Window(_)
             | Wish::Close(_)
             | Wish::Sleep(_)
             | Wish::Message(_)

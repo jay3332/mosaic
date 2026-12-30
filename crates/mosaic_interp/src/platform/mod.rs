@@ -33,7 +33,9 @@ pub use pictures::{
     picture_from, picture_of_values,
 };
 pub use socket::{SocketCall, SocketNews};
-pub use tape::{Cover, Heard, Sense, Shown, Silence, TapeCall, TapeNews, TapeWhat};
+pub use tape::{
+    Cover, Heard, Seen, Sense, Shot, Shown, Sight, Silence, TapeCall, TapeNews, TapeWhat,
+};
 
 use crate::foreign::Name;
 use crate::value::Image;
@@ -126,6 +128,13 @@ pub trait Platform: Any {
         let _ = (window, title);
     }
 
+    /// Asks for a window of the app to be opened with [`Runtime::open_window`](crate::Runtime::open_window), or brought to the front if it is open.
+    /// False where there is only one window. The first one then shows what is in the other.
+    fn open_window(&mut self, window: u32) -> bool {
+        let _ = window;
+        false
+    }
+
     /// Asks for a window to be closed.
     fn close_window(&mut self, window: u32) {
         let _ = window;
@@ -204,6 +213,11 @@ pub trait Platform: Any {
         made_picture(source)
     }
 
+    /// Nobody shows a [live](Image::Live) picture any more that [`Self::picture`] was asked for. It is asked again before the next one is needed.
+    fn unseen(&mut self, image: ImageRef, source: &Image) {
+        let _ = (image, source);
+    }
+
     /// Calls a foreign function that isn't `async`. [`crate::foreign`] says what it gets and gives, and has a table for this.
     fn foreign(&mut self, function: &Name, arguments: &[Value]) -> Result<Value, Trap> {
         let _ = arguments;
@@ -218,6 +232,8 @@ fn made_picture(source: &Image) -> Option<Picture> {
         Image::Pixels(width, colors) => picture_from(*width, &colors.to_bytes()),
         Image::Values(width, values) => picture_of_values(*width, values),
         Image::Url(_) | Image::Asset(_) => None,
+        // Nothing moves here.
+        Image::Live(_) => picture_from(16, &[128, 128, 128, 255].repeat(16 * 9)),
     }
 }
 
@@ -440,6 +456,10 @@ pub enum Request {
     PlaceOfTape(i32),
     /// What happens next to the recording with this number. The answer is [`Answer::Microphone`].
     NewsOfMicrophone(i32),
+    /// What happens next to the camera that was opened with this number. The answer is [`Answer::Camera`].
+    NewsOfCamera(i32),
+    /// A photo of what that camera sees now. The answer is [`Answer::Photo`].
+    Photo(i32),
     /// Waits for what happens next to a gamepad. The answer is [`Answer::Pad`].
     Pad,
     /// Something with a text that the system keeps for the program, under this name. What is asked for is done in this order. The answer is
@@ -499,6 +519,10 @@ pub enum Answer {
     Place(f64),
     /// What has happened to a recording with the microphone.
     Microphone(Heard),
+    /// What has happened to the camera.
+    Camera(Sight),
+    /// A photo, or why there is none.
+    Photo(Shot),
     /// What has happened to a gamepad.
     Pad(PadNews),
     /// A text that the system keeps, or what became of it.

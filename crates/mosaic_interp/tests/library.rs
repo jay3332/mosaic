@@ -904,6 +904,9 @@ fn sound() {
     check("media.mos", include_str!("library/media.mos"), "");
     check("microphone.mos", include_str!("library/microphone.mos"), "");
     check("player_bar.mos", include_str!("library/player_bar.mos"), "");
+    check("video.mos", include_str!("library/video.mos"), "");
+    check("moving.mos", include_str!("library/moving.mos"), "");
+    check("camera.mos", include_str!("library/camera.mos"), "");
     check("media_rules.mos", &media::media_rules(), "");
 }
 
@@ -1764,6 +1767,15 @@ fn windows_that_fill_the_screen() {
 }
 
 #[test]
+fn windows_that_open_later() {
+    check(
+        "more_windows.mos",
+        include_str!("library/more_windows.mos"),
+        "",
+    );
+}
+
+#[test]
 fn controls_with_large_text() {
     check("large_text.mos", include_str!("library/large_text.mos"), "");
 }
@@ -1885,6 +1897,11 @@ fn carrying() {
 #[test]
 fn where_scrolls_are() {
     check("scrolls.mos", include_str!("library/scrolls.mos"), "");
+}
+
+#[test]
+fn what_scrolls_hold_on_to() {
+    check("holds.mos", include_str!("library/holds.mos"), "");
 }
 
 #[test]

@@ -57,6 +57,7 @@ use crate::plan::{Plans, ProvidePlan};
 use crate::platform::{OperationId, Platform};
 use crate::stack::{Saved, Stack};
 use crate::task::Task;
+use crate::value::Image;
 use crate::views::NodeView;
 use crate::{Trap, Value};
 
@@ -216,6 +217,7 @@ pub struct Runtime {
     typed: VecDeque<(u64, Rc<Task>, usize, bool)>,
     /// The numbers of the gamepads that the program has heard of.
     pads: Vec<i32>,
+    pad_held: drive::PadHeld,
     frame_waiters: Vec<Rc<Task>>,
     operations: BTreeMap<u64, open::Operation>,
 
@@ -474,6 +476,7 @@ impl Runtime {
             timers: time::Timers::default(),
             known: VecDeque::new(),
             pads: Vec::new(),
+            pad_held: drive::PadHeld::default(),
             typed: VecDeque::new(),
             frame_waiters: Vec::new(),
             operations: BTreeMap::new(),
@@ -598,9 +601,20 @@ impl Runtime {
 
     /// Gives all windows a picture that the platform didn't have at hand, or says with nothing that there is none.
     pub fn set_picture(&mut self, image: ImageRef, picture: Option<Picture>) {
+        let mut is_shown = false;
         for window in &mut self.windows {
-            window.scene.set_image(image, picture.clone());
+            is_shown |= window.scene.set_image(image, picture.clone());
             window.is_stale = true;
+        }
+        let source = self.images.get(image).cloned();
+        if let Some(source) = source.filter(|source| matches!(**source, Image::Live(_)))
+            && !is_shown
+        {
+            // Whoever shows it again asks for it again.
+            for window in &mut self.windows {
+                window.scene.set_image(image, None);
+            }
+            self.platform.unseen(image, &source);
         }
     }
 

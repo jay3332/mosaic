@@ -240,6 +240,7 @@ impl Program {
             let runtime = self.session.runtime();
             match wish {
                 Wish::Title(..)
+                | Wish::Window(_)
                 | Wish::Close(_)
                 | Wish::Copy(_)
                 | Wish::Sleep(_)

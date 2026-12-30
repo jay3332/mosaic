@@ -257,6 +257,12 @@ impl Made {
 
     /// The same with a file that the microphone hears.
     pub fn hear_and_say(&self, script: &str, says: Option<&Path>) -> (String, PathBuf) {
+        let says = says.map(|says| ("MOSAIC_MICROPHONE", says));
+        self.hear_with(script, says.as_slice())
+    }
+
+    /// The same with these variables.
+    pub fn hear_with(&self, script: &str, variables: &[(&str, &Path)]) -> (String, PathBuf) {
         let (path, sound) = (
             self.folder.join("script.txt"),
             self.folder.join("heard.wav"),
@@ -264,9 +270,7 @@ impl Made {
         std::fs::write(&path, script).expect("a file");
         let mut command = self.command();
         let command = (command.env("MOSAIC_SCRIPT", &path)).env("MOSAIC_SOUND", &sound);
-        if let Some(says) = says {
-            command.env("MOSAIC_MICROPHONE", says);
-        }
+        command.envs(variables.iter().copied());
         let done = Self::output(command).expect("it runs");
         let text = [done.stdout, done.stderr].concat();
         (String::from_utf8_lossy(&text).into_owned(), sound)

@@ -217,6 +217,10 @@ impl Platform for Recorder {
         self.inner.set_title(window, title);
     }
 
+    fn open_window(&mut self, window: u32) -> bool {
+        self.inner.open_window(window)
+    }
+
     fn close_window(&mut self, window: u32) {
         self.inner.close_window(window);
     }

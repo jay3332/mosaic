@@ -5,8 +5,8 @@ use std::collections::{HashMap, VecDeque};
 use mosaic_base::json::Json;
 use mosaic_interp::platform::{
     Answer, Chosen, FileFailure, Heard, HttpFailure, Located, NoLocation, NotAwake, OperationId,
-    PadNews, Platform, Request, Scheduled, SecretTold, Sense, Sharing, Silence, SocketCall,
-    SocketNews, Spoken, TapeCall,
+    PadNews, Platform, Request, Scheduled, SecretTold, Seen, Sense, Sharing, Shot, Sight, Silence,
+    SocketCall, SocketNews, Spoken, TapeCall,
 };
 use mosaic_interp::{Str, Trap};
 
@@ -136,6 +136,8 @@ impl Platform for Outside {
             }
             Request::PlaceOfTape(_) => Answer::Place(0.0),
             // A page that shows an example asks nobody for a microphone.
+            Request::NewsOfCamera(_) => Answer::Camera(Sight::new(Seen::Unsupported)),
+            Request::Photo(_) => Answer::Photo(Shot::default()),
             Request::NewsOfMicrophone(_) => Answer::Microphone(Heard::new(Sense::Unsupported)),
             Request::Pad => Answer::Pad(PadNews::Unsupported),
             Request::Secret(..) => Answer::Secret(SecretTold::Unsupported),

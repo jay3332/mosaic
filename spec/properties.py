@@ -250,7 +250,7 @@ def generate():
             if name == "children":
                 continue
             add("every view" if owner == "View" else owner, name, kind, default, docs)
-    in_space = [(name, *own) for name in ("Scene3D", "Light") for own in written(name)]
+    in_space = [(name, *own) for name in ("Scene3D", "Light", "Line") for own in written(name)]
     for owner, (properties, _) in space.items():
         for name, kind, default, docs in properties:
             if name == "children":
@@ -258,8 +258,8 @@ def generate():
             if name not in abi:
                 fail(f"`{name}` of `{owner}` is in scene3d.mos, but not in mosaic_abi")
             reached.add(name)
-            # What a scene and a light are made of is only for the module.
-            if owner not in ("SceneView", "Lamp"):
+            # What a scene, a light and a line are made of is only for the module.
+            if owner not in ("SceneView", "Lamp", "Stroke"):
                 in_space.append((owner, name, kind, default, docs or abi[name]["docs"]))
     if known := sorted(BEHIND & reached):
         fail(f"a view has it now, so it isn't behind any more: {', '.join(known)}")

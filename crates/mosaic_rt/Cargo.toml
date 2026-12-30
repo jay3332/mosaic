@@ -49,6 +49,10 @@ mp3 = ["mosaic_media?/mp3"]
 vorbis = ["mosaic_media?/vorbis"]
 # All that the system can decode, such as AAC.
 system-sound = ["mosaic_media?/system"]
+# The pictures of videos, for programs that show some.
+picture = ["sound", "system-sound", "mosaic_media?/picture"]
+# What the camera sees.
+camera = ["runtime", "dep:mosaic_media", "mosaic_media/camera"]
 # Scenes in space and models, for programs that show some.
 space = ["runtime", "dep:mosaic_space", "mosaic_scene?/space"]
 # Running in a terminal.

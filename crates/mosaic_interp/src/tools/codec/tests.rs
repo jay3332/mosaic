@@ -193,7 +193,19 @@ fn answers_can_be_read_again() {
             what: TapeWhat::Failed,
             number: 3,
             place: 0.5,
+            size: (640.0, 360.0),
             text: "a".into(),
+        }),
+        Answer::Camera(Sight {
+            width: 640.0,
+            height: 480.0,
+            is_front: true,
+            has: [false, true],
+            ..Sight::new(Seen::Opened)
+        }),
+        Answer::Photo(Shot {
+            text: "a".into(),
+            ..Shot::default()
         }),
         Answer::Place(1500.25),
         Answer::Microphone(Heard {
@@ -248,5 +260,15 @@ fn answers_can_be_read_again() {
     ];
     for one in &rest {
         same(one, outside, read_outside);
+    }
+}
+
+#[test]
+fn actions_can_be_read_again() {
+    let text = "press shift+a; press +; pad south; hold control+right; release right; hold pad left_trigger; release pad left_trigger";
+    for action in Action::parse_all(text).expect("these are actions") {
+        let json = self::action(&action).to_string();
+        let again = read_action(&Json::parse(&json).expect("this is JSON"));
+        assert_eq!(again.as_ref(), Some(&action), "{json}");
     }
 }

@@ -64,6 +64,8 @@ if (inBrowser.length) {
       });
     } else if (page === 'pictures') {
       answer.writeHead(200, { 'content-type': 'application/octet-stream' }).end(readFileSync(join(here, '../../../mosaic_image/tests/data', basename(rest))));
+    } else if (page === 'films') {
+      answer.writeHead(200, { 'content-type': 'video/webm' }).end(readFileSync(join(here, '../../../mosaic_media/tests/files', basename(rest))));
     } else answer.writeHead(200, { 'content-type': 'text/html' }).end(pages.get(page) || pages.get(request.headers.referer?.split('/')[3]) || '');
   });
   sockets(server);

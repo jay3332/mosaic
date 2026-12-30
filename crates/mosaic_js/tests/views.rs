@@ -92,6 +92,8 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/media.mos",
     "crates/mosaic_interp/tests/library/microphone.mos",
     "crates/mosaic_interp/tests/library/player_bar.mos",
+    "crates/mosaic_interp/tests/library/video.mos",
+    "crates/mosaic_interp/tests/library/camera.mos",
     "crates/mosaic_interp/tests/library/location.mos",
     "crates/mosaic_interp/tests/library/secrets.mos",
     "crates/mosaic_interp/tests/library/secrets_printed.mos",
@@ -142,6 +144,7 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/full.mos",
     "crates/mosaic_interp/tests/library/full_each.mos",
     "crates/mosaic_interp/tests/library/awake.mos",
+    "crates/mosaic_interp/tests/library/more_windows.mos",
     "crates/mosaic_interp/tests/library/felt.mos",
     "crates/mosaic_interp/tests/library/spoken.mos",
     "crates/mosaic_interp/tests/library/later.mos",
@@ -168,6 +171,7 @@ const PLACED: &[&str] = &[
     "crates/mosaic_js/tests/programs/sizes.mos",
     "crates/mosaic_interp/tests/library/own_parts.mos",
     "crates/mosaic_interp/tests/library/scroll_places.mos",
+    "crates/mosaic_interp/tests/library/holds.mos",
     "crates/mosaic_interp/tests/library/pressed_at.mos",
     "crates/mosaic_interp/tests/library/control_taps.mos",
     "crates/mosaic_interp/tests/library/zooming.mos",
@@ -223,11 +227,13 @@ const TESTED_TOO: &[&str] = &[
     "examples/memos.mos",
     "examples/mentions.mos",
     "examples/pomodoro.mos",
+    "examples/receipts.mos",
     "examples/settings.mos",
     "examples/sketch.mos",
     "examples/apps/calendar",
     "examples/apps/chat",
     "examples/apps/commander",
+    "examples/apps/orders",
     "examples/apps/player",
     "examples/apps/sheet",
     "examples/apps/stack",
@@ -536,6 +542,12 @@ fn test_blocks_of_the_library() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// Files of the library's tests that can't run on a page, and why.
+const NOT_ON_PAGES: &[&str] = &[
+    // A browser knows how large the pictures of a video are only when it has loaded them.
+    "moving.mos",
+];
+
 /// A file of the library's tests that no test names never runs on a page.
 #[test]
 fn each_file_of_the_library_is_run() {
@@ -552,7 +564,7 @@ fn each_file_of_the_library_is_run() {
         let is_named = tests
             .iter()
             .any(|test| ways.iter().any(|way| test.contains(way)));
-        if name.ends_with(".mos") && !is_named {
+        if name.ends_with(".mos") && !is_named && !NOT_ON_PAGES.contains(&name.as_str()) {
             forgotten.push(name);
         }
     }
@@ -1051,14 +1063,15 @@ fn first_screens() {
 fn a_page_has_only_what_it_asks_for() {
     let (kind, full) = ("e._kind = ", "setContext(keeping");
     for (path, asks) in [
-        // Its text field asks what pressed it.
+        // Their fields ask what pressed them.
         ("examples/todo.mos", [true, false]),
-        ("examples/pomodoro.mos", [false, false]),
+        ("examples/pomodoro.mos", [true, false]),
+        ("examples/counter.mos", [false, false]),
         ("crates/mosaic_js/tests/programs/asks.mos", [true, true]),
     ] {
         let app = build(path, &Entry::App, true);
         let script = std::fs::read_to_string(app.folder.join("app.js")).expect("a script");
-        let keeps = path != "examples/pomodoro.mos";
+        let keeps = path != "examples/counter.mos";
         assert_eq!(script.contains("localStorage"), keeps, "{path}");
         assert_eq!(
             [kind, full].map(|part| script.contains(part)),

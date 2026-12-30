@@ -32,7 +32,7 @@ pub mod unicode;
 pub use font::{
     BitmapPixels, ColorSink, ColorStop, Composite, Decoration, Extend, FaceInfo, Family, Fill,
     Font, FontData, FontDb, FontError, FontFace, FontId, FontMetrics, Generic, GlyphBitmap,
-    GlyphFormat, Loader, OutlineSink, Transform, faces,
+    GlyphFormat, Loader, OutlineSink, PaintedSign, SignPainter, Transform, faces,
 };
 pub use geometry::{Rect, Size};
 pub use paragraph::{Affinity, Cursor, GlyphRun, Glyphs, Line, Paragraph, PlacedGlyph};

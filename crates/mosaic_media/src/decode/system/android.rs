@@ -1,5 +1,8 @@
 //! `AMediaExtractor` and `AMediaCodec`, which read from a program's own bytes from Android 9 on.
 
+#[cfg(feature = "picture")]
+pub(crate) mod pictures;
+
 use std::ffi::{CStr, c_char, c_long, c_void};
 use std::io;
 use std::ptr::{null, null_mut};

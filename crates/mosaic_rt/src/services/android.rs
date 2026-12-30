@@ -1,5 +1,6 @@
-//! Services of Android, which are written in Java: `android/java/dev/mosaic/Services.java`, which has to be in the program's package. That of
-//! the shell starts the program, and this connects both with the C program. A library for other programs has the class in a package of its own.
+//! Services of Android, which are written in Java: `android/java/dev/mosaic/Services.java`, which has to be in the program's package. The files beside
+//! it are only there for programs that use them. The Java of the shell starts the program, and this connects both with the C program. A library for
+//! other programs has the classes in a package of its own.
 
 #[cfg(any(feature = "desktop", feature = "embed"))]
 use std::ffi::c_void;
@@ -86,6 +87,33 @@ pub(super) fn java<R>(call: impl FnOnce(&mut Env, &JClass) -> Result<R>) -> Opti
         .ok()
 }
 
+/// A class that only some programs have in their package. `mosaic_bundle` has the list, and `Uses` in `mosaic_tools` says who needs which.
+struct Part(&'static str, OnceLock<Global<JClass<'static>>>);
+
+#[cfg(any(feature = "microphone", feature = "camera"))]
+static ASKING: Part = Part("Asking", OnceLock::new());
+static MESSAGES: Part = Part("Messages", OnceLock::new());
+static VOICE: Part = Part("Voice", OnceLock::new());
+static WEB: Part = Part("Web", OnceLock::new());
+
+impl Part {
+    fn java<R>(&self, call: impl FnOnce(&mut Env, &JClass) -> Result<R>) -> Option<R> {
+        java(|env, services| {
+            if let Some(class) = self.1.get() {
+                return call(env, class);
+            }
+            let name = env.new_string(self.0)?;
+            let signature = jni_sig!((name: JString) -> java.lang.Class);
+            let arguments = [(&name).into()];
+            let class =
+                env.call_static_method(services, jni_str!("part"), signature, &arguments)?;
+            let class = env.cast_local::<JClass>(class.l()?)?;
+            let class = env.new_global_ref(class)?;
+            call(env, self.1.get_or_init(|| class))
+        })
+    }
+}
+
 /// A line for developers.
 pub(crate) fn log(line: &str) {
     #[link(name = "log")]
@@ -109,32 +137,56 @@ pub(crate) fn files_folder() -> Option<PathBuf> {
 }
 
 pub(crate) fn ask() -> bool {
-    java(|env, class| {
-        env.call_static_method(class, jni_str!("ask"), jni_sig!(() -> jboolean), &[])?
-            .z()
-    })
-    .unwrap_or(false)
+    MESSAGES
+        .java(|env, class| {
+            env.call_static_method(class, jni_str!("ask"), jni_sig!(() -> jboolean), &[])?
+                .z()
+        })
+        .unwrap_or(false)
 }
 
 /// Whether the program may use the microphone. It asks the person and waits for the answer. Somebody who has said no once reads the `reason` before.
 #[cfg(feature = "microphone")]
 pub(crate) fn ask_to_record(reason: &str) -> bool {
-    java(|env, class| {
-        let reason = env.new_string(reason)?;
-        env.call_static_method(
-            class,
-            jni_str!("askToRecord"),
-            jni_sig!((reason: JString) -> jboolean),
-            &[(&reason).into()],
-        )?
-        .z()
-    })
-    .unwrap_or(false)
+    ask_with_reason(jni_str!("askToRecord"), reason)
+}
+
+/// The same for the camera.
+#[cfg(feature = "camera")]
+pub(crate) fn ask_to_see(reason: &str) -> bool {
+    ask_with_reason(jni_str!("askToSee"), reason)
+}
+
+/// By how many quarters the screen is turned, as `Surface` counts them.
+#[cfg(feature = "camera")]
+pub(crate) fn turned() -> u8 {
+    ASKING
+        .java(|env, class| {
+            env.call_static_method(class, jni_str!("turned"), jni_sig!(() -> jint), &[])?
+                .i()
+        })
+        .map_or(0, |quarters| (quarters & 3) as u8)
+}
+
+#[cfg(any(feature = "microphone", feature = "camera"))]
+fn ask_with_reason(method: &jni::strings::JNIStr, reason: &str) -> bool {
+    ASKING
+        .java(|env, class| {
+            let reason = env.new_string(reason)?;
+            env.call_static_method(
+                class,
+                method,
+                jni_sig!((reason: JString) -> jboolean),
+                &[(&reason).into()],
+            )?
+            .z()
+        })
+        .unwrap_or(false)
 }
 
 /// Reads a text aloud, until it is over or stopped. On a thread that has time.
 pub(super) fn speak(text: &str, language: &str, stop: &mosaic_speech::Stop) -> Spoken {
-    let begun = java(|env, class| {
+    let begun = VOICE.java(|env, class| {
         let (text, language) = (env.new_string(text)?, env.new_string(language)?);
         env.call_static_method(
             class,
@@ -150,7 +202,7 @@ pub(super) fn speak(text: &str, language: &str, stop: &mosaic_speech::Stop) -> S
     };
     loop {
         if stop.is_set() {
-            java(|env, class| {
+            VOICE.java(|env, class| {
                 env.call_static_method(
                     class,
                     jni_str!("hush"),
@@ -161,7 +213,7 @@ pub(super) fn speak(text: &str, language: &str, stop: &mosaic_speech::Stop) -> S
             });
             return Spoken::Done;
         }
-        let how = java(|env, class| {
+        let how = VOICE.java(|env, class| {
             env.call_static_method(
                 class,
                 jni_str!("spoken"),
@@ -204,17 +256,18 @@ pub(crate) fn read_asset(name: &str) -> Option<Vec<u8>> {
 }
 
 pub(crate) fn notify(_: &str, title: &str, text: &str) -> bool {
-    java(|env, class| {
-        let (title, text) = (env.new_string(title)?, env.new_string(text)?);
-        env.call_static_method(
-            class,
-            jni_str!("show"),
-            jni_sig!((title: JString, text: JString) -> jboolean),
-            &[(&title).into(), (&text).into()],
-        )?
-        .z()
-    })
-    .unwrap_or(false)
+    MESSAGES
+        .java(|env, class| {
+            let (title, text) = (env.new_string(title)?, env.new_string(text)?);
+            env.call_static_method(
+                class,
+                jni_str!("show"),
+                jni_sig!((title: JString, text: JString) -> jboolean),
+                &[(&title).into(), (&text).into()],
+            )?
+            .z()
+        })
+        .unwrap_or(false)
 }
 
 #[cfg(feature = "desktop")]
@@ -334,7 +387,7 @@ fn no_java<T>() -> std::result::Result<T, HttpProblem> {
 
 /// With a number of [`begin`], the body isn't in the reply: [`next`] gives it. Otherwise 0.
 pub(super) fn send(call: &Call, number: i32) -> std::result::Result<Reply, HttpProblem> {
-    let result = java(|env, class| match request(env, class, call, number) {
+    let result = WEB.java(|env, class| match request(env, class, call, number) {
         Ok(answer) => read(env, answer).map(Ok),
         Err(_) => problem(env, class).map(Err),
     });
@@ -343,7 +396,7 @@ pub(super) fn send(call: &Call, number: i32) -> std::result::Result<Reply, HttpP
 
 /// The number for an answer in parts.
 pub(super) fn begin() -> std::result::Result<i32, HttpProblem> {
-    let number = java(|env, class| {
+    let number = WEB.java(|env, class| {
         env.call_static_method(class, jni_str!("begin"), jni_sig!(() -> jint), &[])?
             .i()
     });
@@ -352,7 +405,7 @@ pub(super) fn begin() -> std::result::Result<i32, HttpProblem> {
 
 /// How many bytes of the body have left that goes with this number.
 pub(super) fn sent(number: i32) -> u64 {
-    let count = java(|env, class| {
+    let count = WEB.java(|env, class| {
         env.call_static_method(
             class,
             jni_str!("sent"),
@@ -366,7 +419,7 @@ pub(super) fn sent(number: i32) -> u64 {
 
 /// Waits for more of an answer. Nothing at its end.
 pub(super) fn next(number: i32) -> std::result::Result<Vec<u8>, HttpProblem> {
-    let result = java(|env, class| {
+    let result = WEB.java(|env, class| {
         let part = env.call_static_method(
             class,
             jni_str!("next"),
@@ -384,7 +437,7 @@ pub(super) fn next(number: i32) -> std::result::Result<Vec<u8>, HttpProblem> {
 
 /// Ends an answer in parts, also while another thread waits for something of it.
 pub(super) fn close(number: i32) {
-    java(|env, class| {
+    WEB.java(|env, class| {
         env.call_static_method(
             class,
             jni_str!("close"),

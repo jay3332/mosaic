@@ -187,7 +187,7 @@ app Greeter {
     error(
         "app.window",
         "The window can't be made like this",
-        "A window has a name of its own, and may have `title`, `width`, `height`, `min_width` and `min_height`, all constant. An app without a window needs a route, which is shown in a window that comes by itself.",
+        "A window has a name of its own, and may have `title`, `width`, `height`, `min_width` and `min_height`, all constant. Two windows can't be the same value for `window.open`, as `NoteList` and `Note_List` would be. An app without a window needs a route, which is shown in a window that comes by itself.",
         r#"
 component Hello { Text("Hello") }
 
@@ -956,6 +956,64 @@ func main(args: List<string>) -> int needs { cli } = match cli.parse<Options>(ar
 }
 
 app Sizes { run = main }
+"#,
+    ),
+    error(
+        "window.unknown",
+        "The app has no window with this name",
+        "`window.open` takes one of the windows that the `app` declares: `window NoteList { … }` is `.note_list`. A package without an `app` has no windows. What it wants to open is up to the program that uses it, which gets an `event` or gives a `Command`.",
+        r#"
+component Settings { Text("Settings") }
+component Home {
+  consume window
+  Button("Settings", on click => window.open(.setings))
+}
+
+app Notes {
+  window Main { Home() }
+  window Settings(width: 480px) { Settings() }
+}
+"#,
+        r#"
+component Settings { Text("Settings") }
+component Home {
+  consume window
+  Button("Settings", on click => window.open(.settings))
+}
+
+app Notes {
+  window Main { Home() }
+  window Settings(width: 480px) { Settings() }
+}
+"#,
+    ),
+    warning(
+        "window.unopened",
+        "Nothing opens this window",
+        "Only the first window of an `app` is there when the program starts. Each of the others opens when some code calls `window.open` with its name. For a window that is there from the start, call it in the `mount` of the component in the first one.",
+        r#"
+component Settings { Text("Settings") }
+component Home { Text("Home") }
+
+app Notes {
+  window Main { Home() }
+  window Settings(width: 480px) { Settings() }
+}
+"#,
+        r#"
+component Settings { Text("Settings") }
+component Home {
+  consume window
+  Column {
+    Text("Home")
+    Button("Settings", on click => window.open(.settings))
+  }
+}
+
+app Notes {
+  window Main { Home() }
+  window Settings(width: 480px) { Settings() }
+}
 "#,
     ),
 ];

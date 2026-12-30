@@ -30,7 +30,8 @@ const fn ask(number: &'static str, ask: &'static str, about: About) -> Question 
     Question { number, ask, about }
 }
 
-const NO_FILMS: About = About::Nothing("Mosaic has no films yet");
+/// What shows a film, and what could.
+const FILMS: About = About::Uses(&["Video", "player"]);
 const FIELDS: &[&str] = &[
     "Field",
     "TextField",
@@ -57,11 +58,11 @@ const PRESSED: &[&str] = &["pointer_down", "pointer_move", "pointer_up"];
 #[rustfmt::skip]
 pub(super) const QUESTIONS: &[Question] = &[
     ask("1.1.1", "Does the label of every picture and icon say what somebody who sees it learns from it, and has what is only decoration none?", About::Uses(&["Image", "Icon", "Avatar", "Canvas", "Chart", "Sparkline", "Donut", "IconButton"])),
-    ask("1.2.1", "Is there a text for everything that is only heard or only seen?", About::Uses(&["player", "sounds"])),
-    ask("1.2.2", "Do all films have captions?", NO_FILMS),
-    ask("1.2.3", "Is there a description or a text for what films show?", NO_FILMS),
-    ask("1.2.4", "Do live broadcasts have captions?", NO_FILMS),
-    ask("1.2.5", "Do films have a spoken description?", NO_FILMS),
+    ask("1.2.1", "Is there a text for everything that is only heard or only seen?", About::Uses(&["Video", "player", "sounds"])),
+    ask("1.2.2", "Do all films have captions that say what is said and heard?", FILMS),
+    ask("1.2.3", "Is there a description or a text for what films show?", FILMS),
+    ask("1.2.4", "Do live broadcasts have captions?", FILMS),
+    ask("1.2.5", "Do films have a spoken description?", FILMS),
     ask("1.3.1", "Is everything that looks like a heading, a list or a table one, with `Heading`, `RowList` or `Table`, and does every field have its label?", About::All),
     ask("1.3.2", "Does it make sense when it is read in the order of the source, also where `z` or `Layer` changes what lies where?", About::All),
     ask("1.3.3", "Do texts name what they mean, and not only its shape, color, place or sound, as \"the round button on the right\" does?", About::All),

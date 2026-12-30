@@ -159,7 +159,7 @@ impl Painter {
         stop: &(dyn Fn() -> bool + Sync),
     ) -> Option<Pixmap> {
         let work = Work::new(threads, stop);
-        scene.update();
+        scene.prepare(view);
         let frame = Frame::new(scene, view);
         let id = Some(frame.shadows_id());
         if self.shadows_id != id {

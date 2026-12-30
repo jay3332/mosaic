@@ -180,7 +180,7 @@ impl<'p> Gen<'p> {
             let attribute = match prop {
                 P::Id => dom("id", "id"),
                 P::Role => plain("role"),
-                P::Label if host.kind == NodeKind::Image => dom("alt", "alt"),
+                P::Label if host.is_img() => dom("alt", "alt"),
                 P::Label => dom("aria-label", "ariaLabel"),
                 P::Hint => plain("aria-description"),
                 P::ValueText if describes => plain("aria-description"),
@@ -227,7 +227,7 @@ impl<'p> Gen<'p> {
                         let names = element.role_words();
                         js::Expr::binary(Binary::Else, words(&names).index(value), js::Expr::Null)
                     }
-                    P::Label => g.label(value, ty, host.kind == NodeKind::Image),
+                    P::Label => g.label(value, ty, host.is_img()),
                     P::Hint | P::ValueText => js::Expr::binary(Binary::Or, value, js::Expr::Null),
                     P::Checked | P::Expanded if !is_bool => {
                         let value = js::Expr::binary(Binary::Else, value, js::Expr::int(0));
@@ -356,11 +356,24 @@ impl<'p> Gen<'p> {
             && let Some(html) = &mut html
         {
             html.set("role", "img");
+        } else if host.is_img() {
+            if let Some(html) = &mut html
+                && !element::has(style, P::Label)
+            {
+                html.set("alt", "");
+            }
         } else if host.kind == NodeKind::Image
-            && let Some(html) = &mut html
-            && !element::has(style, P::Label)
+            && element::has(style, P::Label)
+            && host.element.role.is_none()
         {
-            html.set("alt", "");
+            match &mut html {
+                Some(html) => html.set("role", "img"),
+                None => {
+                    let n = js::Expr::from(host.inner.var(&mut self.script.vars));
+                    let role = js::Expr::assign(n.member("role"), js::Expr::str("img"));
+                    self.once(vec![Stmt::expr(role)]);
+                }
+            }
         }
         self.numbers(style, layer, host, html.as_deref_mut());
         self.keys_of_command(style, layer, host);
@@ -596,6 +609,7 @@ impl<'p> Gen<'p> {
         if !is_anchor {
             self.uses(runtime::Part::OPENS);
         }
+        let stops = host.element.stops_as_link.then_some(js::Expr::Bool(true));
         match found {
             Found::Constant(js::Expr::Str(href)) => {
                 let Some(place) = Address::read(href.as_str()) else {
@@ -617,7 +631,7 @@ impl<'p> Gen<'p> {
                     _ => {
                         self.views.sets_links = true;
                         let n = js::Expr::from(host.inner.var(&mut self.script.vars));
-                        let args = vec![n, js::Expr::Str(href)];
+                        let args = [n, js::Expr::Str(href)].into_iter().chain(stops).collect();
                         let set = self.call("setLink", args, Span::default());
                         self.once(vec![Stmt::expr(set)]);
                     }
@@ -633,7 +647,8 @@ impl<'p> Gen<'p> {
                 self.views.sets_links = true;
                 let set = self.of_runtime("setLink");
                 self.set_when_new(stmts, value, bits, None, |value| {
-                    js::Expr::call(set, vec![n, value], Span::default())
+                    let args = [n, value].into_iter().chain(stops).collect();
+                    js::Expr::call(set, args, Span::default())
                 });
                 self.goes_inside(host);
             }

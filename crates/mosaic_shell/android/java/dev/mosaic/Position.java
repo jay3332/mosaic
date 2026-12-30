@@ -3,6 +3,7 @@ package dev.mosaic;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.DialogInterface;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.location.Location;
 import android.location.LocationListener;
@@ -18,9 +19,9 @@ import java.util.List;
  * <p>The manifest has to say that the program may ask: {@code <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>}, and the same with
  * {@code ACCESS_FINE_LOCATION} for one that needs it exactly.
  */
-final class Position implements LocationListener {
+final class Position implements LocationListener, Part {
     /** What the question about the permission is known by. */
-    static final int QUESTION = 0x4c4f;
+    private static final int QUESTION = 0x4c4f;
 
     // For native code.
     private static final int OK = 0;
@@ -83,7 +84,7 @@ final class Position implements LocationListener {
                     .setOnCancelListener(new DialogInterface.OnCancelListener() {
                         @Override
                         public void onCancel(DialogInterface dialog) {
-                            onAnswer();
+                            answer();
                         }
                     })
                     .show();
@@ -95,13 +96,38 @@ final class Position implements LocationListener {
         activity.requestPermissions(exact ? new String[] {ROUGH, EXACT} : new String[] {ROUGH}, QUESTION);
     }
 
+    @Override
+    public boolean onAnswer(int question) {
+        if (question == QUESTION) {
+            answer();
+        }
+        return question == QUESTION;
+    }
+
+    @Override
+    public void onIntent(Intent intent) {}
+
+    @Override
+    public void end() {
+        stop();
+    }
+
     /** The user has decided. */
-    void onAnswer() {
+    private void answer() {
         activity.locationAllowed(isAllowed() ? OK : REFUSED);
     }
 
+    /** Measures, or doesn't any more. */
+    void locate(boolean on, boolean exact) {
+        if (on) {
+            start(exact);
+        } else {
+            stop();
+        }
+    }
+
     /** Measures from now on, until {@link #stop}. */
-    void start(boolean exact) {
+    private void start(boolean exact) {
         stop();
         if (!isAllowed()) {
             activity.located(REFUSED, 0, 0, 0, 0);
@@ -139,7 +165,7 @@ final class Position implements LocationListener {
         endIfOff();
     }
 
-    void stop() {
+    private void stop() {
         if (!sources.isEmpty()) {
             manager.removeUpdates(this);
         }

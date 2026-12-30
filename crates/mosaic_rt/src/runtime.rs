@@ -4,8 +4,9 @@
 //! over. So nothing here is borrowed while code of the program runs: every function of the interface borrows for itself, with [`with`]. A
 //! scene that waits lends itself out: [`Window::now`] is the way to it for the time being.
 
-use std::cell::{RefCell, UnsafeCell};
+use std::cell::{Cell, RefCell, UnsafeCell};
 use std::collections::{BTreeSet, HashMap};
+use std::hint::black_box;
 use std::path::PathBuf;
 use std::ptr;
 
@@ -40,6 +41,34 @@ impl<T> std::ops::Deref for Main<T> {
     fn deref(&self) -> &T {
         // SAFETY: only shared references are made.
         unsafe { &*self.0.get() }
+    }
+}
+
+/// What only some programs have the code for. Whatever needs it sets this.
+///
+/// The optimizer sees the whole library. It would find that only one thing is ever set, put that into the place of each call, and every program would
+/// have the code. So it isn't told what is set.
+#[cfg_attr(
+    not(any(feature = "desktop", target_family = "wasm")),
+    allow(dead_code)
+)]
+pub(crate) struct Hook<T>(Main<Cell<Option<T>>>);
+
+#[cfg_attr(
+    not(any(feature = "desktop", target_family = "wasm")),
+    allow(dead_code)
+)]
+impl<T: Copy> Hook<T> {
+    pub const fn new() -> Self {
+        Self(Main::new(Cell::new(None)))
+    }
+
+    pub fn set(&self, value: T) {
+        self.0.set(Some(black_box(value)));
+    }
+
+    pub fn get(&self) -> Option<T> {
+        self.0.get()
     }
 }
 
@@ -78,6 +107,8 @@ pub(crate) struct Runtime {
     pub sheet: Sheet,
     pub nodes: Nodes,
     pub windows: Vec<Window>,
+    /// The app can open its other windows. Otherwise the first one shows what is in them.
+    pub has_windows: bool,
     /// Who keeps the things in space of a window, once the program shows some.
     #[cfg(feature = "space")]
     pub space: Option<fn() -> Box<dyn mosaic_abi::Space>>,
@@ -153,6 +184,7 @@ pub(crate) fn new(app: &'static App) -> Runtime {
         sheet: Sheet::new(app),
         nodes: Nodes::default(),
         windows: Vec::new(),
+        has_windows: false,
         ruler: None,
         images: Images::default(),
         #[cfg(feature = "gpu")]
@@ -263,15 +295,15 @@ impl Drop for Window {
 pub(crate) fn at_work<R>(window: usize, f: impl FnOnce(&mut Scene) -> R) -> R {
     let scene = with(|rt| {
         let window = &mut rt.windows[window];
-        window.now = ptr::null_mut();
-        window.scene
+        // A test can look at a window in a handler, which has got the scene.
+        let now = std::mem::replace(&mut window.now, ptr::null_mut());
+        if now.is_null() { window.scene } else { now }
     });
     // SAFETY: windows are never taken out of the list while the program runs, so the scene is there; and while `now` is null or belongs to
     // `lent`, nobody else makes a reference to it.
     let result = f(unsafe { &mut *scene });
     with(|rt| {
-        let window = &mut rt.windows[window];
-        window.now = window.scene;
+        rt.windows[window].now = scene;
     });
     result
 }

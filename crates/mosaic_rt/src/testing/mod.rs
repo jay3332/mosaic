@@ -250,8 +250,8 @@ fn busy<R>(f: impl FnOnce() -> R) -> R {
     result
 }
 
-/// Whether the code of a test has changed nothing that the program has to follow. This asks what tasks of the program wait for with `until`, and that
-/// can't be about views.
+/// Whether the code of a test has changed nothing that the program has to follow. This asks what tasks of the program wait for with `until`, also
+/// those that the test has spawned.
 fn is_settled() -> bool {
     // SAFETY: only looks.
     busy(|| unsafe { mos_test_is_settled() })
@@ -402,6 +402,8 @@ fn give_answer() -> bool {
             }
             Some(Arrival::Called(ticket, block)) => crate::foreign::finish(ticket, block),
             Some(Arrival::Picture(number, made)) => crate::images::came(number, made),
+            #[cfg(any(feature = "picture", feature = "camera"))]
+            Some(Arrival::Frame(..)) => {}
             Some(Arrival::StorageProblem) => turns::storage_problem(),
             #[cfg(feature = "desktop")]
             Some(Arrival::Drop(..) | Arrival::Paste(..)) => {}
@@ -420,6 +422,7 @@ fn answer_wishes() {
     for wish in services::wishes() {
         let (ticket, answer) = match wish {
             Wish::Title(..)
+            | Wish::Window(_)
             | Wish::Close(_)
             | Wish::OpenUrl(_)
             | Wish::Tap(_)

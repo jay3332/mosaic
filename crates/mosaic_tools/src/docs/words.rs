@@ -133,6 +133,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     ("Layer.dismiss", "escape outside close"),
     ("Layer.modal", "focus trap"),
+    ("Line", "polyline axis"),
     (
         "Link",
         "anchor hyperlink url href navigationlink routerlink navlink",
@@ -570,6 +571,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     (
         "window.keep_awake",
         "wake lock wakelock screen on sleep dim idle keep screen on",
+    ),
+    (
+        "window.open",
+        "second another multiple windows preferences settings",
     ),
     ("window.open_url", "tab browser external link"),
     (

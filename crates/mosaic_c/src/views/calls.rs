@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use mosaic_ir::{CompId, ContextId, FuncId, LocalId, ServiceId, TokenId};
+use mosaic_ir::{CompId, ContextId, FuncBody, FuncId, LocalId, ServiceId, TokenId};
 
 use super::plan::{How, LinkTo, Piece, Plan};
 use super::text::Text;
@@ -64,8 +64,6 @@ impl<'c, 'p> Views<'c, 'p> {
             "typedef struct {name} {{
   mos_source source;
   mos_frame *owner;
-  mos_inst *in;
-  {given}(*get)(mos_inst *in);
   {};
 {has}}} {name};
 MOS_LOCAL {name} *{name}_use(mos_frame *up, uint32_t pos) {{
@@ -76,7 +74,7 @@ MOS_LOCAL {name} *{name}_use(mos_frame *up, uint32_t pos) {{
 {}  }}
   return c;
 }}
-MOS_LOCAL {given}{name}_get({name} *c) {{ return c->get ? c->get(c->in) : {by}c->value; }}
+MOS_LOCAL {given}{name}_get({name} *c) {{ return {by}c->value; }}
 MOS_LOCAL void {name}_leave({name} *c) {{
   if (c->owner) mos_frame_drop(c->owner);
 }}
@@ -87,17 +85,6 @@ MOS_LOCAL void {name}_leave({name} *c) {{
         out.problems.extend(t.problems);
         out.need_all(cx, &t.needs);
         out.push_function(&text);
-    }
-
-    /// The function that gives a value that an instance provides.
-    pub(super) fn get_context(&self, plan: &Plan<'p>, pos: u32) -> String {
-        let mut name = String::new();
-        super::codes::each_provide(&plan.frames[0].views, &mut |piece| {
-            if piece.pos == pos {
-                name = format!("{}_{}_given", plan.name, piece.name);
-            }
-        });
-        name
     }
 
     // Services -----------------------------------------------------------------------------------------------------------
@@ -412,6 +399,12 @@ MOS_LOCAL void {name}_leave({name} *c) {{
             entries.push(format!(".{member} = {own}"));
         }
         for (n, func) in implements.methods.iter().enumerate() {
+            // One of the runtime library that nobody calls has no place in the table, so a system without it can run the program.
+            if matches!(cx.program.funcs[*func].body, FuncBody::Intrinsic(_))
+                && !cx.services.is_called(service, n as u32)
+            {
+                continue;
+            }
             let member = self.service_member(service, n as u32, false);
             let own = format!("{name}_call_{member}");
             let head = self.method_head(&mut needs, *func, &own);

@@ -19,7 +19,10 @@ export struct Palette {
 }
 
 export extend Palette {
-  func ink(style: Style) -> Color = match style {
+  /// The nearest color of the same hue that can be read on what is behind it.
+  func ink(style: Style) -> Color = original(style).readable_on([ground(style) ?? background])
+
+  func original(style: Style) -> Color = match style {
     case operator | output | plain => f_low
     case haste => b_med
     case input => b_high

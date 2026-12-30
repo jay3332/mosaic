@@ -331,7 +331,8 @@ export const stopSideways = e => {
     el.style.outlineOffset = '-2px';
     // A table in it, or the rows of one around it.
     const inner = el.querySelector('[role=table],[role=row]'), up = el.parentNode, named = up.matches('.scroll') ? up : el;
-    const name = !named.role && (named.ariaLabel || inner?.closest('[role=table]')?.ariaLabel);
+    // With a meaning of its own, such as that of a `<section>`, the view around it says its name already.
+    const name = !named.role && (named.ariaLabel ? named.tagName === 'DIV' && named.ariaLabel : inner?.closest('[role=table]')?.ariaLabel);
     if (name) el.role = inner?.role === 'row' ? 'rowgroup' : 'group', el.ariaLabel = name;
   });
 };
@@ -505,8 +506,11 @@ export const fillLazy = (r, d, again = 9) => {
       for (const child of el.children) if (seen.has(child)) seen.get(child)._at[1] += moved;   //?PLACES
     }
   }
-  // Until what shows was measured.
-  if ((fresh || d) && again) fillLazy(r, 0, again - 1);
+  // Until what shows was measured. A `layout` in a new item has no height before it has run, and then more and more items would seem to have room.
+  if ((fresh || d) && again) {
+    const next = () => fillLazy(r, 0, again - 1);
+    now._first.length ? now._first.push([0, () => { if (el.isConnected) next() }]) : next();
+  }
 };
 /** Whether something in a block has the focus, or holds a press, which can belong to a gesture or a drag. */
 export const isHeld = b => elementsOf(b).some(el => [document.activeElement, ...[...press._of.values()].flatMap(p => p._nodes)].some(n => el.contains(n))

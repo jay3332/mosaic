@@ -52,7 +52,7 @@
     [`enter_submits`], [`bool`], [`false`], [`TextInput`], [meaning], [With `multiline`: Enter submits, and Shift+Enter begins a new line, as in a chat. Phones write "Send" on the key.],
     [`exit`], [`Transition`], [_none_], [every view], [meaning], [Where it goes when it is taken away, such as `.fade` or `.expand`. Meanwhile nobody can press it. If its parent goes too, it is gone at once, unless `with_parent` is set.],
     [`expanded`], [`bool?`], [`none`], [every view], [meaning], [Whether what it opens is open, such as a menu. `none`, the default, is for all that opens nothing.],
-    [`fill`], [`fr`], [`0fr`], [every view], [layout], [`true`, or a weight such as `2fr`: takes a share of the free space along the parent's main axis, which is the width in a `Row` and the height in a `Column`. In a `Box` or `Grid` it fills both ways. A `Column` that is only as high as its content has no free space.],
+    [`fill`], [`fr`], [`0fr`], [every view], [layout], [`true`, or a weight such as `2fr`: takes a share of the free space along the parent's main axis, which is the width in a `Row` and the height in a `Column`. `true` is `1fr`, so beside it `2fr` gets twice as much. In a `Box` or `Grid` it fills both ways. A `Column` that is only as high as its content has no free space.],
     [`fit`], [`Fit`], [`.cover`], [`Image`], [paint], [How the picture fills its place: `.cover`, the default, cuts what is too much, `.contain` shows all of it, `.fill` stretches it, and `.natural` leaves it at its own size.],
     [`focus_group`], [`Axis?`], [_unset_], [every view], [meaning], [One stop for Tab, with arrow keys moving inside along this axis, as in a menu. `none`, the default, makes each thing inside a stop of its own.],
     [`focus_ring`], [`Color`], [_inherited_], [every view], [paint, inherited], [Color of the ring around whatever has the focus from the keyboard, here and inside. `.clear` turns it off for a view that shows the focus itself, but not for what is inside. Unless it is set, it is that of the view around, and `color.focus` at the outside.],
@@ -61,7 +61,7 @@
     [`gap`], [`px`], [`0px`], [`Flow`], [layout, moves (size)], [Space between the children and between the lines. There is none at the outside: that is `pad`.],
     [`gap`], [`px`], [`0px`], [`Grid`], [layout, moves (size)], [Space between columns and rows. There is none at the outside: that is `pad`.],
     [`gap`], [`px`], [`0px`], [`Layer`], [layout, moves (size)], [Space to the view it is next to, or to the edges of the window. It isn't space between the children.],
-    [`gap`], [`px`], [`0px`], [`Row`, `Column`], [layout, moves (size)], [Space between the children. There is none before the first and after the last: that is `pad`.],
+    [`gap`], [`px`], [`0px`], [`Row`, `Column`], [layout, moves (size)], [Space between the children, never below `0px`. There is none before the first and after the last: that is `pad`.],
     [`grip`], [`bool`], [`false`], [every view], [meaning], [A press on it picks up the view around it that has a `carry`, also at once with a finger. `Grip` is an icon for that.],
     [`height`], [`Extent`], [`.auto`], [every view], [layout, moves (size)], [How high it is: `320px`, `50%`, `.fill`, `.hug` or `.auto`, as for `width`. Where the height of the `Row`, `Column` or `Flow` around follows from its content, `50%` can count as `.auto`: give that one a height.],
     [`hidden`], [`bool`], [`false`], [every view], [meaning], [Skipped by screen readers, with everything inside. It can still be seen: use `if` to take something away.],
@@ -202,6 +202,7 @@
     [`camera`], [`Camera`], [`Camera()`], [`Scene3D`], [From where it is seen. With `camera: bind camera`, people can turn it, come closer and move it.],
     [`checked`], [`Tristate`], [`.unset`], [every thing], [Whether something like a switch is on. `.unset`, the default, is for all that is none.],
     [`color`], [`Color`], [`.white`], [`Light`], [A darker one shines less.],
+    [`color`], [`Color`], [_required_], [`Line`], [Exactly so, whatever light there is. What is behind it is seen through one with an opacity.],
     [`cursor`], [`Cursor`], [`.auto`], [every thing], [What the pointer looks like over it.],
     [`disabled`], [`bool`], [`false`], [every thing], [Can't be used now, with everything inside: no presses, no keys and no focus.],
     [`enter`], [`Transition`], [_unset_], [every thing], [Where it comes from when it is added, such as `.fade`. `rotate` is its `turn`. It only moves if what it is in was there before.],
@@ -231,6 +232,7 @@
     [`picture`], [`image`], [_required_], [`Figure`], [What lies on a mesh, multiplied with the color of its material. For a figure, the file of the model.],
     [`picture`], [`image?`], [`none`], [`Mesh`], [What is on it, multiplied with the color of the material: as large as each side of a box or a panel, and once around whatever is round.],
     [`playing`], [`(float, List<int>)`], [_required_], [`Figure`], [The clip of a model that runs again and again: how much of it there is, and its name. Without letters none runs.],
+    [`points`], [`List<float3>`], [_required_], [`Line`], [It goes from one to the next. If the last one is the first one again, its ends are joined.],
     [`poses`], [`List<(List<int>, float)>`], [_required_], [`Figure`], [The clips that stand still, each with its name and the moment, from 0 to 1.],
     [`role`], [`Role`], [`.generic`], [every thing], [What it is for screen readers. With `on click` it is a `.button` by itself, and with a `label` a picture.],
     [`roll`], [`deg`], [`0deg`], [every thing], [Clockwise as seen from its front. The first of the three angles.],
@@ -248,6 +250,7 @@
     [`value_now`], [`float`], [_unset_], [every thing], [The value of something like a slider, between `value_min` and `value_max`.],
     [`value_text`], [`Words`], [_unset_], [every thing], [The value of something like a slider in words, instead of `value_now`.],
     [`wheel_zooms`], [`bool`], [`false`], [`Scene3D`], [The wheel comes closer. Otherwise it scrolls the page, and comes closer only with Control or Command.],
+    [`width`], [`px`], [`2px`], [`Line`], [In the picture, from everywhere. A line with a body is a `Mesh` with the shape `.rod`.],
   )
 }
 

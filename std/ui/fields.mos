@@ -341,7 +341,11 @@ component Mark {
   property children: View
   computed fill = if wrong { color.danger } else { color.accent }
   computed fill_strong = if wrong { color.danger_strong } else { color.accent_strong }
-  computed edge = if on { fill } else if wrong { color.text_danger } else { color.line_strong }
+  /// A terminal draws a square as filled only if its edge has the color of what is inside.
+  computed is_flat = on && !round && !look.ruled
+  /// It shows where the mark is in every row, whatever is inside of it.
+  computed edge =
+    if is_flat { fill } else if wrong { color.text_danger } else if on { color.mark_on } else { color.mark }
   /// The edge of a circle closes in to a dot.
   computed thickness = if on && round { control.icon * 5 / 16 } else { 1px }
   // Terminals draw a circle in one cell, and a square with something at both sides of its mark.
@@ -356,13 +360,13 @@ component Mark {
       radius: if round { radius.full } else { min(radius.xs, 5px) },
       animate: motion.quick,
       color: if wrong { color.on_danger } else { color.on_accent },
-      background: if !on { color.surface_raised } else if round { color.on_accent } else { fill },
+      background: if on && !round { fill } else { color.surface_raised },
       border: Border(edge, thickness),
-      when over && !disabled && on { set border = Border(fill_strong, thickness) },
+      when over && !disabled && is_flat { set border = Border(fill_strong) },
       when over && !disabled && on && !round { set background = fill_strong },
-      when over && !disabled && !on { set background = color.surface_raised.covered(color.hover) },
+      when over && !disabled && (!on || round) { set background = color.surface_raised.covered(color.hover) },
       when over && !disabled && !on && !wrong {
-        set border = Border(color.line_strong.mix(color.text_muted))
+        set border = Border(color.mark.mix(color.text_muted))
       },
     ) { children }
   }
@@ -567,6 +571,10 @@ component SwitchTrack {
     radius: radius.full,
     animate: motion.quick,
     background: if on { color.accent } else { color.line_strong },
+    // An edge that shows in every row, and takes none of the room.
+    shadow: Shadow([
+      ShadowLayer(0px, 0px, 0px, 1px, color: if on { color.mark_on } else { color.mark }, inset: true),
+    ]),
     when over && !disabled {
       set background = if on { color.accent_strong } else { color.line_strong.covered(color.hover) }
     },
@@ -632,6 +640,7 @@ export component RadioGroup<T: Equatable> {
         by_arrow = k.is(.up) || k.is(.down) || k.is(.left) || k.is(.right)
         return false
       },
+      on blur => by_arrow = false,
     ) {
       for (i, option) in options.enumerated() key i {
         RadioLine(
@@ -746,6 +755,7 @@ export component Segments<T: Equatable> {
         by_arrow = k.is(.up) || k.is(.down) || k.is(.left) || k.is(.right)
         return false
       },
+      on blur => by_arrow = false,
     ) {
       for (i, option) in options.enumerated() key i {
         let chosen = option == value
@@ -962,12 +972,12 @@ export component Slider<T: Steppable> {
         fill: 1fr * part,
         height: 4px,
         radius: Corners(top_start: radius.xl, bottom_start: radius.xl),
-        background: color.accent,
+        background: color.track_filled,
       )
       Box(width: control.thumb, height: thumb_height, align: .center) {
         // The two parts of the track meet under the thumb.
         Row {
-          Box(fill: true, height: 4px, background: color.accent)
+          Box(fill: true, height: 4px, background: color.track_filled)
           Box(fill: true, height: 4px, background: color.track)
         }
         Box(
@@ -976,7 +986,7 @@ export component Slider<T: Steppable> {
           radius: radius.full,
           // A ring would reach into the lines beside this one in a terminal.
           background: if by_key && !look.ruled { color.focus } else { color.on_accent },
-          border: Border(color.accent, 2px),
+          border: Border(color.track_filled, 2px),
           shadow: shadow.sm,
           animate: motion.quick,
           scale: if held { 1.12 } else { 1.0 },
@@ -1263,6 +1273,9 @@ struct CurrencySign {
 ///
 /// It is one field for the keyboard and for screen readers. Don't clear it when a code was wrong: say so with `error`, and let people see what
 /// they typed.
+///
+/// It keeps the keys that type and edit, and Enter, also when they do nothing in it. Other keys, such as Ctrl+S and Escape, reach the program, and
+/// so does Ctrl+Z when there is nothing to undo.
 export component CodeField {
   /// What code it is, above the field.
   property label: Words

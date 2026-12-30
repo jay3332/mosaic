@@ -257,6 +257,14 @@ impl Session {
         Ok(session)
     }
 
+    /// Opens all windows of the app, so that each can be looked at. By itself a program has only the first one.
+    pub fn open_windows(&mut self) {
+        let mut others = 1..;
+        while others.next().is_some_and(|at| self.runtime.open_window(at)) {}
+        self.fit(None);
+        let _ = self.runtime.settle_now();
+    }
+
     /// Tells every window how large it is: as it was, or all of them like this.
     fn fit(&mut self, size: Option<Size>) {
         for window in self.runtime.windows().collect::<Vec<_>>() {
@@ -390,6 +398,16 @@ impl Session {
     /// Presses a button of a gamepad: see [`Runtime::press_pad`].
     pub(super) fn press_pad(&mut self, button: i32) -> Result<(), Trap> {
         self.runtime.press_pad(button)
+    }
+
+    /// The same without letting it go: see [`Runtime::hold_pad`].
+    pub(super) fn hold_pad(&mut self, button: i32) -> Result<(), Trap> {
+        self.runtime.hold_pad(button)
+    }
+
+    /// Lets go of a button that [`hold_pad`](Self::hold_pad) holds.
+    pub(super) fn release_pad(&mut self, button: i32) -> Result<(), Trap> {
+        self.runtime.release_pad(button)
     }
 
     /// Changes what the person prefers.

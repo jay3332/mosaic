@@ -632,57 +632,36 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         match provide.what {
             Provides::Context(context, code) => {
                 t.need(Item::Context(context));
-                let get = self.views.get_context(self.plan, provide.pos);
-                let is_lazy = self.is_instance() && self.plan.gives.contains_key(&provide.pos);
-                let mut body = t.aside(1, |t| {
+                let site = self.site();
+                let bits = self.bits(&reads::of(self.views.cx.program, self.plan.id, &code.expr));
+                let place = format!("{field}.value");
+                let views = self.views;
+                let body = t.aside(1, |t| {
                     t.line(&format!("{field}.owner = f;"));
-                    if is_lazy {
-                        t.line(&format!("{field}.in = &self->inst;"));
-                        t.line(&format!("{field}.get = {get};"));
-                        // It is a piece of the views like any other, also if nobody reads it.
-                        t.line(&if self.views.value_can_stop(self.plan.id, &code.expr) {
-                            let now = self.named(&format!("{}_now", provide.name));
-                            format!("{now}(&self->inst, NULL);")
-                        } else {
-                            format!("{get}(&self->inst);")
-                        });
-                    }
+                    let value = t.value(&site, code, "value");
+                    let flag = format!("{field}.has");
+                    let set = views.set_new(&mut t.needs, value.ty, &place, &flag, &value.text);
+                    t.line(&format!("{set};"));
                 });
-                if !is_lazy {
-                    // The value isn't there before the item or the `let` is, so it is computed at once.
-                    let site = self.site();
-                    let bits =
-                        self.bits(&reads::of(self.views.cx.program, self.plan.id, &code.expr));
-                    let place = format!("{field}.value");
-                    let views = self.views;
-                    body.push_str(&t.aside(1, |t| {
-                        let value = t.value(&site, code, "value");
-                        let flag = format!("{field}.has");
-                        let set = views.set_new(&mut t.needs, value.ty, &place, &flag, &value.text);
-                        t.line(&format!("{set};"));
-                    }));
-                    t.braces("if (dirty == UINT32_MAX)", &body);
-                    if bits != 0 {
-                        body = t.aside(1, |t| {
-                            t.line(&format!("mos_walk(f, {});", provide.pos));
-                            let value = t.value_of(&site, code, &code.expr, "value");
-                            let ty = t.ty(value.ty);
-                            t.line(&format!("{ty}given = {};", value.text));
-                            let cx = views.cx;
-                            let same = cx.op(&mut t.needs, Op::Same, value.ty, &place, "given");
-                            let set = cx.set(&mut t.needs, value.ty, &place, "given");
-                            let drop = cx.drop(&mut t.needs, value.ty, "given");
-                            t.line(&format!(
-                                "if ({}) {{ {set}; mos_source_stale(&{field}.source, 1), mos_source_changed(&{field}.source, 1); }}", not(&same)
-                            ));
-                            if let Some(drop) = drop {
-                                t.line(&format!("else {drop};"));
-                            }
-                        });
-                        t.braces(&format!("else if ({})", self.changed(bits)), &body);
-                    }
-                } else {
-                    t.braces("if (dirty == UINT32_MAX)", &body);
+                t.braces("if (dirty == UINT32_MAX)", &body);
+                if bits != 0 {
+                    let body = t.aside(1, |t| {
+                        t.line(&format!("mos_walk(f, {});", provide.pos));
+                        let value = t.value_of(&site, code, &code.expr, "value");
+                        let ty = t.ty(value.ty);
+                        t.line(&format!("{ty}given = {};", value.text));
+                        let cx = views.cx;
+                        let same = cx.op(&mut t.needs, Op::Same, value.ty, &place, "given");
+                        let set = cx.set(&mut t.needs, value.ty, &place, "given");
+                        let drop = cx.drop(&mut t.needs, value.ty, "given");
+                        t.line(&format!(
+                            "if ({}) {{ {set}; mos_source_stale(&{field}.source, 1), mos_source_changed(&{field}.source, 1); }}", not(&same)
+                        ));
+                        if let Some(drop) = drop {
+                            t.line(&format!("else {drop};"));
+                        }
+                    });
+                    t.braces(&format!("else if ({})", self.changed(bits)), &body);
                 }
             }
             Provides::Service(_, provided) => {

@@ -395,8 +395,18 @@ test('wheel: two fingers on a trackpad in Safari are a wheel with Control', () =
   let a;
   page(`<div id=a ${size}></div>`, (o, find) => { a = find('#a'), m.onPhaseWheel(a, w => { log.push([w.$modifiers.$control, Math.round(w.$delta.$y * 100) / 100, w.$position.$x]); return true }) });
   const send = (type, scale) => a.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { scale, clientX: 30, clientY: 10 }));
-  same([send('gesturestart', 1), send('gesturechange', 2), send('gesturechange', 1)], [false, false, false]);
-  same(taken(), navigator.maxTouchPoints ? [] : [[true, -69.31, 30], [true, 69.31, 30]]);
+  const fingers = () => [send('gesturestart', 1), send('gesturechange', 2), send('gesturechange', 1)];
+  try {
+    // A Mac has no screen for fingers, and this browser says that it has one.
+    Object.defineProperty(navigator, 'maxTouchPoints', { value: 0, configurable: true });
+    same(fingers(), [false, false, false]);
+    same(taken(), [[true, -69.31, 30], [true, 69.31, 30]]);
+    // On an iPhone the fingers come as pointers, so nothing takes these events.
+    Object.defineProperty(navigator, 'maxTouchPoints', { value: 5, configurable: true });
+    same(fingers(), [true, true, true]), same(taken(), []);
+  } finally {
+    delete navigator.maxTouchPoints;
+  }
 });
 
 const keys = (e, el) => { const k = m.keyData(e); log.push(`${el.id} ${k.$named || k.$text}`); return el.id === 'b' && k.$text === 'x' };
@@ -552,6 +562,64 @@ test('focus groups: arrows move, Tab goes on', async () => {
   same(await press('Home'), 'a'), same(await press('End'), 'd'), same(await press('ArrowLeft'), 'd'), same(await press('Tab'), 'y'), same(await press('Shift+Tab'), 'd'), same(await press('Shift+Tab'), 'x');
   g._group = 1, document.getElementById('a').focus(), same(await press('ArrowRight'), 'c'), same(await press('ArrowDown'), 'c');
   document.dir = 'rtl', same(await press('ArrowRight'), 'a'), document.dir = '';
+});
+test('a group in a cell belongs to the one around the cell', async () => {
+  listen();
+  const segments = n => `<div role=cell><div class=g><button id=a${n} role=radio>A</button><button id=b${n} role=radio aria-checked=true>B</button><button id=c${n} role=radio>C</button></div></div>`;
+  const line = n => `<div role=row>${segments(n)}<div role=cell><button id=d${n}>D</button></div></div>`;
+  page(`<div><button id=x>X</button><div class=g>${line(0)}${line(1)}</div><button id=y>Y</button></div>`, (o, find) => find('#x').parentNode.querySelectorAll('.g').forEach(el => { el._group = 1 }));
+  const went = [];
+  document.getElementById('x').focus();
+  for (const key of ['Tab', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'Home', 'End', 'ArrowDown', 'F2', 'ArrowRight', 'Tab', 'Shift+Tab', 'Shift+Tab']) {
+    await input('press', key), went.push(document.activeElement.id);
+  }
+  same(went, ['b0', 'c0', 'd0', 'b1', 'a1', 'd0', 'b0', 'a0', 'c0', 'c0', 'c0', 'd0', 'y', 'd0', 'x']);
+});
+test('a key in a group in a cell comes before handlers around it', async () => {
+  listen();
+  page(`<div><div id=g><div role=cell><div id=i><button id=a>A</button><button id=b>B</button></div></div></div></div>`, (o, find) => {
+    const g = find('#g');
+    g._group = 0, find('#i')._group = 1, g._key = e => { log.push(e.key) };
+  });
+  document.getElementById('a').focus();
+  for (const key of ['ArrowRight', 'ArrowRight', 'ArrowDown']) await input('press', key);
+  same([document.activeElement.id, taken()], ['b', ['ArrowRight', 'ArrowDown']]);
+});
+test('the buttons of a row are stops while Tab goes to that row', async () => {
+  listen();
+  const row = n => `<div id=r${n} class=g tabindex=0><button id=a${n}>A</button><button id=b${n}>B</button></div>`;
+  page(`<div><button id=x>X</button><div id=g>${row(0)}${row(1)}${row(2)}</div><button id=y>Y</button></div>`, (o, find) => {
+    find('#g')._group = 0, find('#g').querySelectorAll('.g').forEach(el => { el._group = 1 });
+  });
+  const went = [];
+  document.getElementById('x').focus();
+  for (const key of ['Tab', 'Tab', 'ArrowRight', 'Escape', 'ArrowDown', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'F2', 'F2', 'F2', 'Escape', 'Enter']) {
+    await input('press', key), went.push(document.activeElement.id);
+  }
+  same(went, ['r0', 'a0', 'b0', 'r0', 'r1', 'a1', 'y', 'a1', 'r1', 'a1', 'b1', 'a1', 'r1', 'a1']);
+});
+test('a cell that can only have the focus at times hears nothing while keys lead into it and out', async () => {
+  listen();
+  page(`<div><div id=g><div id=c role=cell tabindex=0><button id=a>A</button><button id=b>B</button></div></div></div>`, (o, find) => {
+    const cell = find('#c');
+    find('#g')._group = 1;
+    cell._focus = () => { log.push('focus') }, cell._blur = () => { log.push('blur') };
+    find('#a')._focus = () => { cell.removeAttribute('tabindex') }, find('#a')._blur = () => { cell.tabIndex = 0 };
+  });
+  const went = [];
+  document.getElementById('c').focus();
+  for (const key of ['Enter', 'F2', 'Escape', 'F2', 'F2', 'Escape']) await input('press', key), went.push(document.activeElement.id);
+  same([went, taken()], [['a', 'b', 'c', 'a', 'b', 'c'], ['focus']]);
+  document.activeElement.blur(), taken();
+});
+test('a switch that is on is not the chosen one', async () => {
+  listen();
+  const all = role => `<div id=${role}>${[false, true, false].map((on, n) => `<button id=${role}${n} role=${role} aria-checked=${on}>A</button>`).join('')}</div>`;
+  page(`<div><button id=x>X</button>${all('switch')}${all('radio')}</div>`, (o, find) => { find('#switch')._group = 0, find('#radio')._group = 0 });
+  const press = async key => { await input('press', key); return document.activeElement.id };
+  document.getElementById('x').focus();
+  same([await press('Tab'), await press('ArrowDown'), await press('ArrowDown'), await press('Tab'), await press('ArrowDown'), await press('Shift+Tab'), await press('Tab')],
+    ['switch0', 'switch1', 'switch2', 'radio1', 'radio2', 'switch2', 'radio1']);
 });
 test('arrows go where they point in a group with lines', async () => {
   listen();

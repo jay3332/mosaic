@@ -3,6 +3,7 @@
 //! What needs a window or a terminal is a [`Wish`], which the front carries out after the turn. What takes time runs on another thread. The
 //! rest is done at once.
 
+pub(crate) mod camera;
 pub(crate) mod clock;
 pub(crate) mod disk;
 #[cfg(test)]
@@ -63,6 +64,8 @@ use crate::runtime::{Focus, Window, with};
 pub(crate) enum Wish {
     /// The title of the window at this place.
     Title(usize, String),
+    /// The window with this number in the app opens, or comes to the front.
+    Window(u16),
     /// The window at this place closes.
     Close(usize),
     OpenUrl(String),
@@ -173,7 +176,12 @@ pub(crate) fn refuse(wish: &Wish) {
             }
         }
         Wish::Share { ticket, .. } => finish(*ticket, Answer::Shared(Sharing::Cancelled)),
-        Wish::Title(..) | Wish::Close(_) | Wish::OpenUrl(_) | Wish::Tap(_) | Wish::Withdraw(_) => {}
+        Wish::Title(..)
+        | Wish::Window(_)
+        | Wish::Close(_)
+        | Wish::OpenUrl(_)
+        | Wish::Tap(_)
+        | Wish::Withdraw(_) => {}
     }
 }
 
@@ -355,6 +363,18 @@ pub unsafe extern "C" fn mos_window_announce(inside: Number, text: TextRef, urge
     });
     // A page has only a picture of this program, and a terminal only its letters.
     !crate::front::has_cells() && !cfg!(target_family = "wasm")
+}
+
+/// `window.open`, which shows the window inside of the first one where this is false.
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_window_of_app(number: i32) -> bool {
+    let has_windows = with(|rt| rt.has_windows);
+    if let Ok(number) = u16::try_from(number)
+        && has_windows
+    {
+        wish(Wish::Window(number));
+    }
+    has_windows
 }
 
 /// `window.close`
@@ -568,6 +588,8 @@ pub unsafe extern "C" fn mos_files_save_as(op: *mut Op, name: TextRef, data: *co
 /// `notifications.request`
 #[unsafe(no_mangle)]
 pub extern "C" fn mos_notifications_request(op: *mut Op) {
+    #[cfg(feature = "desktop")]
+    crate::front::desktop::may_notify();
     wish_for(op, Wish::AskToNotify);
 }
 
@@ -579,6 +601,8 @@ pub extern "C" fn mos_notifications_request(op: *mut Op) {
 pub unsafe extern "C" fn mos_notifications_show(op: *mut Op, title: TextRef, text: TextRef) {
     // SAFETY: the caller promises it.
     let (title, text) = unsafe { (borrow(title).to_owned(), borrow(text).to_owned()) };
+    #[cfg(feature = "desktop")]
+    crate::front::desktop::may_notify();
     wish_for(op, |ticket| Wish::Notify {
         ticket,
         title,
@@ -745,6 +769,8 @@ pub unsafe extern "C" fn mos_notifications_withdraw(id: TextRef) {
 pub unsafe extern "C" fn mos_share_send(op: *mut Op, text: TextRef, title: TextRef, url: TextRef) {
     // SAFETY: the caller promises it.
     let [text, title, url] = unsafe { [text, title, url].map(|s| borrow(s).to_owned()) };
+    #[cfg(feature = "desktop")]
+    crate::front::desktop::may_share();
     wish_for(op, |ticket| Wish::Share {
         ticket,
         text,

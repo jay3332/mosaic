@@ -130,7 +130,7 @@ export component App {
 - What is kept outlives your program as it is today. If you give `Book` a new field, give the field a default, or the books from before don't fit any more. `load` gives `none` for what doesn't fit and prints why, and the next `save` keeps the old text under `"books.old"`.
 - `storage.set` and `storage.get` do the same with a text as it is. The text of a value is JSON, as `json.encode` writes it.
 - `watch books { … }` runs each time after `books` has changed. No matter which function changed it: it is kept.
-- If the app has two windows, or the page is open twice, `await storage.changed("books")` waits until the other one has written something. Read the value again then.
+- If the program runs twice, or the page is open twice, `await storage.changed("books")` waits until the other one has written something. Read the value again then.
 - `random.id()` gives a name that no other book has. Counting would give the same number twice after something was removed.
 
 `watch` is for things *outside* of the program's own values: keeping, sending, playing a sound. If you want to use it to set another state, a `computed` is almost always better.
@@ -271,6 +271,7 @@ test "what was removed comes back" {
 | `socket`, from `std.sockets` | A server that [stays connected](11-async.md#stay-connected) |
 | `player` and `sounds`, from `std.media` | [Music and short sounds](11-async.md#play-something) |
 | `microphone`, from `std.media` | [What somebody says](11-async.md#record-something) |
+| `camera`, from `std.media` | [What the camera sees](11-async.md#see-something) |
 | `location`, from `std.location` | [Where the device is](11-async.md#where-the-device-is) |
 | `haptics`, from `std.haptics` | [A tap that a finger feels](09-input.md#a-tap-that-is-felt) |
 | `speech`, from `std.speech` | [Reading a text aloud](11-async.md#read-a-text-aloud) |
@@ -385,10 +386,11 @@ export component App {
 
 `context` declares it with a value that holds when nobody says otherwise. `provide` gives another one to everything inside of its braces. `consume` reads it.
 
-Two things to know:
+Three things to know:
 
 - Often there is no value that is right when nobody says one. Then leave it out, `context currency: string`, and Mosaic reports every place where nothing provides it. For the whole app, one line in the `app` is enough: `provide currency = "EUR"`. A test gives it with `render Price(amount: 3) with { currency: "EUR" }`.
 - `provide` is for the components inside. The component that writes it still reads the value from around itself, also between the braces, and Mosaic warns there.
+- A context changes together with the views, as a property does. If `on click` changes the state behind `provide compact = is_small { … }`, `compact` still has the old value in that handler. Read the state itself, `is_small`, if you need the new one at once.
 
 ---
 

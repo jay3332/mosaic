@@ -13,11 +13,11 @@ from pathlib import Path
 
 BUILD = Path(__file__).absolute().parents[1] / "crates/mosaic_rt/tools/build.py"
 # As in `features` of crates/mosaic_c/src/whole/library.rs, where a test compares them.
-WINDOW = "images,shaping,desktop,accessibility,kernels,space,microphone,sound,flac,mp3,system-sound,vorbis,wav"
-WINDOW_LINUX = "images,shaping,picture-emoji,desktop,accessibility,x11,wayland,kernels,space,microphone,sound,flac,mp3,system-sound,vorbis,wav"
-TERMINAL = "images,terminal,kernels,microphone,sound,flac,mp3,system-sound,vorbis,wav"
-LINE = "command-line,kernels,microphone,sound,flac,mp3,system-sound,vorbis,wav"
-ASKS = "images,terminal,command-line,kernels,microphone,sound,flac,mp3,system-sound,vorbis,wav"
+WINDOW = "images,shaping,desktop,accessibility,kernels,space,camera,microphone,picture,sound,flac,mp3,system-sound,vorbis,wav"
+WINDOW_LINUX = "images,shaping,picture-emoji,desktop,accessibility,x11,wayland,kernels,space,camera,microphone,picture,sound,flac,mp3,system-sound,vorbis,wav"
+TERMINAL = "images,terminal,kernels,camera,microphone,picture,sound,flac,mp3,system-sound,vorbis,wav"
+LINE = "command-line,kernels,camera,microphone,picture,sound,flac,mp3,system-sound,vorbis,wav"
+ASKS = "images,terminal,command-line,kernels,camera,microphone,picture,sound,flac,mp3,system-sound,vorbis,wav"
 
 
 def main():

@@ -240,6 +240,7 @@ impl Hidden {
                     }
                     // Tools hear of them.
                     Wish::Title(..)
+                    | Wish::Window(_)
                     | Wish::Open(_)
                     | Wish::Sleep(_)
                     | Wish::Message(_)

@@ -11,6 +11,7 @@ mod words;
 
 use mosaic_base::diagnostic::closest;
 use mosaic_base::{FileId, SourceMap};
+use mosaic_check::library::is_inside;
 use mosaic_check::{Project, Reach, reach};
 
 use crate::answer::Failure;
@@ -197,6 +198,9 @@ impl<'a> Library<'a> {
                     continue;
                 }
                 if found.kind == Kind::Extend && hidden.contains(&found.name) {
+                    continue;
+                }
+                if package.is_none() && is_inside(&found.name) {
                     continue;
                 }
                 if !is_open && found.parts.iter().any(|part| part.is_private) {

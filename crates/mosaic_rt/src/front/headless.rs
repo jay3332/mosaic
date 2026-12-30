@@ -6,6 +6,7 @@
 //! | `MOSAIC_PICTURE` | writes the first window as a PNG file, once nothing moves any more |
 //! | `MOSAIC_SCRIPT` | reads what a user does from this file, or from the standard input if it is `-`: see `script.rs` |
 //! | `MOSAIC_SOUND` | writes what the program plays as a WAV file. The time of the script passes for it too. Without it, nothing is played |
+//! | `MOSAIC_CAMERA` | what the camera sees is a pattern that moves, in this size, `640x480`. Without it, it is gray |
 //! | `MOSAIC_SIZE` | the size of the window, `800x600`, with `@2` for two pixels in each px |
 //! | `MOSAIC_DARK` | `1` for a dark window |
 //! | `MOSAIC_RENDERER` | `gpu` paints with the graphics processor, and ends the program if there is none |
@@ -279,7 +280,7 @@ impl Headless {
             } else if with(|rt| rt.ops.listening()) == 0 || last.elapsed() > LOOK {
                 return;
             }
-            if ops::has_arrivals() {
+            if ops::has_answers() {
                 last = Instant::now();
             }
             if !self.look(start) {
@@ -317,6 +318,8 @@ impl Headless {
             let mut done = |text: String| self.done.push(text);
             match wish {
                 Wish::Title(_, title) => done(format!("title: {title}")),
+                // There is only one here.
+                Wish::Window(_) => {}
                 Wish::Close(_) => {
                     done("the window closes".to_owned());
                     self.is_closed = true;

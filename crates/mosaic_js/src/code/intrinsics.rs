@@ -659,12 +659,17 @@ fn in_test(name: &str) -> Option<&'static str> {
         "clipboard.write_picture" => "testCopyPicture",
         "window.close" | "window.open_url" | "haptics.tap" => "idle",
         "system.language" => "testLanguage",
+        "camera.sight" | "tape.picture" => "clearPicture",
+        "still_picture" => "grayPicture",
         "tape.has_volume" => "testVolume",
         "tape.load" => "testLoad",
         "tape.news" => "testNews",
         "tape.place" => "testTapePlace",
-        "microphone.open" | "microphone.close" | "tape.hold" | "tape.show"
-        | "tape.show_nothing" => "idle",
+        "camera.start" | "camera.stop" | "microphone.open" | "microphone.close" | "tape.hold"
+        | "tape.show" | "tape.show_nothing" => "idle",
+        "camera.news" => "testCamera",
+        // Only an open camera takes one, and in a test none is.
+        "camera.shoot" => "testNever",
         "microphone.news" => "testMicrophone",
         "tape.follow" | "tape.run" | "tape.move" | "tape.adjust" | "tape.close" | "tape.begin"
         | "tape.end" | "tape.loudness" => "idle",
@@ -708,6 +713,7 @@ fn direct(name: &str) -> Option<&'static str> {
         "char.is_letter" => "isLetter",
         "char.is_space" => "isSpace",
         "instant_iso" => "isoInstant",
+        "open_window" => "noWindows",
         "page_is_on_apple" => "isApple",
         "instant_parse" => "parseInstant",
         "date_iso" => "isoDate",
@@ -786,6 +792,13 @@ fn direct(name: &str) -> Option<&'static str> {
         "share.send" => "shareWith",
         "clipboard.read_text" => "readClipboard",
         "clipboard.write_text" => "writeClipboard",
+        "camera.news" => "newsOfCamera",
+        "camera.shoot" => "takePhoto",
+        "camera.sight" => "cameraPicture",
+        "camera.start" => "openCamera",
+        "camera.stop" => "closeCamera",
+        "still_picture" => "clearPicture",
+        "tape.picture" => "pictureOfTape",
         "tape.has_volume" => "hasVolume",
         "tape.load" => "loadTape",
         // An element plays one thing, and the next one begins when it is over.
