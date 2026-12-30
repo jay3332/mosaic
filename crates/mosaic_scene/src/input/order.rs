@@ -267,7 +267,7 @@ impl Scene {
             self.leave_focus();
             return false;
         }
-        self.focus_by_key(order[(to + count - 1) % count].ix);
+        self.bring_focus(order[(to + count - 1) % count].ix);
         true
     }
 
@@ -315,7 +315,7 @@ impl Scene {
             && !ends
             && let Some(to) = self.next_by_place(&items, focused, named)
         {
-            self.focus_by_key(to);
+            self.bring_focus(to);
             return true;
         }
         let at = items.iter().position(|stop| stop.ix == focused);
@@ -325,7 +325,7 @@ impl Scene {
             (_, true) => 0,
             (_, false) => count - 1,
         };
-        self.focus_by_key(items[to].ix);
+        self.bring_focus(items[to].ix);
         true
     }
 
@@ -365,8 +365,11 @@ impl Scene {
         line.min_by_key(|(_, r)| aside(r)).map(|one| one.0)
     }
 
-    fn focus_by_key(&mut self, ix: u32) {
+    /// Moves the focus to a view for somebody who wants to have it there.
+    pub(super) fn bring_focus(&mut self, ix: u32) {
+        let is_new = self.focused_ix() != Some(ix);
         self.give_focus(Some(ix), true);
+        self.input.focus.by_person |= is_new;
         self.reveal_later(ix);
     }
 

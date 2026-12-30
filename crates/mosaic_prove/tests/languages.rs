@@ -172,15 +172,14 @@ component All {
     );
 }
 
-/// The tests of the library have themes of their own, some with very large text. No program can be in one.
+/// A theme that isn't exported would count as one of every program, so tests of the library that need one are in `crates/mosaic_interp/tests/library`.
 #[test]
-fn themes_that_only_the_library_knows_are_not_around() {
+fn the_library_has_no_themes_of_its_own() {
     let program = compile(&project("component App { Text(\"a\") }", &[]));
     let hidden: Vec<&str> = (program.hidden_themes.iter())
         .map(|id| program.themes[*id].name.as_str())
         .collect();
-    assert!(hidden.contains(&"Twice"), "{hidden:?}");
-    assert!(!hidden.contains(&"BaseDark"), "{hidden:?}");
+    assert_eq!(hidden, [""; 0]);
 }
 
 #[test]

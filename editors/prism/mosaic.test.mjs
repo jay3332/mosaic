@@ -54,6 +54,9 @@ test('gives each part its token', () => {
     '1..9': 'number number',
     'struct Point { x: T }': 'keyword declaration argument class-name',
     'func area() -> float': 'keyword function-declaration class-name',
+    'func b(r: Row) -> Bytes? count: size(r) free: "f"':
+      'keyword function-declaration argument class-name class-name keyword function keyword string',
+    'f(out count: A, out free: B)': 'function keyword argument class-name keyword argument class-name',
     'func +(b: A) -> A': 'keyword function-declaration argument class-name class-name',
     'func !() -> A = a & b': 'keyword function-declaration class-name',
     "'\\u{41}' + self.x": 'char self',

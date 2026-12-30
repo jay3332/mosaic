@@ -132,11 +132,36 @@ impl Runtime {
 
     /// Cancels a task from the inside out. Its `defer`s run.
     pub(crate) fn cancel(&mut self, task: &Rc<Task>) -> Result<(), Trap> {
+        if !self.begin_cancel(task) {
+            return Ok(());
+        }
+        // Calls can be some thousand deep, so this doesn't call itself: the stack of the machine is small.
+        let mut open = vec![task.clone()];
+        while let Some(task) = open.pop() {
+            let last = task.calls.borrow_mut().pop();
+            if let Some(call) = last {
+                open.push(task);
+                if self.begin_cancel(&call) {
+                    open.push(call);
+                }
+                continue;
+            }
+            let ended = self.end_cancel(&task);
+            if open.is_empty() {
+                return ended;
+            }
+            self.has_ended(ended)?;
+        }
+        Ok(())
+    }
+
+    /// From here on the task doesn't go on. False if it was over already.
+    fn begin_cancel(&mut self, task: &Rc<Task>) -> bool {
         match task.state.replace(State::Cancelled) {
             old @ (State::Done | State::Cancelled) => {
                 task.state.set(old);
                 self.leave_owner(task);
-                return Ok(());
+                return false;
             }
             State::Ready => {
                 self.ready.retain(|other| !Rc::ptr_eq(other, task));
@@ -145,13 +170,11 @@ impl Runtime {
             State::Running | State::Waiting => {}
         }
         self.leave_owner(task);
-        // Here and not in a function of its own: calls can be some thousand deep, and each of them takes a part of the stack.
-        loop {
-            let last = task.calls.borrow_mut().pop();
-            let Some(call) = last else { break };
-            let ended = self.cancel(&call);
-            self.has_ended(ended)?;
-        }
+        true
+    }
+
+    /// The rest, once all of its calls are cancelled.
+    fn end_cancel(&mut self, task: &Rc<Task>) -> Result<(), Trap> {
         task.map.take();
         task.first.take();
         task.awaiters.take();

@@ -277,6 +277,97 @@ fn structs_that_stay_inside_are_split() {
     );
 }
 
+/// A program that makes columns as tables have them, `f` that asks whether one can sort, and `g` that asks it of the first.
+fn columns(orders: &[Option<i32>], more: impl FnOnce(&mut Builder, TyId)) -> Program {
+    let mut b = Builder::new();
+    let words = b.func_ty(&[T::INT], T::STR);
+    let maybe = b.optional(T::INT);
+    let column = b.strukt("Column", &[], &[("text", words), ("order", maybe)]);
+    let column = b.struct_ty(column);
+    let list = b.list(column);
+    let is_some = |f: &Body<'_>, of: Expr| {
+        make(
+            ExprKind::Is(
+                Box::new(f.field(of, 1)),
+                Box::new(Pattern::Some(Box::new(Pattern::Any))),
+            ),
+            T::BOOL,
+        )
+    };
+    let test = b.func_ty(&[column], T::BOOL);
+    let any = b.func(
+        "List.any",
+        &[("self", list), ("test", test)],
+        T::BOOL,
+        |f| {
+            let x = f.name("x", column);
+            let found = f.call_value(f.param(1), vec![f.get(x)]);
+            let body = if_only(found, steps(vec![ret(boolean(true))]));
+            let each = for_each(x, f.param(0), vec![discard(body)]);
+            steps(vec![each, ret(boolean(false))])
+        },
+    );
+    b.program.funcs[any].ret = T::BOOL;
+    let sorts = lambda(&mut b, 0, &[("c", column)], T::BOOL, |f| {
+        is_some(f, f.param(0))
+    });
+    b.func("f", &[("columns", list)], T::BOOL, |f| {
+        let sorts = f.closure(sorts, vec![]);
+        f.call(any, vec![f.param(0), sorts])
+    });
+    let at = b.intrinsic("list.at", &[("self", list), ("index", T::INT)], column);
+    b.func("g", &[("columns", list)], T::BOOL, |f| {
+        let first = f.call(at, vec![f.param(0), int(0)]);
+        is_some(f, first)
+    });
+    let empty = lambda(&mut b, 0, &[("n", T::INT)], T::STR, |f| {
+        convert(Conversion::ToString, f.param(0), T::STR)
+    });
+    b.func("columns", &[], list, |f| {
+        let made = orders.iter().map(|order| {
+            let text = f.closure(empty, vec![]);
+            let order = match order {
+                Some(n) => f.some(int(*n)),
+                None => make(ExprKind::None, maybe),
+            };
+            make(ExprKind::Struct(vec![text, order]), column)
+        });
+        let made = made.collect();
+        f.list(column, made)
+    });
+    more(&mut b, column);
+    b.finish()
+}
+
+/// Nobody has made a column that can sort, so nothing asks whether there is one, however the list came about.
+#[test]
+fn a_field_that_is_the_same_everywhere_is_a_constant() {
+    let after = run(columns(&[None, None], |_, _| {}), &keeping());
+    assert_eq!(body(&after, "f"), "false");
+    // There may be no first one.
+    assert_eq!(body(&after, "g"), "{\n  list.at#0(columns, 0)\n  false\n}");
+}
+
+#[test]
+fn a_field_that_differs_somewhere_is_none() {
+    let after = run(columns(&[None, Some(3)], |_, _| {}), &keeping());
+    assert_ne!(body(&after, "f"), "false");
+    let after = run(
+        columns(&[None], |b, column| {
+            let maybe = b.optional(T::INT);
+            b.func("sorting", &[("c", column)], column, |f| {
+                let (c, first) = f.var("c", f.param(0));
+                let mut order = place(c, maybe);
+                order.path.push(PlaceStep::Field(1));
+                let set = stmt(StmtKind::Assign(order, f.some(int(1))));
+                block(vec![first, set], f.get(c))
+            });
+        }),
+        &keeping(),
+    );
+    assert_ne!(body(&after, "f"), "false");
+}
+
 #[test]
 fn what_could_stop_the_program_stays() {
     // An unused division, and an unused sum that may overflow.
@@ -827,6 +918,149 @@ fn cells_and_properties_that_nothing_reads_are_gone() {
 }
 "
     );
+}
+
+/// A property that is always the same decides about cells and components further inside, and what only they needed is gone with them: here a
+/// handler for an event that is never sent, the state that it changes, and the `watch` of that.
+#[test]
+fn what_follows_from_a_constant_property_is_constant_too() {
+    let mut b = Builder::new();
+    let title = b.component("Title");
+    let sortable = b.prop(title, "sortable", T::BOOL, None);
+    b.program.comps[title].events.push(Event {
+        name: "sort".into(),
+        params: vec![],
+        optional: false,
+        span: Span::default(),
+    });
+    let press = b.method(title, ROOT, "press", &[], T::VOID, |_| {
+        steps(vec![discard(make(ExprKind::Emit(0, vec![]), T::VOID))])
+    });
+    let button = b.block(title, ROOT);
+    let mut pressed = text_node(Code::constant(string("Sort")));
+    pressed.handlers.push(Handler {
+        event: HandlerEvent::Scene(mosaic_abi::EventId::Click),
+        func: press,
+        span: Span::default(),
+    });
+    b.view(title, button, View::Node(Box::new(pressed)));
+    let branch = View::If {
+        cond: Code::constant(cell(sortable, T::BOOL)),
+        then: button,
+        or_else: None,
+        span: Span::default(),
+    };
+    b.view(title, ROOT, branch);
+
+    let table = b.component("Table");
+    let sorts = b.prop(table, "sorts", T::BOOL, Some(boolean(false)));
+    let not_sorted = Code::constant(unary(UnaryOp::Not, cell(sorts, T::BOOL)));
+    let plain = b.cell(table, "plain", T::BOOL, CellKind::Computed(not_sorted));
+    let can = Code::constant(unary(UnaryOp::Not, cell(plain, T::BOOL)));
+    let can = b.cell(table, "can", T::BOOL, CellKind::Computed(can));
+    let order = b.state(table, "order", int(0));
+    let sort = b.method(table, ROOT, "sort", &[], T::VOID, |_| {
+        steps(vec![assign_cell(order, int(1))])
+    });
+    let told = b.state(table, "told", int(0));
+    let tell = b.method(table, ROOT, "tell", &[], T::VOID, |_| {
+        steps(vec![assign_cell(told, cell(order, T::INT))])
+    });
+    b.program.funcs[tell].is_async = true;
+    b.program.comps[table].watches.push(Watch {
+        value: Code::constant(cell(order, T::INT)),
+        func: tell,
+    });
+    let mut head = instance(title, vec![(sortable, cell(can, T::BOOL))]);
+    head.handlers.push(Handler {
+        event: HandlerEvent::Comp(0),
+        func: sort,
+        span: Span::default(),
+    });
+    let shown = convert(Conversion::ToString, cell(told, T::INT), T::STR);
+    let shown = View::Node(Box::new(text_node(Code::constant(shown))));
+    let root = column(vec![View::Comp(Box::new(head)), shown]);
+    b.view(table, ROOT, View::Node(Box::new(root)));
+
+    for comp in [title, table] {
+        b.program.comps[comp].exported = false;
+    }
+    let page = b.component("Page");
+    let usage = View::Comp(Box::new(instance(table, vec![])));
+    b.view(page, ROOT, usage);
+    let after = run(b.finish(), &release());
+    let text = print::program(&after);
+    for gone in ["Sort", "sort", "state", "watch", "computed"] {
+        assert!(!text.contains(gone), "{gone} in\n{text}");
+    }
+    assert!(text.contains("\"0\""), "{text}");
+}
+
+/// A component `Table` that shows "many" where its rows are more than 200. It gets those of `Page`, a state that begins with three, in the
+/// order that `List.sorted` gives. `change` says what `Page` does with them, with `rows`, `List.push` and the type of the list.
+fn with_rows(change: impl FnOnce(&mut Builder, CellId, FuncId, TyId) -> Option<Stmt>) -> String {
+    let mut b = Builder::new();
+    let list = b.list(T::INT);
+    let count = b.intrinsic("list.count", &[("self", list)], T::INT);
+    let sorted = b.intrinsic("List.sorted", &[("self", list)], list);
+    let push = b.intrinsic("list.push", &[("self", list), ("item", T::INT)], T::VOID);
+    b.program.funcs[push].inout_self = true;
+    let table = b.component("Table");
+    b.program.comps[table].exported = false;
+    let rows = b.prop(table, "rows", list, None);
+    let many = b.block(table, ROOT);
+    let text = |e: Expr| View::Node(Box::new(text_node(Code::constant(e))));
+    b.view(table, many, text(string("many")));
+    let of = make(
+        ExprKind::Call(count, vec![], vec![cell(rows, list)]),
+        T::INT,
+    );
+    let is_long = View::If {
+        cond: Code::constant(binary(BinaryOp::Gt, of.clone(), int(200))),
+        then: many,
+        or_else: None,
+        span: Span::default(),
+    };
+    let shown = text(convert(Conversion::ToString, of, T::STR));
+    let root = column(vec![is_long, shown]);
+    b.view(table, ROOT, View::Node(Box::new(root)));
+
+    let page = b.component("Page");
+    let three = make(ExprKind::List(vec![int(1), int(2), int(3)]), list);
+    let own = b.state(page, "rows", three);
+    if let Some(change) = change(&mut b, own, push, list) {
+        let press = b.method(page, ROOT, "press", &[], T::VOID, |_| steps(vec![change]));
+        b.program.funcs[press].is_async = true;
+        b.program.comps[page].mounts.push(press);
+    }
+    let given = ExprKind::Call(sorted, vec![], vec![cell(own, list)]);
+    let usage = instance(table, vec![(rows, make(given, list))]);
+    b.view(page, ROOT, View::Comp(Box::new(usage)));
+    print::program(&run(b.finish(), &release()))
+}
+
+/// What a table has for many rows goes where the program says that there are few, and stays as soon as something could be put into the list.
+#[test]
+fn a_list_that_never_gets_long_has_no_part_for_many() {
+    let few = |list| make(ExprKind::List(vec![int(4), int(5)]), list);
+    let text = with_rows(|_, rows, _, list| Some(assign_cell(rows, few(list))));
+    assert!(!text.contains("many"), "{text}");
+    let text = with_rows(|_, rows, push, list| {
+        let rows = Place {
+            root: PlaceRoot::Cell(rows),
+            path: vec![],
+            ty: list,
+        };
+        let add = ExprKind::CallMut(push, vec![], Box::new(rows), vec![int(4)]);
+        Some(discard(make(add, T::VOID)))
+    });
+    assert!(text.contains("many"), "{text}");
+    let text = with_rows(|b, rows, _, list| {
+        let load = b.intrinsic("load", &[], list);
+        let loaded = make(ExprKind::Call(load, vec![], vec![]), list);
+        Some(assign_cell(rows, loaded))
+    });
+    assert!(text.contains("many"), "{text}");
 }
 
 #[test]
