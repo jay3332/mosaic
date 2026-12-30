@@ -78,6 +78,10 @@ component Uses {
     say("its folder", (await files.entry("a/b/")).map(file => "${file.name} ${about(file)}").or("?"))
     say("not there", if (await files.entry("a/x")).value == none { "none" } else { "?" })
     say("in a file", if (await files.entry("a/two.txt/x")).value == none { "none" } else { "?" })
+    say("whole path", (await files.whole_path("./new/../a/x.db")).or("?"))
+    say("whole path in a new folder", (await files.whole_path("d/e/x.db")).or("?"))
+    say("which is there", inside(await files.entries("d")))
+    say("whole path in a file", if (await files.whole_path("a/two.txt/x.db")).value == none { "none" } else { "?" })
   }
 
   async func change() {

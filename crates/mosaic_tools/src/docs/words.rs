@@ -398,6 +398,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("files.move", "rename mv"),
     ("files.read", "read file text"),
     ("files.read_part", "chunk stream seek range"),
+    ("files.whole_path", "absolute realpath c rust ffi native"),
     ("float.money", "currency price write format"),
     (
         "focus",

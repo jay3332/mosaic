@@ -343,6 +343,7 @@ test "a note is opened" {
 - `files.entries("notes")` lists what is in a folder, and `files.entry(path)` tells what is at a path. `make_folder`, `move` and `copy` do what they say. The last two never overwrite something: then they give `.error(.already_exists)`.
 - `files.choose_folder()` asks for a folder. `files.choose_place("note.txt")` asks where a file is to be, and then you write to its path, also the next time that somebody presses "Save". In Safari and Firefox it is always `none`, because pages can't write there. `files.save_as` works everywhere, and is a download on the web.
 - **Large files** are read in parts: `files.read_part(path, from: at, to: at + 4mb, whole_lines: true)`. No line is cut, and the next part begins at `at + 1b * part.count`. `files.append` writes at the end.
+- **For a library in C** that opens files itself, `await files.whole_path("notes.db")` is the path from the top of the disk. The library doesn't know where the folder of your app is.
 - `await files.changed(path, since: file)` ends when the file isn't as it was then. With that and `read_part`, a program can follow a log that grows.
 
 On the web, a path belongs to a storage of the browser that only your site sees, except for what somebody has chosen. In a test, `TestFiles` is a disk in memory. `chosen` are the paths that somebody chooses in it.

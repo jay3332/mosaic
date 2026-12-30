@@ -219,6 +219,7 @@ fn gives(name: &str) -> Option<Gives> {
         | "files.read_bytes"
         | "files.read_part"
         | "files.remove"
+        | "files.whole_path"
         | "files.write"
         | "files.write_bytes"
         | "http.exchange"

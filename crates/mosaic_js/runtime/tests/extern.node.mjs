@@ -105,8 +105,9 @@ test('files in tests', async () => {
     for (const [change, from, to] of [[0, 'b/c', ''], [0, 'a/log', ''], [1, 'a', 'b/c'], [1, 'a', 'a/b'], [2, 'x', 'y'], [2, 'a', 'b/a'], [1, 'b', 'd'], [2, 'd', 'a/log/d']]) put((yield* f.testAlter(change, from, to))._0?._tag);
     put(yield* listed('d')), put(yield* listed('d/a')), yield* f.testAlter(1, 'a/log', 'log'), yield* listed('');
     put(yield* listed('a'));
+    for (const path of ['./x/../d/n/x.db', 'd/a/log/x']) put((yield* f.testWholePath(path))._0?._tag ?? 'whole'), put(yield* listed('d'));
   });
-  same(seen, ['a\nb', 'a\n', 'bb\n', 'c', '', 'a', '', ['./a/log', 'log', 6n, false], '', undefined, 3, 3, 2, 0, undefined, undefined, 2, ['a', 'c'], ['log'], 'changed', []]);
+  same(seen, ['a\nb', 'a\n', 'bb\n', 'c', '', 'a', '', ['./a/log', 'log', 6n, false], '', undefined, 3, 3, 2, 0, undefined, undefined, 2, ['a', 'c'], ['log'], 'changed', [], 'whole', ['a', 'c', 'n'], 2, ['a', 'c', 'n']]);
 });
 test('what a test gives to itself', async () => {
   const seen = [], make = name => up => {
