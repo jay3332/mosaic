@@ -1,7 +1,7 @@
 # A faster `mosaic audit`
 
-Status: working
-Updated: 2026-12-30 17:57 UTC
+Status: ready
+Updated: 2026-12-30 18:56 UTC
 Paths: crates/mosaic_tools/src/audit, crates/mosaic_tools/src/stage, crates/mosaic_interp/src/tools/session.rs, crates/mosaic_interp/src/runtime/pixels.rs, crates/mosaic_scene/src/pixels.rs, crates/mosaic_scene/src/input/focus.rs, crates/mosaic_cli/src/progress.rs
 
 ## Done
@@ -55,6 +55,10 @@ On the way, the comparison found two mistakes of this branch, both repaired:
 
 - `glow` lost findings at 320 px with text at 200%. Text has to get larger in a window that is there already, as before, because a program may only measure itself when its window changes.
 - Since `all-next`, Tab goes on from where the focus was when it is taken away. A second way through the same state would have begun at the second stop.
+
+## Tested
+
+Try 52814058383 on `82725c84e` passed: `mosaic_scene`, `mosaic_interp`, `mosaic_tools` and `mosaic_cli`, with Clippy. The comparison was made with `c824d06c3`. After that came the newest `all-next`, with which only `memos.mos` was audited, and repairs of two tests.
 
 ## Nothing of one test reaches another one
 
