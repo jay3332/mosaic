@@ -856,6 +856,7 @@ dependencies = [
  "mosaic_js",
  "mosaic_lsp",
  "mosaic_paint",
+ "mosaic_prove",
  "mosaic_scene",
  "mosaic_syntax",
  "unicode-ident",

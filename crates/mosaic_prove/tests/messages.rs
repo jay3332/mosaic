@@ -58,3 +58,26 @@ fn problems_are_told_in_these_words() {
     }
     assert!(count > 0 && wrong.is_empty(), "{}", wrong.join("\n\n"));
 }
+
+/// Whoever reads the findings knows whether they are all.
+#[test]
+fn it_says_that_there_is_more() {
+    let source = |count: usize| {
+        let line = "    Row { Box(width: 400px, height: 20px) }\n";
+        format!(
+            "component Many {{\n  Column {{\n{}  }}\n}}\n",
+            line.repeat(count)
+        )
+    };
+    let strict = Options {
+        strict: true,
+        fixes: false,
+        ..Options::default()
+    };
+    for (count, has_more) in [(4, false), (5, true)] {
+        let said = said(&source(count), strict);
+        assert_eq!(said.matches("error[spec.refuted]").count(), 4, "{said}");
+        let is_said = said.contains("what else sticks out in `Many`: stopped after 4 findings");
+        assert_eq!(is_said, has_more, "{said}");
+    }
+}

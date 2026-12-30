@@ -16,6 +16,10 @@ const MOST_CLASSES: usize = 256;
 /// How often the solver is asked for a step if nobody wrote the statement: the ones of `mosaic check` itself.
 const QUERIES_FOR_UNASKED: usize = 100;
 
+/// How much work the solver may have with the way to a later state in which a statement is wrong. There is no proof any more, so more time could
+/// only find an example, and a person waits for the answer.
+const WORK_LATER: u64 = 12_000_000;
+
 impl<'p> Prover<'p> {
     /// Decides a statement about states or turns.
     pub(crate) fn over_time(
@@ -179,6 +183,7 @@ impl<'p> Prover<'p> {
             Ok(())
         };
         let mut walk = Walk::new(explored, Some(&mut check));
+        walk.most_work = walk.work() + WORK_LATER;
         if self.assumed.usual_window {
             walk.most_queries = QUERIES_FOR_UNASKED;
         }

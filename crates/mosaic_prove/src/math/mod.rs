@@ -274,7 +274,7 @@ impl Cx {
     }
 
     /// The values that a term can have where a condition holds: `x` is positive where `0 < x`.
-    fn range_under(&self, term: &Term, when: &Formula) -> Range {
+    pub(crate) fn range_under(&self, term: &Term, when: &Formula) -> Range {
         let mut range = self.range(term);
         let mut atoms = vec![(when, true)];
         while let Some((atom, holds)) = atoms.pop() {

@@ -233,6 +233,7 @@ const TESTED_TOO: &[&str] = &[
     "examples/apps/calendar",
     "examples/apps/chat",
     "examples/apps/commander",
+    "examples/apps/orders",
     "examples/apps/player",
     "examples/apps/sheet",
     "examples/apps/stack",
