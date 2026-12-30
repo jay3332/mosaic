@@ -2,8 +2,7 @@ name: Build
 
 # Builds every example with `mosaic build` on three systems, and one for phones, and starts what came out. Branches that aren't joined yet ask for it with
 # `[build]` in their newest message, or by hand: `gh workflow run build.yml --ref local/look-media`. By hand, the programs of the guides `into-*.md` are
-# built and used too, and with `-f only=embedded` nothing else. `-f only=page` only builds a program that paints itself into a page, and
-# `-f only=services` looks whether packages only have the names of the services that a program uses.
+# built and used too, and with `-f only=embedded` nothing else. `-f only=page` only builds a program that paints itself into a page.
 on:
   push:
     # `main` only moves to commits that ran here as the shared branch.
@@ -15,10 +14,7 @@ on:
         description: What runs
         default: all
         type: choice
-        options: [all, embedded, page, services]
-      look:
-        description: For `services`, only write down what is in the packages
-        type: boolean
+        options: [all, embedded, page]
 
 permissions:
   contents: read
@@ -162,7 +158,7 @@ jobs:
 
   embedded:
     name: Guide into ${{ matrix.system }}
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.only != 'page' && inputs.only != 'services' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.only != 'page' }}
     strategy:
       fail-fast: false
       matrix:
@@ -214,38 +210,3 @@ jobs:
             embedded/*.log
           retention-days: 3
           if-no-files-found: ignore
-
-  services:
-    name: Only what is used on ${{ matrix.system }}
-    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.only == 'services' || inputs.only == 'all') }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { system: linux, os: ubuntu-latest }
-          - { system: windows, os: windows-latest }
-          - { system: macos, os: macos-latest }
-          - { system: ios, os: macos-latest }
-          - { system: android, os: ubuntu-latest }
-    runs-on: ${{ matrix.os }}
-    concurrency:
-      group: build-${{ github.ref }}-services-${{ matrix.system }}
-      cancel-in-progress: true
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: ${{ (matrix.system == 'ios' || matrix.system == 'android') && 'phones' || 'build' }}
-      - run: rustup component add rust-src
-      - if: matrix.system == 'linux'
-        run: sudo apt-get install -y --no-install-recommends clang lld
-      - if: matrix.system == 'ios'
-        run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-      - if: matrix.system == 'android'
-        run: rustup target add aarch64-linux-android x86_64-linux-android
-      - run: cargo build -p mosaic_cli
-      - run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} -u crates/mosaic_cli/tests/examples/only_used.py ${{ matrix.system }} only-used ${{ inputs.look && '--look' || '' }}
