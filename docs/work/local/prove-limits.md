@@ -1,7 +1,7 @@
 # The prover knows limits of widths that aren't lengths
 
-Status: working
-Updated: 2026-12-29 22:26 UTC
+Status: ready
+Updated: 2026-12-30 02:16 UTC
 Paths: `crates/mosaic_prove/src/{boxes,scene,exec,replay}`, `crates/mosaic_prove/tests/{layout.rs,cases/layout.mos}`
 
 ## Done
@@ -12,7 +12,7 @@ Paths: `crates/mosaic_prove/src/{boxes,scene,exec,replay}`, `crates/mosaic_prove
 
 ## How it was tested
 
-- Not yet. The tests: 2,100 random trees with such limits, whose layout the prover has to allow, and answers in `cases/layout.mos`.
+- *Try* 52659603473: all of `mosaic_prove`, with the state of `local/four-together` at fb2410b40. New in it: 2,100 random trees with such limits, whose layout the prover has to allow, and answers in `cases/layout.mos`.
 
 ## Questions
 
