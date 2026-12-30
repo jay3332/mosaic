@@ -743,6 +743,7 @@ let saved = await http.download(Request("https://cats.example/film.mp4"), to: "f
 4. If the connection breaks in the middle, the parts that came were given, and the result is `.error(.offline)`.
 5. `timeout` is the longest silence here, and `max_size` the longest line or the largest event. For `send`, both are what they were.
 6. If the answer is packed (gzip), `done` counts what the program gets, and `total` is `none`.
+7. On macOS and iOS, a native program gets nothing of an answer without a `Content-Type`, or with `text/plain`, before 512 bytes have come or it ends. `NSURLSession` guesses the type from them, and holds back the status and the headers as well. Apple doesn't document it: [programs measured it](https://developer.apple.com/forums/thread/64875). There is no public way to turn it off. WebKit does it with a private property ([`NetworkDataTaskCocoa.mm`](https://github.com/WebKit/WebKit/blob/main/Source/WebKit/NetworkProcess/cocoa/NetworkDataTaskCocoa.mm)). So the server has to name another type, or send `X-Content-Type-Options: nosniff`. `text/event-stream` and JSON aren't held back.
 
 They aren't parameters of `send`, because a fake has the same parameters as `http`, so each fake would have to take them. They ask `send` themselves, and with a fake that only has that, the whole answer is one part.
 

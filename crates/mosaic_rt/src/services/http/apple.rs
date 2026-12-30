@@ -29,7 +29,7 @@ enum News {
 /// What a [`Teller`] knows.
 struct Told {
     redirects: bool,
-    /// Only one thing waits there, so that the system waits, too, when nobody takes it.
+    /// Only one thing waits there, so that the system waits, too, when nobody takes it. A part can be as large as the system likes.
     news: SyncSender<News>,
     /// How many bytes of the body have left.
     sent: Arc<AtomicU64>,
@@ -108,6 +108,8 @@ declare_class!(
             response: &NSURLResponse,
             go_on: &Block<dyn Fn(NSURLSessionResponseDisposition)>,
         ) {
+            // For an answer without a type, or with `text/plain`, this comes only with its first 512 bytes, because the system guesses the type from
+            // them. No public setting changes that.
             let _ = self.ivars().news.send(News::Head(read(response)));
             go_on.call((NSURLSessionResponseDisposition::NSURLSessionResponseAllow,));
         }

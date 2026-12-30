@@ -145,16 +145,18 @@ impl Taker for &Flow {
     }
 
     fn part(&mut self, bytes: &[u8]) -> bool {
-        let mut state = self.state();
-        while !state.part.is_empty() && state.part.len() + bytes.len() > ROOM && !state.is_closed {
-            let waited = self.changed.wait(state);
-            state = waited.unwrap_or_else(PoisonError::into_inner);
-        }
-        if state.is_closed {
-            return false;
-        }
-        state.part.extend_from_slice(bytes);
-        if !bytes.is_empty() {
+        // Apple's systems give more at once than there is room for.
+        for some in bytes.chunks(ROOM) {
+            let mut state = self.state();
+            while !state.part.is_empty() && state.part.len() + some.len() > ROOM && !state.is_closed
+            {
+                let waited = self.changed.wait(state);
+                state = waited.unwrap_or_else(PoisonError::into_inner);
+            }
+            if state.is_closed {
+                return false;
+            }
+            state.part.extend_from_slice(some);
             state.tell();
         }
         true
@@ -260,7 +262,8 @@ mod tests {
 
     use super::*;
 
-    const HEAD: &str = "HTTP/1.1 200 OK\r\nX-A: 1\r\nConnection: close\r\n\r\n";
+    /// With a type, because Apple's systems would wait for 512 bytes otherwise.
+    const HEAD: &str = "HTTP/1.1 200 OK\r\nX-A: 1\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n";
 
     /// Reads the head of a request.
     fn asked(stream: &mut TcpStream) -> String {
@@ -390,11 +393,11 @@ mod tests {
         }
     }
 
-    #[test]
-    fn parts_come_before_the_end() {
+    /// The program gets the first part while the server waits before the second one.
+    fn parts_come(head: String) {
         let (go, wait) = std::sync::mpsc::channel();
         let (address, server) = server(move |mut stream| {
-            write(&mut stream, HEAD);
+            write(&mut stream, &head);
             write(&mut stream, "one");
             wait.recv().unwrap();
             write(&mut stream, "two");
@@ -413,14 +416,45 @@ mod tests {
         server.join().unwrap();
     }
 
+    #[test]
+    fn parts_come_before_the_end() {
+        parts_come(HEAD.to_owned());
+        // What the documentation of `http.parts` tells servers to send.
+        for kind in [
+            "text/event-stream",
+            "application/json",
+            "application/x-ndjson",
+            "text/plain\r\nX-Content-Type-Options: nosniff",
+        ] {
+            parts_come(HEAD.replace("application/octet-stream", kind));
+        }
+    }
+
+    /// Some systems keep the begin of such an answer until there is more, or its end. Nothing of it is lost.
+    #[test]
+    fn a_short_answer_without_a_type() {
+        for kind in ["", "Content-Type: text/plain\r\n"] {
+            let head = format!("HTTP/1.1 200 OK\r\n{kind}Connection: close\r\n\r\n");
+            let (address, server) = server(move |mut stream| {
+                write(&mut stream, &head);
+                write(&mut stream, "one");
+                thread::sleep(Duration::from_millis(100));
+                write(&mut stream, "two");
+            });
+            let mut asks = Asks::new(&address, 10_000.0);
+            assert_eq!(asks.head().unwrap().status, 200);
+            assert_eq!(asks.text(6), "onetwo");
+            assert_eq!(asks.next(10_000.0), Ok(Vec::new()));
+            server.join().unwrap();
+        }
+    }
+
     /// Without this, the program would never know that something is missing.
     #[test]
     fn a_connection_that_breaks() {
         let (address, server) = server(|mut stream| {
-            write(
-                &mut stream,
-                "HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\nhello",
-            );
+            write(&mut stream, &HEAD.replace("X-A: 1", "Content-Length: 10"));
+            write(&mut stream, "hello");
         });
         let mut asks = Asks::new(&address, 10_000.0);
         assert!(asks.head().is_ok());
@@ -548,6 +582,38 @@ mod tests {
         }
         drop(asks);
         server.join().unwrap();
+    }
+
+    #[test]
+    fn more_at_once_than_there_is_room() {
+        let alone = ops::ALONE.lock().unwrap_or_else(PoisonError::into_inner);
+        let line = super::super::mos_http_line();
+        let flow = Arc::new(Flow::default());
+        flows(|flows| flows.insert(line, flow.clone()));
+        let mut asks = Asks {
+            line,
+            ticket: 1_000_000 + 1000 * Ticket::from(line.unsigned_abs()),
+            _alone: alone,
+        };
+        let all: Vec<u8> = (0..ROOM * 3 + 5).map(|at| (at % 251) as u8).collect();
+        let give = |all: Vec<u8>| {
+            let flow = flow.clone();
+            thread::spawn(move || (&*flow).part(&all))
+        };
+        let system = give(all.clone());
+        let mut got = Vec::new();
+        while got.len() < all.len() {
+            // There is only room for one of the three that are left, so the system waits.
+            assert!(got.len() != ROOM || !system.is_finished());
+            let part = asks.next(10_000.0).unwrap();
+            assert!(!part.is_empty() && part.len() <= ROOM, "{}", part.len());
+            got.extend(part);
+        }
+        assert!(got == all && system.join().unwrap());
+        // Whoever waits for room is let go when nobody wants it.
+        let system = give(all);
+        drop(asks);
+        assert!(!system.join().unwrap());
     }
 
     /// The server takes it slowly, and the program may be silent for less time than all of it takes.
