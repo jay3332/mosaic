@@ -1,7 +1,7 @@
 # What `mosaic audit` answers by itself
 
 Status: working
-Updated: 2026-12-30 20:25 UTC
+Updated: 2026-12-30 20:33 UTC
 Paths: crates/mosaic_tools/src/audit, crates/mosaic_tools/src/stage, crates/mosaic_interp/src/runtime, crates/mosaic_interp/src/tools/session.rs, crates/mosaic_scene/src/dump/contrast.rs, crates/mosaic_text/src, crates/mosaic_js/src/code/view, crates/mosaic_cli/tests/examples, .github/workflows/pages.yml
 
 ## Contrast in `site/previews`
@@ -84,7 +84,7 @@ What is left for a person in these five: films, what no test and no state opens,
 
 ## What axe finds and the audit didn't
 
-axe-core 4.14.1 over the pages of the 38 examples that have one, in light and dark, 1280 and 390 px wide. It is a test now, in the run Site beside the other tests in browsers: `run.py --target web` with `AXE`. `axe.txt` has what it may find. With all four pairs of look and width it took 68 s and 109 s with the builds, on two computers of GitHub. To stay below two minutes it now looks at two, light and wide, dark and narrow.
+axe-core 4.14.1 over the pages of the 38 examples that have one, in light and dark, 1280 and 390 px wide. It is a test now, in the run Site beside the other tests in browsers: `run.py --target web` with `AXE`. `axe.txt` has what it may find, which is nothing now. With all four pairs of look and width it took 68 s and 109 s with the builds, on two computers of GitHub. To stay below two minutes it now looks at two, light and wide, dark and narrow.
 
 | axe | Where | What came of it |
 | --- | --- | --- |
@@ -93,8 +93,8 @@ axe-core 4.14.1 over the pages of the 38 examples that have one, in light and da
 | `target-size` | `piano_roll`, buttons of 16 px | The same. The audit only knew buttons with a click |
 | `label-content-name-mismatch` | 14 examples | Most are cards, whose name doesn't have all that is on them. axe wants that, and WCAG doesn't, so the test leaves the rule out. The real ones are found now: "CH 1" called "Channel 1", "Glow" called "Back to files", "Panpot" called "CC10: Pan" |
 | `aria-allowed-attr` | `aria-valuetext` on pictures, headers of columns and combo boxes, `aria-selected` on cells | A mistake of the pages, which the audit can't see, because it looks at the program. Repaired in `mosaic_js` |
-| `aria-required-children` | `orders`, a view that scrolls between a table and its rows | Not repaired yet: the page makes the view a stop for Tab, without a role that may stand in a grid |
-| `aria-prohibited-attr` | `orca`, a `Text` with a `label` | Not repaired yet: it is written as a `<p>` with `aria-label`, which ARIA forbids |
+| `aria-required-children` | `orders`, a view that scrolls between a table and its rows | Repaired in the runtime of pages: a view that scrolls sideways between a table and its rows is a `rowgroup`, also if it is no stop for Tab, and also in a grid. All long tables had it |
+| `aria-prohibited-attr` | `orca`, a `Text` with a `label` | Repaired in `mosaic_js`: a view that has a name but no role is a `group` on pages, as in the interpreter, and a `Text` an `img`, whose name stands for its words. A `Text` with `live` is a `group`, because its words are read when they change |
 | `target-size` | `glow`, three lines of 16 px | The example is repaired, they are 24 px high in a window. The audit never saw them, because no test ends where they are |
 | `page-has-heading-one`, `region`, `landmark-one-main`, `heading-order`, `aria-allowed-role` | 23 examples | Advice, and no criterion of WCAG |
 
