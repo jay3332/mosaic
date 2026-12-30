@@ -90,7 +90,7 @@ export component Popover {
         text_align: .start,
       ) {
         // Lists reach out as they do in a `Card`.
-        provide card_pad = space.lg { children }
+        provide card_pad = CardPad.from(space.lg) { children }
       }
     }
   }
@@ -1267,7 +1267,7 @@ component Panel {
           on resize(size) => length = size.height,
         ) {
           // Lists reach out as they do in a `Card`.
-          provide card_pad = space.xl { children }
+          provide card_pad = CardPad.from(space.xl) { children }
         }
       }
       if actions != none || cancel != "" {
