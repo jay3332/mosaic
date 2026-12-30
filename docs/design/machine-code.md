@@ -756,8 +756,8 @@ impl Code { pub fn function(&self, id: FnId) -> *const u8 }
 
 | What the tests call | Functions that agree | Missing |
 | --- | --: | --- |
-| The functions of `mosaic_c/tests/std.mos` and those of the library that they need, with 12 random arguments each | 1,797 | 62: 44 with `Image`, 5 with zones of time, 5 with views, 4 with async functions, 3 that measure text, 1 with the address of a file |
-| The tests of the library in `mosaic_interp/tests/library`, made into functions | 300 | 1 with `Image` |
+| The functions of `mosaic_c/tests/std.mos` and those of the library that they need, with 12 random arguments each | 1,797 | 174: 60 with `Image`, 31 with views, 4 with async functions, 5 with zones of time, 3 that measure text, 27 for lanes, and functions of the library that only stand for something built in, with types that can't be compiled |
+| The tests of the library in `mosaic_interp/tests/library`, made into functions | 300 | 1 with `Image`, 2 with lanes |
 | Functions in `mosaic_interp/tests/random_programs.txt` | 2 | |
 | The functions without components of all programs in `examples`, with 2 random arguments each | 3,070 | 32: 22 with `View`, 5 with `Image`, 2 that measure text, 2 with lanes, 1 with a type of tests |
 | 200 programs of `mosaic_fuzz::make::pure` | 200 | |
@@ -767,7 +767,7 @@ impl Code { pub fn function(&self, id: FnId) -> *const u8 }
 | `deep.rs`: functions that call themselves without an end, or have values that are nested too deep. They may stop in another place than the interpreter, but not with a signal | | |
 | `large.rs`: a function with 4,000 statements, where the process may use only 2.6 GB of addresses | 1 | |
 
-**What isn't compared.** The examples have 3,337 such functions. Of 235 it is only known that they can be compiled: no random value can be made for a parameter, or the interpreter needs too long. The test says how many there are. Before 29 December it didn't, and left them out in silence.
+**What isn't compared.** The examples have 3,337 such functions. Of 235 it is only known that they can be compiled, and so it is for 298 of the library's and 247 of its tests: no random value can be made for a parameter, or the interpreter needs too long. The test says how many there are. Before 29 December it didn't, and left them out in silence.
 
 `MOSAIC_SEED`, `MOSAIC_PROGRAMS` and `MOSAIC_CASES` ask for others and more, `MOSAIC_SIZE` and `MOSAIC_STOPS` for larger programs of the fuzzer and for more that stop, `MOSAIC_OPT=0` for the examples as they are before `opt`, and `MOSAIC_EXAMPLES` for the programs of another folder. Not all tests fit into one process with 4 GB, so call them one by one there. Of a program of the fuzzer that is wrong, the test also prints the smallest one that it finds.
 

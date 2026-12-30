@@ -239,7 +239,7 @@ pub fn library() -> Project {
 fn functions_of_the_library() {
     let count =
         functions(&library(), |_| true, setting("MOSAIC_CASES", 12), true).expect("no mistakes");
-    at_least(&count, 806);
+    at_least(&count, 1797);
 }
 
 fn stop_unless(what: &str) -> String {
@@ -324,7 +324,7 @@ fn tests_of_the_library() {
             Err(error) => eprintln!("{name}: {}", &error[..error.len().min(600)]),
         }
     }
-    at_least(&count, 91);
+    at_least(&count, 300);
 }
 
 /// The programs at a path: a file, a package, or all that are in a folder.
@@ -409,7 +409,7 @@ fn functions_with_owners() {
         let new = functions(&project, |f| f == file, many, seed % 2 == 0);
         count.add(new.unwrap_or_else(|error| panic!("seed {seed}: {error}")));
     }
-    at_least(&count, 138);
+    at_least(&count, 159);
 }
 
 /// Compares what programs from the fuzzer print. They are checked together, because most of that time goes into the library.
@@ -476,7 +476,7 @@ fn programs_of_the_fuzzer() {
         }
         count.add(new);
     }
-    at_least(&count, 199);
+    at_least(&count, 200);
 }
 
 /// The smallest program that is still wrong.
