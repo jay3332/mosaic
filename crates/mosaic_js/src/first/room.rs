@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::dom::{Dom, Id, What};
 use super::left_out::Hole;
+use crate::css::WINDOW_CLASS;
 
 /// The declarations of classes that a rule is for alone, such as `.a{width:20px}`.
 #[derive(Default)]
@@ -239,6 +240,10 @@ impl Room<'_> {
     }
 
     fn has(&self, id: Id, any: &[&str]) -> bool {
+        if id == self.body {
+            // The page gives it this one, not the script.
+            return any.contains(&WINDOW_CLASS);
+        }
         let classes = self.dom.classes(id);
         any.iter().any(|name| classes.iter().any(|own| own == name))
     }
@@ -292,7 +297,6 @@ mod tests {
     fn shown(html: &str, css: &str) -> Vec<String> {
         let mut dom = Dom::default();
         let body = dom.element("body", true);
-        dom.set_attribute(body, "class", Some("C"));
         html::read(&mut dom, body, html).expect("HTML");
         let texts = dom
             .inside(body)
