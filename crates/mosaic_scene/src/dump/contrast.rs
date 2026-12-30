@@ -374,12 +374,30 @@ pub(super) fn faint(sight: &Sight<'_>, pictures: &Pictures) -> Option<Vec<Found>
 
 /// The contrast of an icon, or nothing in it if too little can be seen. Nothing at all if only marks can tell.
 fn icon(sight: &Sight<'_>, pictures: &Pictures, n: usize) -> Option<Option<Sample>> {
-    let area = sight.visible_box(n, &sight.own_box(n));
+    let own = sight.own_box(n);
+    // Around the area that is painted for it, there is nothing.
+    let side = own.width.min(own.height) * 0.75;
+    let (x, y) = ((own.width - side) / 2.0, (own.height - side) / 2.0);
+    let area = without_rim(sight, n, sight.visible_box(n, &Rect::new(x, y, side, side)));
     let mut samples = Vec::new();
     if !is_shaded(sight, n, &area) && !sight.is_unknown(n, &area) {
         pictures.collect(&area, &mut samples)?;
     }
     Some(low(&mut samples))
+}
+
+/// An area without the pixels at its edges, if something is scaled or turned: it covers those only in part, so their color is between two others.
+fn without_rim(sight: &Sight<'_>, n: usize, area: IRect) -> IRect {
+    let found = &sight.all[n].found;
+    if found.m.is_none() && found.turn.is_none() {
+        return area;
+    }
+    IRect {
+        left: area.left.saturating_add(1),
+        top: area.top.saturating_add(1),
+        right: area.right.saturating_sub(1),
+        bottom: area.bottom.saturating_sub(1),
+    }
 }
 
 /// Whether enough of a drawing is clearly different from its corner, which nothing is drawn on most of the time.
@@ -463,9 +481,12 @@ fn letters(sight: &Sight<'_>, pictures: &Pictures, n: usize, out: &mut Vec<Found
     let own = sight.visible_box(n, &sight.own_box(n));
     for line in 0..paragraph.lines().len() {
         for run in paragraph.runs(line) {
+            if run.is_blank() {
+                continue;
+            }
             let r = band(&run);
             let r = Rect::new(r.x + x, r.y + y, r.width, r.height);
-            let mut area = sight.visible_box(n, &r);
+            let mut area = without_rim(sight, n, sight.visible_box(n, &r));
             if is_cut {
                 area = area.intersect(&own);
             }

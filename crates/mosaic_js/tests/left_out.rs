@@ -291,6 +291,11 @@ fn fields_of_events_that_nobody_reads() {
             false,
         ),
         ("on pointer_down(p) => text = \"${p.clicks}\"", false, true),
+        (
+            "on pointer_down(p) { if p.kind is .touch { text = \"a\" } }",
+            false,
+            false,
+        ),
     ] {
         let source = format!(
             "import std.input.{{Key}}
@@ -306,6 +311,285 @@ component Main {{
         let output = build(&source);
         assert_eq!(has(&output, "baseOf"), letters, "{does}");
         assert_eq!(has(&output, "clicksOf"), clicks, "{does}");
+        assert_eq!(has(&output, "placeOf"), does.contains("position"), "{does}");
+    }
+}
+
+/// A tooltip takes no keys and keeps nobody from anything, unlike a menu and a dialog.
+#[test]
+fn layers_that_take_nothing() {
+    for (view, asks, is_modal, at_pointer) in [
+        (
+            "IconButton(.x, label: \"a\", on click => open = !open)",
+            false,
+            false,
+            false,
+        ),
+        (
+            "if open { Layer(anchor: .below) { Text(\"b\") } }",
+            false,
+            false,
+            false,
+        ),
+        (
+            "if open { Layer(anchor: .below, modal: false) { Text(\"b\") } }",
+            false,
+            false,
+            false,
+        ),
+        (
+            "if open { Layer(anchor: .pointer) { Text(\"b\") } }",
+            false,
+            false,
+            true,
+        ),
+        (
+            "if open { Layer(anchor: .below, on dismiss => open = false) { Text(\"b\") } }",
+            true,
+            false,
+            false,
+        ),
+        (
+            "if open { Layer(modal: true) { Text(\"b\") } }",
+            true,
+            true,
+            false,
+        ),
+        (
+            "if open { Layer(modal: wide) { Text(\"b\") } }",
+            true,
+            true,
+            false,
+        ),
+    ] {
+        let source = format!(
+            "component Main {{
+  state open = false
+  state wide = false
+  Column {{
+    Button(\"a\", on click => open = !open)
+    Button(\"b\", on click => wide = !wide)
+    {view}
+  }}
+}}"
+        );
+        let output = build(&source);
+        assert!(has(&output, "openLayer"), "{view}");
+        for name in ["dismissTop", "frontLayer", "onKeyDown"] {
+            assert_eq!(has(&output, name), asks, "{name}: {view}");
+        }
+        for name in ["tabAround", "isBehind", "stopsIn"] {
+            assert_eq!(has(&output, name), is_modal, "{name}: {view}");
+        }
+        let script = output.text("app.js").expect("a script");
+        assert_eq!(script.contains("_point = "), at_pointer, "{view}");
+    }
+}
+
+/// Tooltips come one after the other, and nobody gets into one. All other layers have an order, and give back the focus.
+#[test]
+fn layers_with_an_order() {
+    for (view, is_there) in [
+        ("IconButton(.x, label: \"a\", on click => n += 1)", false),
+        (
+            "Box(size: 10px) { Layer(hover_only: true, hidden: true) { Text(\"b\") } }",
+            false,
+        ),
+        (
+            "Box(size: 10px) { Layer(hover_only: true) { Text(\"b\") } }",
+            true,
+        ),
+        (
+            "Box(size: 10px) { Layer(hover_only: true, hidden: true, z: 1) { Text(\"b\") } }",
+            true,
+        ),
+        ("if n > 0 { Layer(anchor: .below) { Text(\"b\") } }", true),
+    ] {
+        let source = format!(
+            "component Main {{ state n = 0\n Column {{\n Button(\"a\", on click => n += 1)\n {view}\n }} }}"
+        );
+        let output = build(&source);
+        assert!(has(&output, "openLayer"), "{view}");
+        assert_eq!(has(&output, "orderLayers"), is_there, "{view}");
+        let script = output.text("app.js").expect("a script");
+        assert_eq!(script.contains("back.focus("), is_there, "{view}");
+    }
+}
+
+/// A layer that goes away is above everything else, so nobody has to know where it was beside others. The button has an `animate` and isn't beside it.
+#[test]
+fn layers_that_go_away() {
+    for (view, looks) in [
+        ("IconButton(.x, label: \"a\", on click => n += 1)", false),
+        (
+            "if n > 0 { Layer(anchor: .below, exit: .fade) { Text(\"b\") } }",
+            false,
+        ),
+        ("if n > 0 { Popup(exit: .fade) }", false),
+        ("if n > 0 { Text(\"b\", exit: .fade) }", true),
+        (
+            "if n > 0 { Layer(anchor: .below) { Text(\"b\", exit: Transition(opacity: 0%, with_parent: true)) } }",
+            true,
+        ),
+    ] {
+        let source = format!(
+            "component Main {{ state n = 0\n Column {{\n Row {{ Button(\"a\", on click => n += 1) }}\n {view}\n }} }}
+component Popup {{ Layer(anchor: .below) {{ Text(\"b\") }} }}"
+        );
+        let output = build(&source);
+        assert!(has(&output, "leave"), "{view}");
+        for name in ["lookAt", "beforeChange", "addStage"] {
+            assert_eq!(has(&output, name), looks, "{name}: {view}");
+        }
+    }
+}
+
+/// What becomes smaller as it goes, and what has a motion for each part, is known from the transition, unless it is computed.
+#[test]
+fn how_views_go_away() {
+    for (exit, collapses, has_parts) in [
+        (".fade", false, false),
+        (
+            "Transition(opacity: 0%, motion: linear(200ms))",
+            false,
+            false,
+        ),
+        ("Transition(opacity: 0%, collapse: true)", true, false),
+        (
+            "Transition(opacity: 0%, motion: Motions(linear(200ms), opacity: linear(100ms)))",
+            false,
+            true,
+        ),
+        ("if n > 5 { .fade } else { .expand }", true, true),
+    ] {
+        let source = format!(
+            "component Main {{ state n = 0\n Column {{\n Button(\"a\", on click => n += 1)\n if n > 0 {{ Text(\"b\", exit: {exit}) }}\n }} }}"
+        );
+        let output = build(&source);
+        assert!(has(&output, "leave"), "{exit}");
+        assert_eq!(has(&output, "collapsed"), collapses, "{exit}");
+        assert_eq!(has(&output, "playEach"), has_parts, "{exit}");
+    }
+}
+
+/// A tooltip and a long press wait with a timer of the browser. Only tasks need all timers in order.
+#[test]
+fn short_waits() {
+    for (view, is_there) in [
+        ("IconButton(.x, label: \"a\", on click => n += 1)", false),
+        ("Box(size: 10px, on long_press => n += 1)", false),
+        ("Button(\"b\", on click => later())", true),
+    ] {
+        let source = format!(
+            "component Main {{
+  consume clock
+  state n = 0
+  async func later() {{
+    await clock.sleep(1s)
+    n += 1
+  }}
+  Column {{
+    Text(\"$n\")
+    {view}
+  }}
+}}"
+        );
+        let output = build(&source);
+        for name in ["fire", "arm", "timers"] {
+            assert_eq!(has(&output, name), is_there, "{name}: {view}");
+        }
+        assert_eq!(has(&output, "waits"), !is_there, "{view}");
+    }
+}
+
+/// Taking over the first screen is the same for all programs, but only some have templates that begin with something else than an element, or go on
+/// after it.
+#[test]
+fn templates_with_several_nodes() {
+    for (views, is_there) in [
+        ("Text(\"$n\")", false),
+        ("if n > 0 { Text(\"$n\") }", false),
+        ("if n > 0 {\n Text(\"$n\")\n Text(\"b\")\n }", true),
+        ("Perhaps(on: n > 0)", true),
+    ] {
+        let source = format!(
+            "component Main {{ state n = 0\n Column {{\n Text(\"a\", role: .button, on click => n += 1)\n {views}\n }} }}
+component Perhaps {{ property on: bool\n if on {{ Text(\"c\") }} }}
+{APP}"
+        );
+        let output = build_with(&source, &Options::release(Entry::App));
+        let script = output.text("app.js").expect("a script");
+        assert!(script.contains("[_]"), "{views}");
+        assert_eq!(script.contains("starts-with"), is_there, "{views}");
+    }
+}
+
+/// Moving to another place goes on with the speed of before only for a spring, and only that has to be worked out.
+#[test]
+fn moving_without_springs() {
+    for (motion, is_there) in [
+        ("linear(200ms)", false),
+        ("spring(120.0, 14.0)", true),
+        ("if n > 5 { .instant } else { spring(120.0, 14.0) }", true),
+    ] {
+        let source = format!(
+            "component Main {{ state n = 0\n Column {{
+  Button(\"a\", on click => n += 1)
+  if n > 0 {{ Text(\"b\") }}
+  Box(size: 10px, animate: {motion})
+}} }}"
+        );
+        let output = build(&source);
+        assert!(has(&output, "moves"), "{motion}");
+        for name in ["speedAlong", "easingOf"] {
+            assert_eq!(has(&output, name), is_there, "{name}: {motion}");
+        }
+    }
+}
+
+/// The window is looked at only for what the program asks of it.
+#[test]
+fn facts_that_nobody_asks_for() {
+    for (asks, there) in [
+        ("window.width > 500px", "innerWidth"),
+        ("window.height > 500px", "innerHeight"),
+        ("reduced_motion", "(prefers-reduced-motion:reduce)"),
+        ("can_hover", "(hover:hover)"),
+    ] {
+        let source = format!("component Main {{ Text(if {asks} {{ \"a\" }} else {{ \"b\" }}) }}");
+        let output = build(&source);
+        let script = output.text("app.js").expect("a script");
+        assert!(has(&output, "lookAround"), "{asks}");
+        for fact in [
+            "innerWidth",
+            "innerHeight",
+            "(prefers-reduced-motion:reduce)",
+            "(hover:hover)",
+        ] {
+            assert_eq!(script.contains(fact), fact == there, "{fact}: {asks}");
+        }
+    }
+}
+
+/// Only a `View` value that depends on a state has to know where it is shown.
+#[test]
+fn views_that_never_change() {
+    for (content, is_there) in [("Text(\"b\")", false), ("Text(\"$n\")", true)] {
+        let source = format!(
+            "component Main {{ state n = 0\n Column {{
+  Button(\"a\", on click => n += 1)
+  Frame {{ {content} }}
+  Frame {{ Text(\"d\") }}
+}} }}
+component Frame {{ property children: View\n state open = true
+  Column(role: .button, label: \"c\", on click => open = !open) {{ if open {{ children }} }}
+}}"
+        );
+        let output = build(&source);
+        let script = output.text("app.js").expect("a script");
+        assert!(has(&output, "show"), "{content}");
+        assert_eq!(has(&output, "refresh"), is_there, "{content}");
+        assert_eq!(script.contains("_live"), is_there, "{content}");
     }
 }
 

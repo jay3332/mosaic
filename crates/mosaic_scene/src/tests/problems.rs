@@ -648,6 +648,40 @@ fn contrast_as_painted() {
     assert_eq!(found, [faded, half]);
 }
 
+/// What is a little larger, as many controls are under the pointer, has edges between two pixels. Their color is nobody's.
+#[test]
+fn what_is_scaled_has_the_same_contrast() {
+    for (color, expected) in [
+        (0xd078_00ff, &[][..]),
+        (
+            0xf0d0_a0ff,
+            &[(Kind::Contrast, ""), (Kind::Contrast, "Four")],
+        ),
+    ] {
+        for scale in [1.0, 1.15, 0.97] {
+            let star = icon("M4 4h16v16H4z", 16.0, color)
+                .is(Role::Image)
+                .called("Star");
+            let words = text("Four").font(26.0, 34.0, 700).color(color);
+            let both = row().f(PropId::Scale, scale).with([star, words]);
+            expect(&format!("{scale}"), &mut plain([both]), expected);
+        }
+    }
+}
+
+/// Spaces have a color, and nobody sees it.
+#[test]
+fn blank_text_has_no_contrast() {
+    for (words, expected) in [
+        ("\u{a0}\u{a0}", &[][..]),
+        ("  ", &[(Kind::Empty, "  ")]),
+        ("\u{a0}a", &[(Kind::Contrast, "\u{a0}a")]),
+    ] {
+        let words = text(words).color(0xf0d0_a0ff);
+        expect("blank", &mut plain([words]), expected);
+    }
+}
+
 /// A drawing that nobody computes says nothing about what is on it. What hides it is known again.
 #[test]
 fn nothing_is_known_on_a_picture_that_is_not_computed() {
@@ -1334,6 +1368,29 @@ InviteRow 390x76 pad 16 gap 12
   TextInput \"Code\" placeholder \"123\\n4\" 354,27.8 20x20.5 disabled
 ";
     assert_eq!(named, expected);
+}
+
+/// A text that is only there to measure words is noise. One that lacks any of the three signs is not.
+#[test]
+fn dumps_leave_out_what_only_measures() {
+    let mut world = World::new(390.0, 200.0);
+    let words = |words: &str, height, opacity, is_hidden| {
+        text(words)
+            .size(40.0, height)
+            .f(PropId::Opacity, opacity)
+            .p(PropId::Hidden, Value::Bool(is_hidden))
+    };
+    let node = world.add(column().with([
+        words("measures", 0.0, 0.0, true),
+        words("heard", 0.0, 0.0, false),
+        words("seen", 0.0, 1.0, true),
+        words("fades", 20.0, 0.0, true),
+    ]));
+    world.frame();
+    let dump = world.scene.dump(node);
+    let has = |words: &str| dump.contains(words);
+    assert!(!has("measures"), "{dump}");
+    assert!(has("heard") && has("seen") && has("fades"), "{dump}");
 }
 
 /// The same scene gives the same text, however it came about.

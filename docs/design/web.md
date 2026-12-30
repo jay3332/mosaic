@@ -102,6 +102,8 @@ Two cases need more, because an element's state in CSS includes everything that 
 - **Layers.** A `Layer` is in the element of the view that it is attached to, but not in the view: a pointer over an open menu doesn't hover its button. If there is a layer in a view, or one can get there through a slot, the rules are `.d:hover:not(:has(.L:hover))`, `.d:active:not(:has(.L:active))` and `.d:focus-within:not(:has(.L:focus-within))`.
 - **Claimed presses.** When a `drag` or a gesture has claimed a press, nothing around it is pressed any more. The runtime marks the view that has it with `data-held`, and in a program that can claim presses the rule of `pressed` is `.d:active:not([data-held] *,:has([data-held]))`.
 
+**Forced colors.** With a contrast theme of Windows, browsers put the few colors of the system in place of those of a page, and leave out grounds and shadows. Texts, icons and borders stay. Where a program uses the roles `switch`, `progress`, `slider`, `radio` or `separator`, or something that can be `selected` or stay pressed, the style sheet has a few rules in `@media(forced-colors:active)` that show their state in colors of the system. Colors to choose from stay as they are.
+
 ### `<button>` and `<fieldset>`
 
 - A view that is clicked is a `<button>` only if nothing in it can have the focus or be a `Layer`: HTML allows nothing interactive in a button, browsers give clicks and keys in it to the button, and assistive technology reads all of it as one label. The exception is a layer with `hover_only`, which takes no input. All others are `<div tabindex=0 role=button>`, and the runtime clicks them for Enter and Space.

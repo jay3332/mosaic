@@ -206,6 +206,7 @@ export struct Font {
   /// slash that a letter follows, and beside each sign of Chinese, Japanese and Korean, which begin at U+2E80.
   ///
   /// `Text(name, min_width: min(font.body.longest_word(name), 160px))` keeps its words whole, unless one is longer than 160px.
+  /// It measures, so a page shows such a view only when its script runs. `WholeWords` does the same without a script.
   func longest_word(text: Words) -> px {
     let signs = text.chars()
     let is_end = (i: int) =>
@@ -960,6 +961,9 @@ export theme Plain {
   look {
     /// Dark backgrounds with light text.
     dark: bool = false
+    /// Stronger lines and colors, for people who ask their system for more contrast: words stand out 7 to 1, and edges 4.5 to 1. It is on by
+    /// itself where they do. A theme can say what else is different then, with `if look.high_contrast { … } else { … }`.
+    high_contrast: bool = false
   }
   color {
     /// The background of a window.

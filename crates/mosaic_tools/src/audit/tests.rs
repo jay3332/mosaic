@@ -498,6 +498,37 @@ fn more_space_between_letters_needs_room() {
     none(&findings("1.4.12", code));
 }
 
+/// The first needs 185px with more space between its letters, and 213px with more between its words. What comes after the second is further down
+/// after a paragraph, and not after a label.
+#[test]
+fn more_space_between_words_and_paragraphs_needs_room() {
+    let font = "font: font.body.with(size: 16px, line: 24px)";
+    let letters = |width: u32| {
+        let text = format!("Text(\"a b c d e f g h i j k l\", {font})");
+        let views = format!("  Box(width: {width}px, height: 24px, clip: true) {{ {text} }}");
+        findings("1.4.12", &views)
+    };
+    none(&letters(220));
+    assert_eq!(letters(200).len(), 1);
+    let after = |text: &str, height: &str| {
+        let views = format!(
+            "  Column(width: 300px, {height}, clip: true) {{
+    Text(\"{text}\", {font})
+    Text(\"Kept\", {font})
+  }}"
+        );
+        findings("1.4.12", &views)
+    };
+    let paragraph =
+        "Pears are ripe in the autumn, and they are kept in a cool room until the winter.";
+    assert_eq!(after(paragraph, "height: 110px").len(), 1);
+    none(&after(paragraph, "min_height: 110px"));
+    none(&after("Pears", "height: 60px"));
+    let workspace = open("export component Page { Text(\"Pears\") }\n");
+    let audit = audit(&workspace, "", false).unwrap();
+    assert_eq!(outcome(&audit, "1.4.12"), Outcome::Held);
+}
+
 #[test]
 fn what_appears_at_the_pointer_stays_until_escape() {
     let card = |out: &str, dismiss: &str, below: &str| {
@@ -848,6 +879,176 @@ fn a_wrong_field_says_why() {
     assert_eq!(with(" ").len(), 1);
     assert_eq!(own("").len(), 1);
     none(&own("Text(\"There is no such town\")"));
+}
+
+/// Nobody has to be asked about what was seen to be as it should. What no state shows is still a question.
+#[test]
+fn places_that_were_tried_are_no_question() {
+    let left = |number: &str, views: &str| {
+        let main = format!("export component Main {{\n{views}\n}}\n");
+        let workspace = open(&main);
+        let audit = audit(&workspace, "", false).unwrap();
+        let mut rows = audit.rows.iter();
+        let row = rows.find(|row| row.criterion.number == number).unwrap();
+        let places = row.question.as_ref().map_or(0, |asked| asked.places.len());
+        (row.outcome, places)
+    };
+    let hint = "  state more = false
+  Column(pad: 40px) {
+    Button(on click => more = true) { \"Save\" Tooltip(\"To this device\") }";
+    assert_eq!(left("1.4.13", &format!("{hint}\n  }}")), (Outcome::Held, 0));
+    let other = "    if more { Button(on click {}) { \"Send\" Tooltip(\"To Ana\") } }";
+    let both = format!("{hint}\n{other}\n  }}");
+    assert_eq!(left("1.4.13", &both), (Outcome::Open, 1));
+    let field = |error: &str| {
+        format!("  state name = \"\"\n  TextField(label: \"Name\", value: bind name{error})")
+    };
+    assert_eq!(
+        left("3.3.1", &field(", error: \"Too short\"")),
+        (Outcome::Held, 0)
+    );
+    assert_eq!(left("3.3.1", &field("")), (Outcome::Open, 1));
+}
+
+#[test]
+fn what_flashes_is_found() {
+    let view = |time: &str, side: &str| {
+        format!(
+            "export component Main {{
+  state on = false
+  consume clock
+  mount {{
+    while true {{
+      await clock.sleep({time})
+      on = !on
+    }}
+  }}
+  Box(size: {side}, background: if on {{ raw #ffffff }} else {{ raw #000000 }})
+}}
+"
+        )
+    };
+    let found = findings_in(&view("80ms", "400px"), "2.3.1");
+    assert_eq!(found, ["this flashes more than three times in a second"]);
+    none(&findings_in(&view("200ms", "400px"), "2.3.1"));
+    none(&findings_in(&view("80ms", "100px"), "2.3.1"));
+    // In a test nothing moves, and here nothing asks for a clock.
+    for beside in ["", "Spinner()", "Progress(label: \"All\", value: 40%)"] {
+        let drawn = format!(
+            "export component Main {{ Column {{ Marks(size: 100px) {beside} }} }}
+draw Marks {{
+  func paint(canvas: Canvas, size: Size) {{ canvas.fill_rect(Rect(0px, 0px, size.width, size.height), color.fill) }}
+}}
+test \"shows it\" {{
+  let view = render Main()
+  expect !view.has(.button, \"Save\")
+}}
+"
+        );
+        let workspace = open(&drawn);
+        let audit = audit(&workspace, "", false).unwrap();
+        assert_eq!(outcome(&audit, "2.3.1"), Outcome::Held, "{beside}");
+    }
+}
+
+/// Somebody who doesn't see it never hears whether it went well.
+#[test]
+fn a_message_that_nobody_hears() {
+    let after_press = |shown: &str| {
+        findings_in(
+            &format!(
+                "export component Main {{
+  state done = false
+  Column(gap: 8px, pad: 16px) {{
+    Button(\"Save\", on click {{ done = true }})
+    Text(\"Nothing is lost\")
+    if done {{ {shown} }}
+  }}
+}}
+test \"saves\" {{
+  let view = render Main()
+  view.find(.button, \"Save\").click()
+  expect view.text.contains(\"No room\")
+}}
+"
+            ),
+            "4.1.3",
+        )
+    };
+    let text = |more: &str| after_press(&format!("Text(\"No room\", {more})"));
+    assert_eq!(text("color: color.text_danger").len(), 1);
+    assert_eq!(text("color: color.text_success").len(), 1);
+    none(&text("color: color.text_danger, live: .polite"));
+    // Nobody knows whether these are messages.
+    none(&text("color: color.text_muted"));
+    none(&after_press(
+        "Text(\"No room\", color: color.text_danger) Button(\"Again\", on click {})",
+    ));
+    none(&after_press(
+        "Row(role: .list_item) { Text(\"No room\", color: color.text_danger) }",
+    ));
+}
+
+/// What a screen reader or somebody who speaks to the computer goes by.
+#[test]
+fn roles_get_what_they_promise() {
+    let of = |number: &str, views: &str| {
+        findings(
+            number,
+            &format!("  Column(pad: 16px, gap: 16px) {{ {views} }}"),
+        )
+    };
+    let button = "Button(\"Pears\", on click {})";
+    let entry = format!("Box(role: .list_item) {{ {button} }}");
+    assert_eq!(
+        of("1.3.1", &format!("Column(role: .list) {{ {button} }}")).len(),
+        1
+    );
+    none(&of(
+        "1.3.1",
+        &format!("Column(role: .list) {{ {entry} Box {{ {entry} }} Text(\"Two\") }}"),
+    ));
+    none(&of(
+        "1.3.1",
+        &format!("Column(role: .group) {{ {button} }}"),
+    ));
+    let rows = |head: &str| {
+        format!(
+            "Column(role: .table) {{ Row({head}) {{ {button} }} Row(role: .table_row) {{ Box(role: .cell) {{ Text(\"1\") }} }} }}"
+        )
+    };
+    assert_eq!(of("1.3.1", &rows("gap: 8px")).len(), 1);
+    none(&of("1.3.1", &rows("role: .table_row")));
+    let slider = |more: &str| {
+        format!(
+            "Box(role: .slider, label: \"Width\", size: 40px, focusable: true, on increment {{}}, on decrement {{}}{more})"
+        )
+    };
+    assert_eq!(of("4.1.2", &slider("")).len(), 1);
+    none(&of("4.1.2", &slider(", value_now: 0.0, value_max: 9.0")));
+    none(&of("4.1.2", &slider(", value_text: \"narrow\"")));
+    // The checker doesn't know what is written there.
+    let called = |label: &str, written: &str| {
+        format!(
+            "for n in [1] {{ Box(role: .button, label: \"{label} $n\", size: 40px, on click {{}}) {{ Text(\"{written}\") }} }}"
+        )
+    };
+    assert_eq!(of("2.5.3", &called("Channel", "CH $n")).len(), 1);
+    none(&of("2.5.3", &called("Channel", "Channel $n")));
+    none(&of("2.5.3", &called("Channel", "$n")));
+    none(&of("2.5.3", &called("CH", "Ctrl+C: CH $n")));
+    none(&of(
+        "2.5.3",
+        "DateField(label: \"Due\", value: none, on change(day) {})",
+    ));
+    // It works as long as somebody holds it, and hears of no click.
+    let held = |size: u32| {
+        format!(
+            "Box(role: .button, label: \"Up\", size: {size}px, on pointer_down {{}}) {{ Icon(.chevron_up, size: 8px) }}"
+        )
+    };
+    assert_eq!(of("2.5.8", &held(16)).len(), 1);
+    none(&of("2.5.8", &held(24)));
 }
 
 /// Pages have a stop for Tab there, which a screen reader reads out.

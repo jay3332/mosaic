@@ -212,6 +212,7 @@ fn gives(name: &str) -> Option<Gives> {
         | "cli.given"
         | "clipboard.read_text"
         | "decode"
+        | "doorway.hear"
         | "files.alter"
         | "files.append"
         | "files.choose"
@@ -231,6 +232,7 @@ fn gives(name: &str) -> Option<Gives> {
         | "microphone.news"
         // With the name of the gamepad.
         | "pad_port.next"
+        | "random.fresh"
         | "storage.get"
         | "string.from_bytes"
         | "tape.news"

@@ -1016,29 +1016,32 @@ fn makes_elements_for_pages() {
     assert!(types.contains("step?: number"), "{types}");
     let place = folder.path().join("dist/my-counter/lib-web");
     assert!(!place.join("index.html").exists(), "there is no page");
+    // People get more contrast, also if the package has an app, whose windows aren't there.
+    assert!(script.contains("prefers-contrast:more"), "{script}");
+    let both =
+        format!("{LIBRARY}\napp Small {{\n  window Main {{ Counter(on counted(_) {{}}) }}\n}}\n");
+    folder.write("my-counter.mos", &both);
+    let ran = folder.run(&["build", "my-counter.mos", "--lib", "-t", "web"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    assert!(read("index.js").contains("prefers-contrast:more"));
 }
 
 /// What a part of another page can't have yet is an error with its place, and nothing is written.
 #[test]
 fn says_what_elements_cant_have() {
-    let folder =
-        Folder::package("export component Note {\n  Layer(anchor: .window) { Text(\"a\") }\n}\n");
-    let ran = folder.run(&["build", "--lib", "-t", "web"]);
-    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
-    let said = [&*ran.out, &*ran.err].concat();
-    assert!(said.contains("main.mos:2:3"), "{said}");
-    assert!(said.contains("can't have this yet: `Layer`"), "{said}");
-    assert!(said.contains("send an event"), "{said}");
-    assert!(!folder.path().join("dist/lib-web/index.js").exists());
-    // The message names what can be taken instead.
     let folder = Folder::package(
-        "import std.ui.{TextField}\n\nexport component Note {\n  state text = \"\"\n  TextField(label: \"a\", value: bind text, error: text)\n}\n",
+        "import std.ui.{Button}\n\nexport component Note {\n  consume notifications\n  Button(on click => await notifications.show(\"a\", to: \"/b\")) { \"a\" }\n}\n",
     );
     let ran = folder.run(&["build", "--lib", "-t", "web"]);
     assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
     let said = [&*ran.out, &*ran.err].concat();
-    assert!(said.contains("main.mos:5:3"), "{said}");
-    assert!(said.contains("a view that is always there"), "{said}");
+    assert!(said.contains("main.mos:5:"), "{said}");
+    assert!(
+        said.contains("can't have this yet: the place of a message"),
+        "{said}"
+    );
+    assert!(said.contains("send it an event"), "{said}");
+    assert!(!folder.path().join("dist/lib-web/index.js").exists());
 }
 
 /// As [`makes_programs`], with another library: `MOSAIC_EMBED_LIBRARY`.

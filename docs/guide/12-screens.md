@@ -337,8 +337,8 @@ component SignIn {
   state status = "Not signed in"
 
   async func sign_in() {
-    let state = random.id()
-    let secret = (1..4).map(_ => random.id()).join("")
+    let state = random.secret()
+    let secret = random.secret()
     let asked = UrlQuery.from([
       ("response_type", "code"),
       ("client_id", "shelf"),
@@ -390,6 +390,28 @@ Two things in it look as if they could be left out, and must not be:
 - **`code_challenge`** is for the case that another program gets the answer. It is made of a secret that stays here, and the service gives the key only to whoever shows the secret. This is called PKCE, and good services insist on it.
 
 `arrivals.place` waits as long as the component is there. A phone can end a program while its user is in the browser. Then nobody waits any more, and the answer goes to the route `/signed-in`. Have one that says so, with a button to begin again.
+
+`mosaic run` doesn't tell the system about `schemes`, and some services don't take them. On computers there is another way: `arrivals.listen` has an address such as `http://127.0.0.1:51004/signed-in` for as long as its function runs. The browser shows a short page there, which says that one can go back to the program, and `arrivals.place` gets the place as always. The system chooses another port each time, so the service has to allow any. On pages and phones `listen` gives `none` at once.
+
+```mosaic
+import std.app.{arrivals}
+import std.url.{UrlQuery}
+
+/// The answer of the service, or `none` where there is no such address.
+async func answer_here(state: string) -> string? needs { arrivals, window } = await arrivals.listen(
+  "/signed-in",
+  async address => {
+    let asked = UrlQuery.from([("redirect_uri", address), ("state", state)])
+    window.open_url("https://books.example/authorize?${asked.text}")
+    while true {
+      let place = await arrivals.place("/signed-in")
+      if UrlQuery(place.split("?").get(1) ?? "").get("state") == state { return place }
+    }
+  },
+)
+```
+
+You don't have to write any of this: the package [`sign_in`](https://github.com/jay3332/mosaic/tree/main/packages/sign-in) does it, keeps the keys in `secrets`, and renews them.
 
 ### Files
 
@@ -538,7 +560,7 @@ test "the settings open with their keys" {
 }
 ```
 
-`Shortcut(",")` is ⌘, on Apple's systems and Ctrl+, on others. The keys of all commands work while the menus are closed. A line separates commands of different groups, and `BarMenu("File", […], menus: [BarMenu("Share", […])])` has a menu in a menu.
+`Shortcut(",")` is ⌘, on Apple's systems and Ctrl+, on others. The keys of all commands work while the menus are closed, and also in a settings window beside this one, if nothing there uses them. A line separates commands of different groups, and `BarMenu("File", […], menus: [BarMenu("Share", […])])` has a menu in a menu.
 
 In programs for Windows and Linux, F10 or Alt brings the keyboard into the row, and Alt+F opens *File*. On pages these keys belong to the browser, and Tab leads there. While a `Dialog` is open, nobody can choose these commands, neither with their keys nor in the bar of macOS.
 

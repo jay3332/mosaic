@@ -77,3 +77,11 @@ export const until = async f => {
   for (let i = 0; i < 150 && !f(); i++) await pause(20);
   if (!f()) throw Error('still not so: ' + f);
 };
+/** A recording of a tone that goes on for so many milliseconds, mono, with 8000 samples in a second. */
+export const wave = (ms, loud = .5) => {
+  const n = ms * 8, data = new DataView(new ArrayBuffer(44 + n * 2)), text = (at, s) => [...s].forEach((c, i) => data.setUint8(at + i, c.charCodeAt()));
+  text(0, 'RIFF'), data.setUint32(4, 36 + n * 2, true), text(8, 'WAVEfmt '), data.setUint32(16, 16, true), data.setUint16(20, 1, true), data.setUint16(22, 1, true);
+  data.setUint32(24, 8000, true), data.setUint32(28, 16000, true), data.setUint16(32, 2, true), data.setUint16(34, 16, true), text(36, 'data'), data.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) data.setInt16(44 + i * 2, loud * 32767, true);
+  return URL.createObjectURL(new Blob([data], { type: 'audio/wav' }));
+};

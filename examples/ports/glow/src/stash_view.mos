@@ -7,7 +7,7 @@ import fuzzy.{find_fuzzy, plain_letters}
 import help.{Entry, help_groups, help_height, short_help}
 import library.{library}
 import line_view.{kept}
-import look.{cell_height, cell_width}
+import look.{bar_pad, cell_height, cell_width}
 import pager_view.{Logo}
 import stash.{Stash, edges, item_height}
 import std.input.{Key}
@@ -200,6 +200,7 @@ export component Offer {
   event click()
   Text(
     text,
+    pad_y: bar_pad(),
     color: color.glow.normal,
     underline: true,
     focus_ring: .clear,

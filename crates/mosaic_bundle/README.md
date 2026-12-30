@@ -37,7 +37,8 @@ To try it: `cargo run -p mosaic_bundle --example pack -- out branding/logo.svg p
 | project for iOS | device and simulator | `Licenses.txt` in the app | Xcode, for the step to the `.ipa` |
 
 `android_library` makes something that isn't an app: the `.aar` of `mosaic build --lib --target android`, with the library for each processor, the view
-in `android/java/mosaic/library`, and the classes that the compiler has written. It needs a JDK and Android's SDK. `ios_library` makes the `.xcframework` for iOS, with `ios/MosaicView.swift` beside it, and needs nothing.
+in `android/java/mosaic/library`, and the classes that the compiler has written. It needs a JDK and Android's SDK. `ios_library` makes the `.xcframework` for iOS, with `ios/MosaicView.swift` beside it, and needs nothing. In it are static frameworks, each with a
+`PrivacyInfo.xcprivacy` like that of a project (see below), so an app doesn't have to say it for the library.
 
 When something is missing, `Error::Missing` has its name and the command that installs it.
 

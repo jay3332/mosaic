@@ -463,9 +463,10 @@ const ELSEWHERE: [(&str, &str, &str); 48] = [
 ];
 
 /// What only the library itself needs, although a file exports it that has things for programs as well.
-const INSIDE: [&str; 4] = [
+const INSIDE: [&str; 5] = [
     "CoveringWindow",
     "WindowCover",
+    "has_number",
     "still_picture",
     "window_covers",
 ];

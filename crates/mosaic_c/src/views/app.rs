@@ -185,6 +185,15 @@ fn used_themes(program: &Program, app: Option<&App>) -> Vec<bool> {
     find.1
 }
 
+/// How many themes there are for one size of text and one contrast, or 0 if there are none for others.
+fn set_of(app: Option<&App>) -> u32 {
+    let sizes = app.map_or(0, |app| app.size_themes);
+    if sizes > 0 {
+        return sizes;
+    }
+    app.and_then(|app| app.contrast_themes).unwrap_or(0)
+}
+
 /// The themes of a program without an `app`, for windows and for terminals.
 fn base_themes(program: &Program) -> [usize; 2] {
     [program.usual.light, program.usual.terminal].map(|id| id.0 as usize)
@@ -269,9 +278,12 @@ impl<'c, 'p> Views<'c, 'p> {
             ("color_token", self.sheet.number_of(program, COLOR)),
             ("font_token", self.sheet.number_of(program, FONT)),
             ("focus_token", self.sheet.number_of(program, FOCUS)),
+            ("size_themes", set_of(app).to_string()),
             (
-                "size_themes",
-                app.map_or(0, |app| app.size_themes).to_string(),
+                "contrast_themes",
+                app.and_then(|app| app.contrast_themes)
+                    .unwrap_or(0)
+                    .to_string(),
             ),
         ];
         let numbers: Vec<String> = (numbers.iter())
@@ -500,8 +512,8 @@ impl<'c, 'p> Views<'c, 'p> {
         let mut entries = Vec::new();
         for (id, theme) in program.themes.iter_enumerated() {
             let mut name = format!("{}_tokens", crate::names::plain(theme.name.as_str()));
-            // The same themes come again for each size of text.
-            let count = app.map_or(0, |app| app.size_themes as usize);
+            // The same themes come again for each size of text and for more contrast.
+            let count = set_of(app) as usize;
             if let Some(step @ 1..) = id.index().checked_div(count) {
                 _ = write!(name, "_{step}");
             }

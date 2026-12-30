@@ -377,6 +377,7 @@ impl Selectors<'_, '_, '_> {
                 Fact::CanHover
                 | Fact::DarkDevice
                 | Fact::ReducedMotion
+                | Fact::MoreContrast
                 | Fact::Window(_)
                 | Fact::Container(..)
                 | Fact::Page(_) => continue,
@@ -694,6 +695,9 @@ fn page(all: &All, root: &str) -> String {
     }
 }
 
+/// How a page asks whether the person wants more contrast.
+pub(super) const MORE_CONTRAST: &str = "(prefers-contrast:more)";
+
 fn media(all: &All) -> String {
     let mut parts = Vec::new();
     for term in all {
@@ -704,6 +708,9 @@ fn media(all: &All) -> String {
             (Fact::DarkDevice, false) => "(prefers-color-scheme:light)".into(),
             (Fact::ReducedMotion, true) => "(prefers-reduced-motion:reduce)".into(),
             (Fact::ReducedMotion, false) => "(prefers-reduced-motion:no-preference)".into(),
+            (Fact::MoreContrast, true) => MORE_CONTRAST.into(),
+            // Less contrast is another answer than none.
+            (Fact::MoreContrast, false) => format!("not {MORE_CONTRAST}"),
             (Fact::Window(widths), _) => range(*widths),
             _ => continue,
         };

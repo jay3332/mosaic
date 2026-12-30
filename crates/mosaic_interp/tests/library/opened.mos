@@ -151,6 +151,27 @@ test "another place goes to its route while somebody waits" {
   expect view.text.contains("a: nothing")
 }
 
+/// Waits at an address of this computer.
+component Listens {
+  consume arrivals
+  state said = "nothing"
+  mount {
+    let heard = await arrivals.listen("/signed-in", async address => {
+      said = address
+      return await arrivals.place("/signed-in")
+    })
+    said = heard ?? "none"
+  }
+  Text(said)
+}
+
+test "a browser comes to an address of this computer" {
+  let view = render Listens()
+  expect view.text == "http://127.0.0.1:51004/signed-in"
+  expect view.open("todo:/signed-in?code=1")
+  expect view.text == "/signed-in?code=1"
+}
+
 component Editor {
   consume arrivals
   state groups: List<string> = []

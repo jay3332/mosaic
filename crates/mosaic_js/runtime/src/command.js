@@ -62,7 +62,7 @@ export const isUsed = (e, el) => {
 const isHeard = n => {
   // What a `layout` doesn't show is only invisible.
   if (!n._hears || !isHere(n) || !n.checkVisibility({ visibilityProperty: true })) return false;
-  if (isBehind(n)) return false;                                                                                      //?LAYER
+  if (isBehind(n)) return false;                                                                                      //?MODAL
   // An element is disabled while its command is, and that one keeps its keys from others.
   return !isDisabled(n._commandOff ? n.parentNode : n);
 };
@@ -73,7 +73,7 @@ const isHeard = n => {
 export const heardNow = () => {
   const el = document.activeElement || document.body;
   let from = el;
-  if (el === document.body) from = frontLayer() || el;                                                                //?LAYER
+  if (el === document.body) from = frontLayer() || el;                                                                //?DISMISS
   const around = [], place = n => around.findIndex(at => at.contains(n));
   for (; from; from = from.parentNode) around.push(from);
   return Array.from(document.querySelectorAll('[data-keys]')).filter(n => {

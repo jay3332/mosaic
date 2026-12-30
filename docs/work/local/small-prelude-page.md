@@ -42,13 +42,13 @@ An import that nothing uses is a warning, and `mosaic fix` takes it out.
 ## Tokens and themes
 
 - **Tokens** such as `space.md` and `color.accent` belong to the theme `Base`. A file knows them as soon as it imports anything from `std.ui`, or if the package has a theme of its own that extends `Base`. Otherwise the message is ``there is no token `space.md` here``, and the fix imports `Base`.
-- **A theme of your own** without a parent extends `Plain`, which has only 8 tokens: ground, text, focus ring, font, three motions, and light or dark. If such a theme gives a value to a token of `Base`, the fix writes `theme Mine: Base`.
-- **An app without `theme`** has `Plain` now and not `Base`. It looks the same: the 8 tokens have the same values in both, and a component of the library takes all others from `Base`. A page with a `Button` and a `TextInput` was built with and without `theme = Base`, and came out the same byte for byte.
+- **A theme of your own** without a parent extends `Plain`, which has only 9 tokens: ground, text, focus ring, font, three motions, light or dark, and more contrast. If such a theme gives a value to a token of `Base`, the fix writes `theme Mine: Base`.
+- **An app without `theme`** has `Plain` now and not `Base`. It looks the same: the 9 tokens have the same values in both, and a component of the library takes all others from `Base`. A page with a `Button` and a `TextInput` was built with and without `theme = Base`, and came out the same byte for byte.
 
 ## For a branch from before the switch
 
 `~/mosaic-work/tmp/sweep/branch.sh`, started in the worktree of the branch with everything committed, takes in the newest state and adds the imports: in files, in Markdown and the specification, in strings of Rust tests and in the cases of the checker. It ends with a list of what a person has to look at, and pushes nothing. For one package, `mosaic fix` is enough.
 
-**When `high-contrast` follows**, `Plain` gets `look.high_contrast` as its ninth token, in `std/core/style.mos`, and `Base` no longer declares it. A theme on `Plain` has to be able to answer this wish of the system, and a component that reads the token mustn't fail there. It is `false` unless the system sets it, as in `Base`, and a program that doesn't read it gets no byte for it. The places that say 8 tokens change with it: this page, `docs/work/small-prelude.md`, chapter 10 of the specification, and the code and tests that name the tokens of `Plain`.
+**`look.high_contrast` is in `Plain`**, as its ninth token, so a theme on `Plain` and a component without `Base` can answer this wish of the system. It is `false` unless the system sets it.
 
 In a test of Rust that puts a program together from pieces, `mosaic_check::imports_for(code)` gives the lines that are missing.

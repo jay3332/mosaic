@@ -1,6 +1,6 @@
 //! Which views are asked whether one of their commands has a key, and in which order.
 
-use mosaic_abi::{EventId, NodeKind, PropId};
+use mosaic_abi::{EventId, NodeKind, PropId, Role};
 
 use super::super::{Spec, block, column, row, view};
 use super::{Stage, hears, yes};
@@ -81,6 +81,37 @@ fn from_the_focus_outward_then_as_in_the_tree() {
     stage.remove("e");
     stage.check();
     assert_eq!(asked(&mut stage, save()), "cgabh");
+}
+
+/// What a window without menus leaves to the first one is only for the commands of the bars there.
+#[test]
+fn keys_from_another_window_are_for_bars() {
+    // a [b, c, d]
+    let bar = || many().role(Role::MenuBar);
+    let mut first = Stage::new(column().with([many(), bar(), field()]));
+    assert!(!first.scene.leaves_to_menus(&save()), "it has its own");
+    let offered = |stage: &mut Stage, key: &Key| {
+        stage.host.take();
+        let world = &mut stage.world;
+        let is_used = world.scene.key_for_menus(key, &mut world.host);
+        (stage.log().join(" "), is_used)
+    };
+    assert_eq!(offered(&mut first, &save()), ("c shortcut".into(), false));
+    let owner = first.node("c");
+    first.host.uses.push(owner);
+    assert_eq!(offered(&mut first, &save()), ("c shortcut".into(), true));
+    let dialog = first.put(view(NodeKind::Layer).p(PropId::Modal, yes()));
+    first.check();
+    assert_eq!(offered(&mut first, &save()), (String::new(), false));
+    first.scene.remove(dialog);
+
+    // a [b, c]
+    let mut settings = Stage::new(column().with([many(), field()]));
+    let plain = letter("n", Modifiers::default());
+    assert!(settings.scene.leaves_to_menus(&plain));
+    focus(&mut settings, "c");
+    assert!(!settings.scene.leaves_to_menus(&plain), "it is typed");
+    assert!(settings.scene.leaves_to_menus(&save()));
 }
 
 #[test]

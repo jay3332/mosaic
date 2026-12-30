@@ -15,7 +15,7 @@ use crate::workspace::Workspace;
 use mosaic_check::codes::wcag::CRITERIA;
 
 /// The criteria that trying decides, so that nobody has to be asked. Contrast and others are tried as well, but the compiler decides them.
-pub(super) const TRIED: [&str; 5] = ["1.4.4", "2.1.1", "2.1.2", "2.4.11", "3.2.1"];
+pub(super) const TRIED: [&str; 6] = ["1.4.4", "1.4.12", "2.1.1", "2.1.2", "2.4.11", "3.2.1"];
 
 /// What came of it.
 #[derive(Clone, Debug, Default)]
@@ -26,12 +26,16 @@ pub(super) struct Ran {
     pub findings: Vec<(&'static str, Finding)>,
     /// What may break one, and only a person can say whether it does.
     pub unsure: Vec<(&'static str, Span)>,
+    /// Places that nobody has to be asked about, because all was well there in some state.
+    pub settled: Vec<(&'static str, Span)>,
     /// What breaks no criterion and is worth a word.
     pub advice: Vec<Finding>,
     /// What wasn't looked at, and why.
     pub not_tried: Vec<String>,
     /// The program only runs in terminals.
     pub is_in_cells: bool,
+    /// In every state it is known whether something flashes.
+    pub is_watched: bool,
 }
 
 impl Ran {
@@ -78,6 +82,8 @@ struct Trial {
     ran: Ran,
     /// Whether it runs on phones, where nothing but the size of the text makes it larger.
     is_for_phones: bool,
+    /// Nobody knows of a state whether something flashes in it.
+    is_unwatched: bool,
     /// Drawings that take too long, each once.
     unseen: Vec<Option<Span>>,
     /// What doesn't fit in a state without larger text and without more space, whether it lies on something else, and where.
@@ -204,6 +210,7 @@ pub(super) fn run(workspace: &Workspace) -> Result<Ran, Refusal> {
         judge(workspace, subject, &all_around, looks, &mut trial);
     }
     let mut ran = trial.ran;
+    ran.is_watched = !trial.is_unwatched && !about.is_in_cells;
     for span in trial.unseen {
         let what = span.map_or("something".to_owned(), |span| {
             format!("what `{}` draws", workspace.sources().locate(span))
@@ -263,6 +270,7 @@ fn judge(
         from += part.len();
         for (around, look) in part.iter().zip(&mut *looks) {
             was_seen |= look.was_seen;
+            trial.is_unwatched |= look.stop.is_some();
             trial.ran.not_tried.extend(look.stop.take());
             if look.is_last {
                 break 'all;
@@ -275,6 +283,8 @@ fn judge(
             judge_look(workspace, subject, around, look, trial);
         }
         for (around, look) in part.iter().zip(looks) {
+            trial.is_unwatched |= look.is_unwatched;
+            trial.ran.settled.append(&mut look.settled);
             let found = std::mem::take(&mut look.on_the_way);
             keep(workspace, found, subject, around, &mut trial.ran);
             if look.is_cut {

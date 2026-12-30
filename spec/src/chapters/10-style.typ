@@ -22,7 +22,7 @@ Tokens can be used in components, templates, themes, layouts and drawings, and i
 
 == Themes <style-themes>
 
-A #term[theme] is a list of groups of tokens, functions, and templates that are always used. `theme A: B` extends `B`. Without `: B` a theme extends `Plain`, which has the tokens that every program needs: `look.dark`, `color.surface`, `color.text`, `color.focus`, `font.body`, `motion.settle`, `motion.enter` and `motion.exit`. `Base`, in `std.ui`, extends `Plain` and is the theme of the components there.
+A #term[theme] is a list of groups of tokens, functions, and templates that are always used. `theme A: B` extends `B`. Without `: B` a theme extends `Plain`, which has the tokens that every program needs: `look.dark`, `look.high_contrast`, `color.surface`, `color.text`, `color.focus`, `font.body`, `motion.settle`, `motion.enter` and `motion.exit`. `Base`, in `std.ui`, extends `Plain` and is the theme of the components there.
 
 `t: T = e` declares the token $t$, unless a theme that is extended has it already. `t = e` gives a value to a token that a theme that is extended has, or that the module knows, and declares one where there is none. The tokens of the group `look` of `Base`, and its functions, need a theme that extends `Base`.
 
@@ -75,6 +75,8 @@ The name of a theme is a value of the type `Theme`. For a theme $T$, `T.dark` is
 
 A program has a light theme and a dark one. `theme` in `app` names the first, and is `Plain` without it, or `TerminalTheme` in a terminal. `dark_theme` names the second, and is `theme.dark` without it, or `theme` itself if that or a theme that it extends says `look.dark`: `look { dark = false }` is a theme that is always light. The dark one is in force while the system or the user asks for dark colors.
 The value `dark`, in conditions and expressions, is `look.dark` of the theme in force.
+
+*More contrast.* While the person asks the system for more contrast, `look.high_contrast` is `true` in all themes, whatever a theme says, and the tokens that are made from it follow. Otherwise it is what the theme says, and `false` in `Plain`. It changes while the program runs, as between light and dark. A page asks for `(prefers-contrast: more)`. A terminal and a device have no such setting.
 
 === The theme of a part <style-parts>
 
@@ -158,6 +160,7 @@ and the contrast of two colors is $(L_1 + 0.05) \/ (L_2 + 0.05)$, where $L_1 >= 
 If a color isn't opaque, it is first painted over what is behind it. The color behind is painted over `surface`, and `surface` over white, or over black in a dark theme.
 
 #error-rule("theme.contrast")[A pair has less contrast than it needs. The diagnostic names the nearest color with the same hue that has enough.]
+#error-rule("theme.high_contrast", severity: "warning")[All pairs have the contrast that they need, but not while `look.high_contrast` is `true` for the person, in a theme that the program declares.]
 #error-rule("theme.contrast_used", severity: "warning")[A component of the standard library that the program shows uses a color that the theme doesn't give, and it has too little contrast on `surface` of the theme.]
 #error-rule("theme.pair")[There is a color token `on_`$x$, but no $x$.]
 

@@ -157,11 +157,11 @@ A program that never changes such an attribute writes it into the HTML. If it do
 
 | Property | HTML |
 |---|---|
-| `label: .text` | `aria-label`, unless it is the text inside. `alt` on `<img>` |
+| `label: .text` | `aria-label`, unless it is the text inside. `alt` on `<img>`. ARIA forbids a name for an element without a meaning, so one that has no role gets `group`, and a `Text` `img`, because its name stands for its words; a `Text` with `live` or with something in it that can have the focus is a `group` too |
 | `label: .decorative`, `hidden` | `aria-hidden=true` |
 | `hint` | `aria-description` |
 | `value_now`, `value_min`, `value_max` | `aria-valuenow`, `aria-valuemin`, `aria-valuemax`, none of them when the first is 0 and the others are equal: nothing was given then. `setRange(el, now, min, max)` if one of them can change |
-| `value_text` | `aria-valuetext`. `value_text` of something without a number (a `combobox`, a `button`, an `img`) is added to `aria-label` after a comma |
+| `value_text` | `aria-valuetext`. For an `img`, a `group` and a `columnheader` it is `aria-description`, and for a `combobox` `data-value`, which only tests read: ARIA has no such value for them |
 | `level` | the heading's element, or `aria-level` |
 | `checked` | `aria-checked`: `true`, `false`, `mixed`; `aria-pressed` on a `button`. An `option` or a `treeitem` does it with `setChosen(el, is)`, which also gives the list around it `aria-multiselectable` while an entry says that it isn't chosen, or two are. What an entry says with a constant only counts once another one changes |
 | `selected` | `aria-selected`; `aria-current=page` on a link; `aria-current=true` where a role has neither |

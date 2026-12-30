@@ -269,7 +269,7 @@ test "what was removed comes back" {
 | Service | For |
 |---|---|
 | `clock` | What time it is, the date of today, and waiting |
-| `random` | Chance, and names for new things |
+| `random` | Chance, and names for new things. For what nobody may guess, such as a key, there is `random.secret()` |
 | `http` | Talking to servers |
 | `storage`, `files` | Keeping things |
 | `secrets`, from `std.secrets` | Keeping a [token](#secrets), where the system keeps its own |

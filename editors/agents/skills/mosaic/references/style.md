@@ -64,6 +64,7 @@ component Filter {
 ```
 
 - `when` stands in templates and in the arguments of a view. It knows `hovered pressed focused focus_visible disabled selected checked`, `self.width < 480px`, `dark` and the component's properties, joined with `&& || !`.
+- People can ask their system for more contrast. The colors of the library follow by themselves. A theme with colors of its own answers with `if look.high_contrast { … } else { … }`.
 - The call wins over templates, and templates win over the component itself.
 - A look used twice is a template. A structure used twice is a component. Of the library: `Button(use Primary)`, `Danger`, `Quiet`, `Small`, `Large`.
 - Under the pointer, something neutral gets `color.hover` over its own ground, and something filled gets `…_strong`. Pressed is `color.press`.
@@ -108,5 +109,5 @@ component Notice {
 A `draw` paints what views can't show, and is used like a component: `Ring(part: 40%, size: 48px, label: "Uploading")`. `mosaic docs draw` has it in full, and `mosaic docs Canvas` lists what it can paint.
 
 - Shapes that should touch need whole pixels, `let left = (size.width / 10.0 * i).rounded()`, or a line shows between them.
-- `font.body.measure("Total", width: 200px)` says how wide and high a `Text` would be, and in how many lines, before it is there. `canvas.measure` does it inside of a `draw`. `font.body.longest_word(name)` is the width at which no word is broken: `min_width: min(font.body.longest_word(name), 160px)`.
+- `font.body.measure("Total", width: 200px)` says how wide and high a `Text` would be, and in how many lines, before it is there. `canvas.measure` does it inside of a `draw`. `font.body.longest_word(name)` is the width at which no word is broken: `min_width: min(font.body.longest_word(name), 160px)`. On a page, a view that asks for either waits for the script. `WholeWords(name, face: font.body, most: 160px) { … }` keeps words whole without it.
 - Text isn't exactly twice as wide at twice the size: measure and paint it at one size, and scale.

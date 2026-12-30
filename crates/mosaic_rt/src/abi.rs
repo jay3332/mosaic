@@ -1252,6 +1252,7 @@ pub struct App {
     pub schemes: *const *const c_char,
     pub once: bool,
     pub size_themes: u8,
+    pub contrast_themes: u8,
     pub step_back: Option<unsafe extern "C" fn(window: *mut Frame, only_asks: bool) -> bool>,
     pub films: Option<unsafe extern "C" fn()>,
 }

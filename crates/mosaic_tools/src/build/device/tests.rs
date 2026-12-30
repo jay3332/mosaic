@@ -120,6 +120,10 @@ fn views(stage: &mut Stage) -> Vec<Normal> {
         let place = scene
             .rect(node)
             .map(|(at, size)| [at.x, at.y, size.width, size.height]);
+        // The stage says that it is a page, and `WholeWords` has words there that are 0px high. A device measures instead.
+        if kind == "Text" && place.is_some_and(|[.., height]| height == 0.0) {
+            continue;
+        }
         all.push((depth, kind, place));
         let inside: Vec<_> = scene.children(node).collect();
         open.extend(inside.into_iter().rev().map(|child| (child, depth + 1)));
@@ -567,6 +571,32 @@ component Home {
     assert!(top(&look(&[Step::Key(key::DOWN)]), 0) < top(&first, 0));
     let both = [Step::Key(key::DOWN), Step::Key(key::UP)];
     assert_eq!(first, look(&both));
+}
+
+/// A `RadioGroup` has a `max_width` that is `.auto` where no option has a digit.
+#[test]
+fn a_limit_that_is_no_length_is_none() {
+    let program = played(
+        "app Sizes { window Main { Home() } }
+component Home {
+  state size = \"Very small\"
+  RadioGroup(label: \"Size\", options: [\"Very small\", \"Very large\"], name: o => o, value: bind size)
+}
+import std.ui.{RadioGroup}
+",
+    );
+    let seen = (program.run(320, 240, &[Step::Look]))
+        .expect("it runs")
+        .remove(0);
+    let texts: Vec<_> = (seen.views.iter())
+        .filter(|view| view.kind == "Text")
+        .collect();
+    assert!(texts.len() >= 2, "{:?}", seen.views);
+    // A line is 20px high.
+    assert!(
+        texts.iter().all(|view| view.place[3] < 30 * 64),
+        "{texts:?}"
+    );
 }
 
 /// Lets a program go on until it waits for something else than this time.

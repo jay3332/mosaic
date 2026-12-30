@@ -196,7 +196,7 @@ component TrackRow {
           Button(
             use Quiet,
             use Small,
-            label: "Channel ${channel + 1}",
+            label: "CH ${channel + 1}, settings of the channel",
             on click {
               editor.select_track(track.id)
               desk.ask(.track(track.id))

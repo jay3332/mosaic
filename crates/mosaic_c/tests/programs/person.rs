@@ -335,6 +335,11 @@ impl Person {
                 self.rt.set_look(self.look);
                 self.settle();
             }
+            "contrast" => {
+                self.look.high_contrast = rest != "off";
+                self.rt.set_look(self.look);
+                self.settle();
+            }
             "text_size" => {
                 self.look.text_size = mosaic_abi::text_step(rest.parse().expect("a number"));
                 self.rt.set_look(self.look);

@@ -72,6 +72,7 @@ impl<'a> Checker<'a> {
             dark,
             terminal: terminal.unwrap_or(light),
             terminal_dark: terminal_dark.unwrap_or(light),
+            contrast_themes: None,
         };
     }
 

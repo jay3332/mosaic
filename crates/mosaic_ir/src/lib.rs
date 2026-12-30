@@ -179,6 +179,9 @@ pub struct Usual {
     pub terminal: ThemeId,
     /// For terminals when dark colors are preferred.
     pub terminal_dark: ThemeId,
+    /// The same as [`App::contrast_themes`]. `None` unless whoever builds the program wants them for views without a window, such as in pages of others.
+    /// If there is an app, that says where they begin.
+    pub contrast_themes: Option<u32>,
 }
 
 impl Default for Usual {
@@ -190,6 +193,7 @@ impl Default for Usual {
             dark: first,
             terminal: first,
             terminal_dark: first,
+            contrast_themes: None,
         }
     }
 }
@@ -199,6 +203,18 @@ impl Program {
     pub fn library_service(&self, name: &str) -> Option<(ServiceId, &Service)> {
         let mut services = self.services.iter_enumerated();
         services.find(|(_, service)| service.is_library && service.name == name)
+    }
+
+    /// Where the themes for more contrast begin, if the optimizer has made them.
+    pub fn contrast_themes(&self) -> Option<u32> {
+        let app = self.app.as_ref();
+        let begin = app.map_or(self.usual.contrast_themes, |app| app.contrast_themes);
+        begin.filter(|begin| *begin > 0)
+    }
+
+    /// The theme that has the place of this one where the person wants more contrast, if the optimizer has made it.
+    pub fn with_contrast(&self, theme: ThemeId) -> Option<ThemeId> {
+        Some(ThemeId(theme.0 + self.contrast_themes()?))
     }
 }
 
@@ -636,6 +652,9 @@ pub struct App {
     /// How many themes there are for one size of text, if [`opt::OptOptions::sizes`] has made them for all: those of the next step of
     /// [`mosaic_abi::TEXT_SIZES`] come behind them, in the same order. Otherwise 0.
     pub size_themes: u32,
+    /// Where the themes for more contrast begin, if the optimizer has made them: behind all others, once more in the same order. 0 if it hasn't. `None`
+    /// if the target has no such setting.
+    pub contrast_themes: Option<u32>,
     /// How alike targets must be.
     pub fidelity: Fidelity,
     /// What release builds favor.
@@ -687,7 +706,7 @@ impl App {
         Some(format!("/{place}"))
     }
 
-    /// The numbers that a theme has, one for each size of text that the program has its themes for.
+    /// The numbers that a theme has, one for each size of text that the program has its themes for, and for each of these with more contrast.
     pub fn in_each_size(&self, theme: ThemeId) -> impl Iterator<Item = ThemeId> + use<> {
         let count = self.size_themes;
         let steps = if count == 0 {
@@ -695,7 +714,9 @@ impl App {
         } else {
             mosaic_abi::TEXT_SIZES.len() as u32
         };
-        (0..steps).map(move |step| ThemeId(theme.0 + step * count))
+        let more = self.contrast_themes.filter(|more| *more > 0);
+        let sets = std::iter::once(0).chain(more);
+        sets.flat_map(move |set| (0..steps).map(move |step| ThemeId(theme.0 + set + step * count)))
     }
 }
 

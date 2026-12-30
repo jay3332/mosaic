@@ -4,6 +4,7 @@ import std.files.{FileError}
 import std.num.{Random}
 import std.test.{TestClock, TestRandom}
 import std.ui.{Button}
+import std.binary.{Bytes}
 
 component Services {
   consume clock
@@ -55,6 +56,19 @@ test "the same random numbers each time" {
   let (x, y, z) = (a.float(), b.float(), c.float())
   expect x == y && x != z && x != a.float()
   expect x >= 0.0 && x < 1.0
+}
+
+test "secrets" {
+  let (one, other) = (TestRandom(), TestRandom())
+  let first = one.secret()
+  expect first.count == 43
+  expect Bytes.from_base64(first)?.count == 32
+  expect !first.contains("+") && !first.contains("/") && !first.contains("=")
+  expect other.secret() == first
+  expect one.secret() != first
+  // A shorter one could be guessed.
+  expect Bytes.from_base64(one.secret(bytes: 1))?.count == 16
+  expect Bytes.from_base64(one.secret(bytes: 5000))?.count == 1024
 }
 
 test "random numbers from one to another" {

@@ -197,7 +197,7 @@ This is the one rule. All others follow from it.
 
 **At each place in the window, themes lie on each other like sheets of paper. A sheet says some tokens, and leaves the others to the sheets below it.** All sheets at a place are its *pile*.
 
-1. A window begins with the theme of the `app`, below it the one that this extends, and so on down to `Plain`, which has the eight tokens that every program needs.
+1. A window begins with the theme of the `app`, below it the one that this extends, and so on down to `Plain`, which has the nine tokens that every program needs.
 2. `theme: T` on a view puts `T` on top. The themes that `T` extends come with it, down to the first one that is there already. If `T` itself is there already, it moves to the top.
 3. `provide color.accent = e { … }` puts a sheet with one token on top.
 4. The value of a token comes from the highest sheet in which an entry for the token holds. In this sheet it is the last one that holds. ("Holds" is about [`when`](#3-when-in-a-theme). An entry outside of a `when` always holds.) If there is none, it is the value in the theme that declares the token.
@@ -341,6 +341,8 @@ component Sample {
 ```
 
 **High contrast.** `Base` has a `when high_contrast` with stronger texts and lines. A program gets it for every token that it doesn't replace. Every pair is still checked in this form, for 4.5 and 3 as everywhere. In `Base` and `Painted` alone a test wants 7 for texts, as far as the color behind allows it.
+
+Until `when` is there, themes ask for it with a token, `look.high_contrast`, in the same way as for `look.dark`. That is built: see [high-contrast](../work/local/high-contrast.md). `Base` has colors for it. A `when high_contrast` can later be written on top of it.
 
 ## 5 A theme for a part
 

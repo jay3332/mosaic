@@ -2,12 +2,13 @@
 
 import std.locale.{Locale}
 import std.time.{Time}
-import std.ui.{Base, Button, ListRow, MenuButton, MenuItem, TimeField}
+import std.ui.{Base, Button, Checkbox, ListRow, MenuButton, MenuItem, RadioGroup, Stat, TimeField}
 
 theme Twice: Base {
   font {
     small = Font(look.font, size: 28px, line: 40px)
     label = Font(look.font, size: 28px, line: 40px, weight: 500)
+    title = Font(look.font, size: 56px, line: 68px, weight: 600)
   }
   control { small = 56px, height = 72px, large = 88px, icon = 32px, target = 48px }
 }
@@ -64,4 +65,42 @@ test "a menu button is as high as a button, also with large text" {
   let view = render LargeButtons()
   expect view.find(.button, "Save").bounds.height == 72px
   expect view.find(.button, "More").bounds.height == 72px
+}
+
+component Amount {
+  property wide: px
+  property large: bool
+  property kind: int
+  state on = false
+  state picked = "1,234,567,890"
+  Row(width: wide, gap: space.sm, theme: if large { Twice } else { Base }) {
+    if kind == 0 {
+      Stat("Visitors", value: "1,234,567,890")
+    } else if kind == 1 {
+      Checkbox("1,234,567,890", value: bind on)
+    } else {
+      RadioGroup(label: "Price", options: ["1,234,567,890"], name: o => o, value: bind picked)
+    }
+    Text("A long sentence stands beside it and wants as much room as it can get, as in a table of settings")
+  }
+}
+
+test "a number of ten digits breaks only where the window has no room for it" {
+  for large in [false, true] {
+    for kind in 0..<3 {
+      let whole = (render Amount(wide: 2000px, large: large, kind: kind)).find(.text, "1,234,567,890").bounds
+      // What is before it in a `Checkbox` and a `RadioGroup`, and the little after it.
+      let around = whole.x + 8px
+      for more in [0px, 10px, 60px, 200px, 500px] {
+        let wide = whole.width.ceil() + around + more
+        let now = (render Amount(wide: wide, large: large, kind: kind)).find(.text, "1,234,567,890").bounds
+        expect now.width == whole.width
+        expect now.height == whole.height
+      }
+      let narrow = whole.width - 20px
+      let now = (render Amount(wide: narrow, large: large, kind: kind)).find(.text, "1,234,567,890").bounds
+      expect now.height > whole.height
+      expect now.x + now.width <= narrow
+    }
+  }
 }

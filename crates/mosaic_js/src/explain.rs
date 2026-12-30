@@ -53,13 +53,13 @@ const USES: &[Use] = {
         Use {
             name: "moving siblings",
             word: "`animate`",
-            parts: &[PLACES],
+            parts: &[PLACES, SPRING],
             ..NO_USE
         },
         Use {
             name: "coming and going",
             word: "`enter` or `exit`",
-            parts: &[ENTER, EXIT, DEEP],
+            parts: &[ENTER, EXIT, STAGE, DEEP, COLLAPSE, MOTIONS],
             functions: &["goesBy"],
             ..NO_USE
         },
@@ -78,7 +78,7 @@ const USES: &[Use] = {
         Use {
             name: "layers",
             word: "`Layer`",
-            parts: &[LAYER],
+            parts: &[LAYER, STACK, MODAL, DISMISS, POINTER],
             modules: &["layer"],
             ..NO_USE
         },
@@ -264,7 +264,7 @@ const USES: &[Use] = {
         Use {
             name: "views as values",
             word: "`View`",
-            parts: &[SLOT],
+            parts: &[SLOT, FRESH],
             functions: &["view", "viewWith"],
             ..NO_USE
         },
@@ -381,7 +381,7 @@ const USES: &[Use] = {
         },
         Use {
             name: "the first screen in the page",
-            parts: &[ADOPT],
+            parts: &[ADOPT, SEVERAL],
             ..NO_USE
         },
         Use {
@@ -517,7 +517,7 @@ mod tests {
         assert_eq!(
             without,
             [
-                SETTLE, LOOP, UNDO, ENDS, ORDER, AFTER, STAGE, SHOW, CUT, CARD, LATE, OFF
+                SETTLE, LOOP, UNDO, ENDS, ORDER, AFTER, SHOW, CUT, CARD, LATE, OFF
             ]
         );
         for (module, _) in MODULES {

@@ -9,8 +9,8 @@ use mosaic_base::diagnostic::closest;
 use mosaic_base::progress::{self, What};
 use mosaic_base::{Diagnostic, FileId, SourceMap, Symbol};
 use mosaic_check::{Asset, Checked, Seen};
-use mosaic_interp::Look;
 use mosaic_interp::tools::{Given, Setup};
+use mosaic_interp::{BeforeAct, Look};
 use mosaic_ir::expr::Const;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, Sizes, opt};
@@ -90,6 +90,16 @@ impl Script {
     }
 }
 
+/// A [`BeforeAct`] that can stand in a [`Play`].
+#[derive(Clone)]
+pub(crate) struct Watcher(pub BeforeAct);
+
+impl std::fmt::Debug for Watcher {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Watcher")
+    }
+}
+
 /// A program with everything that is around it, ready to run: on a [`Stage`](super::Stage), or with a platform and windows of its
 /// own, as in `mosaic run`.
 ///
@@ -121,6 +131,8 @@ pub struct Play {
     pub traces: bool,
     /// Drawings with `pixel` that take more steps than this aren't painted: [`mosaic_interp::Options::pixel_limit`].
     pub(crate) pixel_limit: Option<u64>,
+    /// Sees what a test has on the screen: [`mosaic_interp::Options::before_act`].
+    pub(crate) before_act: Option<Watcher>,
     /// Whether it is known that the test passes, so that it only has to run once.
     pub(crate) passes: bool,
     /// The texts that places in the program are in.
@@ -264,6 +276,7 @@ impl Play {
             counts: false,
             traces: false,
             pixel_limit: None,
+            before_act: None,
             passes: false,
             sources: Rc::new(workspace.sources().clone()),
             left_out,
@@ -339,6 +352,7 @@ impl Play {
                 rtl: around.rtl,
                 can_hover: !around.touch,
                 text_size: 0,
+                high_contrast: false,
             },
             // The app has it: see `use_theme`.
             theme: None,
@@ -477,6 +491,7 @@ impl Ready {
             counts: false,
             traces: false,
             pixel_limit: None,
+            before_act: None,
             passes: false,
             sources: Rc::new(self.sources.clone()),
             left_out: self.left_out.clone(),
@@ -705,6 +720,7 @@ fn use_theme(program: &mut Program, around: &Surroundings) {
         terminal_dark_theme,
         follows_text_size: false,
         size_themes: 0,
+        contrast_themes: Some(0),
         fidelity: Default::default(),
         optimize: Default::default(),
         provides: Vec::new(),

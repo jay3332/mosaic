@@ -296,3 +296,13 @@ fn only_what_is_seen_has_video() {
         ([false, true, false], true)
     );
 }
+
+/// Escape closes whatever says what `dismiss` does, also if nothing else in the program hears keys.
+#[test]
+fn a_popover_hears_escape() {
+    let (_, script) = compile(
+        "export component App {\n  state open = false\n  Button(on click => open = true) {\n    \"Open\"\n    \
+         if open { Popover(on close => open = false) { \"Text\" } }\n  }\n}\nimport std.ui.{Button, Popover}\n",
+    );
+    assert!(script.contains("Space,Escape"), "nobody asks for the key");
+}

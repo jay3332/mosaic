@@ -1,9 +1,9 @@
-//! More space between lines and letters, as 1.4.12 has it. Space between words and paragraphs needs something that the scene doesn't have.
+//! More space between lines, letters, words and paragraphs, as 1.4.12 has it.
 
 use std::rc::Rc;
 
-use mosaic_abi::{NodeKind, PropId};
-use mosaic_scene::{Font, NodeId, StyleDef, StyleId, StyleValue, Value};
+use mosaic_abi::{Extent, NodeKind, PropId};
+use mosaic_scene::{Font, NodeId, Scene, Size, StyleDef, StyleId, StyleValue, Value};
 
 use super::views::inside;
 use crate::stage::Stage;
@@ -11,6 +11,8 @@ use crate::stage::Stage;
 /// Times the size of the letters.
 const LINE: f32 = 1.5;
 const LETTER: f32 = 0.12;
+const WORD: f32 = 0.16;
+const PARAGRAPH: f32 = 2.0;
 
 /// What the program shows because of the new sizes gets the space too, but not without end.
 const ROUNDS: usize = 3;
@@ -76,12 +78,18 @@ fn widen_window(stage: &mut Stage, done: &mut Widened) -> bool {
         })
         .collect();
     let mut styles: Vec<(Rc<Font>, StyleId)> = Vec::new();
+    let paragraphs: Vec<NodeId> = new
+        .iter()
+        .filter(|(node, font)| is_paragraph(scene, *node, font))
+        .map(|(node, _)| *node)
+        .collect();
     for (node, font) in &new {
         let known = styles.iter().find(|(other, _)| other == font);
         let style = known.map(|(_, style)| *style).unwrap_or_else(|| {
             let wide = Font {
                 line: font.line.max(font.size * LINE),
                 tracking: font.tracking.max(font.size * LETTER),
+                words: font.size * WORD,
                 ..(**font).clone()
             };
             let value = StyleValue::Const(Value::Font(Rc::new(wide)));
@@ -94,6 +102,34 @@ fn widen_window(stage: &mut Stage, done: &mut Widened) -> bool {
         });
         scene.add_layer(*node, style);
         done.push((*node, style));
+        if paragraphs.contains(node) {
+            let pad = match scene.prop(*node, PropId::PadBottom) {
+                Value::F32(pad) => pad,
+                _ => 0.0,
+            };
+            // A text has no space outside of its box.
+            let space = StyleValue::Const(Value::F32(pad + font.size * PARAGRAPH));
+            let below = scene.define_style(StyleDef {
+                base: vec![(PropId::PadBottom, space)],
+                rules: Vec::new(),
+            });
+            scene.add_layer(*node, below);
+            done.push((*node, below));
+        }
     }
     !new.is_empty()
+}
+
+/// Whether a text has several lines, as high as they are, and something comes after it in a column. Labels are no paragraphs.
+fn is_paragraph(scene: &Scene, node: NodeId, font: &Font) -> bool {
+    let is_high = |(_, size): (_, Size)| size.height > font.line * 1.5;
+    let height = scene.prop(node, PropId::Height);
+    let is_free = matches!(height, Value::Extent(Extent::Auto | Extent::Hug));
+    let is_followed = scene.parent(node).is_some_and(|outer| {
+        scene.kind(outer) == Some(NodeKind::Column) && scene.children(outer).last() != Some(node)
+    });
+    scene.kind(node) == Some(NodeKind::Text)
+        && is_free
+        && is_followed
+        && scene.rect(node).is_some_and(is_high)
 }

@@ -4,6 +4,8 @@
 //! On Linux and BSD, [`protocol`] speaks RFC 6455 over a connection of libcurl, which knows the certificates and proxies of the machine. Windows and
 //! Apple's systems have WebSockets of their own.
 
+#[cfg(not(target_family = "wasm"))]
+mod door;
 mod protocol;
 #[cfg(feature = "server")]
 pub mod server;
@@ -32,6 +34,8 @@ mod system;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+#[cfg(not(target_family = "wasm"))]
+pub use door::{Door, Ear, MADE_UP_PORT};
 pub use shared::finish;
 
 /// What has happened to a connection.

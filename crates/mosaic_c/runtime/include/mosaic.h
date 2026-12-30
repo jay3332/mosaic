@@ -417,6 +417,7 @@ double mos_clock_utc_offset(double at);        // ms
 void mos_next_turn(mos_op *op);                // nothing: as soon as this turn is over
 void mos_clock_frame(mos_op *op);              // result: double, ms from now to that frame
 double mos_random_float(void);                 // 0 up to 1
+mos_str mos_random_fresh(int32_t bytes);       // a secret of so many random bytes, in the signs of an address. Stops if there are none
 mos_str mos_storage_get(mos_str key);          // null is none
 void mos_storage_set(mos_str key, mos_str value);
 void mos_storage_remove(mos_str key);
@@ -515,6 +516,10 @@ void mos_http_open(mos_op *op, int32_t line, const mos_request *request); // mos
 bool mos_http_is_there(int32_t line);                                     // from `mos_http_open` to `mos_http_close`
 void mos_http_hear(mos_op *op, int32_t line, double timeout);             // mos_http_part: the next bytes, or none at the end
 void mos_http_close(int32_t line);
+// A port of this computer for a path, where a browser sees the text in this language. 0 if that can't be.
+int32_t mos_door_open(mos_str path, mos_str language, mos_str text);
+void mos_door_hear(mos_op *op, int32_t port);                            // mos_str: the next place, null once the port is closed
+void mos_door_close(int32_t port);
 int32_t mos_http_left(int32_t line); // how many bytes of the request's body have left
 
 // The place of the device. The first asks the person if nobody has yet: 0 is yes, 1 refused, 2 unsupported, 3 unavailable. `reason` is for Android.
@@ -751,6 +756,9 @@ typedef struct mos_app {
   // For a program that follows the size of text of the system: how many of `themes` there are for one size. Behind them they come again in the same
   // order for each larger one, in the steps of `TEXT_SIZES` in mosaic_abi. Everywhere else a theme is one of the first ones. Otherwise 0.
   uint8_t size_themes;
+  // Where those begin that a person gets who wants more contrast: all of the others once more. Without sizes of text, `size_themes` is the same number,
+  // because it is how many themes there are. 0 if the program has none.
+  uint8_t contrast_themes;
   // `router.step_back`: a person goes back with the button or the gesture of a phone. False if there is nowhere to go. With `only_asks` it stays. Like
   // `push` otherwise.
   bool (*step_back)(struct mos_frame *window, bool only_asks);

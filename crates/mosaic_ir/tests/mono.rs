@@ -454,6 +454,7 @@ fn contexts_of_the_app() {
         terminal_dark_theme: theme,
         follows_text_size: false,
         size_themes: 0,
+        contrast_themes: None,
         fidelity: Fidelity::default(),
         optimize: Optimize::default(),
         windows: vec![Window {
