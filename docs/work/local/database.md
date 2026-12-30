@@ -1,7 +1,7 @@
 # The package `database`
 
 Status: working
-Updated: 2026-12-30 08:41 UTC
+Updated: 2026-12-30 08:48 UTC
 Paths: packages/database, docs/design/{database,reach}.md, `files.whole_path` in std, crates/mosaic_{c,interp,js,play,rt,tools} and spec, .gitattributes
 
 Row 8 of [reach.md 7](../../design/reach.md#7-what-a-first-release-needs), on top of `local/six-together` (`10e8bfedb`). The design is [database.md](../../design/database.md), and the chapter for programs the [README](../../../packages/database/README.md).
@@ -27,7 +27,7 @@ A smaller one, in *Left out* of the design: `"… where id = $id"` would read be
 
 ## How it was tested
 
-- **`database.c`** alone, by hand, on Linux: gcc 12 with `-Wall -Wextra -fsanitize=address,undefined`, with the SQLite 3.40.1 of the system and a small program around it. No warnings and no findings, and its outputs were read: values and rows of each type, rules, steps, a newer file, transactions, the tables of a change with foreign keys, and a stop after 100 ms.
+- **`database.c`** alone, by hand, on Linux: gcc 12 with `-Wall -Wextra -fsanitize=address,undefined`, with the SQLite 3.40.1 of the system and a small program around it. No warnings and no findings, and its outputs were read: values and rows of each type, rules, steps, a newer file, transactions, the tables of a change with foreign keys, slips in names, and a stop after 100 ms.
 - **In the interpreter**, with the binary of `six-5`, in which `files.whole_path` and `json.fields_of` were replaced, because they are newer: 10 tests of the package, 3 of `examples/notes`, and the program in the README. `mosaic check` finds nothing in `native`.
 - **Transactions** are 4 of the tests of the package, with a stand-in for the C: three at once, a mistake in one, `database` in one (`.busy` after five seconds), and a view that goes away at five different moments.
 
@@ -39,6 +39,20 @@ A smaller one, in *Left out* of the design: `"… where id = $id"` would read be
 - The package was never built: neither `sqlite3.c` with these options nor `native`. That is `sh packages/database/native/try.sh`.
 - Windows, macOS, iOS and Android.
 - That a page without `files.whole_path` keeps its size. Its JavaScript is a function of its own, and only functions that are used are taken along. That wasn't measured.
+
+## Questions
+
+**Where does the source of SQLite lie?** `sqlite3.c` and `sqlite3.h` are 10.5 MB. In git they are **2.5 MB** (`git pack-objects`); the whole repository is 91 MB by what GitHub says. What was once in the history of `main` is in every full clone for ever, and each new version of SQLite adds to it.
+
+| | For | Against |
+| --- | --- | --- |
+| **1. In this repository**, as now | Nothing to do. A change of the language and of the package is one commit, and tests need no network | 2.5 MB for everybody who clones Mosaic, also without a database. And nobody can `mosaic add` a package in a folder of a repository yet |
+| **2. With the package elsewhere** | `main` stays small, and `mosaic add database` works. That needs a repository of its own, such as `mosaic-database`: `mosaic-packages` is only the list with an address for each package, and can't have the package itself today | A change of the language that breaks the package shows later, or tests have to fetch it |
+| **3. Fetched when a program is built**, with a fixed checksum | Nothing large lies anywhere | `[link]` has no key for that yet. Each first build needs the network and sqlite.org, and `--offline` fails. Packages with C could load anything from anywhere, which somebody has to look at |
+
+**Recommended: 2, with the code of the package staying here.** The published repository `mosaic-database` has everything, SQLite too, so programs need nothing but `mosaic add`. This repository has the package without the two files, and a script of a few lines that fetches them with a fixed checksum, for tests on GitHub and for whoever works on the package. The language gets no new feature for it.
+
+**To decide before this branch is taken in:** its commits have the files already, so a merge brings them into the history also if they are removed later. For 2 or 3, the branch has to be taken in as one new commit without them.
 
 ## For others
 
