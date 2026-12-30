@@ -415,11 +415,12 @@ export const canScroll = (n, x, y) => {
 
 /** `drop` of files and text, for the nodes that listen, which are `targeted` while some are over them. With `asks`, `f(items, true)` says whether it takes them: nobody knows them before they are let go. */
 export const onDrop = (el, f, asks) => {
-  let depth = 0;
-  [['dragenter', 1], ['dragover'], ['dragleave', -1], ['drop', 0]].forEach(([type, by]) => el.addEventListener(type, e => {
+  // The element in it that they are over. The next one is entered before this one is left.
+  let over;
+  ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(type => el.addEventListener(type, e => {
     // One that wasn't told of `dragenter` leaves it to those around it.
-    if (isDisabled(el) || (by < 0 ? !depth : asks && !f([], true))) return;
-    if (type !== 'dragover') el.toggleAttribute('data-targeted', (depth = by && depth + by) > 0);
+    if (type === 'dragleave' ? over !== e.target : isDisabled(e.target) || asks && !f([], true)) return;
+    if (type !== 'dragover') el.toggleAttribute('data-targeted', !!(over = type === 'dragenter' && e.target));
     e.preventDefault();
     e.stopPropagation();
     if (type !== 'drop') return;

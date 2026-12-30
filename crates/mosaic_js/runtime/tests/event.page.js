@@ -604,6 +604,10 @@ test('drop', async () => {
   const go = (type, el) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
   go('dragenter', a), go('dragenter', a.firstChild), go('dragleave', a), same([a.hasAttribute('data-targeted'), go('dragover', a.firstChild)], [true, false]);
   go('drop', a.firstChild), await pause(50), same([taken(), a.hasAttribute('data-targeted')], [[[[0, 'some'], [1, 'a.txt']]], false]);
+  // Over something disabled in it, it takes nothing.
+  const isTargeted = () => a.hasAttribute('data-targeted'), b = a.firstChild;
+  b.ariaDisabled = 'true', go('dragenter', a), same(isTargeted(), true), go('dragenter', b), go('dragleave', a), same([isTargeted(), go('dragover', b), go('drop', b)], [false, true, true]);
+  go('dragenter', a), go('dragleave', b), same(isTargeted(), true), go('dragleave', a), await pause(50), same([isTargeted(), taken()], [false, []]);
 });
 test('paste', async () => {
   listen();
