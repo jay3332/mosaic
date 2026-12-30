@@ -305,3 +305,26 @@ test "a rule in a view that is given to the same component" {
     print("$width: ${view.by_id("given").bounds.width}, ${view.by_id("wrapped").bounds.width}")
   }
 }
+
+/// Two boxes that share a row by weight, and two parts that are as wide as the wider one needs.
+component Shares {
+  Column(align: .start) {
+    Row(width: 300px, height: 10px) {
+      Box(id: "one", fill: true)
+      Box(id: "two", fill: 2fr)
+    }
+    Grid(id: "halves", columns: 2, width: .hug) {
+      Box(id: "narrow") { Box(width: 30px, height: 10px) }
+      Box(id: "wide") { Box(width: 70px, height: 10px) }
+    }
+  }
+}
+
+test "views that fill share by weight, and equal parts have room" {
+  let view = render Shares()
+  expect view.by_id("one").bounds.width == 100px
+  expect view.by_id("two").bounds.width == 200px
+  expect view.by_id("halves").bounds.width == 140px
+  expect view.by_id("narrow").bounds.width == 70px
+  expect view.by_id("wide").bounds.width == 70px
+}

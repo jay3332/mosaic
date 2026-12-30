@@ -34,7 +34,7 @@ If there is space left along the main axis, `justify:` says where: `.end` moves 
 
 On web pages, two limits do something else than in a window. An `Image` with `max_height: 50%` gets narrower there and is seen whole, where a window cuts it at the top and the bottom. With a `width` in px it is cut in both. And in a view with `min_height: .hug` or `max_height: .hug`, a child with `height: 50%` is only as high as what is inside it.
 
-The most useful argument is the short one: `fill: true` takes the space that is left along the main axis, whichever that is, and in a `Box` all of it.
+The most useful argument is the short one: `fill: true` takes the space that is left along the main axis, whichever that is, and in a `Box` all of it. If several views fill, they share the space equally, or by weight: beside one with `fill: true`, one with `fill: 2fr` gets twice as much, so two thirds and one third.
 
 A usual screen: something fixed at the top, and below it something that takes the rest and scrolls.
 
@@ -282,6 +282,7 @@ When something isn't where you expected it, don't guess:
 | Something is narrower than you want | It stands in a `Row`, or in something that hugs. Add `fill: true` |
 | Text pushes a button out | The text needs `fill: true`, and `overflow: .ellipsis` or `min_width: 0px` |
 | A `Scroll` doesn't scroll | It stands in another `Scroll`, in a `Grid` or in a `Flow`, which let it be as high as its content. Give it a `height` |
+| Views that fill are as wide as they should be, but a text in one wraps | The `Row` is only as wide as its content. For equal parts, each as wide as the widest, write `Grid(columns: 2, width: .hug)` |
 | Something is wider than you want | `Column` and `Box` stretch. Add `align: .start` to them, or `align_self: .start` to the child |
 | At some widths, something is missing or there twice | Two components ask for `self.width`. [One decides](#one-component-decides), and tells the other |
 

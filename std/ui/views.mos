@@ -23,8 +23,8 @@ export intrinsic component View {
   /// Greatest height, as for `max_width`. Content that is higher sticks out, except in a `Scroll`.
   property max_height: Extent = .auto
   /// `true`, or a weight such as `2fr`: takes a share of the free space along the parent's main axis, which is the
-  /// width in a `Row` and the height in a `Column`. In a `Box` or `Grid` it fills both ways. A `Column` that is only
-  /// as high as its content has no free space.
+  /// width in a `Row` and the height in a `Column`. `true` is `1fr`, so beside it `2fr` gets twice as much. In a `Box`
+  /// or `Grid` it fills both ways. A `Column` that is only as high as its content has no free space.
   property fill: fr = 0fr
   /// Width divided by height, such as `1.5`: the height follows from the width, whatever the content needs. With a
   /// `height` in `px` and no width, the width follows. If both are given, it does nothing.
