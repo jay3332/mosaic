@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use mosaic_abi::PropId;
 use mosaic_base::{SourceMap, Span};
-use mosaic_interp::tools::{HIDDEN, Secrets, Turn};
+use mosaic_interp::tools::{HIDDEN, Secrets, Turn, hide_secrets};
 
 use crate::live;
 use crate::stage::{
@@ -177,10 +177,11 @@ impl Update {
 
     /// Takes passwords out of the values of states, and out of why it went no further.
     pub(crate) fn hide(&mut self, secrets: &Secrets) {
-        self.refused.iter_mut().for_each(|why| secrets.hide_in(why));
+        let refused = self.refused.iter_mut();
+        refused.for_each(|why| hide_secrets(secrets, why));
         for state in &mut self.states {
-            secrets.hide_in(&mut state.from);
-            secrets.hide_in(&mut state.to);
+            hide_secrets(secrets, &mut state.from);
+            hide_secrets(secrets, &mut state.to);
         }
         if self.action.contains(HIDDEN) {
             // Each key makes the same code run once more, so numbers would say how long it is.
