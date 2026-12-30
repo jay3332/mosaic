@@ -389,6 +389,10 @@ fn answer_wishes() {
         let (ticket, answer) = match wish {
             Wish::Title(..) | Wish::Close(_) | Wish::OpenUrl(_) | Wish::Withdraw(_) => continue,
             Wish::Plan(ticket, _) => (ticket, Answer::Scheduled(Scheduled::Refused)),
+            Wish::Message(message) => match message.answer(false, services::messages::REFUSED) {
+                Some(answer) => answer,
+                None => continue,
+            },
             Wish::FullScreen { ticket, window, on } => {
                 state(|state| state.filling.push((ticket, window, on)));
                 (ticket, Answer::Done(true))

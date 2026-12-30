@@ -11,11 +11,11 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::rc::Rc;
 
 use mosaic_base::{BitSet, Idx, Span, Symbol};
-use mosaic_ir::outside::FromOutside;
+use mosaic_ir::outside::{FromOutside, place_of_message};
 use mosaic_ir::stops::{args_can_stop, before_call, cell_can_stop, value_can_stop};
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
-    CellId, CellKind, Code, CompId, Component, Const, ContextId, Expr, ExprKind, FuncBody, FuncId,
+    CellId, CellKind, Code, CompId, Component, ContextId, Expr, ExprKind, FuncBody, FuncId,
     LoadText, Program, ServiceId, Ty, TyId,
 };
 
@@ -67,9 +67,9 @@ impl Facts {
             }
             fn expr(&mut self, e: &Expr) {
                 match &e.kind {
-                    ExprKind::CallService(service, i, args) => {
+                    ExprKind::CallService(service, i, _) => {
                         self.1.called.insert((*service, *i));
-                        if message_leads(self.0, *service, *i, args) {
+                        if place_of_message(self.0, e).is_some() {
                             let all = PLACE.iter();
                             (self.1.called).extend(all.filter_map(|what| what.find(self.0)));
                         }
@@ -122,20 +122,6 @@ pub(super) fn opens(program: &Program, id: FuncId) -> Option<&'static [FromOutsi
         return None;
     };
     opened_by(&mosaic_ir::intrinsics::normalized(name.as_str()))
-}
-
-/// Whether a call shows a message whose click may lead to a place in the program.
-fn message_leads(program: &Program, service: ServiceId, method: u32, args: &[Expr]) -> bool {
-    let func = program.services[service].methods[method as usize];
-    let to = match program.funcs[func].name.as_str() {
-        "notifications.show" => 2,
-        "notifications.ask" => 3,
-        "notifications.schedule" => 4,
-        _ => return false,
-    };
-    let is_nowhere =
-        |to: &Expr| matches!(&to.kind, ExprKind::Const(Const::Str(to)) if to.as_str().is_empty());
-    args.get(to).is_some_and(|to| !is_nowhere(to))
 }
 
 /// What tells the program that somebody wants to see a place in it.

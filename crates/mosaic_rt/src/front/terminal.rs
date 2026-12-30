@@ -126,6 +126,7 @@ pub(super) fn fulfill(cx: &mut Shell, pastes: &mut Pastes, wish: Wish) {
         | Wish::CopyPicture { .. }
         | Wish::Pick { .. }
         | Wish::SaveAs { .. }
+        | Wish::Message(_)
         | Wish::FullScreen { .. }) => {
             services::refuse(&wish);
         }

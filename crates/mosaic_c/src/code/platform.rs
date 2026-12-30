@@ -1,7 +1,7 @@
 //! What the platform does: the clock, files, the clipboard, … A service that no component of the program replaces is a few functions of the
 //! runtime library. Others belong to the [`crate::host::Host`].
 
-use mosaic_ir::{Expr, ExprKind, FuncId, ServiceId, Ty, TyId, intrinsics};
+use mosaic_ir::{Const, Expr, ExprKind, FuncId, ServiceId, Ty, TyId, intrinsics};
 
 use super::Fun;
 use super::args::Want;
@@ -93,13 +93,28 @@ const LATER: &[(&str, &str, &str)] = &[
     ("http.hear", "mos_http_hear", "mos_http_part"),
     ("http.open", "mos_http_open", "mos_http_result"),
     ("next_turn", "mos_next_turn", "uint8_t"),
-    ("notifications.ask", "mos_notifications_ask", "bool"),
+    (
+        "notifications.question",
+        "mos_notifications_question",
+        "int32_t",
+    ),
+    ("notifications.request", "mos_notifications_request", "bool"),
     (
         "notifications.schedule",
         "mos_notifications_schedule",
         "uint8_t",
     ),
+    (
+        "notifications.schedule_place",
+        "mos_notifications_schedule_place",
+        "uint8_t",
+    ),
     ("notifications.show", "mos_notifications_show", "bool"),
+    (
+        "notifications.show_place",
+        "mos_notifications_show_place",
+        "bool",
+    ),
     ("share.send", "mos_share_send", "uint8_t"),
     ("storage.changed", "mos_storage_changed", "uint8_t"),
     ("window.closing", "mos_window_closing", "uint8_t"),
@@ -115,6 +130,21 @@ const LATER: &[(&str, &str, &str)] = &[
     ("wire.send", "mos_socket_send", "uint8_t"),
     ("wire.send_bytes", "mos_socket_send_bytes", "uint8_t"),
 ];
+
+/// Messages that lead to a place have functions of their own, so that the others need nothing for it.
+fn with_place<'n, 'p>(name: &'n str, args: &'p [Expr]) -> (&'n str, &'p [Expr]) {
+    let other = match name {
+        "notifications.show" => "notifications.show_place",
+        "notifications.schedule" => "notifications.schedule_place",
+        _ => return (name, args),
+    };
+    match args.split_last() {
+        Some((to, args)) if matches!(&to.kind, ExprKind::Const(Const::Str(to)) if to.as_str().is_empty()) => {
+            (name, args)
+        }
+        _ => (other, args),
+    }
+}
 
 /// The C function of a function of the platform.
 pub(crate) fn function_of(name: &str) -> Option<&'static str> {
@@ -623,6 +653,7 @@ impl<'p> Fun<'_, 'p> {
             let time = self.wanted(&args[0], Want::Lent);
             return Some((format!("mos_sleep({})", time.text), time.fx.and(ACTS)));
         }
+        let (name, args) = with_place(name, args);
         let Ok(at) = LATER.binary_search_by_key(&name, |entry| entry.0) else {
             self.problem(e.span, format!("`{name}` can't be waited for"));
             return None;
@@ -640,7 +671,7 @@ impl<'p> Fun<'_, 'p> {
             let text = self.passed(val, arg.ty);
             texts.push(match self.cx.layouts.get(arg.ty).repr {
                 // A moment.
-                Repr::Struct(_) if name == "notifications.schedule" => self.ms_of(val),
+                Repr::Struct(_) if name.starts_with("notifications.schedule") => self.ms_of(val),
                 Repr::Struct(_) => format!("(const mos_request *){text}"),
                 _ => text,
             });

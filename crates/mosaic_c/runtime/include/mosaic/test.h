@@ -96,6 +96,7 @@ mos_list *mos_test_find_all(mos_test_view view, uint32_t role, mos_at at);
 mos_found mos_test_by_id(mos_test_view view, mos_str id, mos_at at);
 bool mos_test_has(mos_test_view view, uint32_t role, mos_str label, mos_at at);
 mos_str mos_test_text(mos_test_view view, mos_at at);
+void mos_test_lead(mos_str place); // somebody clicks a message that leads to this place: the window that was opened last shows it
 void mos_test_follow(void); // the program follows what the test has changed itself
 mos_list *mos_test_announced(mos_test_view view, mos_at at);
 mos_list *mos_test_spoken(mos_test_view view, mos_at at);

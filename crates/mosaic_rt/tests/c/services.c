@@ -391,7 +391,7 @@ static bool Mount_run(mos_task *task) {
       printf("picture: %u bytes, the last one %d\n", f->got.data->head.count, f->got.data->at[8]), mos_bytes_drop(f->got.data);
       AWAIT(65, WITH(str_op, mos_clipboard_read_text(op)))
       printf("text: %d\n", f->got.str != NULL);
-      AWAIT(41, WITH(bool_op, mos_notifications_ask(op)))
+      AWAIT(41, WITH(bool_op, mos_notifications_request(op)))
       printf("may notify: %d\n", f->got.yes);
       AWAIT(13, WITH(bool_op, mos_notifications_show(op, T("Title"), T("Text"))))
       printf("notification: %d\n", f->got.yes);

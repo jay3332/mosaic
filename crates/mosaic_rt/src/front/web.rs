@@ -21,6 +21,7 @@ use crate::ops::{
 use crate::runtime::{Main, at_work, with};
 use crate::services::disk::Entry;
 use crate::services::http::{Call, Reply};
+use crate::services::messages::{Heard, Message, Open, Tells};
 use crate::services::storage::Problem;
 use crate::services::{self, Wish};
 use crate::turns::{self, Appearance};
@@ -80,6 +81,9 @@ unsafe extern "C" {
     /// Name, title and text, with a 0 behind each.
     fn plan_message(request: u32, at: f64, parts: *const u8, length: usize);
     fn withdraw_message(id: *const u8, length: usize);
+    /// Title and text, with a 0 behind each. The page tells what somebody does with it.
+    fn show_message(request: u32, parts: *const u8, length: usize);
+    fn take_message(request: u32);
     /// All parts with a 0 behind each.
     fn share(request: u32, parts: *const u8, length: usize);
     fn choose(request: u32, types: *const u8, length: usize, many: bool);
@@ -158,9 +162,60 @@ struct Page {
 
 static PAGE: Main<std::cell::LazyCell<Page>> = Main::new(std::cell::LazyCell::new(Page::default));
 
-fn wait_for(what: Waiting) -> u32 {
+/// Messages that somebody can click or answer.
+struct Messenger {
+    open: RefCell<Open<u32>>,
+    show: fn(Message),
+    /// The page shows this one at its time.
+    plan: fn(u32, Message),
+    withdraw: fn(&str),
+    /// Takes those away for which nobody waits any more.
+    look: fn(),
+    heard: fn(u32, Heard),
+}
+
+static MESSAGES: Main<Messenger> = Main::new(Messenger {
+    open: RefCell::new(Open::new()),
+    show: |message| {
+        let request = next_request();
+        let parts = words([message.title.as_str(), &message.text]);
+        page!(show_message(request, parts.as_ptr(), parts.len()));
+        MESSAGES.open.borrow_mut().add(request, message);
+    },
+    plan: |request, message| MESSAGES.open.borrow_mut().add(request, message),
+    withdraw: |id| {
+        let gone = MESSAGES.open.borrow_mut().take(id);
+        for (request, message) in gone {
+            page!(take_message(request));
+            message.gone();
+        }
+    },
+    look: || {
+        let all = MESSAGES.open.borrow_mut().forgotten();
+        all.into_iter()
+            .for_each(|request| page!(take_message(request)));
+    },
+    heard: |request, what| {
+        MESSAGES.open.borrow_mut().heard(request, what);
+    },
+});
+
+/// Only programs that have such messages have the code.
+static MESSENGER: Main<Cell<Option<&'static Messenger>>> = Main::new(Cell::new(None));
+
+/// The program has `notifications.ask`, or messages that lead to a place in it.
+pub(crate) fn may_tell() {
+    MESSENGER.set(Some(&MESSAGES));
+}
+
+fn next_request() -> u32 {
     let request = PAGE.requests.get() + 1;
     PAGE.requests.set(request);
+    request
+}
+
+fn wait_for(what: Waiting) -> u32 {
+    let request = next_request();
     PAGE.waiting.borrow_mut().push((request, what));
     request
 }
@@ -355,6 +410,9 @@ fn after() {
             break;
         }
     }
+    if let Some(messenger) = MESSENGER.get() {
+        (messenger.look)();
+    }
     let wanted = services::wants_awake();
     if PAGE.is_awake.replace(wanted) != wanted {
         page!(keep_awake(wanted));
@@ -475,11 +533,29 @@ fn fulfill(wish: Wish) {
                 parts.as_ptr(),
                 parts.len()
             ));
+            if let Some(messenger) = MESSENGER.get()
+                && !planned.to.is_empty()
+            {
+                let message = Message {
+                    tells: Tells::Nothing,
+                    id: planned.id,
+                    title: String::new(),
+                    text: String::new(),
+                    buttons: Vec::new(),
+                    to: planned.to,
+                };
+                (messenger.plan)(request, message);
+            }
         }
-        Wish::Withdraw(id) => {
-            let id = words([&*id]);
-            page!(withdraw_message(id.as_ptr(), id.len()));
+        Wish::Message(message) => {
+            if !message.id.is_empty() {
+                take_back(&message.id);
+            }
+            if let Some(messenger) = MESSENGER.get() {
+                (messenger.show)(*message);
+            }
         }
+        Wish::Withdraw(id) => take_back(&id),
         Wish::Share {
             ticket,
             text,
@@ -490,6 +566,15 @@ fn fulfill(wish: Wish) {
             let request = wait_for(Waiting::Shared(ticket));
             page!(share(request, parts.as_ptr(), parts.len()));
         }
+    }
+}
+
+/// Whatever has this name goes away.
+fn take_back(name: &str) {
+    let id = words([name]);
+    page!(withdraw_message(id.as_ptr(), id.len()));
+    if let Some(messenger) = MESSENGER.get() {
+        (messenger.withdraw)(name);
     }
 }
 
@@ -886,6 +971,23 @@ extern "C" fn mos_page_done(request: u32, yes: bool) {
                 finish(ticket, Answer::Scheduled(who));
             }
             _ => {}
+        }
+        true
+    });
+}
+
+/// What has become of a message: it is shown, refused, clicked or gone.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_told(request: u32, what: u32) {
+    event(|| {
+        if let Some(messenger) = MESSENGER.get() {
+            let what = match what {
+                0 => Heard::Shown,
+                1 => Heard::Refused,
+                2 => Heard::Clicked,
+                _ => Heard::Closed,
+            };
+            (messenger.heard)(request, what);
         }
         true
     });

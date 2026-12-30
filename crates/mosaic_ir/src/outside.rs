@@ -3,7 +3,8 @@
 //! Each call is a turn of its own. It goes to the implementation that the whole program has, or the test. A program that doesn't use the
 //! service hears nothing.
 
-use crate::{Program, ServiceId};
+use crate::visit::{Visitor, read as walk};
+use crate::{Const, Expr, ExprKind, Program, ServiceId};
 
 /// A function that is called from outside.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -40,4 +41,41 @@ impl FromOutside {
         let at = methods.position(|method| program.funcs[*method].name == func)?;
         Some((id, at as u32))
     }
+}
+
+/// The place in the program that a click on a message of the system opens, if this call shows one: `to` of `notifications.show`, `ask` and `schedule`.
+/// None if it is known that it leads nowhere.
+pub fn place_of_message<'e>(program: &Program, call: &'e Expr) -> Option<&'e Expr> {
+    let (name, args) = match &call.kind {
+        ExprKind::CallService(service, method, args) => {
+            let method = program.services[*service].methods.get(*method as usize)?;
+            (program.funcs[*method].name, args)
+        }
+        ExprKind::Call(func, _, args) => (program.funcs[*func].name, args),
+        _ => return None,
+    };
+    let to = args.get(match name.as_str() {
+        "notifications.show" => 2,
+        "notifications.ask" => 3,
+        "notifications.schedule" => 4,
+        _ => return None,
+    })?;
+    let is_nowhere = matches!(&to.kind, ExprKind::Const(Const::Str(to)) if to.as_str().is_empty());
+    (!is_nowhere).then_some(to)
+}
+
+/// Whether the program shows messages that lead to a place in it. Then the system may start it with one.
+pub fn has_messages_with_places(program: &Program) -> bool {
+    struct Search<'p>(&'p Program, bool);
+    impl Visitor for Search<'_> {
+        fn expr(&mut self, e: &Expr) {
+            self.1 |= place_of_message(self.0, e).is_some();
+            if !self.1 {
+                walk::walk_expr(self, e);
+            }
+        }
+    }
+    let mut search = Search(program, false);
+    walk::walk_program(&mut search, program);
+    search.1
 }

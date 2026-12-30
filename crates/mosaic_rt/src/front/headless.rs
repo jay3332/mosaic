@@ -355,6 +355,22 @@ impl Headless {
                     done(format!("notification: {title}: {text}"));
                     answer(ticket, Answer::Done(true));
                 }
+                Wish::Message(message) => {
+                    let mut line = format!("notification: {}: {}", message.title, message.text);
+                    for (what, words) in [
+                        (" with the buttons ", message.buttons.join(", ")),
+                        (", which leads to ", message.to.clone()),
+                    ] {
+                        if !words.is_empty() {
+                            line += what;
+                            line += &words;
+                        }
+                    }
+                    done(line);
+                    if let services::messages::Tells::Shown(ticket) = message.tells {
+                        answer(ticket, Answer::Done(true));
+                    }
+                }
                 Wish::Plan(ticket, planned) => {
                     let Planned {
                         id, title, text, ..

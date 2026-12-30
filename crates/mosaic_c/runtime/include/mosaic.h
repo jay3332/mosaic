@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 47 // changes whenever something here changes
+#define MOS_INTERFACE 54 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -558,10 +558,17 @@ void mos_files_changed(mos_op *op, mos_str path, bool is_known, int64_t size, do
 void mos_files_choose(mos_op *op, mos_strs types, bool many);     // mos_file_list
 void mos_files_pick(mos_op *op, mos_str name, bool is_folder);    // mos_file_list: a folder, or a place for a file with this name. One or none
 void mos_files_save_as(mos_op *op, mos_str name, mos_bytes data); // bool
-void mos_notifications_ask(mos_op *op); // bool
+void mos_notifications_request(mos_op *op); // bool
 void mos_notifications_show(mos_op *op, mos_str title, mos_str text); // bool
 void mos_notifications_schedule(mos_op *op, mos_str title, mos_str text, double at, mos_str id); // the case of `Scheduled`. `at` is in ms since 1970
 void mos_notifications_withdraw(mos_str id);
+// The same with a place in the program, such as `/chats/7`, that a click opens. A program that calls these says so first, in its `main`: the system may have
+// started it for a message.
+void mos_notifications_listen(void);
+void mos_notifications_show_place(mos_op *op, mos_str title, mos_str text, mos_str to); // bool
+void mos_notifications_schedule_place(mos_op *op, mos_str title, mos_str text, double at, mos_str id, mos_str to); // uint8_t
+// Waits for what somebody does with it. int32_t: the number of the button, -1 for a click on the message, -2 when it is gone, -3 when nobody has seen it
+void mos_notifications_question(mos_op *op, mos_str title, mos_str text, mos_strs buttons, mos_str to, mos_str id);
 void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url); // uint8_t: shared, copied, cancelled
 
 // Something that runs on another thread, for functions of foreign libraries. Part of a larger block.
