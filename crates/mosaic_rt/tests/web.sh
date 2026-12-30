@@ -3,8 +3,8 @@
 #
 #     crates/mosaic_rt/tests/web.sh [browser]
 #
-# It needs clang and lld with WebAssembly, Node, a browser made from Chromium, and `rustup target add wasm32-unknown-unknown` with
-# `rustup component add rust-src`. What it makes goes into `target/page`: the picture of each side is there too.
+# It needs clang and lld with WebAssembly, Node, a browser made from Chromium, and `rustup component add rust-src`. What it makes goes into
+# `target/page`: the picture of each side is there too.
 set -eu
 cd "$(dirname "$0")/../../.."
 browser=${1:-${BROWSER:-google-chrome}}

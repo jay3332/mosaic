@@ -118,7 +118,6 @@ looks at everything if it is installed: see [`mosaic_vulkan`](../mosaic_vulkan/R
 In a browser, with WebGPU and with WebGL 2:
 
 ```sh
-rustup target add wasm32-unknown-unknown
 cargo test --release -p mosaic_compute --test browser -- --ignored --nocapture --test-threads 1
 ```
 

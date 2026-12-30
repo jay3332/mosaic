@@ -1,3 +1,5 @@
 [toolchain]
 channel = "stable"
 components = ["rustfmt", "clippy"]
+# For what paints scenes on pages, and for the playground.
+targets = ["wasm32-unknown-unknown"]

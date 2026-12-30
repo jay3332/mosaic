@@ -26,6 +26,6 @@ assert_eq!(next, f64::INFINITY);                                 // Nothing move
 - **Four modules** come from it: `scene` paints with WebGL 2 and `soft` with the processor, both also as `scene_models` and `soft_models`, which can read files with
   models. A page gets the first two that it needs, and loads one of them.
 
-`tools/build.py OUT.wasm --features card,models` builds one. It needs `rustup target add wasm32-unknown-unknown`, and makes a smaller one with
-`rustup component add rust-src`. `mosaic build` finds them in `lib/mosaic/wasm32-unknown-unknown`, where `tools/libraries.py` puts them for a release, and
+`tools/build.py OUT.wasm --features card,models` builds one, and a smaller one with `rustup component add rust-src`. rustup gets the target
+`wasm32-unknown-unknown` by itself here, because `/rust-toolchain.toml` asks for it, but not if `RUSTUP_TOOLCHAIN` is set: then the script says what to do. `mosaic build` finds them in `lib/mosaic/wasm32-unknown-unknown`, where `tools/libraries.py` puts them for a release, and
 otherwise calls the script once, as it does for the libraries of native programs.

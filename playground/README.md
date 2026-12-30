@@ -3,7 +3,6 @@
 A page where anybody tries Mosaic without installing it. Everything is computed in the browser: the compiler is a WebAssembly module, and no program is ever sent anywhere.
 
 ```sh
-rustup target add wasm32-unknown-unknown
 node playground/build.mjs                    # makes playground/mosaic.wasm and playground/made, in about a minute
 node playground/build.mjs --show             # makes playground/show.wasm, in which programs run, in some minutes
 node playground/serve.mjs                    # http://127.0.0.1:8080

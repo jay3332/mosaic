@@ -7,7 +7,7 @@ FOLDER gets `<target>/libmosaic_rt.a` for programs with windows and `<target>/li
 program for terminals would be twice as large. `libmosaic_rt_line.a` is for programs of the command line, which show nothing, and `libmosaic_rt_asks.a` for those that show something below the prompt with `cli.show`. `libmosaic_rt_gpu.a` is for windows that need the renderer for graphics cards. All of them can let a graphics card compute kernels, which only programs with `impl gpu` have in them.
 
 `wasm32-unknown-unknown/scene.wasm` paints scenes on pages with WebGL, and `soft.wasm` with the processor. Those with `_models` can read models too. They are
-the same for all systems, and need `rustup target add wasm32-unknown-unknown`. The tool looks for them in `../lib/mosaic`, and in `lib/mosaic` beside itself.
+the same for all systems. The tool looks for them in `../lib/mosaic`, and in `lib/mosaic` beside itself.
 """
 import argparse
 import subprocess
