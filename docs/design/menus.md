@@ -84,7 +84,7 @@ test "the settings have a window" {
 }
 ```
 
-**The tools.** `mosaic render`, `mosaic tree`, `mosaic why` and `mosaic audit` look at all windows of the `app` as if each was open, also at one that nobody has asked for, because whoever looks wants to miss none. `mosaic try` begins with the first window, and another one covers it when a step opens it: the answer has the dialog in it, and `click "Close"` works. `mosaic run file.mos:Component` shows a component alone, which has no other windows, and says so when it asks for one.
+**The tools.** `mosaic render`, `mosaic tree`, `mosaic why` and `mosaic audit` look at all windows of the `app` as if each was open, also at one that nobody has asked for, because whoever looks wants to miss none. Each has the size that the `app` gives it, unless `--size` says one. `mosaic try` begins with the first window, and another one covers it when a step opens it: the answer has the dialog in it, and `click "Close"` works. `mosaic run file.mos:Component` shows a component alone, which has no other windows, and says so when it asks for one.
 
 **How it is made.** The checker makes a component of the content of each window, as before. Beside the content of the first one, and beside what a test renders, it puts one `WindowCover` of the library for each other window. That is an `if` with a `Layer` in it, so it costs nothing until it is needed. An intrinsic function says whether the system has opened a window; if not, the library notes the window as covering. `WindowCover` provides the service `window` anew for its content, which is how `close` and `closing` know what they are about. So the runtimes for pages, phones and terminals need nothing new.
 
