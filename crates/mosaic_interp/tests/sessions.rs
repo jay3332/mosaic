@@ -1057,3 +1057,66 @@ component App {
     assert!(!recording.contains("59.3"), "{recording}");
     assert!(!recording.contains("18.06"), "{recording}");
 }
+
+/// Tokens can get other values under way: code and styles see them, also in a part with another theme, and in what is made from them.
+#[test]
+fn tokens_change_under_way() {
+    let source = r#"
+theme Light {
+  look { dark = false }
+  font { body = Font(size: 15px, line: 21px, weight: 400) }
+  control { high = 32px, square = control.high }
+  color { surface = #ffffff }
+}
+theme Small: Light { control { high = 20px } }
+app Main { theme = Light; window Main() { App() } }
+component Told {
+  property name: string
+  Text("$name ${control.high / 1px} ${control.square / 1px}", height: control.high)
+}
+component App {
+  Column { Told(name: "all"); Column(theme: Small) { Told(name: "part") } }
+}
+"#;
+    let checked = mosaic_check::check(&Project::single("main.mos", source));
+    let wrong = checked.diagnostics.iter().filter(|d| d.is_error());
+    let wrong: Vec<_> = wrong.map(|d| &d.message).collect();
+    assert!(wrong.is_empty(), "{wrong:?}");
+    let program = mono_with(checked.program, &MonoOptions::app()).expect("a program that ends");
+    let mut session = Session::start(
+        Rc::new(program),
+        Box::new(Memory::default()),
+        Setup {
+            size: Size::new(300.0, 400.0),
+            ..Setup::default()
+        },
+        common::options(),
+    )
+    .unwrap();
+    let mut shows = |tokens: &[(&str, f64)], all: [&str; 2]| {
+        let tokens = tokens.iter();
+        let tokens = tokens.map(|(name, value)| ((*name).to_owned(), Data::Float(*value)));
+        session.set_tokens(tokens.collect()).unwrap();
+        session.advance(16.0).unwrap();
+        let shown = session.tree();
+        for part in all {
+            assert!(shown.contains(part), "{part}:\n{shown}");
+        }
+        let mut texts = session.items();
+        texts.retain(|item| item.role == Role::Text);
+        let scene = session.scene();
+        let size = |node| scene.rect(node).map(|(_, size)| size.height);
+        let heights = texts.iter().filter_map(|item| size(item.node));
+        heights.collect::<Vec<f32>>()
+    };
+    let usual = ["all 32 32", "part 20 20"];
+    assert_eq!(shows(&[], usual), [32.0, 20.0]);
+    let given = [("control.high", 50.0)];
+    assert_eq!(shows(&given, ["all 50 50", "part 50 50"]), [50.0, 50.0]);
+    assert_eq!(shows(&[], usual), [32.0, 20.0]);
+    assert!(
+        session
+            .set_tokens(vec![("control.low".to_owned(), Data::Float(1.0))])
+            .is_err()
+    );
+}

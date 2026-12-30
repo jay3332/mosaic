@@ -188,7 +188,8 @@ impl Stage {
     /// Shows what is ready.
     pub fn of(mut play: Play) -> Result<Self, Failure> {
         let mut session = start(&play)?;
-        if play.around.text_scale != 1.0 {
+        let is_test = matches!(play.subject, Subject::Test { .. });
+        if play.around.text_scale != 1.0 && !is_test {
             play.setup.tokens = larger_text(&mut session, play.around.text_scale);
             session = start(&play)?;
         }
@@ -217,6 +218,12 @@ impl Stage {
         self.has_test() && self.session.stopped().is_some()
     }
 
+    /// Shows the end of the same test with something else around it, as a person would change that. The test doesn't run again.
+    pub(crate) fn go_on_in(&mut self, play: Play) -> Result<(), Failure> {
+        self.play = play;
+        self.show_end()
+    }
+
     /// Gives the windows that a test has left what somebody wants to see around them. The test had what it has with `mosaic test`, so this
     /// doesn't change whether it passes.
     fn show_end(&mut self) -> Result<(), Failure> {
@@ -230,7 +237,6 @@ impl Stage {
             // None of its code runs any more, so nothing can change.
             self.play.around = Surroundings {
                 theme: around.theme,
-                text_scale: around.text_scale,
                 scale: around.scale,
                 touch: around.touch,
                 ..Surroundings::default()
@@ -244,6 +250,14 @@ impl Stage {
                 // `larger_text` makes it larger, also in programs that don't follow the person.
                 text_size: 0,
             });
+            // From its own ones, and not from those that are larger already.
+            if !self.session.setup().tokens.is_empty() {
+                set_tokens(&mut self.session, Vec::new())?;
+            }
+            if around.text_scale != 1.0 {
+                let tokens = larger_text(&mut self.session, around.text_scale);
+                set_tokens(&mut self.session, tokens)?;
+            }
             if let Some(size) = around.size {
                 let height = size.height.unwrap_or(HIGH);
                 self.session.resize(Size::new(size.width, height));
@@ -823,6 +837,11 @@ pub fn height(session: &mut Session) -> f32 {
         Some(lowest) if lowest >= 1.0 => lowest.ceil(),
         _ => HIGH,
     }
+}
+
+fn set_tokens(session: &mut Session, tokens: Vec<(String, Data)>) -> Result<(), Failure> {
+    let done = session.set_tokens(tokens);
+    done.map_err(|wrong| Failure::usage(wrong.to_string()))
 }
 
 /// The tokens for text and controls with larger sizes, for [`Setup::tokens`](mosaic_interp::tools::Setup::tokens). The program has to

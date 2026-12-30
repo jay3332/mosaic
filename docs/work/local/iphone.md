@@ -1,8 +1,14 @@
 # What a test on iPhone and iPad found
 
-Status: working
-Updated: Wed Dec 30 05:39:35 UTC 2026
+Status: stopped
+Updated: 2026-12-30 06:48 UTC
 Paths: crates/mosaic_shell/src/apple, crates/mosaic_scene/src/access, the setting `text_scale` of an `app` in all crates that know settings, std/ui/fields.mos, std/ui/pickers.mos, examples
+
+## Where it stopped, 2026-12-30 06:48 UTC
+
+Everything here is in `local/menus`. The simulator of the iPhone passed in run 52692974779. That of the iPad was still running. Two tests of `mosaic_scene` for it fail now, see the handover.
+
+Whoever goes on: read [the handover](https://github.com/jay3332/mosaic/blob/local/menus/docs/work/local/handover.md) first.
 
 The report of the test is [ios-simulator-2026-12-29.md](../findings/ios-simulator-2026-12-29.md). Each finding was looked up in the code before anything was changed. There was no Mac for this work: what is said about UIKit comes from the source of `accesskit_ios` 0.3.0 and our shell, which compiles for `aarch64-apple-ios` with and without `accessibility`. Nothing of it has run on an iPhone or in a simulator yet.
 

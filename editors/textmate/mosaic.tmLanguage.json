@@ -545,6 +545,23 @@
           "end": "(?=[=,)]|$)",
           "patterns": [
             {
+              "begin": "\\b(count|free)(:)",
+              "beginCaptures": {
+                "1": {
+                  "name": "keyword.other.memory.mosaic"
+                },
+                "2": {
+                  "name": "punctuation.separator.mosaic"
+                }
+              },
+              "end": "(?=[,)]|\\b(?:count|free):|$)",
+              "patterns": [
+                {
+                  "include": "$self"
+                }
+              ]
+            },
+            {
               "include": "#types"
             }
           ]
@@ -790,6 +807,20 @@
                               "name": "punctuation.separator.type.mosaic"
                             }
                           }
+                        },
+                        {
+                          "begin": "=",
+                          "beginCaptures": {
+                            "0": {
+                              "name": "keyword.operator.assignment.mosaic"
+                            }
+                          },
+                          "end": "(?=[,)])",
+                          "patterns": [
+                            {
+                              "include": "$self"
+                            }
+                          ]
                         },
                         {
                           "include": "#types"
@@ -1227,7 +1258,7 @@
           "name": "keyword.operator.arrow.mosaic"
         }
       },
-      "end": "(?=[={]|\\bneeds\\b|//|$)",
+      "end": "(?=[={]|\\b(?:needs\\b|(?:count|free):)|//|$)",
       "patterns": [
         {
           "include": "#types"
@@ -1679,6 +1710,23 @@
               "include": "$self"
             }
           ]
+        },
+        {
+          "match": "(?<=[\\w?>)\\]\"] )(?<!private )(?:(count)(:)(?=[ \\t]+[\\p{L}\\d(\\-])|(free)(:)(?=[ \\t]+\"))",
+          "captures": {
+            "1": {
+              "name": "keyword.other.memory.mosaic"
+            },
+            "2": {
+              "name": "punctuation.separator.mosaic"
+            },
+            "3": {
+              "name": "keyword.other.memory.mosaic"
+            },
+            "4": {
+              "name": "punctuation.separator.mosaic"
+            }
+          }
         },
         {
           "include": "#use"
