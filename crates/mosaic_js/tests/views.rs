@@ -6,6 +6,8 @@
 mod common;
 #[path = "../../mosaic_interp/tests/library/sockets/joined.rs"]
 mod joined;
+#[path = "../../mosaic_interp/tests/library/media/joined.rs"]
+mod media;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
@@ -95,6 +97,7 @@ const TESTED: &[&str] = &[
     "crates/mosaic_js/tests/programs/states.mos",
     "crates/mosaic_interp/tests/library/background.mos",
     "crates/mosaic_interp/tests/library/arrivals.mos",
+    "crates/mosaic_interp/tests/library/media.mos",
     "crates/mosaic_interp/tests/library/sockets.mos",
     "crates/mosaic_c/tests/programs/works.mos",
     "crates/mosaic_c/tests/programs/first.mos",
@@ -208,7 +211,16 @@ fn test_blocks() {
 /// The rules of sockets, with connections that the tests play.
 #[test]
 fn socket_rules() {
-    let path = joined::socket_rules_file();
+    rules(&joined::socket_rules_file());
+}
+
+/// The rules of players and sounds, with recordings that the tests play.
+#[test]
+fn media_rules() {
+    rules(&media::media_rules_file());
+}
+
+fn rules(path: &std::path::Path) {
     let path = path.to_str().expect("a path that is a text");
     let mut wrong = differences(path, true, run_tests_in_node, &[]);
     if common::has_browser() {

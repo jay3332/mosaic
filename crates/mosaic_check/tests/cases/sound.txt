@@ -1,0 +1,128 @@
+## sounds and players need nobody to provide them
+import std.media.{Media, Player, PlayError, Playing, Replay, Sounds, player, sounds}
+const song = Media("song.mp3", title: "Needle", length: 3min)
+component Deck {
+  consume player, sounds
+  state last: Playing? = none
+  Row {
+    Button("Coin", on click => last = sounds.play(Media("coin.wav"), side: -0.5))
+    Button("Enough", on click => last?.stop(fade: 20ms))
+    Button("Song", on click => player.play(song))
+    Button("Again", on click => player.set_repeat(.one))
+    if let .offline = player.problem { Text("No connection") }
+  }
+}
+app Right {
+  provide sounds = Sounds(background: true)
+  provide player = Player(background: true)
+  window Main { Deck() }
+}
+>> warning import.unused 1:34 `PlayError`: nothing in this module uses `PlayError`
+>>   fix (certain): remove `PlayError` from the import: 1:34 `PlayError, ` -> ``
+>> warning import.unused 1:54 `Replay`: nothing in this module uses `Replay`
+>>   fix (certain): remove `Replay` from the import: 1:54 `Replay, ` -> ``
+
+## a long one is for a player
+import std.media.{Media, sounds}
+const talk = Media("talk.mp3", length: 192s)
+component Deck {
+  consume sounds
+  Row {
+    Button("Talk", on click => sounds.play(talk))
+    Button("Again", on click => sounds.play(talk.with(title: "Talk")))
+    Button("Bell", on click => sounds.play(Media("bell.mp3", length: 30s)))
+    Button("Radio", on click => sounds.play(Media.url("https://radio.example/news.mp3")))
+  }
+}
+>> warning media.long 6:44 `talk`: this is 3:12 long, and `sounds` is for short ones
+>>   note: `player.play` plays it bit by bit, and lets people pause it
+>> warning media.long 7:45 `talk.with(title: "Talk")`: this is 3:12 long, and `sounds` is for short ones
+>>   note: `player.play` plays it bit by bit, and lets people pause it
+
+## nobody has asked for this one
+import std.media.{Media, player}
+const song = Media("song.mp3")
+component Page {
+  consume player
+  state is_open = false
+  mount {
+    let first = song
+    player.play(first)
+    if is_open { player.resume() }
+  }
+  Column {
+    Inner()
+    if is_open { Later() }
+    Silent()
+  }
+}
+component Inner {
+  consume player, clock
+  mount {
+    await clock.sleep(1s)
+    player.resume()
+  }
+  Text("Inner")
+}
+component Later {
+  consume player
+  mount { player.play(song) }
+  Text("Later")
+}
+component Silent {
+  consume player
+  mount {
+    player.set_muted(true)
+    player.play(song)
+  }
+  Text("Silent")
+}
+app Loud { window Main { Page() } }
+>> warning access.unasked_sound 8:5 `player.play(first)`: this plays as soon as the program starts
+>>   note: whoever uses a screen reader can't hear it over the sound, and a browser refuses it
+>>   note: play when somebody presses a button, or call `player.set_muted(true)` before
+>> warning access.unasked_sound 21:5 `player.resume()`: this plays as soon as the program starts
+>>   note: whoever uses a screen reader can't hear it over the sound, and a browser refuses it
+>>   note: play when somebody presses a button, or call `player.set_muted(true)` before
+
+## some files need something that isn't everywhere
+import std.media.{Media, player}
+const songs = [Media("a.mp3"), Media("a.M4A"), Media("b.webm"), Media.url("https://a.example/c.opus?x=1")]
+component Page {
+  consume player
+  Button("Play", on click => player.play_all(songs))
+}
+app Everywhere { targets { linux, terminal, macos, web }; window Main { Page() } }
+>> warning media.format 2:38 `"a.M4A"`: `.m4a` can't always be played on `linux` and `terminal`
+>>   note: on Linux, GStreamer has to be installed for it
+>>   note: `.mp3`, `.ogg` with Vorbis, `.flac` and `.wav` can be played everywhere
+>> warning media.format 2:54 `"b.webm"`: `.webm` can't always be played on `linux`, `terminal` and `macos`
+>>   note: on Linux, GStreamer has to be installed for it
+>>   note: Apple's systems can't read it outside of a browser
+>>   note: `.mp3`, `.ogg` with Vorbis, `.flac` and `.wav` can be played everywhere
+
+## the app names no target, so nothing is said
+import std.media.{Media, player}
+component Page { consume player; Button("Play", on click => player.play(Media("a.m4a"))) }
+app Anywhere { window Main { Page() } }
+
+## endings
+component Page {
+  let a = asset("song.aac")
+  let b = asset("no_such_song.mp3")
+  let c: image = asset("song.wav")
+  Text("a")
+}
+>> warning name.unused 2:7 `a`: nothing uses the name `a`
+>>   fix (likely): use `_` where a value isn't needed: 2:7 `a` -> `_`
+>> asset.kind 2:17 `"song.aac"`: no kind of asset has the ending `.aac`
+>>   note: sounds and videos end with `.mp3`, `.wav`, `.flac`, `.m4a`, `.ogg`, `.opus`, `.mp4` and `.webm`: save it as one of these
+>> warning name.unused 3:7 `b`: nothing uses the name `b`
+>>   fix (likely): use `_` where a value isn't needed: 3:7 `b` -> `_`
+>> asset.missing 3:17 `"no_such_song.mp3"`: the package has no file `no_such_song.mp3`
+>>   note: the path starts at the folder of `mosaic.toml`
+>> warning name.unused 4:7 `c`: nothing uses the name `c`
+>>   fix (likely): use `_` where a value isn't needed: 4:7 `c` -> `_`
+>> type.mismatch 4:18 `asset("song.wav")`: this is a `Media`, and an `image` is expected
+>> asset.missing 4:24 `"song.wav"`: the package has no file `song.wav`
+>>   note: the path starts at the folder of `mosaic.toml`

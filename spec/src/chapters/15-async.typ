@@ -635,6 +635,69 @@ component Room {
 }
 ```]
 
+== Sound <async-sound>
+
+The module `std.media` has two services: `sounds` for short sounds that may overlap, and `player` for long recordings. Both are used without being provided. `Sounds` and `Player` implement them again, for a part of a program that wants its own, or with other properties.
+
+A `Media` is a recording: `address: string`, `title`, `by` and `album` with the default `""`, `cover: image?`, `length: Duration?` and `size: Size?`. `asset(path)` gives one for a file of the package (#sec("declarations-packages")), and `Media.url(address)` one with nothing but an address. Two with the same `address` are the same recording for a player.
+
+`sounds.play(sound, volume, speed, side, at)` begins a sound and gives a `Playing`. `playing.stop(fade)` ends it, also before it has begun.
+
+- `volume` is from 0% to 100%. `speed` changes how high it is, too. `side` is from -1 to 1. The left ear gets it with the factor $min(1, 1 - "side")$, and the right ear with $min(1, 1 + "side")$.
+- With `at` it begins at that moment. It is left out if it would begin more than 200ms late, also because its data isn't there.
+- At most 32 sound at once. Another one ends the oldest. Those that wait for their moment don't count.
+- While no window is visible, nothing sounds and nothing begins, unless `background` is `true`.
+- `sounds.volume` is how loud all short sounds of the program are, and `set_volume` changes it.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Cell of `player`][Meaning],
+  [`queue`, `at`, `media`], [What it plays, the number of the one that it is at, and that one, or `none`],
+  [`playing`], [What the person wants. It doesn't change when data is missing or no window is visible],
+  [`waiting`], [It should play, but there is no data yet],
+  [`blocked`], [The browser has refused to begin, because nobody has pressed anything yet. `playing` is `false` then],
+  [`ended`], [The last one is over],
+  [`problem`], [`none`, or a `PlayError`: `.offline`, `.not_found`, `.unsupported` or `.failed(message)`. `playing` is `false` then],
+  [`position`, `length`, `progress`], [Where it is, how long it is or `none`, and how much of it was heard, 0% without a length],
+  [`size`], [The size of the picture of a video, or `none`],
+  [`volume`, `muted`, `speed`, `repeat`], [What `set_volume`, `set_muted`, `set_speed` (from 0.25 to 4) and `set_repeat` (`.off`, `.all`, `.one`) have set. The pitch stays the same at every speed],
+  [`has_next`], [Whether `next` leads to something],
+  [`has_volume`], [`false` where a program can't change how loud it is: in browsers on iPhone and iPad],
+)
+
+- `play_all(q, from: i)` begins the item `i` of `q`, limited to the list, at 0s, also if it is what plays now. An empty list is the same as `stop()`. `play(m)` is `play_all([m])`.
+- `set_queue(q)`: if `q` has items with the address of the one at `at`, the one nearest to `at` becomes `at`, and nothing is interrupted. Otherwise the item with the old number, or the last one, is there from 0s. An empty list is the same as `stop()`.
+- `next()` begins the next item, or with `repeat == .all` after the last one the first, or does nothing. `previous()` begins the one before if `position` is under 3s and there is one. Otherwise it goes to 0s.
+- At the end of an item, `.one` begins it again. Otherwise the next one begins, as with `next()`. If there is none, `playing` is `false`, `ended` is `true`, and `position` is the length.
+- `pause()` and `resume()` set `playing`, and `toggle()` does the one that changes it. After a `problem`, `resume()` tries again, and after the end it begins the last item again. With an empty queue it does nothing.
+- `seek(to)` sets `position` at once, to at least 0s and at most the length.
+- `stop()` pauses, and empties the queue.
+- `finished()` goes on at once if `playing` is `false`. Otherwise it goes on when `ended` is `true`, when there is a `problem`, or when another item begins.
+- `position` follows what is heard, every 100ms while a window is visible and every second otherwise.
+- Of all players that play, aren't muted and don't have `mix`, only the last one that was asked to play goes on. For the others `playing` becomes `false`. What the system says, such as that a call comes in, does the same.
+- Without `background`, a player is silent while no window is visible, and goes on afterwards.
+- When an instance is removed, its sound ends. Nothing is loaded before something is played.
+
+#error-rule("media.long", severity: "warning")[`sounds.play` is given a recording whose `length` is known and is more than 30s.]
+#error-rule("media.format", severity: "warning")[The `app` names a target that plays files with the ending of this recording only if something else is installed, or not at all.]
+#error-rule("access.unasked_sound", severity: "warning")[A `mount` that runs when the program starts calls `play`, `play_all` or `resume` of `player` in any case, and not `set_muted` before.]
+
+#example[
+```mosaic
+import std.media.{Media, player, sounds}
+
+const songs = [asset("songs/needle.mp3").with(title: "Needle", by: "Ana Lind")]
+
+component Deck {
+  consume player, sounds
+  Row(gap: space.sm) {
+    Button(on click => sounds.play(asset("coin.wav"), side: -0.5)) { "Coin" }
+    Button(on click => player.play_all(songs)) { "Play" }
+    if let song = player.media { Text(song.title) }
+  }
+}
+```]
+
 == Addresses <async-addresses>
 
 `Url` is a struct of the library with the parts of an address. `Url.parse(s)` gives them as the URL Standard of the WHATWG says for the text $s$ without a base, and `none` where its parser fails. `u.text()` is the way back, so `Url.parse(s)?.text()` is the address in the form that browsers give it.

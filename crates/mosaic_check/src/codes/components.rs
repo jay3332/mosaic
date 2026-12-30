@@ -221,6 +221,30 @@ component Save {
 }
 "#,
     ),
+    warning(
+        "access.unasked_sound",
+        "The program makes sound before anybody has asked for it",
+        "Whoever hears a screen reader can't understand it any more when a song begins at the same time, and has to find the button that ends it without help. Everybody else is surprised, and browsers don't let a page begin before somebody has pressed something: then `player.blocked` is `true`. Begin when a button is pressed. A silent video may begin by itself after `player.set_muted(true)`.",
+        r#"
+import std.media.{Media, player}
+component Page {
+  consume player
+  mount { player.play(Media("song.mp3")) }
+  Text("Needle")
+}
+
+app Needle { window Main(title: "Needle") { Page() } }
+"#,
+        r#"
+import std.media.{Media, player}
+component Page {
+  consume player
+  Button("Play", on click => player.play(Media("song.mp3")))
+}
+
+app Needle { window Main(title: "Needle") { Page() } }
+"#,
+    ),
     error(
         "bind.property",
         "The property can't be bound",

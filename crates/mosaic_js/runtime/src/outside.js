@@ -13,7 +13,7 @@ import { share } from './value.js';
  */
 export const inside = {
   _kept: new Map, _files: new Map, _copied: undefined, _done: [], _works: [], _open: 0, _moves: false, _motion: undefined, _clocks: new Map, _passed: 0,
-  _waits: [],
+  _waits: [], _tapes: new Map,
 };
 /** As it is when a test begins. */
 export const emptyInside = () => {
@@ -27,6 +27,7 @@ export const emptyInside = () => {
   inside._clocks = new Map;
   inside._passed = 0;
   inside._waits = [];
+  inside._tapes = new Map;
 };
 /** Lets the program go on with what is ready, one turn after the other. */
 export const untilIdle = () => {
@@ -128,4 +129,24 @@ export function* testCopy(text) {
 }
 export const testSend = request => stop('test.outside', `${['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'][request.$method]} ${request.$url} needs the network, which isn't there. Give \`http\` a service that answers itself`);
 export const testSocket = (line, url) => stop('test.outside', `a socket for ${url} needs the network, which isn't there. Give \`socket\` a service that answers itself, for example with \`with { socket: TestSocket() }\``);
+export const testVolume = () => true;
+const tapeInside = id => {
+  if (!inside._tapes.has(id)) inside._tapes.set(id, { _news: [], _told: undefined });
+  return inside._tapes.get(id);
+};
+/** Nothing is heard, and the player is told so. Then it goes by the clock. `$what` is the case `silent` of `What` in std/core/media.mos. */
+export const testLoad = (id, number, address) => {
+  if (!address) return;
+  const tape = tapeInside(id), news = { $what: 9, $number: number, $place: 0, $width: 0, $height: 0, $text: '' }, told = tape._told;
+  tape._told = undefined;
+  told ? finish(() => told(news)) : tape._news.push(news);
+};
+export function* testNews(id) {
+  const tape = tapeInside(id);
+  return tape._news.shift() ?? (yield wait(done => {
+    tape._told = done;
+    return () => { tape._told = undefined };
+  }));
+}
+export function* testPlace() { return 0 }
 export const testLanguage = () => 'en-US';

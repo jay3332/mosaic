@@ -43,7 +43,8 @@ if (inBrowser.length) {
   });
   sockets(server);
   await new Promise(done => server.listen(0, '127.0.0.1', done));
-  const browser = await chromium.launch();
+  // Without a window it would let everything play at once, which it does nowhere else.
+  const browser = await chromium.launch({ args: ['--autoplay-policy=document-user-activation-required'] });
   for (const f of inBrowser) for (const small of [false, true]) {
     const [first] = readFileSync(join(here, f), 'utf8').split('\n'), without = /without ([A-Z, ]+)/.exec(first)?.[1].split(/, */) || ['DEV'];
     const sheet = first.includes('with the real sheet') ? `@layer { ${css} ${layout} }`

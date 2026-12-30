@@ -47,6 +47,7 @@ A stop of the program (#sec("execution-stopping")) fails the test too, with its 
   [`notifications`, `share`], [nothing happens. The functions of `notifications` give `false`, and `share.send` gives `.cancelled`],
   [`http`], [none: a call is the failure #code-ref("test.outside"). The message suggests a fake],
   [`window`], [nothing happens. A window is visible and active until the test hides it, and others that are rendered don't change that],
+  [`sounds`, `player`], [nothing is heard. A recording takes as long as its `length`, or 1min if that is `none`, by the `clock` that the player finds],
   [`system`], [`platform()` is `"web"`, `language()` is `"en-US"`],
   [`router`, `focus`, `log`], [as in a program. The router starts at `"/"`. Lines of `log` and `print` are shown if the test fails],
 )
@@ -58,6 +59,8 @@ Writing works there: `write_text` gives `true`, and `storage.problem` is `none`.
   table.header[Service][What it is for],
   [`TestStorage(fails: p)`], [A `storage` of its own. With a `fails` it can't keep anything, for this reason. `fail(p)` changes that, and `values` is what is stored],
   [`TestClipboard(allowed: b)`], [A `clipboard` of its own, which refuses every text if `allowed` is `false`. `text` is what is on it],
+  [`TestSounds()`], [A `sounds` whose `played` lists what was played (#sec("async-sound"))],
+  [`TestPlayer(fails: e, waits: d)`], [A `player` whose recordings begin after `d`, or have the problem `e` if there is one],
   [`TestSocket(hello: s)`], [A `socket` together with its server (#sec("async-sockets"))],
   [`TestCli(reads: s, at_terminal: b, called_with: l)`], [From `std.cli`, a `cli` with this input and these arguments. `written` and `complaints` are what was written (#sec("apps-cli"))],
   [`TestNotifications(allowed: b)`], [`ask` and `show` give `allowed`. `shown` lists what was shown],
