@@ -54,6 +54,9 @@ pub(super) struct Window {
     passing: Cell<bool>,
     #[cfg(feature = "accessibility")]
     adapter: RefCell<Option<accesskit_ios::SubclassingAdapter>>,
+    /// The item with the focus in the tree for assistive technology.
+    #[cfg(feature = "accessibility")]
+    item: Cell<Option<accesskit::NodeId>>,
     #[cfg(feature = "accessibility")]
     pub(super) accessible: Rc<Cell<Status>>,
 }
@@ -110,6 +113,8 @@ impl Window {
             passing: Cell::new(false),
             #[cfg(feature = "accessibility")]
             adapter: RefCell::new(None),
+            #[cfg(feature = "accessibility")]
+            item: Cell::new(None),
             #[cfg(feature = "accessibility")]
             accessible: Rc::default(),
         });
@@ -237,6 +242,8 @@ impl Window {
 
     pub(super) fn set_text_input(&self, input: Option<TextInput>) {
         self.text.set_field(input);
+        #[cfg(feature = "accessibility")]
+        self.tell_who_types();
     }
 
     pub(super) fn event(&self, event: Event) {
@@ -524,11 +531,48 @@ impl Window {
 
     #[cfg(feature = "accessibility")]
     pub(super) fn update_accessibility(&self, update: accesskit::TreeUpdate) {
+        self.item.set(Some(update.focus));
         let events = self
             .adapter
             .borrow_mut()
             .as_mut()
             .and_then(|a| a.update_if_active(|| update));
+        // Before anybody hears that another field has the focus.
+        self.tell_who_types();
+        if let Some(events) = events {
+            events.raise();
+        }
+    }
+
+    /// Says to assistive technology which item the keyboard writes into. Without that, the system takes no field for the one that has the keys.
+    #[cfg(feature = "accessibility")]
+    pub(super) fn tell_who_types(&self) {
+        // In the middle of an update, which ends with this.
+        let Ok(adapter) = self.adapter.try_borrow() else {
+            return;
+        };
+        let Some(adapter) = &*adapter else { return };
+        match self.item.get().filter(|_| self.text.is_typing()) {
+            Some(item) => {
+                let view: *const TextView = &*self.text;
+                // SAFETY: the view exists and is a text input.
+                unsafe {
+                    adapter.set_text_input_view(
+                        view.cast::<std::ffi::c_void>().cast_mut(),
+                        item,
+                        accesskit::TreeId::ROOT,
+                    );
+                }
+            }
+            None => adapter.clear_text_input_view(),
+        }
+    }
+
+    /// Assistive technology went to the view that gets the keys, and is to go to the field.
+    #[cfg(feature = "accessibility")]
+    pub(super) fn redirect_accessibility(&self) {
+        let events =
+            (self.adapter.borrow().as_ref()).and_then(|a| a.redirect_accessibility_focus());
         if let Some(events) = events {
             events.raise();
         }
