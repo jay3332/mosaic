@@ -408,6 +408,7 @@ impl System {
             redirects: true,
             // As for a request of a program that says nothing else.
             most: 100_000_000,
+            counts: false,
         };
         let run = self.desk.0.borrow().run;
         self.on_thread(None, move || {
@@ -476,6 +477,7 @@ impl Platform for System {
                     timeout,
                     redirects,
                     most,
+                    counts: false,
                 };
                 if !call.has("user-agent") && !self.agent.is_empty() {
                     call.headers.push(("User-Agent".into(), self.agent.clone()));
@@ -483,6 +485,7 @@ impl Platform for System {
                 if line != 0 {
                     self.close_http(line);
                     call.timeout = f64::INFINITY;
+                    call.counts = !call.body.is_empty();
                     match Flow::open(call) {
                         Ok(flow) => {
                             self.answers.insert(line, flow.clone());
@@ -588,6 +591,8 @@ impl Platform for System {
             | Request::SaveAs(..)
             | Request::Share { .. }
             | Request::FullScreen { .. }
+            | Request::ReadPicture
+            | Request::CopyPicture(_)
             | Request::Foreign { .. }) => self.desk.wish(Wish::Ask(id, request)),
         }
         Ok(())
@@ -645,6 +650,10 @@ impl Platform for System {
         if let Some(flow) = self.answers.remove(&line) {
             flow.close();
         }
+    }
+
+    fn http_left(&mut self, line: i32) -> i32 {
+        self.answers.get(&line).map_or(0, |flow| flow.sent())
     }
 
     fn close_socket(&mut self, line: i32) {

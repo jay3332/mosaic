@@ -388,7 +388,7 @@ impl Shell {
         for ask in asks {
             match ask {
                 Ask::Copy(text) => self.write_clipboard(&text),
-                Ask::Paste => paste = Some(self.read_clipboard()),
+                Ask::Paste { .. } => paste = Some(self.read_clipboard()),
                 // Terminals show the pointer as they like.
                 Ask::Cursor(_) => {}
                 Ask::TextInput(field) => self.set_text_input(field.map(|field| field.caret)),

@@ -46,12 +46,8 @@ pub fn build(
         target: Some(Symbol::new(target)),
         ..MonoOptions::app()
     };
-    let what = if in_terminal {
-        "programs in a terminal"
-    } else {
-        "native programs"
-    };
-    if let Some(found) = scene_in(&checked.program, &only, what) {
+    let what = "programs in a terminal";
+    if in_terminal && let Some(found) = scene_in(&checked.program, &only, what) {
         return Ok(Err(vec![found]));
     }
     let cache = Loader::default().cache.join("build");
@@ -97,6 +93,7 @@ pub fn build(
             .permissions
             .push((mosaic_bundle::Permission::Internet, String::new()));
     }
+    about.copies_pictures = target == "android" && uses(checked, false, "clipboard.write_picture");
     // Before the work, so that nobody waits for a mistake in the description.
     if !kinds.is_empty() {
         about.files.clone_from(files);
@@ -125,7 +122,7 @@ pub fn build(
     });
     let mut programs = Vec::new();
     let mut card = None;
-    let mut has_kernels = false;
+    let (mut has_kernels, mut has_space) = (false, false);
     for goal in &goals {
         let place_of_one = match &work {
             Some(work) => work.join(goal.rust_name()),
@@ -158,11 +155,20 @@ pub fn build(
             cache: &cache,
             program: &program,
         };
+        #[cfg(feature = "quick")]
+        if options.quick {
+            if let Err(found) = super::quick::build(workspace, checked, &whole)? {
+                return Ok(Err(found));
+            }
+            programs.push(program);
+            continue;
+        }
         let built = whole::build(checked.program.clone(), workspace.sources(), &whole);
         match built {
             Ok(built) => {
                 card = card.or(built.card);
                 has_kernels |= built.kernels;
+                has_space |= built.space;
             }
             Err(error) => {
                 _ = list.iter().try_for_each(fs::remove_file);
@@ -174,7 +180,7 @@ pub fn build(
     about.notices = notices(
         goals[0],
         Some(front),
-        [card.is_some(), has_kernels],
+        [card.is_some(), has_kernels, has_space],
         &taken.notices,
     );
     let program = &programs[0];
@@ -316,6 +322,11 @@ fn shown_letters(
 
 /// Whether something that isn't left out of a program for Android sends requests, for which it has to have the permission.
 pub fn uses_network(checked: &Checked, is_library: bool) -> bool {
+    uses(checked, is_library, "http.")
+}
+
+/// Whether something that isn't left out of a program for Android calls a function of the system whose name begins like this.
+fn uses(checked: &Checked, is_library: bool, start: &str) -> bool {
     let only = MonoOptions {
         target: Some(Symbol::new("android")),
         exported: is_library,
@@ -324,7 +335,7 @@ pub fn uses_network(checked: &Checked, is_library: bool) -> bool {
     let left = mono_with(checked.program.clone(), &only);
     left.is_ok_and(|program| {
         program.funcs.iter().any(
-            |func| matches!(func.body, FuncBody::Intrinsic(name) if name.as_str().starts_with("http.")),
+            |func| matches!(func.body, FuncBody::Intrinsic(name) if name.as_str().starts_with(start)),
         )
     })
 }
@@ -505,7 +516,7 @@ impl Ready {
 pub fn notices(
     host: Target,
     front: Option<Front>,
-    [has_card, has_kernels]: [bool; 2],
+    [has_card, has_kernels, has_space]: [bool; 3],
     fonts: &[Notice],
 ) -> String {
     // As `mosaic_c::whole` makes the library.
@@ -529,6 +540,9 @@ pub fn notices(
     }
     if has_kernels {
         features.push("kernels");
+    }
+    if has_space {
+        features.push("space");
     }
     // Icons are a part of the usual controls.
     let mut all = mosaic_rt::notices::notices(host.rust_name(), &features, true);

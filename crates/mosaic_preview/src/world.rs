@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use mosaic_interp::platform::{Answer, NotAwake, Request, Sharing};
+use mosaic_interp::platform::{Answer, FileFailure, NotAwake, Request, Sharing};
 use mosaic_interp::{Code, Str};
 use mosaic_ir::Program;
 use mosaic_tools::run::system::{Around, Desk, System};
@@ -68,6 +68,7 @@ pub fn refused(request: &Request) -> Answer {
             tell::note("A program in a terminal can't ask where to save.");
             Answer::Agreed(false)
         }
+        Request::ReadPicture => Answer::Bytes(Err(FileFailure::NotFound)),
         Request::ReadClipboard | Request::ReadInput => Answer::Text(None),
         Request::Foreign { function, .. } => {
             Answer::Foreign(Err(function.missing(Code::Unsupported)))

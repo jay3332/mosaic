@@ -6,7 +6,7 @@ use mosaic_abi::{Around, EventId, PropId, ScrollAlign, ScrollGoal};
 use mosaic_base::Span;
 use mosaic_scene::{
     Drag, DropItem, EventData, Key, Modifiers, NodeId, Point, Pointer, PointerKind, Size, SpaceHit,
-    Str,
+    Str, TextRange,
 };
 
 use super::{Runtime, Warning};
@@ -78,6 +78,7 @@ fn drop_item(item: &DropItem) -> Value {
     match item {
         DropItem::Text(text) => Value::case(0, [Value::Str(text.clone())]),
         DropItem::File(file) => Value::case(1, [crate::intrinsics::file_value(file.clone())]),
+        DropItem::Picture(data) => Value::case(2, [Value::bytes(data.to_vec())]),
     }
 }
 
@@ -91,6 +92,14 @@ fn hit(hit: &SpaceHit) -> Value {
         place(hit.scene_at),
         place(hit.normal),
         pointer(&hit.pointer),
+    ])
+}
+
+fn text_range(range: TextRange) -> Value {
+    Value::structure([
+        Value::Int(range.start.into()),
+        Value::Int(range.end.into()),
+        Value::Bool(range.caret_first),
     ])
 }
 
@@ -136,7 +145,8 @@ pub(super) fn arguments(data: &EventData) -> Vec<Value> {
         EventData::Drop(items) => {
             Value::List(items.iter().map(drop_item).collect::<Vec<_>>().into())
         }
-        EventData::Text(text) => Value::Str(text.clone()),
+        EventData::Text(text) | EventData::Edited { text, .. } => Value::Str(text.clone()),
+        EventData::Range(range) => text_range(*range),
         EventData::Seen(seen) => {
             let Around {
                 middle,
@@ -179,7 +189,7 @@ impl Runtime {
             _ => None,
         };
         let mut is_used = false;
-        if let EventData::Text(text) = data {
+        if let EventData::Text(text) | EventData::Edited { text, .. } = data {
             self.typed(view.scope.inst().window, view.id, text);
         }
         self.turn(event.name(), |rt| {
@@ -188,6 +198,15 @@ impl Runtime {
             }
             if let EventData::Carried(carried) = data {
                 return rt.put_down(view.scope.inst().window, view, carried);
+            }
+            if let EventData::Edited { selection, .. } = data {
+                // So that a handler for `change` can want the caret elsewhere.
+                rt.offer(
+                    view,
+                    EventId::SelectionChange,
+                    None,
+                    &[text_range(*selection)],
+                )?;
             }
             is_used = rt.offer(view, event, pointer, &args)?;
             Ok(())

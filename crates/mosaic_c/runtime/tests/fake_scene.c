@@ -855,6 +855,9 @@ void mos_clipboard_write_text(mos_op *op, mos_str text) {
   clipboard = mos_str_keep(text);
   printf("  clipboard: %.*s\n", FAKE_TEXT(text)), later(op, YES, NULL, NULL);
 }
+void mos_clipboard_read_picture(mos_op *op) { MOS_UNUSED(op); }
+void mos_clipboard_write_picture(mos_op *op, mos_bytes data) { MOS_UNUSED(data), later(op, YES, NULL, NULL); }
+void mos_takes_paste(void) {}
 void mos_window_set_title(mos_node inside, mos_str title) { MOS_UNUSED(inside), printf("  title: %.*s\n", FAKE_TEXT(title)); }
 bool mos_window_announce(mos_node inside, mos_str text, bool urgent) {
   MOS_UNUSED(inside), printf("  says %.*s%s\n", FAKE_TEXT(text), urgent ? " at once" : "");
@@ -930,6 +933,7 @@ void mos_http_open(mos_op *op, int32_t line, const mos_request *r) { MOS_UNUSED(
 bool mos_http_is_there(int32_t line) { MOS_UNUSED(line); return false; }
 void mos_http_hear(mos_op *op, int32_t line, double timeout) { MOS_UNUSED(op), MOS_UNUSED(line), MOS_UNUSED(timeout); }
 void mos_http_close(int32_t line) { MOS_UNUSED(line); }
+int32_t mos_http_left(int32_t line) { MOS_UNUSED(line); return 0; }
 void mos_socket_open(mos_op *op, int32_t line, mos_str url, mos_strs protocols) { MOS_UNUSED(op), MOS_UNUSED(line), MOS_UNUSED(protocols), printf("  socket: %.*s\n", FAKE_TEXT(url)); }
 void mos_socket_receive(mos_op *op, int32_t line) { MOS_UNUSED(op), MOS_UNUSED(line); }
 void mos_socket_send(mos_op *op, int32_t line, mos_str text) { MOS_UNUSED(op), MOS_UNUSED(line), MOS_UNUSED(text); }

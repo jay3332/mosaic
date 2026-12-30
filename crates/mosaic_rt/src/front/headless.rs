@@ -62,6 +62,8 @@ pub(super) struct Headless {
     pub now: f64,
     pub appearance: Appearance,
     pub clipboard: String,
+    /// The picture on the clipboard, when there is no text.
+    pub picture: Option<Vec<u8>>,
     /// What the front did for the program, as lines.
     pub done: Vec<String>,
     /// What the user chooses the next time that the program asks for files.
@@ -114,6 +116,7 @@ impl Headless {
             now: 0.0,
             appearance,
             clipboard: String::new(),
+            picture: None,
             done: Vec::new(),
             files: Vec::new(),
             next: Some(0.0),
@@ -294,11 +297,21 @@ impl Headless {
                 Wish::Copy { ticket, text } => {
                     done(format!("clipboard: {text}"));
                     self.clipboard = text;
+                    self.picture = None;
                     answer(ticket, Answer::Done(true));
                 }
                 Wish::Paste(ticket) => {
                     let text = Some(self.clipboard.clone()).filter(|text| !text.is_empty());
                     answer(ticket, Answer::Text(text));
+                }
+                Wish::CopyPicture { ticket, data } => {
+                    done(format!("clipboard: a picture of {} bytes", data.len()));
+                    self.clipboard.clear();
+                    self.picture = Some(data);
+                    answer(ticket, Answer::Done(true));
+                }
+                Wish::PastePicture(ticket) => {
+                    answer(ticket, Answer::Picture(self.picture.clone()));
                 }
                 Wish::Choose {
                     ticket,
@@ -369,10 +382,17 @@ impl Headless {
                 mosaic_scene::Ask::Copy(text) => {
                     self.done.push(format!("clipboard: {}", text.as_str()));
                     self.clipboard = text.as_str().to_owned();
+                    self.picture = None;
                 }
-                mosaic_scene::Ask::Paste => {
-                    let text = mosaic_scene::Str::new(&self.clipboard);
-                    turns::input(0, Input::Paste(text));
+                mosaic_scene::Ask::Paste { items } => {
+                    let picture = self.picture.as_deref().filter(|_| items);
+                    let input = match picture {
+                        Some(data) => {
+                            Input::PasteItems(vec![mosaic_scene::DropItem::Picture(data.into())])
+                        }
+                        None => Input::Paste(mosaic_scene::Str::new(&self.clipboard)),
+                    };
+                    turns::input(0, input);
                 }
                 mosaic_scene::Ask::Open(url) => {
                     self.done.push(format!("opens {}", url.as_str()));

@@ -339,7 +339,7 @@ async func retry<T, E>(
 }
 ```
 
-It isn't in the library because which errors are worth another try is a decision of each program.
+It isn't in the library because which errors are worth another try is a decision of each program. For event streams, standards decide it, so `http.subscribe` does it by itself ([cores 10](cores.md#10-http)).
 
 At most one every 100 ms, and always the last one (ran):
 

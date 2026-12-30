@@ -9,7 +9,7 @@ import { checkFocus, checkKeys } from './focus.js';
 import { checkPresses } from './event.js';
 import { carrying, checkCarry } from './carry.js';
 import { cancel, letGo, ready, resume } from './task.js';
-import { runWatches, runAsyncs } from './watch.js';
+import { runWatches, runAsyncs, isLate, startLate } from './watch.js';
 import { sayTitle, titles } from './service.js';
 
 /** What a flag on the path to an instance means: views have to be updated, watches looked at, inputs of async computeds looked at. */
@@ -200,12 +200,17 @@ export const undo = (o, f) => { (o._undo ||= []).push(f) };
 
 /**
  * The state of the program: how many watches and async computeds were started, whether a turn is running, and turns that have to wait for it to end. `_ended` was
- * removed, and its code hasn't run yet. `_inner` is
+ * removed, and its code hasn't run yet. `_off` is what this round has put off, `_isLate` says that nothing else is left, and `_force` is the one that starts all the
+ * same. `_inner` is
  * what is being updated, `_at` how far an update of the views has come, `_pass` its number, and `_late` what has changed behind it. `_sizes` are the checks of
  * all that hears of its size, and `_turn` is the number of the turn for them.
  */
 export const now = {
   _starts: 0,           //?SETTLE
+  _off: [],             //?OFF
+  _isNone: false,       //?OFF
+  _isLate: false,       //?OFF
+  _force: undefined,    //?OFF
   _busy: 0,
   _later: [],
   _ended: [],           //?ENDS
@@ -231,8 +236,10 @@ export const settle = () => {
   for (let round = 0; top._path || ready.length       //?LOOP
     || now._ended.length                              //?ENDS
     || letGo()                                        //?UNTIL
+    || isLate()                                       //?OFF
   ;) {                                                //?LOOP
     if (round++ === 100) endless();                             //?LOOP
+    startLate();                                      //?OFF
     const starts = now._starts;                       //?SETTLE
     endRemoved();                                     //?ENDS
     while (ready.length) resume(...ready.shift());    //?TASKS
@@ -303,6 +310,7 @@ export const afterLayout = () => {
     f?.() || auto?.();                                    //?FOCUS
   }                                                       //?FOCUS
   checkFocus();                                           //?FOCUS
+  sayChosen();                                            //?CHOSEN
   checkKeys();                                            //?RELEASE
   checkPresses();                                         //?LOST
   checkCarry();                                           //?CARRY

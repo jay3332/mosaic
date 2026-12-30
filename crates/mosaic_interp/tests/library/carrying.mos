@@ -210,6 +210,7 @@ component Inbox {
 func name_of(item: DropItem) -> string = match item {
   case text(t) => t
   case file(file) => "${file.name} ${file.size / 1b}"
+  case picture(_) => "a picture"
 }
 
 test "keys and grips move cards" {

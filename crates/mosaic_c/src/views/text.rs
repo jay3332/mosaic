@@ -210,6 +210,19 @@ impl<'v, 'c, 'p> Text<'v, 'c, 'p> {
         }
     }
 
+    /// Writes a line that comes after a value was worked out, and gives what it is called then.
+    pub fn after(&mut self, value: Value, line: &str) -> Value {
+        let name = self.name("found");
+        let c_type = self.ty(value.ty);
+        self.line(&format!("{c_type}{name} = {};", value.text));
+        self.line(line);
+        Value {
+            text: name,
+            fx: Fx::NONE,
+            ty: value.ty,
+        }
+    }
+
     /// Several values from the first to the last, each owned by whoever gets it. What they give can stand in one expression.
     pub fn values(&mut self, all: &[(&Site<'v, 'c, 'p>, &'p Code, String)]) -> Vec<Value> {
         let mut vals: Vec<Value> = Vec::new();

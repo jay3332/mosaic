@@ -267,6 +267,8 @@ pub struct TextInput {
     pub purpose: Purpose,
     /// Whether Enter starts a new line.
     pub multiline: bool,
+    /// Whether Enter sends what was written all the same, and only Shift with it starts a line. Phones write that on the key.
+    pub enter_submits: bool,
     /// The content around the caret, without the composition: the field's text or, when that is long, the paragraph. Phones need it for
     /// suggestions and autocorrection.
     pub text: String,

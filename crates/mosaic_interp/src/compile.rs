@@ -17,6 +17,7 @@ use mosaic_base::{IndexVec, Span};
 use mosaic_ir::{
     BlockId, CellId, CompId, Expr, ExprKind, Func, FuncBody, FuncId, Local, LocalId, Program,
     StmtKind, TyId,
+    stops::{args_can_stop, before_call},
 };
 
 use crate::cells::{Facts, can_be_none};
@@ -122,6 +123,33 @@ pub(crate) fn awaited(
     c.task(call, d);
     c.emit(Op::RetV { s: d });
     c.finish()
+}
+
+/// Compiles what is evaluated before the call of an `async computed`: its arguments. Nothing if they can't stop the program while its inputs have
+/// a value.
+pub(crate) fn arguments(
+    source: Source<'_>,
+    home: Home,
+    locals: &IndexVec<LocalId, Local>,
+    call: &Expr,
+    inputs: &[CellId],
+) -> Option<Chunk> {
+    let (comp, _) = home?;
+    if !args_can_stop(source.program, comp, call, inputs, &|_| false) {
+        return None;
+    }
+    let mut c = Compiler::new(source, home, locals);
+    for local in locals.indices() {
+        c.local(local);
+    }
+    c.above_locals = c.top;
+    c.span = call.span;
+    let d = c.new_value();
+    let (stmts, args) = before_call(call);
+    stmts.into_iter().for_each(|s| c.stmt(s));
+    args.iter().for_each(|e| c.value_into(e, d));
+    c.emit(Op::RetV { s: d });
+    Some(c.finish())
 }
 
 /// Compiles a test whether the one parameter, a value of type `ty`, matches a pattern. Gives a `bool`.

@@ -411,7 +411,8 @@ impl Runtime {
         (calls, view.plan.as_ref().map(|plan| plan.span))
     }
 
-    /// The value of a cell of the component in which a view, or a call whose outermost view it is, is written.
+    /// The value of a cell of the component in which a view, or a call whose outermost view it is, is written. For tools: what is selected in a
+    /// password is hidden.
     pub fn cell_for(
         &mut self,
         window: u32,
@@ -424,8 +425,9 @@ impl Runtime {
         let mut scopes = calls.filter_map(|root| root.site.as_ref());
         let is_it = |scope: &&std::rc::Rc<crate::instance::Scope>| scope.plan.comp == comp;
         let scope = Some(&view.scope).filter(is_it);
-        self.read_cell(scope.or_else(|| scopes.find(is_it))?, cell)
-            .ok()
+        let scope = scope.or_else(|| scopes.find(is_it))?;
+        let value = self.read_cell(scope, cell).ok()?;
+        Some(self.told(scope, cell, &value))
     }
 
     /// The value of code that belongs to nothing in the program, such as the lists of an `explore` block.

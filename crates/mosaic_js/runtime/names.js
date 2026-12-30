@@ -2,7 +2,7 @@
 
 /** Every module. The names that they export are different from each other, so that all can be put into one scope. */
 export const modules = [
-  'stop', 'number', 'text', 'value', 'bytes', 'color', 'json', 'moment', 'tree', 'block', 'task', 'work', 'apart', 'card', 'watch', 'env', 'event', 'state', 'focus', 'layer', 'command', 'field', 'scroll', 'motion', 'carry', 'style', 'router', 'canvas', 'shader', 'effect', 'ruler', 'arrange', 'service', 'files', 'socket', 'pixels', 'outside', 'test', 'hands', 'extern', 'locale', 'again',
+  'stop', 'number', 'text', 'value', 'bytes', 'color', 'json', 'moment', 'tree', 'block', 'task', 'work', 'apart', 'card', 'watch', 'env', 'event', 'state', 'focus', 'layer', 'command', 'field', 'scroll', 'motion', 'carry', 'style', 'router', 'canvas', 'shader', 'effect', 'ruler', 'arrange', 'service', 'answers', 'files', 'socket', 'pixels', 'outside', 'test', 'hands', 'extern', 'locale', 'again',
 ];
 
 /**
@@ -50,6 +50,11 @@ export const parts = {
   GROUP: '`focus_group`',
   FIELD: '`submit`',
   LIMIT: '`max_length`',
+  SELECTION: '`selection` of a field',
+  SENDS: '`enter_submits`',
+  CARET: '`Layer(anchor: .caret)`',
+  HISTORY: 'commands in programs with fields, which leave them the keys of undo while there is something to undo',
+  CHOSEN: 'fields in programs that say of something in a list that it is `selected`',
   LONG: 'JSON that integers are read from (`readInt`, `readInt64`)',
   STEPS: '`increment`, `decrement`',
   DRAG: '`drag`',
@@ -79,5 +84,6 @@ export const parts = {
   LATE: 'an `async computed` that only computes, and so may arrive when it is outdated',
   RELEASE: '`key_up`',
   CARRY: '`carry`, `grip`, or a `drop` of what is carried',
+  OFF: '`watch` or `async computed` of which a value, an input or an argument could stop the program (`tried`)',
   DEV: 'development builds',
 };

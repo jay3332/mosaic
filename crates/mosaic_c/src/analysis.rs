@@ -6,6 +6,7 @@ use crate::maps::HashMap;
 use crate::known::Known;
 use crate::parallel::for_each;
 use mosaic_base::{BitSet, Idx, IndexVec};
+use mosaic_ir::stops::cell_can_stop;
 use mosaic_ir::uses::{Body, Calls, Uses};
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
@@ -451,10 +452,14 @@ pub(crate) fn can_stop(cx: &Cx, comp: CompId, expr: &Expr) -> bool {
         for id in sites.cells {
             if !cells.contains(&id) {
                 cells.push(id);
-                if let CellKind::Computed(code) | CellKind::Let(code) =
-                    &program.comps[comp].cells[id].kind
-                {
-                    left.push(&code.expr);
+                match &program.comps[comp].cells[id].kind {
+                    CellKind::Computed(code) | CellKind::Let(code) => left.push(&code.expr),
+                    CellKind::Prop | CellKind::Service(..)
+                        if cell_can_stop(program, comp, id, &|e| cx.proofs.is_safe(e)) =>
+                    {
+                        return true;
+                    }
+                    _ => {}
                 }
             }
         }

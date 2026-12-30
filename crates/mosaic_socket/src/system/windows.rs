@@ -3,7 +3,7 @@
 
 use std::ffi::c_void;
 use std::ptr;
-use std::sync::{Arc, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::GetLastError;
@@ -12,6 +12,10 @@ use windows_sys::Win32::Networking::WinHttp::*;
 use crate::protocol::{Address, BROKEN, LARGEST};
 use crate::shared::{Leaving, Shared};
 use crate::{Call, Data, News, Tell};
+
+/// Windows doesn't say what is wrong with it.
+const WRONG: &str =
+    "The connection was closed because of the server: it sent something that isn't allowed";
 
 /// A handle that is closed when nothing needs it any more.
 struct Handle(*mut c_void);
@@ -105,7 +109,36 @@ impl Drop for Line {
 struct Socket {
     socket: Handle,
     _server: Handle,
-    _session: Handle,
+    _session: Arc<Handle>,
+}
+
+/// The session of all connections with the same name of the program, which is usually one.
+static SESSION: Mutex<Option<(String, Arc<Handle>)>> = Mutex::new(None);
+
+/// A session looks for a proxy in the network when it is used first, which can take seconds, and remembers what it has found. So one that connects
+/// again should have the same session.
+fn session(agent: &str) -> Result<Arc<Handle>, News> {
+    let mut last = SESSION.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, session)) = last.as_ref().filter(|(name, _)| name == agent) {
+        return Ok(session.clone());
+    }
+    let name = wide(agent);
+    let name = if agent.is_empty() {
+        ptr::null()
+    } else {
+        name.as_ptr()
+    };
+    let automatic = WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY;
+    // SAFETY: the name ends with 0, and the handle is open.
+    let new = unsafe {
+        let new = Handle::new(WinHttpOpen(name, automatic, ptr::null(), ptr::null(), 0))?;
+        let ms = 30_000;
+        // Messages may take any time. What counts is that the server answers when it is asked whether it is there.
+        check(WinHttpSetTimeouts(new.0, ms, ms, ms, 0))?;
+        Arc::new(new)
+    };
+    *last = Some((agent.to_owned(), new.clone()));
+    Ok(new)
 }
 
 fn connect(call: &Call) -> Result<Socket, News> {
@@ -124,19 +157,10 @@ fn connect(call: &Call) -> Result<Socket, News> {
         }
         _ => (address.host.as_str(), usual),
     };
-    let (host, path, agent) = (wide(host), wide(&address.path), wide(&call.agent));
+    let (host, path) = (wide(host), wide(&address.path));
+    let session = session(&call.agent)?;
     // SAFETY: handles are open until the end of the function, and texts end with 0 or have the length that is given.
     unsafe {
-        let agent = if call.agent.is_empty() {
-            ptr::null()
-        } else {
-            agent.as_ptr()
-        };
-        let automatic = WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY;
-        let session = Handle::new(WinHttpOpen(agent, automatic, ptr::null(), ptr::null(), 0))?;
-        let ms = 30_000;
-        // Messages may take any time. What counts is that the server answers when it is asked whether it is there.
-        check(WinHttpSetTimeouts(session.0, ms, ms, ms, 0))?;
         let server = Handle::new(WinHttpConnect(session.0, host.as_ptr(), port, 0))?;
         let request = Handle::new(WinHttpOpenRequest(
             server.0,
@@ -242,9 +266,14 @@ fn talk(socket: Arc<Socket>, shared: &Arc<Shared>, leaving: Leaving) {
         };
         // No message in the program is as long as the largest number of this kind.
         let length = bytes.len() as u32;
+        // An empty message may have no place.
+        let at = if bytes.is_empty() {
+            ptr::null()
+        } else {
+            bytes.as_ptr()
+        };
         // SAFETY: the handle is open, and there are so many bytes.
-        let sent =
-            unsafe { WinHttpWebSocketSend(socket.socket.0, kind, bytes.as_ptr().cast(), length) };
+        let sent = unsafe { WinHttpWebSocketSend(socket.socket.0, kind, at.cast(), length) };
         if sent == 0 {
             shared.answer(key, News::Done);
         }
@@ -287,7 +316,10 @@ fn listen(socket: &Socket, shared: &Shared) -> Option<News> {
         };
         let is_closing = shared.state().is_closing;
         if result != 0 {
-            return (!is_closing).then(|| News::Closed(BROKEN, String::new()));
+            return (!is_closing).then(|| match result {
+                ERROR_WINHTTP_INVALID_SERVER_RESPONSE => News::Failed(WRONG.to_owned()),
+                _ => News::Closed(BROKEN, String::new()),
+            });
         }
         if kind == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE {
             return (!is_closing).then(|| reason(socket));

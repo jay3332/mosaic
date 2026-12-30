@@ -1,7 +1,7 @@
 # The rest of the findings about chapters 2 and 3
 
-Status: working
-Updated: 2026-12-29 21:46 UTC
+Status: ready
+Updated: 2026-12-30 03:10 UTC
 Paths: `crates/mosaic_check/src/{body,imports.rs,project.rs}`, `crates/mosaic_ir/src/opt/eval.rs`, chapters 2 and 4
 
 The draft of `local/attack-2-3-check-rest` of 25 December, on today's state. It had never been compiled.
@@ -18,7 +18,8 @@ The draft of `local/attack-2-3-check-rest` of 25 December, on today's state. It 
 
 ## How it was tested
 
-Not yet.
+
+- **Together with the other branches** (`local/four-together`, which is in `local/both-next`): *Try* 52651994405 (native programs), 52661025780 (checker, interpreter, scene, prover, tools), 52636806158 (command line), 52665472331 (all Rust tests of pages) and 52663698040 (random programs) passed for this part.
 
 ## Questions
 

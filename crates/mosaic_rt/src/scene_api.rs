@@ -35,6 +35,10 @@ pub unsafe extern "C" fn mos_node_new(
         let Some((scene, known)) = rt.windows[usize::from(window)].both() else {
             return 0;
         };
+        #[cfg(feature = "space")]
+        if let Some(space) = rt.space {
+            scene.use_space(space);
+        }
         let look = rt.sheet.show(style, known, scene);
         let node = scene.create(kind, look);
         scene.insert(parent, node, before);
@@ -359,7 +363,7 @@ pub extern "C" fn mos_node_rearrange(node: Number) {
 
 // Slots
 
-fn set(node: Number, slot: u32, value: Value) {
+pub(crate) fn set(node: Number, slot: u32, value: Value) {
     #[cfg(feature = "test-host")]
     crate::test_host::note_set(node, slot, &value);
     with(|rt| {

@@ -4,6 +4,7 @@
 pub(crate) mod data;
 pub(crate) mod head;
 pub(crate) mod markdown;
+mod models;
 mod reading;
 #[cfg(test)]
 mod tests;
@@ -43,7 +44,13 @@ impl Asset {
 }
 
 /// What a file is, by its ending. Capital letters don't matter.
-const KINDS: [(&str, &[&str]); 1] = [("image", &["png", "jpg", "jpeg", "webp", "gif", "svg"])];
+const KINDS: [(&str, &[&str]); 2] = [
+    ("image", &["png", "jpg", "jpeg", "webp", "gif", "svg"]),
+    ("ModelData", &["glb"]),
+];
+
+/// Endings of models that have to be exported in another way.
+const OTHER_MODELS: [&str; 8] = ["gltf", "obj", "fbx", "usdz", "stl", "blend", "dae", "3ds"];
 
 /// Endings of pictures that an icon can be made from.
 const ICONS: [&str; 2] = ["png", "svg"];
@@ -60,6 +67,8 @@ const MOST_FILES: usize = 5_000;
 pub(crate) enum Wanted {
     /// `asset("logo.png")`
     Picture,
+    /// `asset("chair.glb")`
+    Model,
     /// `icon = "logo.png"` of an app.
     Icon,
     /// `asset.text("notes.md")`
@@ -87,13 +96,14 @@ impl Wanted {
 
     /// Whether the type that is wanted says how it is read.
     pub fn has_type(self) -> bool {
-        matches!(self, Self::Value | Self::Texts)
+        matches!(self, Self::Model | Self::Value | Self::Texts)
     }
 
     /// Whether something else at this path could be meant.
     fn accepts(self, path: &str, is_folder: bool) -> bool {
         match self {
-            Self::Picture | Self::Icon => !is_folder && kind(path).is_some(),
+            Self::Picture | Self::Icon => !is_folder && is_picture(path),
+            Self::Model => !is_folder && is_model(path),
             Self::Text | Self::Bytes => !is_folder,
             Self::Names | Self::Texts => is_folder,
             Self::Value => !is_folder && data::Format::of(path).is_some(),
@@ -468,6 +478,11 @@ pub fn is_picture(path: &str) -> bool {
     kind(path) == Some("image")
 }
 
+/// Whether a file is a model that `asset` takes, by the ending of its path.
+pub fn is_model(path: &str) -> bool {
+    kind(path) == Some("ModelData")
+}
+
 /// The type of an asset.
 fn kind(path: &str) -> Option<&'static str> {
     let ending = ending(path)?;
@@ -503,12 +518,22 @@ impl Written<'_> {
             Wanted::Icon if !ending(self.path).is_some_and(|e| ICONS.contains(&e.as_str())) => {
                 Some(error("an icon is a PNG or SVG file".to_owned()))
             }
-            Wanted::Picture if kind(self.path).is_none() => {
+            Wanted::Picture if !is_picture(self.path) => {
                 let message = match ending(self.path) {
                     Some(ending) => format!("no kind of asset has the ending `.{ending}`"),
                     None => "an asset has an ending that says what it is".to_owned(),
                 };
-                let endings = KINDS.iter().flat_map(|(_, endings)| endings.iter());
+                let is = |known: &[&str]| ending(self.path).is_some_and(|e| known.contains(&&*e));
+                if is(&OTHER_MODELS) {
+                    let note = "a model ends with `.glb`: export it as glTF Binary";
+                    return Some(error(message).note(note));
+                }
+                if is_model(self.path) {
+                    return Some(error(
+                        "this is a model, and a picture is wanted here".to_owned(),
+                    ));
+                }
+                let endings = KINDS[0].1.iter();
                 let endings = crate::text::list_of_names(endings.map(|e| format!(".{e}")));
                 let mut diagnostic = error(message).note(format!("pictures end with {endings}"));
                 // Only code can ask for the text or the bytes, and not a file with data.
@@ -550,6 +575,7 @@ impl Written<'_> {
             let diagnostic =
                 self.error("an asset is a file of the package, and this is an address");
             return Some(match self.wanted {
+                Wanted::Model => diagnostic.note("`ModelData.read(…)` reads the bytes of a model"),
                 Wanted::Picture | Wanted::Icon => {
                     diagnostic.note("`image.url(…)` is a picture from the web")
                 }

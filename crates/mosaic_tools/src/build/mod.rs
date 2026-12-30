@@ -5,6 +5,7 @@
 //! - [`native_fonts`] puts the fonts of a package beside it.
 //! - [`device`] writes the C for a board, and plays one.
 //! - [`library`] makes one that programs in other languages use.
+//! - `quick` makes a program for the command line without a C compiler, if this was built with that feature.
 //! - [`parts`] says what takes the space.
 //! - [`script`] says why a page has a script, and refuses one that is too large.
 //! - [`folder`] keeps what a build has made whole: it is all there, or what was there before.
@@ -18,6 +19,8 @@ mod library;
 mod native;
 mod native_fonts;
 mod parts;
+#[cfg(feature = "quick")]
+mod quick;
 mod script;
 mod web;
 
@@ -88,6 +91,9 @@ pub struct Options {
     pub offline: bool,
     /// Make a library of what the package exports, instead of a program.
     pub library: bool,
+    /// Make machine code without a C compiler. Only with the feature `quick`, and only for programs for the command line.
+    #[cfg(feature = "quick")]
+    pub quick: bool,
 }
 
 /// What is in the folder of a target, or what is wrong with the program.
@@ -373,11 +379,7 @@ pub fn no_scene(program: &Program, what: &str) -> Option<Diagnostic> {
     let at = first_scene(program)?;
     let message = format!("{what} can't show things in space yet");
     let found = Diagnostic::error("program.unsupported", at, message);
-    Some(
-        found.note(
-            "`mosaic run` shows them in a window, and `mosaic render` makes pictures of them",
-        ),
-    )
+    Some(found.note("programs with windows can, and `mosaic render` makes pictures of them"))
 }
 
 /// The mistakes in a package.

@@ -144,8 +144,9 @@ pub(in crate::states) struct Seen {
 }
 
 /// Events that a person can bring about here.
-const EVENTS: [EventId; 11] = [
+const EVENTS: [EventId; 12] = [
     EventId::Change,
+    EventId::SelectionChange,
     EventId::Submit,
     EventId::Dismiss,
     EventId::Focus,
@@ -271,6 +272,14 @@ impl Run<'_> {
         };
         let args = match event {
             EventId::Change => vec![Fixed::Text((*random.pick(&["", "a", "b", "xyz"])).into())],
+            EventId::SelectionChange => {
+                let start = random.below(4);
+                let end = start + random.below(3);
+                let ends = [start, end].map(|place| Fixed::Number((place as i64).into()));
+                let mut range = ends.to_vec();
+                range.push(Fixed::Truth(start < end && random.one_in(2)));
+                vec![Fixed::Parts(range)]
+            }
             EventId::Hover => vec![Fixed::Truth(random.one_in(2))],
             _ => Vec::new(),
         };

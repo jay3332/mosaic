@@ -177,7 +177,7 @@ impl Written<'_> {
     }
 
     /// The bytes of the file, which is there.
-    fn bytes(self) -> Result<Vec<u8>, Unreadable> {
+    pub(super) fn bytes(self) -> Result<Vec<u8>, Unreadable> {
         let bytes = match self.project.around(self.package, self.path) {
             None => {
                 let mut assets = self.project.packages[self.package].assets.iter();
@@ -189,7 +189,11 @@ impl Written<'_> {
             Some(around) => {
                 let place = around.place();
                 let size = fs::metadata(&place).map_err(Unreadable::Failed)?.len();
-                if size > LONGEST {
+                let most = match self.wanted {
+                    Wanted::Model => super::models::LARGEST,
+                    _ => LONGEST,
+                };
+                if size > most {
                     return Err(Unreadable::Long(size));
                 }
                 fs::read(place).map_err(Unreadable::Failed)?
@@ -250,7 +254,7 @@ impl Written<'_> {
         Ok(sources.add_found(&shown, &text, place.as_deref()))
     }
 
-    fn unreadable(self, why: Unreadable) -> Box<Diagnostic> {
+    pub(super) fn unreadable(self, why: Unreadable) -> Box<Diagnostic> {
         let path = self.path;
         let error = |message| Diagnostic::error("asset.unreadable", self.literal, message);
         let what = if self.wanted == Wanted::Text {
@@ -259,6 +263,10 @@ impl Written<'_> {
             "file"
         };
         Box::new(match why {
+            Unreadable::Long(size) if self.wanted == Wanted::Model => error(format!(
+                "`{path}` has {} MB, and a model has at most 256 MB",
+                size.div_ceil(1_000_000)
+            )),
             Unreadable::Long(size) => error(format!(
                 "`{path}` has {:.1} MB, and a {what} in a program has at most 1 MB",
                 (size as f64 / 1e5).ceil() / 10.0
@@ -269,7 +277,8 @@ impl Written<'_> {
             Unreadable::Binary(at) => {
                 let diagnostic = error(format!("`{path}` isn't text in UTF-8: byte {at} can't be read"));
                 match kind(path) {
-                    Some(_) => diagnostic.note(format!("`asset({path:?})` is the picture")),
+                    Some("image") => diagnostic.note(format!("`asset({path:?})` is the picture")),
+                    Some(_) => diagnostic.note(format!("`asset({path:?})` is the model")),
                     None => diagnostic
                         .note("editors can save a text in UTF-8")
                         .note(format!("`asset.bytes({path:?})` are the bytes of a file")),

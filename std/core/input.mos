@@ -266,12 +266,15 @@ export struct ScrollPosition {
   computed progress: Ratio = 1x * (offset.y / max(content.height - viewport.height, 1px)).clamp(0.0, 1.0)
 }
 
-/// Something dropped onto a view.
+/// Something dropped onto a view, or pasted.
 export enum DropItem {
   /// Text, such as what was selected in another app.
   case text(string)
   /// A file or a folder. What is in it isn't read yet: `await files.read_bytes(file.path)` does that.
   case file(File)
+  /// A picture that is in no file, such as a screenshot: the bytes of a PNG file, as another program has made them. `image.decode(data)` says
+  /// whether it really is one, and `image.bytes(data)` shows it.
+  case picture(Bytes)
 }
 
 /// Only in gestures: takes over everything that is pressed on the view. Others get `pointer_cancel`, nothing scrolls, and no click follows.

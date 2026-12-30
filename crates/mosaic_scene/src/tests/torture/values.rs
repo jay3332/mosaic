@@ -328,6 +328,11 @@ pub(super) fn value(random: &mut Random, prop: PropId, kind: NodeKind, any: bool
         P::Underline | P::Strikethrough | P::Selectable if texts => Value::Bool(one_in(r, 2)),
         P::Value | P::Placeholder if kind == NodeKind::TextInput => text(r),
         P::MaxLength => Value::I32(r.below(8) as i32),
+        P::SelectionStart if kind == NodeKind::TextInput && one_in(r, 3) => {
+            Value::I32(r.below(8) as i32)
+        }
+        P::SelectionStart => Value::Unset,
+        P::SelectionEnd => Value::I32(r.below(8) as i32),
         P::Source if kind == NodeKind::Image => Value::Image(ImageRef(r.below(4))),
         P::Data if kind == NodeKind::Icon => Value::Icon(Rc::new(Icon {
             name: "check".into(),

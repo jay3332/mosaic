@@ -1,0 +1,54 @@
+//! Follows events over several connections, and sends something large, with a real server. `again.txt` is what it prints on every target.
+
+import std.http.{Body, HttpError, Request, Response, Transfer}
+
+const server = "http://server.example"
+
+func said(result: Result<Response, HttpError>) -> string = match result {
+  case ok(answer) => "${answer.status}, ${answer.url.trim_prefix(server)}, ${json.encode(answer.text)}"
+  case error(.status(code, text)) => "$code, ${json.encode(text)}"
+  case error(e) => "${e.message}"
+}
+
+component Main {
+  consume http, clock, random
+  state last = Transfer(-1b)
+  /// The numbers begin with 0 and only grow.
+  state is_right = true
+
+  async func upload(path: string, body: Body, method: Method = .post) {
+    last = Transfer(-1b)
+    is_right = true
+    let result = await http.upload(Request("$server/$path", method: method, body: body), sent: next => {
+      is_right = is_right && (if last.done < 0b { next.done == 0b } else { next.done >= last.done })
+      last = next
+    })
+    print("$path: ${last.done / 1b} of ${(last.total ?? -1b) / 1b}, $is_right, ${said(result)}")
+  }
+
+  mount {
+    // The server ends the first answer, breaks the second one, and has nothing more for the third request.
+    let live = await http.subscribe(
+      Request("$server/live"),
+      event: e => print("event ${e.id}: ${e.data}"),
+      problem: why => print(if let why = why { "lost: ${why.message}" } else { "back" }),
+    )
+    print("live: ${said(live)}")
+    let gone = await http.subscribe(Request("$server/missing"), event: _ => print("never"))
+    print("gone: ${said(gone)}")
+    let page = await http.subscribe(Request("$server/mark"), event: _ => print("never"))
+    print("page: ${said(page)}")
+    let large = "x".repeated(3000000).to_bytes()
+    await upload("seen", .bytes(large))
+    await upload("seen", .form([("a", .text("b")), ("c", .text("d"))]), method: .put)
+    await upload("seen", .empty)
+    await upload("lead/307", .bytes(large))
+    await upload("missing", .text("a"))
+    print("end")
+  }
+  Text("Again")
+}
+
+app Again {
+  window First { Main() }
+}

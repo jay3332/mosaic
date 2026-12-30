@@ -12,7 +12,7 @@ use super::Look;
 use crate::hash::Set;
 
 /// Events that come with moving or by themselves, so that a handler for them is no other way to do something.
-const NO_WAY: [EventId; 13] = [
+const NO_WAY: [EventId; 14] = [
     EventId::Drag,
     EventId::PointerMove,
     EventId::PointerCancel,
@@ -24,6 +24,7 @@ const NO_WAY: [EventId; 13] = [
     EventId::Pull,
     EventId::Focus,
     EventId::Blur,
+    EventId::SelectionChange,
     // They only offer a key to the commands, whose functions are found where they are made.
     EventId::Shortcut,
     EventId::HasShortcut,

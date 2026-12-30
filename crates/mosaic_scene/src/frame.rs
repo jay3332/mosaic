@@ -39,6 +39,7 @@ impl Scene {
         self.in_frame = true;
         self.deliver(host);
         motion::advance(self, now);
+        self.in_space(Step::Play);
         edit::advance(self, now);
         if host.wake_at().is_some_and(|at| at <= now) {
             host.settle(self, now);
@@ -509,7 +510,10 @@ impl Scene {
         for _ in 0..MOST_TURNS {
             let typing = self.tell_typing();
             if self.raised.is_empty() && self.changed.is_empty() && typing.is_none() {
-                break;
+                edit::after_told(self);
+                if self.raised.is_empty() {
+                    break;
+                }
             }
             if let Some(is_typing) = typing {
                 host.typing_changed(self, is_typing);

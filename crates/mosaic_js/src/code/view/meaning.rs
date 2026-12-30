@@ -171,6 +171,8 @@ impl<'p> Gen<'p> {
                 P::Checked => dom("aria-checked", "ariaChecked"),
                 P::Selected => {
                     let selector = element.selected();
+                    self.views.has_choices |=
+                        matches!(element.role, Some("option" | "treeitem" | "row"));
                     if selector == "[aria-selected=true]" {
                         dom("aria-selected", "ariaSelected")
                     } else {

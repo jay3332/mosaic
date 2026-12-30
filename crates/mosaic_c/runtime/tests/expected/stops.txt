@@ -9,9 +9,9 @@ stopped: int.overflow: the result is too large for its type, at stops.mos:104 in
 # 4
 stopped: int.overflow: the result is too large for its type, at stops.mos:105 in turn 1
 # 5
-stopped: int.divide_by_zero: division by 0, at stops.mos:106 in turn 1
+stopped: int.divide_by_zero: division by zero, at stops.mos:106 in turn 1
 # 6
-stopped: int.divide_by_zero: division by 0, at stops.mos:107 in turn 1
+stopped: int.divide_by_zero: division by zero, at stops.mos:107 in turn 1
 # 7
 stopped: int.overflow: the result is too large for its type, at stops.mos:108 in turn 1
 # 8
@@ -37,7 +37,7 @@ stopped: int.overflow: the result is too large for its type, at stops.mos:118 in
 # 18
 stopped: int.overflow: the result is too large for its type, at stops.mos:119 in turn 1
 # 19
-stopped: int.divide_by_zero: division by 0, at stops.mos:120 in turn 1
+stopped: int.divide_by_zero: division by zero, at stops.mos:120 in turn 1
 # 20
 stopped: int.shift: a shift by a negative amount, or by more bits than there are, at stops.mos:121 in turn 1
 # 21
@@ -86,3 +86,5 @@ stopped: turn.endless: what the program does in this turn leads to more of the s
 stopped: program.too_deep: a value that is nested more than 1000 deep can't be written as JSON in turn 1
 # 43
 stopped: turn.endless: this `async computed` starts again and again, because what it leads to changes what it uses, at stops.mos:78 in turn 1
+# 44
+stopped: list.index: position 3 is outside of a list with 2 items, at stops.mos:79 in turn 1

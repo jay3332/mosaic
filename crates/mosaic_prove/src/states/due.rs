@@ -18,6 +18,8 @@ const MOST_ROUNDS: usize = 8;
 /// Steps of the solver to see whether something is due.
 const STEPS_OF_DUE: u64 = 20_000;
 
+const INPUT: &str = "an `async computed` whose inputs can't be worked out yet";
+
 /// How deep types are looked into.
 const MOST_DEPTH: usize = 8;
 
@@ -71,11 +73,7 @@ impl Turns<'_> {
         for index in 0..due.loads.len() {
             let inputs: Vec<_> = due.loads[index].inputs.iter().map(|(id, _)| *id).collect();
             due.loads[index].inputs = self.values_of(&inputs);
-            self.run(
-                RootCode::Load(due.loads[index].cell),
-                Some(&scope),
-                Vec::new(),
-            );
+            self.load(due.loads[index].cell, &scope);
         }
         self.settle(&mut due);
     }
@@ -98,9 +96,33 @@ impl Turns<'_> {
     }
 
     fn values_of(&mut self, cells: &[CellId]) -> Vec<(CellId, Value)> {
-        let scope = self.case.scope.clone();
-        let values = cells.iter().map(|id| (*id, self.m().cell(&scope, *id)));
+        let values = cells.iter().map(|id| (*id, self.input(*id)));
         values.collect()
+    }
+
+    fn input(&mut self, id: CellId) -> Value {
+        let scope = self.case.scope.clone();
+        self.maybe_put_off(INPUT, |m| m.cell(&scope, id))
+    }
+
+    /// Works out what may be put off. If it stops, it is looked at again later in the turn, when it can be something else, and nothing here
+    /// follows that.
+    fn maybe_put_off<T>(&mut self, what: &str, f: impl FnOnce(&mut Machine<'_>) -> T) -> T {
+        let (value, issues) = self.m().isolated(f);
+        let (stops, others): (Vec<_>, Vec<_>) =
+            (issues.into_iter()).partition(|issue| matches!(issue.kind, IssueKind::Stop(_)));
+        self.m().raise(&others);
+        let stops = Formula::or(stops.into_iter().map(|issue| issue.when));
+        self.outside_if(stops, what);
+        value
+    }
+
+    /// Starts an `async computed`.
+    fn load(&mut self, cell: CellId, scope: &Scope) {
+        if let CellKind::Async { call, .. } = &self.component().cells[cell].kind {
+            self.maybe_put_off(INPUT, |m| m.arguments(call, Some(scope)));
+        }
+        self.run(RootCode::Load(cell), Some(scope), Vec::new());
     }
 
     /// Runs what is due until nothing is.
@@ -189,7 +211,8 @@ impl Turns<'_> {
         let scope = self.case.scope.clone();
         let mut any = Vec::new();
         for (index, watch) in comp.watches.iter().enumerate() {
-            let now = self.m().code(&watch.value, Some(&scope));
+            let what = "a `watch` whose value can't be worked out yet";
+            let now = self.maybe_put_off(what, |m| m.code(&watch.value, Some(&scope)));
             let (before, last) = due.watched[index].clone();
             if now.is_same(&last) {
                 continue;
@@ -279,7 +302,7 @@ impl Turns<'_> {
             }
             let mut inputs = Vec::new();
             for (id, before) in due.loads[index].inputs.clone() {
-                let now = self.m().cell(&scope, id);
+                let now = self.input(id);
                 if !now.is_same(&before) {
                     let ty = self.component().cells[id].ty;
                     must.push(self.differs(&now, &before, ty));
@@ -302,7 +325,7 @@ impl Turns<'_> {
             self.only_if(&when, |t| {
                 t.cancel(RootCode::Load(cell), &scope);
                 t.m().set_cell(&scope, cell, Value::case(0, Vec::new()));
-                t.run(RootCode::Load(cell), Some(&scope), Vec::new());
+                t.load(cell, &scope);
             });
         }
         // What starting a load has set isn't a change of what they read, unless a load reads another one.

@@ -723,6 +723,74 @@ static void in_a_root_view(void) {
   finish();
 }
 
+// Values that can't be worked out -------------------------------------------------------------------------------------
+//
+//   component App {
+//     state items = [0, 1]  state rounds = 0
+//     if items.length > 1 { Item(items, 1) }
+//     watch rounds { if rounds > 0 { rounds -= 1  if rounds == 0 { items.add(…) } } }
+//   }
+//   component Item { property items: List<int>  property index: int  watch items[index] { print("item") } }
+// Item goes away in the same turn in which its item does, or the item comes back before anybody needs it: the program goes on. What is still needed
+// when nothing else is left to do stops the program, which is in stops.c.
+
+typedef struct Item Item;
+typedef struct Lists { mos_inst inst; int32_t count, rounds, added; Item *item; } Lists;
+struct Item { mos_inst inst; Lists *of; int32_t index, seen; };
+static void Item_now(mos_inst *i, void *now) {
+  Item *self = (Item *)i;
+  int32_t found = (int32_t)mos_index(self->index, (uint32_t)self->of->count, 0) + self->of->added * 10;
+  if (now) *(int32_t *)now = found;
+}
+static bool Item_watch(mos_inst *i) {
+  Item *self = (Item *)i;
+  int32_t now;
+  if (!mos_has_value(i, Item_now, &now)) return mos_put_off(i, Item_now), false;
+  if (now == self->seen) return false;
+  mos_due(0);
+  self->seen = now;
+  return say("item", now), true;
+}
+static const mos_kind Item_kind = {.size = sizeof(Item), .watch = Item_watch};
+static bool Lists_watch(mos_inst *i) {
+  Lists *self = (Lists *)i;
+  if (!self->rounds) return false;
+  mos_due(0);
+  if (!--self->rounds) self->count++, self->added++, mos_changed(&self->item->inst, 0, 0);
+  mos_changed(i, 1, 0);
+  return true;
+}
+static void Lists_update(mos_frame *f, uint32_t dirty) {
+  Lists *self = (Lists *)f;
+  MOS_UNUSED(dirty);
+  mos_walk(f, 1);
+  if (self->count > 1 || !self->item) return;
+  say("no item", self->item->index);
+  mos_frame_remove(&self->item->inst.frame, true), self->item = NULL;
+}
+static void Lists_remove(mos_frame *f) { if (((Lists *)f)->item) mos_frame_remove(&((Lists *)f)->item->inst.frame, false); }
+static const mos_kind Lists_kind = {.size = sizeof(Lists), .watch = Lists_watch, .update = Lists_update, .remove = Lists_remove};
+static mos_frame *Lists_open(mos_node parent) {
+  Lists *self = mos_frame_new(&Lists_kind, MOS_FRAME_INST, NULL, 0, parent);
+  self->inst.frame.root = box_new(parent, 0);
+  self->count = 2;
+  self->item = mos_frame_new(&Item_kind, MOS_FRAME_INST, &self->inst.frame, 1, self->inst.frame.root);
+  self->item->inst.frame.root = box_new(self->inst.frame.root, 0);
+  self->item->of = self, self->item->index = self->item->seen = 1;
+  return &self->inst.frame;
+}
+static void put_off(void) {
+  begin("a value that is missing until the views are updated", Lists_open);
+  Lists *app = (Lists *)open_window();
+  // It comes back in the second round, after the item has looked for it.
+  app->count = 1, app->rounds = 2;
+  mos_changed(&app->inst, 1, 0), mos_changed(&app->item->inst, 0, 0), mos_settle(), fake_layout();
+  app->count = 1;
+  mos_changed(&app->inst, 1, 0), mos_changed(&app->item->inst, 0, 0), mos_settle(), fake_layout();
+  say("is there", app->item != NULL);
+  finish();
+}
+
 int main(int argc, char **argv) {
   MOS_UNUSED(argc), MOS_UNUSED(argv);
   removed_before_the_first_layout();
@@ -736,5 +804,6 @@ int main(int argc, char **argv) {
   behind_the_pass();
   changed_while_it_is_made();
   in_a_root_view();
+  put_off();
   return 0;
 }

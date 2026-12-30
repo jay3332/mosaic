@@ -120,8 +120,10 @@ pub(super) fn fulfill(cx: &mut Shell, pastes: &mut Pastes, wish: Wish) {
             cx.write_clipboard(&services::shared_text(&text, &url));
             ops::finish(ticket, Answer::Shared(Sharing::Copied));
         }
-        // Nobody can be asked for a file here, and the window belongs to another program.
+        // Nobody can be asked for a file here, the clipboard has only text, and the window belongs to another program.
         wish @ (Wish::Choose { .. }
+        | Wish::PastePicture(_)
+        | Wish::CopyPicture { .. }
         | Wish::Pick { .. }
         | Wish::SaveAs { .. }
         | Wish::FullScreen { .. }) => {

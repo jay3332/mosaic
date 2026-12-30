@@ -16,6 +16,7 @@ mosaic_locale = { workspace = true, features = ["files"] }
 mosaic_package.workspace = true
 mosaic_shader.workspace = true
 mosaic_solver.workspace = true
+mosaic_3d = { path = "../mosaic_3d", default-features = false, features = ["gltf"] }
 
 [lints]
 workspace = true

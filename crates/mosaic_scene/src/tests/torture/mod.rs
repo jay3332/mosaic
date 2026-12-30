@@ -624,6 +624,10 @@ impl Stage {
             1 => Input::Paste(text),
             2 => Input::Select(from, to),
             3 => Input::Replace { from, to, text },
+            4 if one_in(r, 2) => {
+                Input::PasteItems(vec![DropItem::Picture([0; 4].into()), DropItem::Text(text)])
+            }
+            4 => Input::PasteItems(vec![DropItem::Picture([0; 4].into())]),
             _ => Input::Compose {
                 text,
                 over: one_in(r, 3).then(|| (r.below(8), r.below(8))),
