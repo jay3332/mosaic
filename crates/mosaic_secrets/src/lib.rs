@@ -5,6 +5,8 @@
 
 mod hidden;
 #[cfg(not(target_family = "wasm"))]
+mod sealed;
+#[cfg(not(target_family = "wasm"))]
 mod system;
 #[cfg(not(target_family = "wasm"))]
 mod vault;
@@ -14,7 +16,9 @@ use std::path::PathBuf;
 
 pub use hidden::{HIDDEN, Kept, Secrets};
 #[cfg(not(target_family = "wasm"))]
-pub use vault::Vault;
+pub use sealed::{Problem as SealProblem, Seal, SealedFile};
+#[cfg(not(target_family = "wasm"))]
+pub use vault::{Place, Vault};
 
 /// Whose secrets they are.
 #[derive(Clone, Debug)]

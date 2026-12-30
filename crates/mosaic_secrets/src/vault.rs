@@ -1,5 +1,6 @@
 //! What is asked for, one after the other.
 
+use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 use std::thread;
 
@@ -7,6 +8,9 @@ use crate::{Ask, Owner, Told, system};
 
 /// What is called with the answer, on another thread.
 type Tell = Box<dyn FnOnce(Told) + Send>;
+
+/// Does what is asked for a name, and waits for it.
+pub type Place = Box<dyn FnMut(&str, Ask) -> Told>;
 
 struct Call {
     name: String,
@@ -17,20 +21,32 @@ struct Call {
 /// The place where the system keeps the secrets of a program. A system may ask the person first and wait for that, so all of it happens on a
 /// thread of its own, in the order of the calls. That one begins with the first call, and ends when this is dropped.
 pub struct Vault {
-    owner: Owner,
+    /// Called on the thread.
+    open: Arc<dyn Fn() -> Place + Send + Sync>,
     calls: Option<Sender<Call>>,
 }
 
 impl std::fmt::Debug for Vault {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Vault({:?})", self.owner.id)
+        f.debug_struct("Vault").finish_non_exhaustive()
     }
 }
 
 impl Vault {
-    /// Nothing is opened yet.
+    /// The place of this system. Nothing is opened yet.
     pub fn new(owner: Owner) -> Self {
-        Self { owner, calls: None }
+        Self::with(move || {
+            let mut place = system::Place::new(owner.clone());
+            Box::new(move |name, ask| place.ask(name, ask))
+        })
+    }
+
+    /// Another place, which `open` makes on the thread.
+    pub fn with(open: impl Fn() -> Place + Send + Sync + 'static) -> Self {
+        Self {
+            open: Arc::new(open),
+            calls: None,
+        }
     }
 
     /// Does something with the text of this name, and tells what became of it.
@@ -45,13 +61,13 @@ impl Vault {
             return;
         };
         let (calls, coming) = channel::<Call>();
-        let owner = self.owner.clone();
+        let open = self.open.clone();
         let begun = thread::Builder::new()
             .name("secrets".to_owned())
             .spawn(move || {
-                let mut place = system::Place::new(owner);
+                let mut place = open();
                 for Call { name, ask, tell } in coming {
-                    tell(place.ask(&name, ask));
+                    tell(place(&name, ask));
                 }
             });
         match begun {
@@ -77,6 +93,40 @@ mod tests {
     use std::sync::mpsc::channel;
 
     use super::*;
+
+    #[test]
+    fn calls_are_done_in_order() {
+        let mut vault = Vault::with(|| {
+            let mut kept = None;
+            Box::new(move |_, ask| match ask {
+                Ask::Get => kept.clone().map_or(Told::Nothing, Told::Text),
+                Ask::Set(text) => {
+                    kept = Some(text);
+                    Told::Done
+                }
+                Ask::Remove => {
+                    kept = None;
+                    Told::Done
+                }
+            })
+        });
+        let (to_here, answers) = channel();
+        let mut ask = |ask| {
+            let to_here = to_here.clone();
+            vault.ask("a", ask, move |told| {
+                // Nobody may wait any more.
+                let _ = to_here.send(told);
+            });
+        };
+        for number in 0..100 {
+            ask(Ask::Set(number.to_string()));
+            ask(Ask::Get);
+        }
+        for number in 0..100 {
+            assert!(answers.recv() == Ok(Told::Done));
+            assert!(answers.recv() == Ok(Told::Text(number.to_string())));
+        }
+    }
 
     /// Whatever this computer has: every call gets its answer, in order. A name that nobody has used is asked for, and nothing is written.
     #[test]

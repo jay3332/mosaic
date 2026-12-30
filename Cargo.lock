@@ -1115,7 +1115,9 @@ dependencies = [
 name = "mosaic_secrets"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "mosaic_base",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
