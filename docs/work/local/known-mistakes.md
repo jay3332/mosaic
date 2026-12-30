@@ -1,7 +1,7 @@
 # Mistakes that were known and could be repeated
 
-Status: working
-Updated: 2026-12-30 02:26 UTC
+Status: ready
+Updated: 2026-12-30 03:37 UTC
 Paths: `crates/mosaic_c/src/types/layout.rs`, `crates/mosaic_c/tests/blocks.rs`, `crates/mosaic_js/runtime/{src,dom,tests}`, `crates/mosaic_js/src/explain.rs`, `crates/mosaic_js/tests/views.rs`, `crates/mosaic_interp/tests/library`, `crates/mosaic_scene/src/tests/torture`, `crates/mosaic_fuzz/corpus`
 
 Four items. Two were mistakes of what is built (1 and 4), one was a mistake of a test (3), and one was already repaired in the branch that this began with (2).
@@ -41,7 +41,8 @@ Decided: the runtime sends events instead of calling the handlers itself, becaus
 - Items 1, 3 and 4 have tests that failed before: `collections_of_two_types_of_handles`; `a_drag_at_an_edge_ends_before_the_rest`; in Chromium the two tests `hover: views that move under a mouse that stays` and `hover: a view that moves away from the mouse comes to rest`; in the corpus `hover_after_layout`, `hover_that_moves_away` and `clicks_after_layout` (from 65241). `hover_moved.mos` runs in the interpreter, in Chromium and in the stand-in.
 - The random programs with these numbers, built from the same generator with the runtime before and after: five differ before and none after. The first three of item 2 differ in neither.
 - 1200 programs from 200000: 200563 is right now, nothing new is wrong, and it takes as long as before.
-- RESULTS
+- Passed on Linux: all of `mosaic_js` and `mosaic_scene --lib`; `mosaic_interp --test library`; `blocks`, `externs`, `golden`, `later` and `lent` of `mosaic_c`; all 133 programs of the corpus in the interpreter, `page` and `page-dev`; the page tests of the runtime in Chromium, except `order.page.js` (see below). `cargo check --workspace --tests` has no errors.
+- Not run: the other tests of `mosaic_c`, and everything on Windows and macOS.
 
 ## Open
 
