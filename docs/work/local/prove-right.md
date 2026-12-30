@@ -1,12 +1,12 @@
 # The prover: a wrong answer, slow answers, and the orders table
 
 Status: working
-Updated: 2026-12-30 09:43 UTC
+Updated: 2026-12-30 09:56 UTC
 Paths: crates/mosaic_{prove,fuzz,tools}, examples/apps/orders, site/shots, site/files/shots
 
-`mosaic prove` said `refuted` for a button that fits, because its text was given by a `given`. Two pages took 14 s and 93 s to be "unknown". Both are repaired. Why `RowList` takes too long **isn't found out yet**, see Questions.
+`mosaic prove` said `refuted` for a button that fits, because its text was given by a `given`. Two pages took 14 s and 93 s to be "unknown". Both are repaired. Why `RowList` takes too long **isn't found out yet**, see below.
 
-**What was compiled and what wasn't.** The Tool build 52716233367 is `2640ada45`: all measurements below are with it. The two commits after it that change Rust, `148fb8b41` and `8f35c6b5a`, are neither compiled nor run. No test of `mosaic_prove` or `mosaic_fuzz` has run on this branch at all.
+**What was compiled and what wasn't.** The Tool build 52716233367 is `2640ada45`: all measurements below are with it. What changed in Rust after it (`148fb8b41`, `8f35c6b5a` and `de1cdf3dc`) is neither compiled nor run: a second Tool build and a Try of `mosaic_prove` and `mosaic_ir` are queued. No test of `mosaic_prove` or `mosaic_fuzz` has run on this branch at all.
 
 ## Done
 
@@ -16,7 +16,7 @@ Paths: crates/mosaic_{prove,fuzz,tools}, examples/apps/orders, site/shots, site/
 | Texts that a `given` fixes in other words, such as `"Hi $a" == "Hi Ada"` or `["Li"].contains(a)`: "unknown", where the constant has an answer | If the conditions prove that a text or the length of a list is a constant, the component is made again with it. **Not compiled** |
 | A search for an example went on for more than a minute after it was clear that there is no proof | It has a limit of its own, for ordinary statements in later states and for examples after a proof that is too hard. The limits of proofs are as they were |
 | `mosaic prove` decided everything twice that wasn't proved | Once |
-| "It takes too long to decide", without a place | It names up to two views, and what only limits are known of. For statements about states, it names the turn (**not compiled**) |
+| "It takes too long to decide", without a place | It names up to two views, and what only limits are known of. For statements about states, as in `examples/apps/stack`, it names the turn and what only limits are known of there (**not compiled**) |
 | No example had a large table with fields | `examples/apps/orders`: 2000 orders, with a sum, a search, a choice of several, undo and redo. The header of the price stands above its field. It is in the tests for pages and in `site/shots/shots.json`. The site and the test of the prover find it by its folder. The README names no single example, so nothing is new there |
 
 New for whoever works on it: `mosaic-fuzz run givens` compares a `given` with the same constant, for random values, conditions and views. `mosaic-fuzz fits <path> [name]` asks the question of `everything_in_the_library_fits` about any program, with times and reasons (**not compiled**).
@@ -48,7 +48,11 @@ The orders table: no problems in `check`, 5 tests, `audit` with 0 of 55 criteria
 
 ## Questions
 
-1. **`RowList`: may there be a second Tool build?** The cause isn't known. The command can't ask the question of the library test, so I have only cut-down copies with a `spec`, in which what is passed is a box: without the private context `only_near` they are proved in about a second, also with rows to choose. With it, a view of any width stands in the list, and they are refuted. In a card they are unknown after 6.6 s. That points to `only_near` and to the card, but it isn't the same question. `ANSWERED` and all limits of proofs are as they were, and there is no new exception.
+None at the moment.
+
+## Open: `RowList`
+
+The cause isn't known yet. `mosaic prove` can't ask the question of the library test, so there are only cut-down copies with a `spec`, in which what is passed is a box. Without the private context `only_near` they are proved in about a second, also with rows to choose. With it, a view of any width stands in the list, and they are refuted. In a card they are unknown after 6.6 s. That points to `only_near` and to the card, but it isn't the same question: the test takes for granted that what is passed fits. `mosaic-fuzz fits` will ask the right one. `ANSWERED` and all limits of proofs are as they were, and there is no new exception.
 
 ## For others
 
