@@ -81,6 +81,10 @@ test('links inside the app do not load a page', async () => {
   same([m.isInternal('/a'), m.isInternal('//a.b'), m.isInternal('https://a.b')], [true, false, false]);
   const a = document.createElement('a');
   m.setLink(a, 'https://a.b/'), same(a.href, 'https://a.b/'), m.setLink(a, 'javascript:x'), same(a.hasAttribute('href'), false);
+  const row = document.createElement('div'), states = [];
+  for (const href of ['', '/a', '/b', '']) m.setLink(row, href, true), states.push(row.getAttribute('tabindex'));
+  row.tabIndex = -1, m.setLink(row, '/a', true), states.push(row.getAttribute('tabindex'));
+  same(states, [null, '0', '0', null, '-1']);
   await input('click', ...(r => [r.x + 2, r.y + 5])(document.querySelector('#in').getBoundingClientRect())), await frames(), same(taken(), ['/notes/1']);
 });
 test('a program below the root of its site', async () => {
@@ -291,11 +295,9 @@ test('layout: natural sizes', () => {
 });
 
 /** Runs an async function to its end. */
-const result = make => new Promise(done => {
-  let o;
-  program(up => { o = child(up), o._n = document.createElement('div'); return o });
-  turn(() => start(o, function* () { done(yield* make()) }()));
-});
+const result = make => { program(up => Object.assign(child(up), { _n: document.createElement('div') })); return beside(make) };
+/** The same in the program that is there. A new one ends all tasks of the old one, so nothing would come of them. */
+const beside = make => new Promise(done => turn(() => start(m.top._root, function* () { done(yield* make()) }())));
 const request = (path, more) => ({ $url: location.origin + '/echo/' + path, $method: 0, $headers: new Map([['x-test', 'h']]), $body: m.noBytes, $timeout: 3000, $redirects: true, $most: 1000, ...more });
 const bytes = (text, ...more) => Uint8Array.of(...new TextEncoder().encode(text), ...more);
 test('http', async () => {
@@ -336,8 +338,8 @@ const heard = (path, timeout = 3000) => result(function* () {
   const id = m.newAnswer(), all = [], head = yield* m.openAnswer(id, request('', { $url: `${location.origin}/parts/${path}`, $timeout: 3000 }));
   if (head._tag) return head._0._tag;
   for (;;) {
-    const { _tag, _0: part } = yield* m.hearAnswer(id, timeout);
-    if (_tag || !part.length) return m.closeAnswer(id), [head._0.$status, head._0.$body.length, all.join(' '), _tag ? part._tag : 'end'];
+    const { _tag: isOver, _0: part } = yield* m.hearAnswer(id, timeout);
+    if (isOver || !part.length) return m.closeAnswer(id), [head._0.$status, head._0.$body.length, all.join(' '), isOver ? part._tag : 'end'];
     all.push(new TextDecoder().decode(part));
   }
 });
@@ -451,8 +453,8 @@ test('folders, moving and copying', async () => {
   same([await alter(3, 'f/three', 'f/two'), await alter(3, 'f/two', 'f/new/two'), await text('f/new/two')], ['ok', 'ok', '3']);
   same(await names('f'), ['b', 'moved', 'new']), await clean('f');
   // What is still written to a file comes before it is removed.
-  const last = append('f/end', '1');
-  await result(() => m.removeFile('f/end')), await last, same(await tagOf(() => m.fileEntry('f/end')), 0);
+  const last = beside(() => m.appendFile('f/end', bytes('1')));
+  await beside(() => m.removeFile('f/end')), await last, same(await tagOf(() => m.fileEntry('f/end')), 0);
 });
 test('a file that is different', async () => {
   let o;
@@ -580,32 +582,31 @@ test('a screen that stays on', async () => {
 });
 test('where the device is', async () => {
   const log = [], real = navigator.geolocation, see = hidden => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden }), document.dispatchEvent(new Event('visibilitychange')) };
-  let asks, found, failed, ids = 0, o;
+  let asks, found, failed, ids = 0;
   Object.defineProperty(navigator, 'geolocation', { configurable: true, value: {
     getCurrentPosition: (yes, no) => queueMicrotask(() => asks === 0 ? yes({}) : no({ code: asks })),
     watchPosition: (yes, no, how) => { found = (latitude, timestamp) => yes({ coords: { latitude, longitude: -2, accuracy: 30 }, timestamp }), failed = code => no({ code }), log.push(how.enableHighAccuracy ? 'exact' : 'rough'); return ids++ },
     clearWatch: id => { same(id, ids - 1), log.push('off') },
   } });
-  const run = steps => new Promise(done => { program(up => { o = child(up), o._n = document.createElement('div'); return o }), turn(() => start(o, function* () { done(yield* steps()) }())) });
   // Nothing at hand is no refusal.
-  for (const [code, answer] of [[0, 0], [1, 1], [2, 0], [3, 0]]) asks = code, same(await run(m.mayLocate), answer);
-  const two = run(function* () {
+  for (const [code, answer] of [[0, 0], [1, 1], [2, 0], [3, 0]]) asks = code, same(await result(m.mayLocate), answer);
+  const two = result(function* () {
     const one = yield* m.locateDevice(false, 10);
     return [one, yield* m.locateDevice(false, one.$at)];
   });
   same(log.splice(0), ['rough']), found(1, 10), found(2, 20), await pause(5), same(log, []), found(2, 20), found(3, 30);
-  same((await two).map(({ $what, $latitude, $longitude, $accuracy, $at }) => [$what, $latitude, $longitude, $accuracy, $at]), [[0, 2, -2, 30, 20], [0, 3, -2, 30, 30]]);
+  same((await two).map(at => [at.$what, at.$latitude, at.$longitude, at.$accuracy, at.$at]), [[0, 2, -2, 30, 20], [0, 3, -2, 30, 30]]);
   await pause(5), same(log.splice(0), ['off']);
   // A browser is silent about a device that lies still.
-  const long = run(function* () { return yield* m.locateDevice(false, (yield* m.locateDevice(false, 0)).$at) });
-  found(4, 40), await pause(5), same((await run(() => m.locateDevice(false, 1000))).$latitude, 4);
+  const long = result(function* () { return yield* m.locateDevice(false, (yield* m.locateDevice(false, 0)).$at) });
+  found(4, 40), await pause(5), same((await beside(() => m.locateDevice(false, 1000))).$latitude, 4);
   found(5, 50), same((await long).$latitude, 5), await pause(5), same(log.splice(0), ['rough', 'off']);
   // Out of sight nothing is measured, and neither for a view that is gone.
-  const none = run(() => m.locateDevice(true, 0));
+  const none = result(() => m.locateDevice(true, 0));
   same(log.splice(0), ['exact']), see(true), same(log.splice(0), ['off']), see(false), same(log.splice(0), ['exact']);
   failed(2), same((await none).$what, 3), await pause(5), same(log.splice(0), ['off']);
-  run(() => m.locateDevice(false, 0)), same(log.splice(0), ['rough']), turn(() => m.kill(o)), await pause(5), same(log.splice(0), ['off']);
-  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: undefined }), same(await run(m.mayLocate), 2);
+  result(() => m.locateDevice(false, 0)), same(log.splice(0), ['rough']), turn(() => m.kill(m.top._root)), await pause(5), same(log.splice(0), ['off']);
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: undefined }), same(await result(m.mayLocate), 2);
   delete navigator.geolocation, delete document.hidden, same(navigator.geolocation, real);
 });
 test('taps that are felt', () => {
@@ -622,7 +623,7 @@ test('taps that are felt', () => {
 });
 test('texts that are read aloud', async () => {
   const log = [], said = [], { warn, setInterval: real } = { warn: console.warn, setInterval }, warned = [];
-  let all = [{ lang: 'en-US', default: true }, { lang: 'fr-CA' }, { lang: 'fr_FR' }], voices, tick;
+  let all = [{ lang: 'en-US', default: true }, { lang: 'fr-CA', default: false }, { lang: 'fr_FR', default: false }], voices, tick;
   const browser = (more, hasBeenActive = true) => {
     voices = Object.assign(new EventTarget, { getVoices: () => all, speak: one => { said.push(one), voices.pending = true }, cancel: () => { log.push('cancel'), voices.speaking = voices.pending = false } }, more);
     Object.defineProperty(globalThis, 'speechSynthesis', { configurable: true, value: more && voices });
@@ -771,7 +772,7 @@ test('pixels of files, as native programs read them', async () => {
   same(wrong, []);
   // The limit is for the size in the file, also for a small picture of it.
   const file = await dataOf('jpeg-turned-6.jpg'), all = await decode(file), height = all.$data.length / 4 / all.$width, small = await decode(file, 20, all.$width * height);
-  same([all.$width < height, small.$data.length / 80, small.$width], [true, 20, Math.round(all.$width * 20 / height)]);
+  same([all.$width < height, small.$data.length / 4 / small.$width, small.$width], [true, 20, Math.round(all.$width * 20 / height)]);
   same((await decode(file, 20, all.$width * height - 1)).$what, 3);
 });
 test('a drawing without the pictures that are outside of it', async () => {
@@ -925,7 +926,7 @@ test('notifications that somebody clicks', async () => {
   // One for later.
   same(await result(() => m.planNotice('b', '', 0, 'b', '/later', go)), 1), all[6].onclick(), same(taken(), ['/later']);
   all.length = 0;
-  const ask = (id = '', to = '/tea') => { const answer = result(() => m.askNotice('c', 'text', to, id, go)); answer.then(number => log.push(number)); return answer };
+  const ask = (id = '', to = '/tea') => { const answer = beside(() => m.askNotice('c', 'text', to, id, go)); answer.then(number => log.push(number)); return answer };
   // The place comes before the answer.
   let answer = ask('c');
   (await shown(1)).onclick(), same([await answer, all[0].tag, all[0].isGone], [-1, 'c', true]), same(taken(), ['/tea', -1]);

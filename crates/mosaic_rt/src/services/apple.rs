@@ -1,5 +1,6 @@
 //! Messages and sharing on Apple systems.
 
+use std::ffi::{CStr, c_char, c_int, c_void};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -18,8 +19,12 @@ use objc2_foundation::{NSBundle, NSError, NSString};
 #[cfg(feature = "desktop")]
 use crate::ops::{Answer, Arrival, Sharing, Ticket, arrive};
 
-#[link(name = "UserNotifications", kind = "framework")]
-unsafe extern "C" {}
+unsafe extern "C" {
+    fn dlopen(path: *const c_char, mode: c_int) -> *mut c_void;
+}
+
+/// It is loaded with the first message, so that no other program has its name, for which stores look.
+const MESSAGES: &CStr = c"/System/Library/Frameworks/UserNotifications.framework/UserNotifications";
 
 /// The user is asked before the first message, and may take a while to answer.
 const PATIENCE: Duration = Duration::from_secs(300);
@@ -32,8 +37,12 @@ fn is_installed() -> bool {
 
 /// The system's list of messages. Only for a program that is installed.
 fn center() -> Retained<AnyObject> {
-    // SAFETY: it exists since macOS 10.14 and iOS 10, and can be used on every thread.
-    unsafe { msg_send_id![class!(UNUserNotificationCenter), currentNotificationCenter] }
+    const LAZY: c_int = 1;
+    // SAFETY: it exists since macOS 10.14 and iOS 10, and can be used on every thread. Loading it again changes nothing.
+    unsafe {
+        dlopen(MESSAGES.as_ptr(), LAZY);
+        msg_send_id![class!(UNUserNotificationCenter), currentNotificationCenter]
+    }
 }
 
 /// Whether messages may be shown. The system asks the user the first time, and remembers the answer.

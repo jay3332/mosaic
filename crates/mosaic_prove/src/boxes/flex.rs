@@ -219,8 +219,13 @@ impl Geometry<'_> {
                 g.cx.ite(&given, part, natural)
             }
             Tall::Fill(_) => {
-                let natural = g.natural_if(id, &!&given);
-                g.cx.ite(&given, Term::zero(), natural)
+                let from_nothing = if scrolls {
+                    given.clone() & !&style.min_height.set
+                } else {
+                    given.clone()
+                };
+                let natural = g.natural_if(id, &!&from_nothing);
+                g.cx.ite(&from_nothing, Term::zero(), natural)
             }
             _ => g.content_height(id),
         });

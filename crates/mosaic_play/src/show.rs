@@ -657,6 +657,8 @@ fn fonts() -> FontDb {
         let is_mono = generic == Generic::Mono;
         fonts.set_generic(generic, if is_mono { "JetBrains Mono" } else { "Inter" });
     }
+    #[cfg(target_family = "wasm")]
+    fonts.set_painter(crate::wasm::PAINTER);
     fonts
 }
 

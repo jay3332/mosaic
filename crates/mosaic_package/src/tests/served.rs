@@ -1,18 +1,19 @@
 //! A list as files: made from repositories, and read from a folder and from a server that may be anybody's.
 
 use std::collections::BTreeMap;
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
-use std::{fs, thread};
+use std::time::{Duration, Instant, SystemTime};
+use std::{fs, mem, thread};
 
+use super::changes::texts;
 use super::stores::Folder;
 use crate::lock::LockedVersion;
 use crate::publish::{Job, Published, day_of};
-use crate::site::{MOST_JSON, hash_of};
+use crate::site::{MOST_JSON, Release, Releases, State, hash_of, read_list, write_list};
 use crate::web::Host;
-use crate::{Files, List, Listed, Problem, Store, Version};
+use crate::{Files, List, Listed, Place, Problem, Resolver, Store, Version};
 
 const V1: Version = Version::new(1, 0, 0);
 const V2: Version = Version::new(2, 0, 0);
@@ -116,29 +117,44 @@ fn fine(body: &[u8]) -> Vec<u8> {
     [head.as_bytes(), body].concat()
 }
 
-/// A server that gives out what stands in a table, as long as the test runs. Gives its address, the table, and what it was asked for.
-fn serve(answers: Answers) -> (String, Arc<Mutex<Answers>>, Asked) {
+/// Reads what somebody asks for, up to the end. Gives the path.
+fn read_question(stream: &mut TcpStream) -> io::Result<String> {
+    let (mut head, mut part) = (Vec::<u8>::new(), [0; 1024]);
+    while !head.ends_with(b"\r\n\r\n") {
+        match stream.read(&mut part)? {
+            0 => return Err(io::ErrorKind::UnexpectedEof.into()),
+            count => head.extend(&part[..count]),
+        }
+    }
+    let head = String::from_utf8(head).unwrap();
+    let path = head.split(' ').nth(1).unwrap();
+    Ok(path.trim_start_matches('/').to_owned())
+}
+
+/// A server that does the same with everybody, as long as the test runs. Gives its address.
+fn listen(answer: impl Fn(&mut TcpStream) -> io::Result<()> + Send + 'static) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
+    thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            // Who has enough doesn't wait for the end.
+            let _ = answer(&mut stream);
+        }
+    });
+    address
+}
+
+/// A server that gives out what stands in a table. Gives its address, the table, and what it was asked for.
+fn serve(answers: Answers) -> (String, Arc<Mutex<Answers>>, Asked) {
     let (answers, asked) = (Arc::new(Mutex::new(answers)), Arc::default());
     let shared: (_, Asked) = (Arc::clone(&answers), Arc::clone(&asked));
-    let answer = move |mut stream: TcpStream| {
-        let (mut head, mut part) = (Vec::<u8>::new(), [0; 1024]);
-        while !head.ends_with(b"\r\n\r\n") {
-            match stream.read(&mut part) {
-                Ok(count @ 1..) => head.extend(&part[..count]),
-                _ => return,
-            }
-        }
-        let head = String::from_utf8(head).unwrap();
-        let path = head.split(' ').nth(1).unwrap().trim_start_matches('/');
-        shared.1.lock().unwrap().push(path.to_owned());
-        let answer = shared.0.lock().unwrap().get(path).cloned();
+    let address = listen(move |stream| {
+        let path = read_question(stream)?;
+        let answer = shared.0.lock().unwrap().get(&path).cloned();
+        shared.1.lock().unwrap().push(path);
         let missing = b"HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\nno".to_vec();
-        // Who has enough doesn't wait for the end.
-        let _ = stream.write_all(&answer.unwrap_or(missing));
-    };
-    thread::spawn(move || listener.incoming().flatten().for_each(answer));
+        stream.write_all(&answer.unwrap_or(missing))
+    });
     (address, answers, asked)
 }
 
@@ -545,6 +561,335 @@ fn a_server_that_lies() {
             assert_eq!(work.count(), 1, "{path}");
         }
     }
+}
+
+/// How a server can fail.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Fault {
+    /// It takes the question and says nothing.
+    Silent,
+    /// A byte now and then.
+    Slow,
+    /// Enough at each moment, but without an end in sight.
+    Drips,
+    /// The address of another server.
+    Leads,
+    /// It never stops.
+    Endless,
+    /// It announces more than there may be.
+    Large,
+    /// It announces less than there is.
+    Short,
+    /// It announces more than there is.
+    Long,
+    Status(u32),
+}
+
+const HEAD: &str = "HTTP/1.1 200 OK\r\nConnection: close\r\n";
+
+impl Fault {
+    /// Answers a question that was read, with a file. `other`: the address of another server.
+    fn answer(self, stream: &mut TcpStream, body: &[u8], other: &str) -> io::Result<()> {
+        let length = match self {
+            Self::Silent => return stream.read(&mut [0]).map(|_| ()),
+            Self::Slow => return trickle(stream, b" ", 50),
+            Self::Drips => return trickle(stream, &[b' '; 10], 60),
+            Self::Leads => {
+                write!(stream, "HTTP/1.1 301 Moved\r\nLocation: {other}/there\r\n")?;
+                return write!(stream, "Connection: close\r\nContent-Length: 0\r\n\r\n");
+            }
+            Self::Status(status) => {
+                return write!(
+                    stream,
+                    "HTTP/1.1 {status} No\r\nConnection: close\r\n\r\nno"
+                );
+            }
+            Self::Endless => {
+                write!(stream, "{HEAD}\r\n")?;
+                loop {
+                    stream.write_all(&[b' '; 1 << 16])?;
+                }
+            }
+            Self::Large => 1 << 40,
+            Self::Short => body.len() / 2,
+            Self::Long => body.len() + 7,
+        };
+        write!(stream, "{HEAD}Content-Length: {length}\r\n\r\n")?;
+        stream.write_all(body)
+    }
+}
+
+/// Sends 1,900 bytes in parts, with a pause of some milliseconds after each.
+fn trickle(stream: &mut TcpStream, part: &[u8], pause: u64) -> io::Result<()> {
+    write!(stream, "{HEAD}Content-Length: 1900\r\n\r\n")?;
+    for _ in 0..1900 / part.len() {
+        stream.write_all(part)?;
+        thread::sleep(Duration::from_millis(pause));
+    }
+    Ok(())
+}
+
+/// Sends half of a file. The question stays unread, so the system ends the connection without waiting for anybody.
+fn break_off(stream: &mut TcpStream, body: &[u8]) -> io::Result<()> {
+    write!(stream, "{HEAD}Content-Length: {}\r\n\r\n", body.len())?;
+    stream.write_all(&body[..body.len() / 2])?;
+    thread::sleep(Duration::from_millis(200));
+    Ok(())
+}
+
+/// Whoever reads what is wrong also has to learn what to do.
+#[test]
+fn every_fault_says_what_to_do() {
+    let folder = Folder::two();
+    folder.publish();
+    let made = folder.made();
+    let url = folder.url("charts");
+    fs::rename(folder.at("charts"), folder.at("gone")).unwrap();
+    let all = [
+        "state.json",
+        "list.json",
+        "charts/versions.json",
+        "charts/2.0.0.tar.gz",
+    ];
+    let later = "Try it again in some minutes";
+    // Only one file for those that take seconds.
+    for (fault, paths, expected, advice) in [
+        (Fault::Silent, &all[3..], "is too slow", later),
+        (Fault::Slow, &all[..1], "is too slow", later),
+        (
+            Fault::Leads,
+            &all[..],
+            "/there`, which isn't followed",
+            "for its new address",
+        ),
+        (Fault::Endless, &all[..], "sends more than", later),
+        (Fault::Large, &all[..], "sends more than", later),
+        (Fault::Short, &all[..1], "it isn't JSON", later),
+        (Fault::Short, &all[1..], "or only a part of it", later),
+        (Fault::Long, &all[..], "can't be read: ", later),
+        (
+            Fault::Status(500),
+            &all[..],
+            "has the answer 500 and no file",
+            later,
+        ),
+        (
+            Fault::Status(403),
+            &all[..],
+            "has the answer 403 and no file",
+            later,
+        ),
+        (
+            Fault::Status(404),
+            &all[..1],
+            "it has no `state.json`",
+            "Look at the address in",
+        ),
+        (Fault::Status(404), &all[1..], "it isn't there", later),
+    ] {
+        for wrong in paths {
+            let (other, _, asked) = serve(Answers::new());
+            let (answers, bad) = (made.clone(), (*wrong).to_owned());
+            let address = listen(move |stream| {
+                let path = read_question(stream)?;
+                match answers.get(&path) {
+                    Some(body) if path == bad => fault.answer(stream, body, &other),
+                    Some(body) => stream.write_all(&fine(body)),
+                    None => Ok(()),
+                }
+            });
+            let why = get(&folder.with_list(&address), &url, V2).unwrap_err();
+            let why = why.to_string();
+            assert!(why.contains(expected), "{fault:?}, {wrong}: {why}");
+            assert!(why.contains(advice), "{fault:?}, {wrong}: {why}");
+            assert!(asked.lock().unwrap().is_empty(), "{fault:?}, {wrong}");
+            let list = folder.with_list(&address).list(&address);
+            assert_eq!(list.is_err(), !wrong.contains('/'), "{fault:?}, {wrong}");
+        }
+    }
+
+    // The connection breaks in the middle.
+    let state = made["state.json"].clone();
+    let address = listen(move |stream| break_off(stream, &state));
+    let why = folder.with_list(&address).list(&address).unwrap_err();
+    let why = why.to_string();
+    assert!(
+        why.contains("can't be read: ") && why.contains(later),
+        "{why}"
+    );
+
+    // A file may take only as long as its size needs.
+    let address = listen(|stream| {
+        read_question(stream)?;
+        Fault::Drips.answer(stream, b"", "")
+    });
+    let host = Host::server(&address).unwrap();
+    let why = host.get("state.json", 2000).unwrap_err().to_string();
+    assert!(why.contains("is too slow") && why.contains(later), "{why}");
+
+    // Nobody is there.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    drop(listener);
+    let why = folder.with_list(&address).list(&address).unwrap_err();
+    let why = why.to_string();
+    assert!(why.contains("can't be reached: "), "{why}");
+    assert!(
+        why.contains("Look at the address in `MOSAIC_PACKAGES`"),
+        "{why}"
+    );
+}
+
+/// A list with 1,000 packages, each with ten versions. How long it takes stands in the output of the tests.
+#[test]
+fn a_thousand_packages() {
+    let folder = Folder::two();
+    folder.publish();
+    folder.app("");
+    let mut files = folder.made();
+    let mut packages = read_list(&files["list.json"]).unwrap();
+    let mut state = State::read(&files["state.json"]).unwrap();
+    let mut charts = Releases::read(&files["charts/versions.json"], "charts").unwrap();
+    let hash = |text: String| hash_of(text.as_bytes());
+    // Eight versions between the two that are there. Nobody asks for them.
+    let some = |name: &str, version: Version, like: &Release| Release {
+        version,
+        hash: hash(format!("{name} {version}")),
+        archive: hash(format!("{name} {version} packed")),
+        commit: hash(name.to_owned())[7..47].to_owned(),
+        tag: format!("v{version}"),
+        size: 100_000,
+        ..like.clone()
+    };
+    let like = charts.versions[0].clone();
+    let between = (1..=8)
+        .rev()
+        .map(|minor| some("charts", Version::new(1, minor, 0), &like));
+    drop(charts.versions.splice(1..1, between));
+    let mut all = vec![charts];
+    for number in 0..998 {
+        let name = format!("package_{number:03}");
+        let git = format!("https://github.com/somebody-{number}/{name}");
+        let versions = (0..10).rev();
+        let versions = versions.map(|minor| some(&name, Version::new(1, minor, 0), &like));
+        let versions = versions.collect();
+        packages.push(Listed {
+            name: name.clone(),
+            about: format!(
+                "What a package says about itself in a sentence of the usual length, {number}"
+            ),
+            git: git.clone(),
+            words: ["some", "more", "words"].map(str::to_owned).to_vec(),
+            version: Some(Version::new(1, 9, 0)),
+            withdrawn: Vec::new(),
+        });
+        all.push(Releases {
+            name,
+            git,
+            since: 0,
+            versions,
+        });
+    }
+    for package in &packages {
+        let Listed {
+            name, about, git, ..
+        } = package;
+        let text = format!(
+            "about = \"{about}\"\ngit = \"{git}\"\nwords = [\"some\", \"more\", \"words\"]\n"
+        );
+        folder.write(&format!("many/packages/{name}.toml"), &text);
+    }
+    for releases in all {
+        let text = releases.write();
+        state
+            .packages
+            .insert(releases.name.clone(), hash_of(text.as_bytes()));
+        files.insert(
+            format!("{}/versions.json", releases.name),
+            text.into_bytes(),
+        );
+    }
+    let text = write_list(&packages);
+    state.list = hash_of(text.as_bytes());
+    files.insert("list.json".to_owned(), text.into_bytes());
+    files.insert("state.json".to_owned(), state.write().into_bytes());
+
+    let (address, _, asked) = serve_files(&files);
+    // Does something, and gives what it has asked for, with the bytes of all that.
+    let measure = |what: &str, work: &dyn Fn()| -> (Vec<String>, usize) {
+        let start = Instant::now();
+        work();
+        let time = start.elapsed().as_millis();
+        let mut asked = mem::take(&mut *asked.lock().unwrap());
+        asked.sort();
+        let bytes: usize = asked.iter().map(|path| files[path].len()).sum();
+        // Not with `eprintln`, which nobody sees when the test passes.
+        let line = format!("1,000 packages, {what}: {time} ms, {bytes} bytes in {asked:?}\n");
+        let _ = io::stderr().write_all(line.as_bytes());
+        (asked, bytes)
+    };
+    let store = folder.with_list(&address);
+    let search = || {
+        let list = store.list(&address).unwrap();
+        assert_eq!(list.packages.len(), 1000);
+        let found: Vec<&str> = list
+            .search(&["plot".to_owned()])
+            .iter()
+            .map(|one| &*one.name)
+            .collect();
+        assert_eq!(found, ["charts"]);
+    };
+    let (asked, bytes) = measure("the first search", &search);
+    assert_eq!(asked, ["list.json", "state.json"]);
+    assert!(bytes < 500_000, "{bytes}");
+    assert_eq!(measure("the next search", &search).0, [""; 0]);
+
+    let url = folder.url("charts");
+    let resolver = Resolver {
+        store: folder.with_list(&address),
+        save_lock: true,
+    };
+    let place = Place::parse(&url).unwrap();
+    let add = || {
+        let added = resolver.add(&folder.at("app"), &place, None, &mut texts());
+        assert_eq!(added.unwrap().packages.diagnostics, []);
+    };
+    let (asked, bytes) = measure("the first add, without a search", &add);
+    let mut different = asked.clone();
+    different.dedup();
+    let expected = [
+        "charts/2.0.0.tar.gz",
+        "charts/versions.json",
+        "colors/1.0.0.tar.gz",
+        "colors/versions.json",
+        "list.json",
+        "state.json",
+    ];
+    assert_eq!(different, expected);
+    let count = |path: &str| asked.iter().filter(|one| *one == path).count();
+    assert_eq!((count("list.json"), count("state.json")), (1, 1));
+    assert!(bytes < 500_000, "{bytes}");
+    fs::remove_dir_all(folder.at("cache/packages")).unwrap();
+    folder.app("");
+    fs::remove_file(folder.at("app/mosaic.lock")).unwrap();
+    let (_, bytes) = measure("an add after a search", &add);
+    assert!(bytes < 50_000, "{bytes}");
+
+    // The list as it is today, a repository. This one is on the same disk.
+    folder.commit("many", &[]);
+    let url = folder.url("many");
+    let store = Store {
+        files: None,
+        ..folder.with_list(&address)
+    };
+    let list = || assert_eq!(store.list(&url).unwrap().packages.len(), 1000);
+    measure("the first search in a repository", &list);
+    measure("the next search in a repository", &list);
+    folder.git("many", &["gc", "--quiet"], b"");
+    let size = folder
+        .git("many", &["count-objects", "-v"], b"")
+        .replace('\n', ", ");
+    let _ = io::stderr().write_all(format!("1,000 packages, the repository: {size}\n").as_bytes());
 }
 
 /// Files that fit together, but say something that can't be.

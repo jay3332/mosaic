@@ -108,6 +108,11 @@ impl Default for MotionState {
 }
 
 impl MotionState {
+    /// Nodes whose children came, went or changed places.
+    pub fn reordered(&self) -> impl Iterator<Item = NodeId> {
+        self.parents.iter().map(|&(id, _)| id)
+    }
+
     /// Takes nodes that are gone out of the list, before their slots are used again.
     pub fn sweep(&mut self, nodes: &Nodes) {
         self.active.retain(|&ix| nodes[ix].has(Flags::MOVING));

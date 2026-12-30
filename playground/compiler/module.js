@@ -36,13 +36,57 @@ const count = async (body, progress) => {
   } catch {} // Whoever compiles it hears of this too.
 };
 
+/** The fonts with emoji that systems have. */
+const EMOJI = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Twemoji Mozilla", sans-serif';
+
+/**
+ * What `show.wasm` needs: its fonts have no emoji, so the browser paints them. As `web/mosaic.js` of `mosaic_rt`.
+ * @param {() => WebAssembly.Memory} memory
+ */
+const signs = memory => {
+  const context = typeof OffscreenCanvas === 'undefined' ? null : new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true });
+  let kept = new Uint8ClampedArray();
+  /** @param {number} at @param {number} length */
+  const text = (at, length) => decoder.decode(new Uint8Array(memory().buffer, at >>> 0, length));
+  return {
+    /** @param {number} at @param {number} length */
+    sign_width(at, length) {
+      if (!context) return 1.25;
+      context.font = `100px ${EMOJI}`;
+      return context.measureText(text(at, length)).width / 100;
+    },
+    /** @param {number} at @param {number} length @param {number} size @param {number} color @param {number} to */
+    paint_sign(at, length, size, color, to) {
+      if (!context) return 0;
+      const sign = text(at, length), font = `${size}px ${EMOJI}`;
+      context.font = font;
+      const ink = context.measureText(sign), edge = Math.ceil(size / 8) + 1;
+      const left = Math.floor(-ink.actualBoundingBoxLeft) - edge, top = Math.floor(-ink.actualBoundingBoxAscent) - edge;
+      const width = Math.ceil(ink.actualBoundingBoxRight) + edge - left, height = Math.ceil(ink.actualBoundingBoxDescent) + edge - top;
+      if (!(Math.max(width, height) <= 1024)) return 0;
+      // This forgets the font, too.
+      Object.assign(context.canvas, { width, height });
+      context.font = font;
+      context.fillStyle = `#${(color >>> 0).toString(16).padStart(8, '0')}`;
+      context.fillText(sign, -left, -top);
+      const { data } = context.getImageData(0, 0, width, height);
+      // Nothing is painted at the edge. A browser that doesn't let pages read a canvas gives noise or white.
+      for (let i = 3; i < width * 4; i += 4) if (data[i] > 8) return 0;
+      new Int32Array(memory().buffer, to >>> 0, 4).set([left, top, width, height]);
+      return (kept = data).length;
+    },
+    /** @param {number} to */
+    read_sign: to => new Uint8Array(memory().buffer, to >>> 0, kept.length).set(kept),
+  };
+};
+
 /**
  * Starts the module, with nothing in it but the library.
  * @param {WebAssembly.Module} module
  */
 export const open = module => {
   /** @type {any} */
-  const exports = new WebAssembly.Instance(module).exports;
+  const exports = new WebAssembly.Instance(module, { page: signs(() => memory) }).exports;
   const { memory, request, call, answer_length, stopped, stopped_length, picture } = exports;
   /** @param {number} at @param {number} length */
   const text = (at, length) => decoder.decode(new Uint8Array(memory.buffer, at >>> 0, length));

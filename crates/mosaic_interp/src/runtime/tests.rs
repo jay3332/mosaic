@@ -267,7 +267,7 @@ impl Runtime {
         if self.is_unsettled() {
             return Ok(true);
         }
-        // As in the turn that would follow, where nobody can look at a view.
+        // As in the turn that would follow, where looking at a view changes nothing.
         let before = std::mem::replace(&mut self.is_in_turn, true);
         let may_go = self.may_let_one_go();
         self.is_in_turn = before;

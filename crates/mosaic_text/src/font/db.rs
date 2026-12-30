@@ -1,7 +1,7 @@
 //! The fonts an app can use: its own, and those of the machine.
 
 use super::{
-    Font, FontData, FontId, Generic, GlyphFormat, Half, Ink, Setup,
+    Font, FontData, FontId, Generic, GlyphFormat, Half, Ink, Setup, SignPainter,
     cascade::{self, Signs},
     info::{self, Coverage, FaceInfo},
     system::{self, Candidate},
@@ -191,6 +191,8 @@ pub struct FontDb {
     generation: u32,
     /// Set when this stands for the one font of a terminal.
     cells: Option<Cells>,
+    /// Stands for emoji that no font has.
+    painted: Option<FontId>,
     pub(crate) shaper: Shaper,
     pub(crate) scratch: Scratch,
 }
@@ -230,6 +232,7 @@ impl FontDb {
             halves: Map::default(),
             generation: next_generation(),
             cells: None,
+            painted: None,
             shaper: Shaper::default(),
             scratch: Scratch::default(),
         }
@@ -361,6 +364,16 @@ impl FontDb {
         self.loader = loader;
     }
 
+    /// Lets something else paint the emoji that no font has in color. Only needed where the fonts of the system can't be read, as in a page.
+    pub fn set_painter(&mut self, painter: SignPainter) {
+        if self.cells.is_some() || self.fonts.len() > usize::from(u16::MAX) {
+            return;
+        }
+        self.painted = Some(FontId(self.fonts.len() as u16));
+        self.fonts.push(Font::painted(painter));
+        self.changed();
+    }
+
     /// Limits the memory for what was shaped before, in bytes, and empties it: the glyphs of letters, the kerning of
     /// pairs, and whole words where a font has rules that need more than that. Laying out text that only has known ones
     /// is more than ten times as fast. The default is 256 kB, and it is only taken as text is shaped. 32 kB are enough
@@ -487,6 +500,14 @@ impl FontDb {
             self.best(&faces, look, Some(c))
                 .or_else(|| self.instance(face, look, true))
         });
+        let has_color = |id: &FontId| {
+            let font = self.font(*id);
+            (font.glyph(c)).is_some_and(|g| font.format(g) != GlyphFormat::Outline)
+        };
+        let id = match self.painted {
+            Some(painted) if emoji => id.filter(has_color).or(Some(painted)),
+            _ => id,
+        };
         self.fallbacks.insert(missing, id);
         id
     }
@@ -498,6 +519,11 @@ impl FontDb {
         cfg!(target_vendor = "apple")
             && font.has(c)
             && (font.glyph(c)).is_some_and(|g| font.format(g) == GlyphFormat::Outline)
+    }
+
+    /// The font with an id, if something else paints its signs.
+    pub(crate) fn painted(&mut self, id: FontId) -> Option<&mut Font> {
+        (self.painted == Some(id)).then(|| &mut self.fonts[id.index()])
     }
 
     /// What shaping with a font needs.
