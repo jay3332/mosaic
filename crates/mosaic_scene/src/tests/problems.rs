@@ -678,7 +678,8 @@ fn blank_text_has_no_contrast() {
         ("\u{a0}a", &[(Kind::Contrast, "\u{a0}a")]),
     ] {
         let words = text(words).color(0xf0d0_a0ff);
-        expect("blank", &mut plain([words]), expected);
+        // Without anything else, the window would be empty.
+        expect("blank", &mut plain([words, text("Four")]), expected);
     }
 }
 
