@@ -323,7 +323,12 @@ export const keepLongest = blocks => {
 
 /** A `View` value. `make` is a block maker, `args` are the values of its parameters. A block of a component is one object per instance, and the others are made from it. */
 export const view = (make, args) => {
-  const v = { _make: make, _live: new Set, _view: undefined, _args: args };
+  const v = {
+    _make: make,
+    _live: new Set,                                            //?FRESH
+    _view: undefined,
+    _args: args,
+  };
   v._view = v;
   return v;
 };
@@ -345,7 +350,7 @@ export const show = (r, v, d) => {
   if (v) {
     const of = v._view, b = makeBlock(r, 0, of, v._args, of._make);
     b._of = of;
-    of._live.add(b);
+    of._live.add(b);                                           //?FRESH
     insertBlock(r, b, r._at);
   }
 };

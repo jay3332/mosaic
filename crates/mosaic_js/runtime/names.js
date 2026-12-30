@@ -37,6 +37,7 @@ export const parts = {
   AFTER: 'MOUNT, FIRST, LAYER or FOCUS',
   MEMO: '`computed` cells that are remembered (`memo`)',
   SLOT: '`View` values (`view`)',
+  FRESH: '`View` values that depend on something that can change (`refresh`)',
   KEYS: '`for` with keys',
   ENTER: '`enter`, EXIT or PLACES',
   EXIT: '`exit`',

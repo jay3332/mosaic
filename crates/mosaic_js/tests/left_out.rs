@@ -567,6 +567,28 @@ fn facts_that_nobody_asks_for() {
     }
 }
 
+/// Only a `View` value that depends on a state has to know where it is shown.
+#[test]
+fn views_that_never_change() {
+    for (content, is_there) in [("Text(\"b\")", false), ("Text(\"$n\")", true)] {
+        let source = format!(
+            "component Main {{ state n = 0\n Column {{
+  Button(\"a\", on click => n += 1)
+  Frame {{ {content} }}
+  Frame {{ Text(\"d\") }}
+}} }}
+component Frame {{ property children: View\n state open = true
+  Column(role: .button, label: \"c\", on click => open = !open) {{ if open {{ children }} }}
+}}"
+        );
+        let output = build(&source);
+        let script = output.text("app.js").expect("a script");
+        assert!(has(&output, "show"), "{content}");
+        assert_eq!(has(&output, "refresh"), is_there, "{content}");
+        assert_eq!(script.contains("_live"), is_there, "{content}");
+    }
+}
+
 /// Views of a program, whether its script has a say in links, and whether it follows some of them itself.
 const LINKS: &[(&str, bool, bool, &str)] = &[
     (

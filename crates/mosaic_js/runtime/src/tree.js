@@ -184,7 +184,7 @@ export const kill = o => {
   if (o._undo) for (let i = o._undo.length; i--;) o._undo[i]();         //?UNDO
   o._follows?.forEach(f => f._from._subs.delete(f));                    //?SCOPE
   o._sizes?.forEach(check => now._sizes.delete(check));                 //?FIRST
-  o._of?._live.delete(o);                                               //?SLOT
+  o._of?._live.delete(o);                                               //?FRESH
 };
 /** Runs what the program does when something is removed: when the views are up to date, in the order in which it was removed. */
 export const endRemoved = () => {
