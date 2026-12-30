@@ -117,6 +117,27 @@ app Long {
 }
 "#;
 
+/// Each item has no height before its `layout` has run.
+const LONG_WITH_LAYOUTS: &str = r#"
+layout Line {
+  func arrange(children: Children, limits: Limits) -> Size {
+    children[0].place(x: 0px, y: 0px, width: limits.width)
+    return Size(limits.width, children[0].height)
+  }
+}
+
+component Main {
+  Scroll(id: "box", height: 100%) {
+    Column(lazy: true) { for i in 0..<500 { Line { Text("item $i", height: 40px) } } }
+  }
+}
+
+app LongWithLayouts {
+  title = "Long, with layouts"
+  window Main(width: 400px, height: 300px) { Main() }
+}
+"#;
+
 /// Only its links do something, so browsers can do all of it by themselves.
 const STILL: &str = r#"
 component Around {
@@ -341,5 +362,17 @@ fn tab_goes_on_in_a_long_list() {
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/places/long.js");
     for is_dev in [true, false] {
         common::node(&page(LONG, "long", "/", is_dev), script, &[]);
+    }
+}
+
+#[test]
+fn a_long_list_waits_for_the_layouts_in_its_items() {
+    if !common::has_browser() {
+        return;
+    }
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/places/layouts.js");
+    for is_dev in [true, false] {
+        let page = page(LONG_WITH_LAYOUTS, "layouts", "/", is_dev);
+        common::node(&page, script, &[]);
     }
 }

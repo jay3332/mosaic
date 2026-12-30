@@ -68,6 +68,8 @@ pub(super) struct Sight<'a> {
     pub all: Vec<Seen>,
     /// Boxes around the letters of each line of each text, in px from the corner of its view.
     pub lines: Vec<Rect>,
+    /// The numbers of drawings that aren't painted, because nobody computes their colors.
+    unseen: Vec<usize>,
 }
 
 impl<'a> Sight<'a> {
@@ -77,6 +79,7 @@ impl<'a> Sight<'a> {
             tree: scene.access_tree(),
             all: Vec::new(),
             lines: Vec::new(),
+            unseen: Vec::new(),
         };
         let modal = front(scene);
         if modal.is_none() {
@@ -88,7 +91,28 @@ impl<'a> Sight<'a> {
             }
         }
         sight.measure();
+        let is_unseen = |n: &usize| {
+            let content = &sight.node(*n).content;
+            matches!(content, Content::Canvas(drawing) if drawing.is_unseen())
+        };
+        sight.unseen = (0..sight.all.len()).filter(is_unseen).collect();
         sight
+    }
+
+    /// Whether the colors in an area are unknown, given in pixels of the window: in front of a view or behind it is a drawing that nobody
+    /// computes, and nothing hides that.
+    pub fn is_unknown(&self, n: usize, area: &IRect) -> bool {
+        self.unseen.iter().any(|&at| {
+            let is_there = !self
+                .visible_box(at, &self.own_box(at))
+                .intersect(area)
+                .is_empty();
+            let hides = |between: usize| {
+                let own = self.own_box(between);
+                self.covers(between) && self.visible_box(between, &own).contains(area)
+            };
+            is_there && !(at + 1..=n).any(hides)
+        })
     }
 
     pub fn node(&self, n: usize) -> &'a Node {

@@ -172,12 +172,16 @@ service jukebox {
   consume sounds
   func ring() { sounds.play(Media.url(\"/a.wav\")) }
 }
-component Play { consume player Button(on click => player.toggle()) { \"a\" } }
+component Play { consume player
+  Button(on click => player.toggle()) { \"a\" } }
 export component Loud { Play() }
-export component Rings { consume jukebox Button(on click => jukebox.ring()) { \"a\" } }
+export component Rings { consume jukebox
+  Button(on click => jukebox.ring()) { \"a\" } }
 export component Sees { consume camera mount { await camera.follow() } Text(\"a\") }
-export component Hears { consume microphone Button(on click => await microphone.record()) { \"a\" } }
-export component Speaks { consume reader Button(on click => await reader.read()) { \"a\" } }
+export component Hears { consume microphone
+  Button(on click => await microphone.record()) { \"a\" } }
+export component Speaks { consume reader
+  Button(on click => await reader.read()) { \"a\" } }
 export component Quiet { Text(\"a\") }
 ";
     let (output, _) = build(source, true).expect("it can be built");

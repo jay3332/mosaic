@@ -55,6 +55,7 @@ pub(crate) use carry::{
     pictured, places_moved, room_in, styles_without,
 };
 pub(crate) use command::keys_on;
+pub use focus::FocusPast;
 pub(crate) use hint::layer_is_open;
 pub(crate) use wheel::least_move;
 

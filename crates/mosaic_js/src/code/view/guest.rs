@@ -209,7 +209,7 @@ impl Gen<'_> {
             let service = program.library_service(service);
             service.is_some_and(|(id, _)| used.contains(&id))
         });
-        let rests: Vec<_> = rests.map(|(_, name)| self.of_runtime(*name)).collect();
+        let rests: Vec<_> = rests.map(|(_, name)| self.of_runtime(name)).collect();
         if !rests.is_empty() {
             args.push(js::Expr::Array(rests));
         }
