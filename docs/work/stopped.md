@@ -18,7 +18,7 @@ Written on 25 December 2026, last changed 22:55 UTC, when Jay had all machines s
 
 1. **Look at `Whole`.** `main` doesn't wait for it, and it isn't green: [what it says](#what-whole-says).
 2. **Join what is ready**: the ten branches of the Mac in [its table](local/mac-stopped.md#done), in that order. It says where each one collides. Nobody has compiled them together, so put them in one or two at a time and wait for GitHub. Then the next table here.
-3. **Finish the [unfinished work](#unfinished-work-of-the-cloud).** `watch.patch` lets `mosaic run` notice changes at once.
+3. **Finish the [unfinished work](#unfinished-work-of-the-cloud).** What `hard.patch` and `watch.patch` began is done, see [`large-builds`](local/large-builds.md) and [`file-watch`](local/file-watch.md).
 4. **Bring the rule of `put-off.patch` to pages and native programs**, see [the table](#unfinished-work-of-the-cloud).
 5. The list [*By the end of 26 December*](board.md#by-the-end-of-26-december) says what a first good state is.
 
@@ -41,14 +41,13 @@ The machines wrote their last state in `docs/work/local/machine-3.md` to `machin
 Each patch belongs to a commit that is in the shared branch. Make a branch there, apply it, then take in the newest state:
 
 ```sh
-git switch -c local/watch 03b4a40ca && git apply --index docs/work/unfinished/watch.patch
+git switch -c local/<task> <the commit> && git apply --index docs/work/unfinished/<name>.patch
 ```
 
-(Take the patch from the newest state first: `git show origin/claude/affectionate-sagan-mp30xe:docs/work/unfinished/watch.patch > /tmp/watch.patch`.)
+(Take the patch from the newest state first: `git show origin/claude/affectionate-sagan-mp30xe:docs/work/unfinished/<name>.patch > /tmp/<name>.patch`.)
 
 | Patch | On | What it is, and what is missing |
 | --- | --- | --- |
-| `watch.patch` | `03b4a40ca` | `mosaic_watch`: the system tells when a file changes, on Linux, macOS and Windows. Three readers looked for mistakes, and the corrections were half done. Missing: compile it, also for macOS and Windows, its tests, the numbers for its report (`race-watch.md`), then use it in `mosaic run` |
 | `put-off.patch` | `bf016b058` | A value that can't be worked out is put off until the views are updated, and computed values are inputs of an `async computed` themselves. The specification, its model, the interpreter and the random programs do it. **It was in the shared branch and was taken back (`c57554a13`), because pages and native programs don't do it yet**, so the three scenarios that it brings can't pass there. The patch has them written for the runtime of pages (`scenarios.page.js`): one passes, two show what is missing (a `load` and a `watch` whose value stops the program must wait for the views). The report is [`attack-14-15-fixes.md`](local/attack-14-15-fixes.md). `27de445c3` on `local/whole` has the tests of the interpreter for it |
 | `space.patch` | `bf016b058` | `local/space`, with all its collisions resolved. Everything compiles, and 1,309 tests of `mosaic_abi`, `scene`, `ir`, `interp`, `layout` and `paint` pass. It isn't in the shared branch because only the interpreter shows scenes: a page or a native program would have an empty place. Missing: the tests of the checker, the editor server, the tools, pages and native programs, and then the two other targets (steps 9 and 10 in [`gpu.md`](../design/gpu.md)) |
 | `cards.patch` | `bc1b5a5b2` | `impl gpu` and `verify … within n` in the language: grammar, checker, typed IR, interpreter, prover, editors, documents. Steps 2 and 3 of *In finished programs* in [`gpu.md`](../design/gpu.md). Much of it, but not all, had compiled. Missing: tests, and kernels in a row as one loop |
