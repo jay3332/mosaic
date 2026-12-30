@@ -1,8 +1,8 @@
-# Texts that lie on others, and emoji on painted pages
+# Texts that lie on others, emoji on painted pages, and two types with one name on the site
 
 Status: working
-Updated: 2026-12-30 09:48 UTC
-Paths: crates/mosaic_scene/src/dump, crates/mosaic_tools/src/audit, crates/mosaic_text/src/font, crates/mosaic_rt/web, crates/mosaic_play/src/wasm.rs, playground/compiler/module.js
+Updated: 2026-12-30 10:49 UTC
+Paths: crates/mosaic_scene/src/dump, crates/mosaic_tools/src/audit, crates/mosaic_text/src/font, crates/mosaic_rt/web, crates/mosaic_play/src/wasm.rs, playground/compiler/module.js, site/lib, site/check.mjs
 
 ## Done
 
@@ -14,6 +14,10 @@ Paths: crates/mosaic_scene/src/dump, crates/mosaic_tools/src/audit, crates/mosai
    - Not reported: layers, views with `z`, `sticky` or an offset, views that move or are turned, and what a `Custom` layout places.
    - A text that is too high for a box in a row got the advice to use `fill: true`, which doesn't help. That is only said now if it is too wide.
 2. **The browser paints emoji for programs that paint themselves into a page**: with `.exact`, and in the playground. See below.
+3. **The site has a page for each of two types with one name.** It couldn't be built since `markdown` and the services both have a `File`.
+   - What is known without an import has the name as its address, and the other one its module in front, in the address and in the title: `reference/File` and `reference/markdown.File`, `reference/float3` and `reference/scene3d.float3`. All others keep their address, because there are no redirects. **One address means something else now:** the site that is public has the `File` of `markdown` at `reference/File`. That page says where the other one is.
+   - A name in a program leads to the one that is meant: by the module in front of it, the import in the program, an import elsewhere on the page, or the module that the page is about. A type of the program's own has no link.
+   - `site/check.mjs` finds this out by itself, from the finished pages, and reports a link that leads to the wrong one or that nothing decides.
 
 ## Emoji on painted pages
 
@@ -34,6 +38,28 @@ Paths: crates/mosaic_scene/src/dump, crates/mosaic_tools/src/audit, crates/mosai
 - `show.wasm` imports three functions now, and `mosaic.wasm` still none. Who has an old `module.js` with a new `show.wasm` can't start it: both have to be from the same version, which the site and the extension of Visual Studio Code do.
 
 ## Looked at
+
+`mosaic audit` ran over `std/ui`, the examples and the site. The last of them, the previews of the site and `fluid`, are still running.
+
+Texts that lie on something:
+
+| Where | |
+|---|---|
+| `examples/darkroom.mos`, `examples/apps/commander` | Were real, and somebody else has repaired them already |
+| `examples/ports/compass/src/date_picker.mos:143` | Repaired: at 320px and 200% the number of a day broke into two lines, the second one on the next week |
+| `examples/ports/kilo` | False alarm: a field that is meant to lie on the rows in one `Box`. What a `Box` lays on each other isn't reported any more |
+| `examples/ports/piano_roll/src/lane_pane.mos:24` and `:73` | **Open.** At 320px and 200% the lane below the roll has no room for its tabs and the numbers at its side. It needs a smallest height and something that scrolls |
+| `examples/ports/piano_roll/src/track_list.mos:190` | **Open.** "CH 1" is 9.8px too wide for its row at 320px and 200%, and its button lies on the roll. The rows have one height for dragging, so it can't just go below |
+
+Other things that the audit found and that aren't part of this:
+
+- `examples/apps/calendar/src/week.mos:71`: the last days are 54.1px beyond the edge at 320px and 200%.
+- `examples/ports/compass/src/date_picker.mos`: "Mo" and "We" break at 200%, and "Next month" is 1.9px beyond its row.
+- `examples/ports/sonner`: the samples reach 445px below the window at 320px, and 13 of its views get the focus where nobody sees it.
+- `examples/ports/seven_guis/src/circle_drawer.mos:66` has the focus while a menu lies on it.
+- `glow`, `jless`, `orca` and `drawing_board` have too little contrast in places, mostly the colors of the program they were translated from.
+- `std/ui/dates.mos:1294` and `std/ui/pickers.mos:1613`, `:1661` are components for tests with a width of 360px.
+- Files of `std/ui` that import others of the library (`basics`, `fields`, `lists`, `markdown*`, `scene3d`, `theme`, `views`) can't be audited alone. The examples show what is in them.
 
 ## How it was tested
 
