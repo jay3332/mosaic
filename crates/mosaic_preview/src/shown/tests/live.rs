@@ -6,10 +6,15 @@ use std::thread;
 use std::time::Instant;
 
 use mosaic_live::{Act, Connection, Look, Lost, Named, Program, Question};
+use mosaic_shell::Modifiers;
 use mosaic_tools::stage::{Attempt, Extent, Play, Seen, Shots, Stage, States, Steps};
 use mosaic_tools::{Answer, Style};
 
 use super::*;
+
+mod log;
+mod secrets;
+mod wait;
 
 /// A screen with a door, and what wakes it.
 struct Open {
@@ -25,7 +30,7 @@ struct Open {
 enum Hears {
     /// Between two frames, and some pass until it asks again.
     Now,
-    /// The same, but it asks again before another frame has passed.
+    /// The same, but it asks again before another frame has passed. No time passes but for a tool that waits.
     AtOnce,
     /// While a frame is made.
     InFrame,
@@ -65,8 +70,9 @@ impl Open {
             while !tool.is_finished() {
                 // It doesn't matter how long this is: the clock of the window is another one.
                 let wake = self.wakes.recv_timeout(Duration::from_millis(2));
+                self.screen.hear();
                 match self.hears {
-                    Hears::AtOnce if wake.is_err() => {}
+                    Hears::AtOnce if wake.is_err() && !self.is_awaited() => {}
                     Hears::Now | Hears::AtOnce => self.go_on(),
                     Hears::InFrame => {
                         self.screen.now += 1000.0 / 60.0;
@@ -93,6 +99,11 @@ impl Open {
             });
             while !tool.is_finished() {
                 let _ = self.wakes.recv_timeout(Duration::from_millis(2));
+                while let Ok(news) = self.screen.news.try_recv() {
+                    shown
+                        .news(news, 6_000_000.0)
+                        .expect("it is the same program");
+                }
                 let now = || 6_000_000.0 + start.elapsed().as_secs_f64() * 1000.0;
                 shown.pass(now());
                 if shown.next().is_some_and(|next| next <= now()) {
@@ -103,6 +114,11 @@ impl Open {
             }
             tool.join().expect("the tool is content")
         })
+    }
+
+    /// Whether a tool waits for something that needs time.
+    fn is_awaited(&self) -> bool {
+        self.screen.shown.next_for_tools().is_some()
     }
 
     /// What a window does when it wakes.
@@ -348,8 +364,57 @@ fn a_window_that_nobody_looks_at_does_nothing_for_tools() {
         open.wakes.recv().expect("the door is there");
         open.go_on();
     }
-    open.screen.pass(1000.0);
+    // The title says for some seconds more that there was one.
+    assert!(open.screen.shown.has_tool());
+    open.screen.pass(10_000.0);
+    assert!(!open.screen.shown.has_tool());
     assert_eq!(open.screen.shown.next(), None);
+}
+
+/// Shift+Escape is the program's until a tool is there. Then it closes the door, and the program goes on.
+#[test]
+fn a_person_can_end_it() {
+    let folder = Folder::new("ends", NAMES);
+    let mut open = Open::new(&folder);
+    let escape = |open: &mut Open| {
+        open.screen.event(Event::Key(Key {
+            pressed: true,
+            named: NamedKey::Escape,
+            modifiers: Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+            ..Key::default()
+        }));
+    };
+    escape(&mut open);
+    open.tree();
+    assert!(open.screen.shown.has_tool());
+    escape(&mut open);
+    assert!(!open.screen.shown.has_tool());
+    let asked = open.with_tool(|mut program| program.ask(&Question::default()));
+    assert_eq!(asked, Err(Lost::ByPerson));
+    open.screen.click(Role::Button, "Add");
+    assert!(open.screen.has("It is 1"));
+}
+
+/// Whoever writes a file and asks right after that hears of the new program.
+#[test]
+fn a_tool_waits_for_an_edit() {
+    let folder = Folder::new("edit", NAMES);
+    let mut open = Open::new(&folder);
+    open.screen.click(Role::Button, "Add");
+    for word in ["Now", "Here", "There"] {
+        folder.write(&NAMES.replace("It is $count", &format!("{word} $count")));
+        let tree = open.tree();
+        assert!(tree.contains(&format!("Text \"{word} 1\"")), "{tree}");
+    }
+    folder.write(&NAMES.replace("It is $count", "It is $cuont"));
+    let tree = open.tree();
+    assert!(
+        tree.contains("Text \"There 1\"") && tree.contains("mistakes"),
+        "{tree}"
+    );
 }
 
 #[test]
@@ -472,8 +537,12 @@ fn how_long_answers_take() {
 ";
     let folder = Folder::new("time", text);
     let mut open = Open::new(&folder);
-    let look = |notes| Question {
-        look: Some(Look::default()),
+    // `tree` asks for problems, and `try` for how names find the views.
+    let look = |notes: bool| Question {
+        look: Some(Look {
+            named: !notes,
+            ..Look::default()
+        }),
         notes,
         ..Question::default()
     };

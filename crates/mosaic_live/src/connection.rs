@@ -49,14 +49,14 @@ impl Connection {
         // Its own work doesn't matter for saying who it is, so whoever takes longer is stopped or hangs.
         let most = patience.begin;
         let answer = wire::read(&mut line, wire::ANSWER, Some(most));
-        let (json, _) = answer.map_err(|why| match begun {
+        let (text, _) = answer.map_err(|why| match begun {
             Ok(()) => lost_by(&why, most),
             Err(_) => Lost::Nobody,
         })?;
-        if let Some(lost) = Lost::read(&json) {
+        if let Some(lost) = Lost::read(&text) {
             return Err(lost);
         }
-        let hello = Hello::read(&json)?;
+        let hello = Hello::read(&text)?;
         Ok(Self {
             hello,
             line,
@@ -92,14 +92,11 @@ impl Program for Connection {
         let most = self.patience.longest(question);
         let answer = wire::write(&mut self.line, &question.text(), &[])
             .and_then(|()| wire::read(&mut self.line, wire::ANSWER, Some(most)));
-        let (json, pixels) = answer.map_err(|why| {
+        let (text, pixels) = answer.map_err(|why| {
             // What comes later would be taken for the answer to another question.
             self.lost.insert(lost_by(&why, most)).clone()
         })?;
-        if let Some(lost) = Lost::read(&json) {
-            return Err(lost);
-        }
-        Moment::read(&json, pixels).map_err(Lost::Broken)
+        Moment::read(&text, pixels).map_err(|why| Lost::read(&text).unwrap_or(Lost::Broken(why)))
     }
 }
 

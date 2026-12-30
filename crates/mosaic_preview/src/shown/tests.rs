@@ -126,6 +126,16 @@ impl Screen {
         screen
     }
 
+    /// Shows what has come of the files until now.
+    fn hear(&mut self) {
+        while let Ok(mut news) = self.news.try_recv() {
+            if let News::Program(loaded) = &mut news {
+                loaded.data.clone_from(&self.data);
+            }
+            self.shown.news(news, self.now).unwrap();
+        }
+    }
+
     /// Gives the window this size, with two pixels for each px.
     fn resize(&mut self, width: u32, height: u32) {
         self.pixels = Pixmap::new(width * 2, height * 2);
@@ -140,7 +150,13 @@ impl Screen {
 
     /// Waits until something has come of the files, and shows it.
     fn read(&mut self) {
-        let mut news = self.news.recv_timeout(LONG).unwrap();
+        let mut news = loop {
+            // Somebody only wanted to know whether there is something.
+            match self.news.recv_timeout(LONG).unwrap() {
+                News::Looked => self.shown.news(News::Looked, self.now).unwrap(),
+                news => break news,
+            }
+        };
         if let News::Program(loaded) = &mut news {
             loaded.data.clone_from(&self.data);
         }

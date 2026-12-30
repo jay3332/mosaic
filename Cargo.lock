@@ -1232,6 +1232,7 @@ dependencies = [
  "mosaic_syntax",
  "mosaic_text",
  "mosaic_tui",
+ "mosaic_watch",
  "terminal_size",
  "unicode-width",
 ]
@@ -1254,6 +1255,14 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "mosaic_vulkan",
+]
+
+[[package]]
+name = "mosaic_watch"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "windows-sys",
 ]
 
 [[package]]

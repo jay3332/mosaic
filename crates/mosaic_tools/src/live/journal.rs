@@ -99,7 +99,11 @@ pub(super) fn own_names<'a>(program: &'a Program, origin: Origin<'_>) -> HashSet
 }
 
 /// States and events of the program itself, out of all that happened.
-fn told(turns: &[&Turn], program: &Program, origin: Origin<'_>) -> (Vec<Changed>, Vec<Sent>) {
+pub(super) fn told(
+    turns: &[&Turn],
+    program: &Program,
+    origin: Origin<'_>,
+) -> (Vec<Changed>, Vec<Sent>) {
     struct State<'a> {
         path: &'a str,
         cell: &'a str,

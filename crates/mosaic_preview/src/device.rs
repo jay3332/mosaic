@@ -136,7 +136,7 @@ fn load(mut workspace: Workspace, style: Style) -> (Receiver<News>, Bell) {
                 return;
             }
             ring(&window);
-            while !has_changed(&mut workspace, &mut watcher, &orders) {}
+            while !has_changed(&mut workspace, &mut watcher, &orders, &mut false) {}
         }
     };
     let thread = thread::Builder::new().stack_size(source::STACK).spawn(work);

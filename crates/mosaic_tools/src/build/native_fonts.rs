@@ -317,7 +317,9 @@ mod tests {
         assert!(!folder.join("cache").exists());
     }
 
+    /// Windows allows no name that has to be changed, and one of these is.
     #[test]
+    #[cfg(not(windows))]
     fn every_kind_of_file_becomes_one_that_a_program_reads() {
         let folder = TestFolder::package("component Main { Text(\"a\") }\n");
         folder.write("fonts/both.ttf", MONO);

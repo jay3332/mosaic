@@ -79,7 +79,15 @@ impl Cache {
 
 /// Gives a finished file its name. Nobody ever sees a part of one.
 pub(super) fn take(made: &Path, name: &Path) -> Result<(), Error> {
-    std::fs::rename(made, name).map_err(|e| Error::file(name, &e))
+    let Err(error) = std::fs::rename(made, name) else {
+        return Ok(());
+    };
+    // Windows doesn't replace a file that another program has open. The name says what it was made of, so that one is the same.
+    if cfg!(windows) && name.is_file() {
+        _ = std::fs::remove_file(made);
+        return Ok(());
+    }
+    Err(Error::file(name, &error))
 }
 
 /// Says that a file is still used.
