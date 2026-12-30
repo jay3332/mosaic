@@ -463,6 +463,7 @@ impl<'p> Gen<'p> {
         }
         if let Some(f) = self.handler_for(&node.handlers, EventId::Dismiss) {
             self.uses(Of::DISMISS);
+            self.hears(Listener::Key);
             self.hears(Listener::Outside);
             props.push(Prop::Named(Name::new("_dismiss"), f));
         } else {
