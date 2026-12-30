@@ -70,7 +70,7 @@ test "the cross and Escape close them, and the focus goes back" {
   expect !view.has(.dialog)
   view.find(.button, "Ask").focus()
   view.shortcut(",")
-  expect !view.find(.button, "Ask").focused
+  expect view.find(.button, "Close").focused
   view.press(.escape)
   expect !view.has(.dialog) && view.find(.button, "Ask").focused
 }
@@ -109,7 +109,9 @@ test "several cover each other, and asking again puts one in front" {
 component Opens {
   property which: AppWindow
   consume window
-  Button(on click => window.open(which)) { if which == .settings { "Settings" } else { "Another one" } }
+  Button(on click => window.open(which)) {
+    if which == .settings { "Settings" } else { "Another one" }
+  }
 }
 
 test "a window is a value" {

@@ -480,7 +480,11 @@ service settings {
 component SettingsPage {
   consume settings
   Page(title: "Notes") {
-    Switch(label: "Newest first", value: settings.newest_first, on change(on) => settings.set_newest_first(on))
+    Switch(
+      label: "Newest first",
+      value: settings.newest_first,
+      on change(on) => settings.set_newest_first(on),
+    )
   }
 }
 

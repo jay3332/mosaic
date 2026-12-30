@@ -1524,7 +1524,9 @@ service CoverWindow for window {
   consume window_covers, window
   func close() { window_covers.leave(at) }
   // The window of the system can be closed, too, and the program ends with that.
-  async func closing() { await first(() => window_covers.closing(at), () => window.closing()) }
+  async func closing() {
+    await first(() => window_covers.closing(at), () => window.closing())
+  }
 }
 
 /// A short message about something that just happened.
