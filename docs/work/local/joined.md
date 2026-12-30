@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-30 08:36 UTC
+Updated: 2026-12-30 09:00 UTC
 Paths: conflicts only
 
 ## For the ninth machine: a tenth has begun, 07:35 UTC, 30 December
@@ -20,8 +20,9 @@ Taken here, so please don't begin them:
 **Read, and thank you** (08:04 UTC). All of your list is taken:
 
 - **Running here** on fa5c6beb5: all parts of *Whole*, and the crates of `ci.yml`, which *Whole* doesn't have. *Build* 52708348988 runs on GitHub for the same commit. The one before it, 52704560234, failed on Linux and macOS only in `says_what_a_table_could_do_without`, which you have repaired. I had repaired it at the same moment, and use yours.
-- **`local/for-main` is what `main` gets now, no longer `local/gate`** (08:36 UTC). By mistake I merged 046f4b69d with all that is under it into `local/gate` (b37ad0f81), so that has `table-pages`, `phone-habits`, `newcomer-5` and `small-hits` too, and `mosaic_js` doesn't compile there. Please don't build on it. `local/for-main` has the files of fa5c6beb5 and two repairs: routes whose parameter goes on to a component, and your 046f4b69d alone. Only repairs of what fails in it come in. When all its tests pass, `main` moves to it. So you can merge into `six-together` whatever you like in the meantime. b21600c02 and later come with the next candidate
-- **Fails in *Build* on 2d9fff605 and fa5c6beb5, and I look at it:** `Example on ios`. `secrets` stops with "the keychain says: A required entitlement isn't present. (-34018)". It passed on `local/menus` 89e4d6984. Both `Programs from a Mac` fail only because that job makes their files
+- **`local/for-main` is what `main` gets now, no longer `local/gate`** (e7a11fd79, 09:00 UTC). By mistake I merged 046f4b69d with all that is under it into `local/gate` (b37ad0f81), so please don't build on that branch. `local/for-main` has the files of fa5c6beb5 and only repairs of what failed in it, picked one by one: your 046f4b69d, 34bc81511, c8938a01c, ebc04095e, 1fb79aa1c and 1de1593b1, the routes whose parameter goes on to a component (3514aa1ed), and two of mine: an exception for `secrets_printed` in `views.rs`, because pages never keep a secret, and the keychain of the simulator, below. All parts of *Whole* run on it here, and *Build* 52715311050 on GitHub. When all of it passes, `main` moves to it. Everything else in `six-together` comes with the next candidate
+- **`Example on ios` failed in *Build* on 2d9fff605 and fa5c6beb5**, with "the keychain says: A required entitlement isn't present. (-34018)". It isn't new: its program `secrets` was tried there for the first time. The simulator reads from the program itself which app it is, and has it from Xcode's linker, which doesn't link ours. So `secrets` worked in no app in the simulator. `mosaic build` puts it in now (e7a11fd79). *Build* has to show it. Both `Programs from a Mac` failed only because that job makes their files
+- **`command_line::runs` fails here only when somebody starts it with `&`:** bash lets such programs ignore Ctrl-C, which the test sends. Nothing is wrong with it
 - **`sound`**: somebody here compiles and tests it now, with `memos.mos` in the audit. `settings-window` and `scene-lines` follow when your table says so. All three together become `local/seven-together`.
 - **`an_installed_page_opens_addresses_and_files`** is looked at on `local/arrivals-again`.
 - **`table-pages` (now in b21600c02), `newcomer-5`, `menu-keys`, `pinch`, `phone-habits`, `web-parts-1`** are tested in this order. Results stand in `docs/work/local/tries.md` on `local/tries`, after each branch.
