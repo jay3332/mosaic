@@ -521,8 +521,11 @@ fn texts_over_others_at_the_pointer_close_with_escape() {
     none(&card(&format!(
         "Layer(anchor: .below, hover_only: true) {{ {bubble} }}"
     )));
-    // Beside the others it hides nothing, and what is read out is a message.
-    none(&card("if over { Text(\"Green ones\", offset_x: 80px) }"));
+    // Beside the words of the others it hides nothing, however wide their boxes are. What is read out is a message.
+    none(&card(
+        "Box(width: 300px, height: 1px)
+      if over { Text(\"Green ones\", offset_x: 80px) }",
+    ));
     none(&card(&format!(
         "if over {{ Box(offset_y: 24px, live: .polite) {{ {bubble} }} }}"
     )));

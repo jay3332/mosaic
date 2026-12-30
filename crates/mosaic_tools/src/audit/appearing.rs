@@ -181,7 +181,7 @@ fn try_texts(stage: &mut Stage, node: NodeId, before: &[NodeId]) -> Result<Optio
         now.iter().any(|text| !before.contains(text))
     };
     let mut goes = false;
-    if let Some((at, size)) = stage.session().scene().visible_part(first) {
+    if let Some((at, size)) = stage.session().scene().visible_words(first) {
         let middle = Point::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
         point(stage.session(), PointerAction::Move, middle);
         stage.session().advance(SOON)?;
@@ -245,7 +245,7 @@ fn on_something(scene: &Scene, pointed: NodeId, before: &[NodeId]) -> Vec<NodeId
     if new.is_empty() {
         return new;
     }
-    let area = |node: &NodeId| scene.visible_part(*node);
+    let area = |node: &NodeId| scene.visible_words(*node);
     let texts: Vec<Area> = before.iter().filter_map(area).collect();
     let is_free = |picture: &Area| !texts.iter().any(|text| meet(text, picture));
     let layers: Vec<NodeId> = scene.open_layers().collect();
