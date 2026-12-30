@@ -198,6 +198,99 @@ fn thousands_of_errors() {
     );
 }
 
+/// Commands that never say how many problems a program has.
+const WITHOUT_REPORT: [&str; 21] = [
+    "new",
+    "apps",
+    "log",
+    "search",
+    "add",
+    "remove",
+    "update",
+    "bind",
+    "languages",
+    "outline",
+    "docs",
+    "icons",
+    "explain",
+    "doctor",
+    "lsp",
+    "mcp",
+    "skills",
+    "completions",
+    "help",
+    // This one needs a repository, and says it as `states` does.
+    "diff",
+    // It writes files, and has the options of `check`.
+    "fix",
+];
+
+/// Whatever a command names for the problems that it leaves out has to work.
+#[test]
+fn what_shows_the_others_is_there() {
+    let mut main = "\
+app Small {
+  title = \"Small\"
+  window Main(title: \"Small\") { App() }
+}
+
+export component App { Text(\"Hello\") }
+
+"
+    .to_owned();
+    for i in 0..60 {
+        main += &format!("const a{i}: int = missing_{i}\n");
+    }
+    let folder = Folder::package(&main);
+    for i in 0..60 {
+        folder.write(&format!("src/f{i}.mos"), "export const  a=1\n");
+    }
+    let calls: [&[&str]; 14] = [
+        &["check"],
+        &["fmt", "--check"],
+        &["build"],
+        &["test"],
+        &["prove"],
+        &["audit"],
+        &["states", "App"],
+        &["run", "--target", "terminal"],
+        &["state", "App"],
+        &["tree"],
+        &["render", "--out", "app.png"],
+        &["try", "wait 1s"],
+        &["why", "App"],
+        &["profile"],
+    ];
+    let help = folder.run(&["help", "--json"]).json(0);
+    for command in help.at("commands").and_then(Json::as_arr).unwrap() {
+        let name = command.at("name").and_then(Json::as_str).unwrap();
+        let is_tried = calls.iter().any(|call| call[0] == name);
+        assert!(
+            is_tried != WITHOUT_REPORT.contains(&name),
+            "`{name}` belongs into one of the two lists"
+        );
+    }
+    let said = |words: &[&str]| {
+        let ran = folder.run(words);
+        assert_eq!(ran.code, Some(1), "{words:?}: {ran:#?}");
+        ran.out + &ran.err
+    };
+    for call in calls {
+        let text = said(call);
+        let Some((_, rest)) = text.split_once(", 10 not shown (`") else {
+            panic!("{call:?} says nothing of the others: {text}");
+        };
+        let (all, _) = rest.split_once("` shows them)").unwrap();
+        let words: Vec<&str> = match all.strip_prefix("mosaic ") {
+            Some(other) => other.split(' ').collect(),
+            None => call.iter().copied().chain(all.split(' ')).collect(),
+        };
+        let text = said(&words);
+        assert!(!text.contains("not shown"), "{words:?}: {text}");
+        assert_eq!(problems(&text).len(), 60, "{words:?}");
+    }
+}
+
 #[test]
 fn thousands_of_fixes() {
     let program = format!(
