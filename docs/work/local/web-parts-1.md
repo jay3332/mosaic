@@ -1,7 +1,7 @@
 # Web components, step 1
 
 Status: working
-Updated: 2026-12-29 22:16 UTC
+Updated: 2026-12-30 03:36 UTC
 Paths: `crates/mosaic_js`, `crates/mosaic_tools/src/build`, `crates/mosaic_check/src/{apps/exports.rs,codes}`, `spec/src/chapters/18-interop.typ`, `docs/design/web-parts.md`, `docs/guide`, `skills/mosaic/references/targets.md`, `.github/workflows/try.yml` (for a while)
 
 Step 1 of [web-parts.md](../../design/web-parts.md): `mosaic build --lib --target web` makes elements for any page. Written, and no run has passed yet.
@@ -11,7 +11,7 @@ Step 1 of [web-parts.md](../../design/web-parts.md): `mosaic build --lib --targe
 - `mosaic build --lib --target web` writes `index.js`, `index.d.ts` and `package.json` into `dist/lib-web`. Each exported component is an element with a shadow root: attributes, fields, events, several instances, moved and taken out as section 6 of the design says, checked values.
 - `Entry::Parts` (`src/parts.rs`, `src/code/view/guest.rs`), the module `part.js` of the runtime with `GUEST`, and a table of words that are others in a part. Scripts of pages don't get any of it.
 - The style sheet for a part (`Options::is_part` in `css/mod.rs`): `m-body` and `.root` in place of `body` and `:root`.
-- Refused, with the place in the program: layers and tooltips, `focus.back`, `live`, the size of a text, `lazy`, `shared`, views that are carried, `pixel`, platform views, `window.closing`, `files`, pictures, `router` (`export.service`), properties that are views, more than one language. Fonts of the package are refused by their name.
+- Refused, with the place in the program: layers and tooltips, `focus.back`, `live`, the size of a text, `lazy`, `shared`, views that are carried, `window.announce`, full screen, `pixel`, platform views, `window.closing`, `files`, pictures, `router` (`export.service`), properties that are views, more than one language. Fonts of the package are refused by their name.
 - `mosaic_check::exports` also names what is exported and can't be used, so that the build can say so.
 
 ## How it was tested
@@ -31,19 +31,22 @@ Decided by the design or as it is simplest for whoever uses an element, and agre
 7. `storage` gets the name of the package in front of each key, and `window.close()` does nothing. `files` is refused, although section 7 of the design has it: it has no name in front yet.
 8. Exported functions aren't in the package yet, which is step 2. The build says so.
 
-## After `local/four-together`
+## With the joint branch
 
-That branch changes `try.yml`, `runtime/README.md`, `runtime/names.js` and `src/runtime.rs` too. It is taken in here when it compiles everywhere, and not before. What it adds for pages, read there at f1b8ea280 and not tried in a part:
+It is taken in here. What it adds for pages, and what that does in a part:
 
-| What | Plan |
+| What | In a part |
 |---|---|
-| `command`, `commands` (`onCommandKey`, `heardNow`) | Should work while the focus is inside. `heardNow` would find the commands of all parts of the package: it has to stay in the root with the focus |
-| Files that are dropped, chosen or changed (`droppedItems`, `openFiles`, `pickPlace`, `alterFiles` …) | Refused with `files`, by the new names |
-| `window.announce` (`sayText`) | Writes into `document.body` of the page. Into the root of a part, or refused with `live` |
-| `window.set_full_screen` (`fillScreen`), `window.full_screen` (`FULL`) | Refused: it would be the page of somebody else that fills the screen |
-| `window.keep_awake` (`keepAwake`) | Should work as it is: its listener goes with the task, which ends with the part |
+| `command`, `commands` | Heard while the focus is inside. `heardNow` found the commands of all parts of the package, and those of the others came first: now it asks only the part with the focus |
+| `on paste`, `on drop` | Work. A file comes with its name and size, and reading it needs `files`, which is refused |
+| The clipboard, `window.keep_awake`, streams of `http` | As in a page: they know nothing of the document but whether it is hidden |
+| `selection` of a field | Works. Older browsers tell of a selection only at the document, so that is heard too |
+| The option that a field has chosen in a list (`sayChosen`) | Stays inside the root, because it looks for lists around the field |
+| All of `files`, also choosing and saving in folders | Refused |
+| `window.announce`, `window.set_full_screen`, `window.full_screen` | Refused, with their place |
+| Works in workers and on the graphics card | A part makes no second script, so they run in the page |
 
-The test in `code/view/guest.rs` that asks about the page also has to know `document.fullscreenElement`, `document.exitFullscreen` and listeners of the window.
+The test in `code/view/guest.rs` that asks about the page saw nothing that begins with `function*`, so `readText` and `stayOpen` weren't found, and `listFiles` was refused although it isn't there anymore. It reads them now, and knows full screen.
 
 ## For others
 

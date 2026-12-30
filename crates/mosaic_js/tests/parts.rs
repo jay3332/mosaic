@@ -211,6 +211,26 @@ fn what_parts_cant_have_yet() {
             3,
             "`live`",
         ),
+        (
+            "  consume window\n  Button(on click => window.announce(\"a\")) { \"a\" }",
+            4,
+            "`window.announce`",
+        ),
+        (
+            "  consume window\n  Button(on click => await window.set_full_screen(true)) { \"a\" }",
+            4,
+            "`window.set_full_screen`",
+        ),
+        (
+            "  consume window\n  Text(\"${window.full_screen}\")",
+            1,
+            "`window.full_screen`",
+        ),
+        (
+            "  consume files\n  Button(on click => await files.choose()) { \"a\" }",
+            4,
+            "`files`",
+        ),
         ("  Box(shared: \"a\", size: 10px)", 3, "`shared`"),
         (
             "  Scroll { Column(lazy: true) { for i in 1..900 { Text(\"$i\") } } }",

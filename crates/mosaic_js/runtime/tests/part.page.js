@@ -202,6 +202,37 @@ test('keys, and shortcuts of the page', async () => {
   document.removeEventListener('keydown', hear), el.remove(), await pause(0), taken();
 });
 
+test('commands, only of the part with the focus', async () => {
+  define('books-commands', (up, name) => {
+    const o = child(up), n = o._n = template('<div id=all><button id=button>Button</button><input id=field></div>')(), fits = k => k.$base === 'k' && k.$command;
+    const [, field] = n.children;
+    m.askKeys(n, fits), m.hearKeys(n, k => fits(k) && !!log.push(`${name} runs`));
+    field._focus = () => log.push(name + ' focus'), field._blur = () => log.push(name + ' blur');
+    return o;
+  }, () => [''], [{ _name: 'title', _attribute: 'title', _kind: 0, _take: m.takeText, _type: 'a `string`' }], []);
+  const el = stage('<books-commands title=a></books-commands><books-commands title=b></books-commands><input id=page>'), [a, b, page] = el.children, heard = [];
+  const hear = e => { if (e.key === 'k') heard.push(e.defaultPrevented), e.preventDefault() };
+  m.on('keydown', m.onCommandKey), document.addEventListener('keydown', hear), taken();
+  const press = async (el, id) => { inside(el, id).focus(), taken(), await input('press', m.isApple() ? 'Meta+k' : 'Control+k'); return taken() };
+  same([await press(a, '#button'), await press(b, '#button')], [['a runs'], ['b runs']]);
+  // What was typed is taken over first.
+  same(await press(b, '#field'), ['b blur', 'b focus', 'b runs']);
+  same(heard.splice(0), [true, true, true]);
+  // The page keeps its own.
+  page.focus(), taken(), await input('press', m.isApple() ? 'Meta+k' : 'Control+k'), same([taken(), heard.splice(0)], [[], [false]]);
+  document.removeEventListener('keydown', hear), el.remove(), await pause(0), taken();
+});
+
+test('what is selected, also where only the document says it', async () => {
+  const el = stage('<books-review title="a"></books-review>');
+  let isHere = true;
+  m.on('selectionchange', () => { if (isHere) log.push('selected') });
+  await pause(20), taken();
+  document.dispatchEvent(new Event('selectionchange')), same(taken(), ['selected']);
+  inside(el.firstChild, '#name').dispatchEvent(new Event('selectionchange', { bubbles: true })), same(taken(), ['selected']);
+  isHere = false, el.remove(), await pause(0), taken();
+});
+
 test('dark as the page', async () => {
   const el = stage('<books-review title="a"></books-review>'), a = el.firstChild, root = document.documentElement, color = () => getComputedStyle(inside(a, '#more')).color;
   same(color(), 'rgb(0, 0, 0)');

@@ -44,7 +44,7 @@ export const hear = (type, f, isFirst = false) => {
   guests._all.forEach(({ _root: root }) => root.addEventListener(type, f, isFirst));
 };
 
-/** The end of a press that began in a part, and what happens to it before, if the pointer is in none of them. */
+/** The end of a press that began in a part, and what happens to it before, if the pointer is in none of them. Older browsers tell only the document what is selected in a field. */
 export const onOutside = e => {
   if (e.type === 'pointermove' && !press._of.has(e.pointerId)) return;
   const path = e.composedPath();
@@ -57,7 +57,7 @@ export const onTyped = e => {
 };
 /** What is heard outside of the roots, while something is shown. `how` is `addEventListener` or `removeEventListener`. */
 export const listenToPage = how => {
-  for (const type of ['pointermove', 'pointerup', 'pointercancel']) document[how](type, onOutside, true);
+  for (const type of ['pointermove', 'pointerup', 'pointercancel', 'selectionchange']) document[how](type, onOutside, true);
   for (const [type, f] of guests._page) globalThis[how](type, f);
   globalThis[how]('load', lookAtPage);
   (guests._system ||= matchMedia('(prefers-color-scheme:dark)'))[how]('change', lookAtPage);

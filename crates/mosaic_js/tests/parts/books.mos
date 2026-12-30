@@ -1,4 +1,4 @@
-import std.ui.{Button}
+import std.ui.{Button, TextField}
 
 export component Review {
   property title: string
@@ -69,6 +69,19 @@ export component BookList {
     Button(on click => play_all(), id: "play") { "play" }
     Button(on click => tell(note), id: "tell") { "tell" }
     Text("clicks $clicks", id: "clicks")
+  }
+}
+
+/// Keys, what is pasted, and what is selected.
+export component Note {
+  state text = "Dear Ana"
+  state selection = TextRange()
+  state said = "-"
+  computed save = Command("Save", keys: Shortcut("s"), run: () => said = "saved $text")
+  Column(id: "note", commands: [save], on paste(items) => said = "pasted ${items.count}") {
+    TextField(label: "Note", value: bind text, selection: bind selection, id: "text")
+    Button(on click => said = "clicked", id: "button") { "button" }
+    Text("$said, ${selection.start} to ${selection.end}", id: "said")
   }
 }
 

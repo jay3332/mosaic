@@ -144,7 +144,7 @@ impl<'a, 'p> Places<'a, 'p> {
     }
 
     /// Whether the program has it, and not the library.
-    fn is_own(&self, at: Span) -> bool {
+    pub fn is_own(&self, at: Span) -> bool {
         is_own(at, self.sources)
     }
 

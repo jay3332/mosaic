@@ -143,9 +143,10 @@ Instead of opening a window, a program can send input itself and take the pictur
 - **Look.** Styles of the page don't get in, and yours don't get out. The page says where the element is and how wide, as for a `<div>`. It is dark if the page is, by `color-scheme` of `<html>` or by `<meta name="color-scheme">`.
 - **`title`** as an attribute also makes the small text of the browser under the pointer. Set the field if you don't want it: `review.title = "Emma"`.
 - **Taken out** of the page, the component ends, and its tasks with it. Put in again, it begins anew with the same values. Moved to another place, it goes on.
+- **Keys**, also those of a `command`, are heard while the focus is in the element, and what is pasted too. The page keeps its own shortcuts.
 - **If the program stops**, every element of the package gets an event `error` with `code` and `message` in its `detail`. The rest of the page goes on.
 
-Elements can't have everything yet: layers such as `Dialog`, `Popover`, `Menu` and `Tooltip`, pictures and fonts of the package, a `router`, `files`, `live`, `shared`, lazy lists and properties that are views. The build says so, with the place in your program. For these, a page in a frame is still the way: [into React](into-react.md) shows it.
+Elements can't have everything yet: layers such as `Dialog`, `Popover`, `Menu` and `Tooltip`, pictures and fonts of the package, a `router`, `files`, `live` and `window.announce`, full screen, `shared`, lazy lists and properties that are views. The build says so, with the place in your program. For these, a page in a frame is still the way: [into React](into-react.md) shows it.
 
 ### Into other programs
 

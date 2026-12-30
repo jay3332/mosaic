@@ -169,7 +169,7 @@ The state of the runtime is in objects of its modules: `top`, `now`, `focusing`,
 | Layers | `layers`, `orderLayers` | **Shared** list. `popover` is above everything from inside of a shadow root too, so `placeLayer` stays |
 | Modal layers | `addWall` puts a wall into `document.body`, `keepInside` | The wall goes into the root. While one is open, `focusin` is heard on the document as well, and the page behind it doesn't scroll |
 | A click outside of a layer | `onPointed`, `onClickOutside` | **Shared**, on the document, with `e.composedPath()[0]` in place of `e.target` |
-| Live regions | `announce` in `env.js`, `id="say-polite"` in `document.body` | **Per instance**: in the root, where the class `away` exists. In the page, a modal `<dialog>` of the page would silence it |
+| Live regions | `announce` in `env.js`, `id="say-polite"` in `document.body` | **Per instance**: in the root, where the class `away` exists. In the page, a modal `<dialog>` of the page would silence it. `window.announce` comes with it |
 | Ruler | `makeRuler`, `layText` | **Shared**: it moves into the root of any instance that is there |
 | Size of the window, `reduced_motion`, `can_hover` | `around` in `env.js` | **Shared**, unchanged. `window` is the window around everything, by the specification |
 | `dark`, `direction`, theme for code | `around`, `ownTheme`, `isDark` reads `<html>` | **Per instance**, through the scope, as `sightOf` does it for windows of tests |
@@ -177,7 +177,9 @@ The state of the runtime is in objects of its modules: `top`, `now`, `focusing`,
 | Title, `page(…)` | `sayTitle`, `titles` | **Off.** The build notes it |
 | Router, history, links | `router.js` | **Off**: a link is a link of the page. See [section 7](#7-services) |
 | Scrolling | `scrollerOf`, `scrollingElement`, `turned` | Go on through the edge of the root, so that a lazy list finds the box of the page that scrolls |
-| Shortcuts and keys | `onKeyDown`, `onScrollKey` | **Per instance**, only while the focus is inside. A key that types into a field doesn't leave the root: shortcuts of pages look at `e.target`, and would run while somebody writes |
+| Shortcuts and keys | `onKeyDown`, `onScrollKey` | **Per instance**, only while the focus is inside. A key that types into a field doesn't leave the root: shortcuts of pages look at `e.target`, and would run while somebody writes. The keys of a `command`, and what is pasted, are heard there too, and only the commands of the instance with the focus are asked |
+| `selectionchange` of a field | `onSelect` | **Shared**: heard on each root, and on the document, which older browsers tell instead |
+| Full screen | `fillScreen`, `window.full_screen` | **Refused**: it would be the page around that fills the screen |
 | `shared` | `shareView` in `motion.js` | **Per instance**: two instances have the same names and would fly into each other |
 | Kept values | `localStorage`, private files, `BroadcastChannel('files')` | **Shared**, with the name of the package in front of each key. `files` is refused until it has one |
 | Canvases | `document.querySelectorAll('canvas')` | All roots of the bundle |

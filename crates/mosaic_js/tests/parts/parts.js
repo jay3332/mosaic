@@ -98,6 +98,26 @@ const checks = {
     await p.keyboard.press('Enter'), same(await p.evaluate(() => heard.splice(0)), ['one1']);
     await p.evaluate(() => field.focus()), same(await p.evaluate(() => [document.activeElement.id, one.shadowRoot.activeElement]), ['field', null]);
   },
+  /** Commands of the part with the focus, what is pasted there, and what is selected in a field. */
+  async keys(open) {
+    const p = await open('<books-note id=one></books-note><books-note id=two style="position: absolute; top: 250px"></books-note>');
+    const said = async () => [await p.locator('#one #said').textContent(), await p.locator('#two #said').textContent()];
+    const save = await p.evaluate(() => /Mac|iP/.test(navigator.platform)) ? 'Meta+s' : 'Control+s', field = p.locator('#two input');
+    await p.evaluate(() => document.addEventListener('keydown', e => { if (e.key === 's') heard.push(e.defaultPrevented), e.preventDefault() }));
+    await field.focus(), await p.keyboard.press('End'), await p.keyboard.type(' and'), await p.keyboard.press(save);
+    await p.waitForFunction(() => two.shadowRoot.getElementById('said').textContent === 'saved Dear Ana and, 12 to 12');
+    await field.evaluate(el => el.setSelectionRange(1, 4));
+    await p.waitForFunction(() => two.shadowRoot.getElementById('said').textContent === 'saved Dear Ana and, 1 to 4');
+    await p.evaluate(() => field.focus()), await p.keyboard.press(save);
+    // The page has heard each once, and the last one is its own.
+    same([await p.evaluate(() => heard.splice(0)), (await said())[0]], [[true, false], '-, 0 to 0']);
+    await p.locator('#one button').focus();
+    await p.evaluate(() => {
+      const data = new DataTransfer;
+      data.setData('text/plain', 'a'), one.shadowRoot.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, composed: true, cancelable: true }));
+    });
+    same((await said())[0], 'pasted 1, 0 to 0');
+  },
   /** It looks the same in every page, and the page looks the same with it. */
   async looks(open) {
     const picture = async (style, body = review) => {

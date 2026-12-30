@@ -34,6 +34,10 @@ pub(crate) const LATER: &[(&str, &[&str])] = &[
     ("`tooltip`", &["hint", "hintNear", "onHint"]),
     ("`focus.back`", &["BACK", "focusBack"]),
     ("`live`", &["announce"]),
+    ("`window.announce`", &["sayText"]),
+    // It would be the page of somebody else that fills the screen.
+    ("`window.set_full_screen`", &["fillScreen"]),
+    ("`window.full_screen`", &["FULL"]),
     ("the size of a text", &["textSize", "fontsHere"]),
     ("`lazy`", &["eachLazy"]),
     ("`shared`", &["SHARED", "shareView"]),
@@ -47,9 +51,15 @@ pub(crate) const LATER: &[(&str, &[&str])] = &[
     (
         "`files`",
         &[
-            "fileChanged",
-            "listFiles",
+            "alterFiles",
+            "appendFile",
+            "fileDiffers",
+            "fileEntries",
+            "fileEntry",
+            "openFiles",
+            "pickPlace",
             "readBytes",
+            "readPartOf",
             "readText",
             "removeFile",
             "writeFile",
@@ -219,7 +229,17 @@ impl Gen<'_> {
                 continue;
             }
             let places = Places::new(self.program, self.known_plan(), self.sources);
-            let sites = self.asks.sites(is_it).into_iter();
+            let mut sites = self.asks.sites(is_it);
+            for site in &mut sites {
+                // What a component asks for in none of its lines is at the component.
+                let own = site.comp.map(|comp| self.program.comps[comp].span);
+                if let Some(own) = own.filter(|own| places.is_own(*own))
+                    && site.at == Span::default()
+                {
+                    site.at = own;
+                }
+            }
+            let sites = sites.into_iter();
             let needs = places.needs(sites.map(|site| Found::new(*what, site)));
             if needs.is_empty() {
                 self.missing.push(Missing {
@@ -253,7 +273,9 @@ mod tests {
     /// The name of what a line of the runtime begins.
     fn begun(line: &str) -> Option<&str> {
         let line = line.strip_prefix("export ").unwrap_or(line);
-        let rest = line.strip_prefix("const ")?;
+        let line = line.strip_prefix("async ").unwrap_or(line);
+        let mut starts = ["const ", "function* ", "function "].into_iter();
+        let rest = starts.find_map(|start| line.strip_prefix(start))?;
         rest.split(|c: char| !c.is_alphanumeric() && c != '$' && c != '_')
             .next()
     }
@@ -282,6 +304,8 @@ mod tests {
             "document.dir",
             "document.documentElement",
             "document.elementFromPoint",
+            "document.exitFullscreen",
+            "document.fullscreenElement",
             "document.getElementById",
             "document.head",
             "document.scrollingElement",
@@ -304,17 +328,23 @@ mod tests {
         found.sort_unstable();
         let known = [
             "announce",
+            "caretBox",
+            "deepFocus",
             "defaultKey",
             "eachLazy",
             "fillLazy",
+            "fillScreen",
             "freshNodes",
+            "heardNow",
             "isDark",
             "keyPlace",
             "layText",
             "lookAround",
+            "lookOut",
             "offsetFor",
             "onKeyDown",
             "playNow",
+            "sayText",
             "sayTitle",
             "scrollFor",
             "scrollerOf",
