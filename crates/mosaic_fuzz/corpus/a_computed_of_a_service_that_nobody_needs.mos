@@ -1,0 +1,25 @@
+// On a page, the code of a `computed` of a service didn't run where nobody wants its value, though it can stop the program.
+service frost {
+  state by = 1
+  computed part = 12.modulo(by)
+  func less() { by -= 1 }
+}
+
+component App {
+  consume frost
+  Button(on click {
+    let other = frost.part
+    print("one more")
+    frost.less()
+    let another = frost.part
+    print("never")
+  }) { "press" }
+}
+
+test "script" {
+  let view = render App()
+  view.find(.button, "press").click()
+}
+
+// prints "one more"
+// stops with int.divide_by_zero

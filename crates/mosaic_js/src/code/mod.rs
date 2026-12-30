@@ -895,6 +895,15 @@ impl<'p> Gen<'p> {
             })
     }
 
+    /// Whether the cell stands for one of a service.
+    fn is_of_service(&self, cell: CellId) -> bool {
+        let comp = self.body.cells.comp();
+        comp.is_some_and(|comp| {
+            let cell = &self.program.comps[comp].cells[cell];
+            matches!(cell.kind, CellKind::Service(..))
+        })
+    }
+
     /// The cell's variable.
     fn cell_value(&self, cell: CellId) -> js::Expr {
         self.body.cells.read_at(cell, self.body.is_later)
