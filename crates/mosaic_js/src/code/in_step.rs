@@ -9,7 +9,7 @@ use mosaic_abi::{Axis, EventId, NodeKind, PropId};
 use mosaic_base::Idx;
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
-    BlockId, CellId, CellKind, CompId, Component, Expr, ExprKind, Func, FuncBody, FuncId,
+    BlockId, CellId, CellKind, CompId, Component, Const, Expr, ExprKind, Func, FuncBody, FuncId,
     HandlerEvent, LocalId, Node, Place, PlaceRoot, Program, Stmt, StmtKind, Ty,
 };
 
@@ -87,8 +87,11 @@ pub(super) fn bound(program: &Program, node: &Node) -> Option<(CellId, usize)> {
     if node.kind != NodeKind::Scroll {
         return None;
     }
-    let is_sideways =
-        |e: &Expr| matches!(e.kind, ExprKind::Variant(n, _) if n == Axis::Horizontal as u32);
+    let is_sideways = |e: &Expr| match e.kind {
+        ExprKind::Variant(n, _) => n == Axis::Horizontal as u32,
+        ExprKind::Const(Const::Int(n)) => n == Axis::Horizontal as i128,
+        _ => false,
+    };
     let mut found = None;
     let mut count = 0;
     let mut goes_sideways = false;

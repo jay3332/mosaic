@@ -505,6 +505,15 @@ test('Scroll: events and stick_to_end', async () => {
   el.firstChild.firstChild.style.height = '500px', await frames(4), same(el.scrollTop, 400);
   el.scrollTop = 100, await frames(3), el.firstChild.firstChild.style.height = '700px', await frames(4), same(el.scrollTop, 100), taken();
 });
+test('Scroll: some that go sideways together', async () => {
+  const add = m.inStep(), wide = '<div style="width:100px;overflow:auto"><p style="margin:0;height:9px;width:500px"></p></div>';
+  const [box] = page(`<div>${wide}${wide}</div>`, o => [...o._n.children].forEach(add)).children, all = box.children, at = () => [...all].map(el => el.scrollLeft);
+  await frames(3), all[0].scrollLeft = 120, await frames(3), same(at(), [120, 120]), all[1].scrollLeft = 30, await frames(3), same(at(), [30, 30]);
+  // The one that is scrolled is already further on when the browser tells of the one that it has moved.
+  all[0].scrollLeft = 40, all[0]._tell(), all[0].scrollLeft = 60, await frames(3), same(at(), [60, 60]);
+  // One that comes later begins where the others are.
+  box.append(all[0].cloneNode(true)), m.turn(() => add(all[2])), await frames(3), same(at(), [60, 60, 60]);
+});
 test('Scroll: a finger pulls it beyond its start', async () => {
   const touch = (el, type, ...at) => {
     const touches = at.map(([x, y], i) => new Touch({ identifier: i, target: el, clientX: x, clientY: y }));

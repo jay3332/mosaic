@@ -595,6 +595,29 @@ fn says_who_asks_for_the_runtime() {
 }
 
 #[test]
+fn says_what_a_table_could_do_without() {
+    let main = |more: &str| {
+        format!(
+            "app Small {{\n  window Main {{ Hello() }}\n}}\ncomponent Hello {{\n  state rows = [1]\n  Column {{\n    Button(on click => rows.push(rows.count + 1)) {{ \"More\" }}\n    \
+             Table(label: \"Numbers\", rows: rows, key: n => \"$n\", columns: [TableColumn(\"Number\", text: n => \"$n\")]{more})\n  }}\n}}\n"
+        )
+    };
+    let ask = ["build", "-t", "web", "--explain-size"];
+    let ran = Folder::package(&main("")).run(&ask);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    for part in [
+        "What could be left out",
+        "`Table` in src/main.mos:8:5",
+        "`lazy: false` takes it out",
+    ] {
+        assert!(ran.out.contains(part), "{part}: {}", ran.out);
+    }
+    let ran = Folder::package(&main(", lazy: false")).run(&ask);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    assert!(!ran.out.contains("What could be left out"), "{}", ran.out);
+}
+
+#[test]
 fn takes_packages_along() {
     let main = "app Small {\n  window Main { Hello() }\n}\nextern js \"twice\" version \"1\" {\n  pure func twice(text: string) -> string\n}\n\
                 component Hello {\n  state n = \"a\"\n  Button(on click => n = twice(n)) { n }\n}\n";
