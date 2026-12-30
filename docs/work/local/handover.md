@@ -15,7 +15,7 @@ The eighth machine has stopped for good, and nothing of it is left on that compu
 | `local/settings-window` | Windows of an `app` that open later, step 4 of [menus](../../design/menus.md). Nearly finished. 58 |
 | `local/video` | Video pictures and the camera, on top of `local/sound`. Designed and begun, doesn't have to compile. 59 |
 | `local/scene-lines` | `Line` in scenes, step 7 of [space](../../design/space.md). Its own tests pass. 60 |
-| `local/saved-tools` | Scripts and design drafts that were never in the repository, in `docs/work/saved-tools` |
+| `local/saved-tools` | Scripts and design drafts that were never in the repository, in `docs/work/saved-tools`. The scripts expect folders of the old machine: read them as notes |
 | `local/saved-*` (all others) | What lay in working folders since 25 December and was never committed, or merges that were only for tests. Nobody has compiled it. Most of it was done again elsewhere since: compare before you use it. `saved-space` is a merge with conflicts left in it |
 
 Each open report has a section *Where it stopped*. Of `docs/work/stopped.md`, scenes, `large-builds`, `file-watch`, `card-corrections`, machine code and `live-2` are done or taken over; that file doesn't say so everywhere yet.
@@ -23,7 +23,7 @@ Each open report has a section *Where it stopped*. Of `docs/work/stopped.md`, sc
 ## Next steps, in this order
 
 1. **Two tests of `mosaic_scene` fail on `local/menus`**: `tests::kit::iphones_hear_what_they_have_words_for` (no Button "Daily") and `iphones_hear_where_things_are` (20 in place of 36), both as if `access.uikit` did nothing. They came with `local/iphone`. Found by *Whole* 52694416513, not looked at yet.
-2. **Examples on Ubuntu in *Build* 52694420516** failed too. The log has messages for programs with a command line on `web` and `terminal`, which may be meant, and an error for Linux behind them. Not looked at yet.
+2. **Programs with only a command line don't compile natively** (*Build* 52694420516, examples on Ubuntu, `command_line-pick`): `cannot find function mos_window_closed in module crate::core` in `mosaic_rt`, with the features that such a program gets. That set of features belongs into `p20.sh` too, which compiles the others. The messages about `web` and `terminal` in the same log are meant.
 3. Read what was still running: *Whole* 52694416513 (Native), *Build* 52694420516 (macOS, Windows, iOS, Guide into apple), *Try* on macOS 52690014207, *Windows and input* 52692974779 (iPad). In the last one, `notifications_have_numbers` failed on the Mac because the test waited for a notification that never came. It failed in 52690270292 too, where a message of the system lay over ours. All other 19 tests passed.
 4. Then set these reports to `ready`: lent-arguments, leave-works, map-pieces, kernel-pieces, card-kernels, kernel-rows, card-lists, device, socket, page-kernels, device-run, scenes (steps 1 to 6), quick-library, menus, iphone, joined.
 5. Merge `local/sound`, then `local/settings-window`, then `local/scene-lines`, then `local/video`. Compile after the last merge and before the push, every time. Each changes `MOS_INTERFACE`: the merged state takes the highest number.
