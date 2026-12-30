@@ -139,7 +139,7 @@ impl<'p> Gen<'p> {
         if let Some(steps) = beside_the_page(name) {
             let steps = self.call(steps, args, at);
             return if self.options.entry == Entry::Tests {
-                self.call("counted", vec![steps], at)
+                self.call("countSteps", vec![steps], at)
             } else {
                 steps
             };

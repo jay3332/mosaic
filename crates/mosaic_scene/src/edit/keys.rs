@@ -91,7 +91,7 @@ pub(crate) fn command(key: &Key, system: System, lines: Lines) -> Option<Command
 
 /// Whether a key pastes.
 pub(crate) fn pastes(key: &Key, system: System) -> bool {
-    command(key, system, true) == Some(Command::Paste)
+    command(key, system, Lines::Many) == Some(Command::Paste)
 }
 
 /// The letter of a key, whatever else is held.

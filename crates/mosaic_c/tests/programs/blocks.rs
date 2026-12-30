@@ -30,7 +30,12 @@ fn expected(source: &Source) -> Result<Vec<(String, Ended)>, String> {
             step_limit: Some(20_000_000_000),
             ..Options::default()
         };
-        let platform = Box::new(Memory::default());
+        let assets = source.assets.iter();
+        let mut memory = Memory::default();
+        memory.assets = assets
+            .map(|(name, file)| ((*name).to_owned(), file.clone()))
+            .collect();
+        let platform = Box::new(memory);
         let mut runtime = Runtime::new(Rc::clone(&program), platform, options);
         let end = runtime.run_test(test);
         let platform: &mut dyn Any = runtime.platform();
@@ -103,6 +108,21 @@ fn blocks_of_the_model() {
     each(&cases, &compare);
 }
 
+/// Things in space: the same places, hits and pins, though another library paints them.
+#[test]
+fn blocks_with_scenes() {
+    let folder = root().join("crates/mosaic_interp/tests/space");
+    let mut cases = Case::all(&folder);
+    // These compare themselves with pictures. `scenes` in `main.rs` compares all of their pixels.
+    cases.retain(|case| !["chart", "landing"].contains(&case.name.as_str()));
+    for case in &mut cases {
+        if ["model", "preview", "product"].contains(&case.name.as_str()) {
+            case.assets = vec![("chair.glb", root().join("crates/mosaic_3d/tests"))];
+        }
+    }
+    each(&cases, &compare);
+}
+
 /// The library, and what the interpreter has to say about it.
 #[test]
 fn blocks_of_the_library() {
@@ -116,8 +136,7 @@ fn blocks_of_the_library() {
     let of_interpreter = root().join("crates/mosaic_interp/tests/library");
     cases.extend(Case::all(&of_interpreter));
     // Native programs know no `in_background`, and say so.
-    // `stops` is about values that stop a native program although nobody reads them: see `blocks_of_the_model`.
-    let later = ["background", "stops"];
+    let later = ["background"];
     cases.retain(|case| !later.contains(&case.name.as_str()));
     // It uses the file beside it by the name that a test of the interpreter gives that file.
     let user = cases.iter_mut().find(|case| case.name == "private_user");

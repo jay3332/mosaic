@@ -1,7 +1,7 @@
 # What a struct doesn't know of a JSON object
 
-Status: working
-Updated: 2026-12-29 23:29 UTC
+Status: ready
+Updated: 2026-12-30 03:10 UTC
 Paths: `std/core/json.mos`, `crates/mosaic_{ir,interp,js,c,check}/**/json*`, `crates/mosaic_check/src/body/{asset,content,func_value,texts,type_args}.rs`, `crates/mosaic_fuzz/src/{program.rs,eval/json.rs,make}`, `spec/src/chapters/04-types.typ`
 
 Entry 167 of [`additions.md`](../../design/additions.md), which is corrected: the type of a field says it, and no argument of `decode`.
@@ -26,6 +26,7 @@ Decided on the way:
 - Run 52602206895 on c1899cb85: `mosaic_ir`, `mosaic_check` (with `update=true`), `mosaic_interp`, `mosaic_bind` and `mosaic_tools` passed.
 - Run 52632455516 on `local/four-together` at 3c4d62600: `mosaic_fuzz` passed. In `mosaic_js` the library test `json` failed: the helper `again` of the tests showed the message for a text that isn't JSON, for which every browser has its own words. The helper no longer shows it. No run has passed with this yet.
 - Not run: `crates/mosaic_c/runtime/tests/json.c`, and `docs/guide/check.py`.
+- **Together with the other branches** (`local/four-together`, which is in `local/both-next`): *Try* 52651994405 (native programs), 52661025780 (checker, interpreter, scene, prover, tools), 52636806158 (command line), 52665472331 (all Rust tests of pages) and 52663698040 (random programs) passed for this part.
 
 ## Questions
 

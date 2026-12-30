@@ -53,7 +53,7 @@ export const finish = (f, list = inside._done) => {
 /** Gives a value in a turn of its own, like the outside. */
 export const later = value => wait(done => finish(() => done(value)));
 /** Steps that wait for foreign functions. The test knows of them, and goes on with their results only when nothing else runs. */
-export function* counted(steps) {
+export function* countSteps(steps) {
   let r = steps.next();
   while (!r.done) {
     const start = r.value;

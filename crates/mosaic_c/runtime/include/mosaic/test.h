@@ -180,7 +180,7 @@ bool mos_tell_next(mos_str *to, uint32_t *count);
 // What the library calls ---------------------------------------------------------------------------------------------
 
 // Opens a window for a `render`, as mos_window_open does.
-mos_frame *mos_test_open(mos_view view, const mos_test_level *level, mos_node root, const mos_surroundings *around);
+mos_frame *mos_test_make(mos_view view, const mos_test_level *level, mos_node root, const mos_surroundings *around);
 // For `view.restart()`, when the window has closed: ends the services that the program had for itself there and that nothing on another screen uses, the
 // last made first, each in a turn. What the test has given belongs to the test, and so do the clock and the random numbers.
 void mos_test_end_services(mos_test_view view);

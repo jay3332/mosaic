@@ -227,7 +227,7 @@ export async function start(canvas, source) {
       if (!navigator.clipboard?.read) return imports.paste(request);
       const all = await navigator.clipboard.read().catch(() => []);
       const words = all.find((item) => item.types.includes("text/plain")), shot = all.find((item) => item.types.includes(PNG));
-      if (shot && !words) return wasm.mos_page_picture(request, ...give(await (await shot.getType(PNG)).arrayBuffer()));
+      if (shot && !words) return wasm.mos_page_clipboard_picture(request, ...give(await (await shot.getType(PNG)).arrayBuffer()));
       wasm.mos_page_clipboard(request, ...give(words ? await (await words.getType("text/plain")).text() : null));
     },
     copy_picture: async (request, at, length) => {
@@ -247,7 +247,7 @@ export async function start(canvas, source) {
         const shot = (await navigator.clipboard.read()).find((item) => item.types.includes(PNG));
         if (shot) found = await (await shot.getType(PNG)).arrayBuffer();
       } catch {}
-      wasm.mos_page_picture(request, ...give(found));
+      wasm.mos_page_clipboard_picture(request, ...give(found));
     },
     fill_screen: async (request, on) => {
       const pressed = navigator.userActivation?.isActive !== false;

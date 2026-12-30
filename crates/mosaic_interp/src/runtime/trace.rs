@@ -367,7 +367,10 @@ impl Runtime {
     pub(super) fn trace_event(&self, view: &NodeView, event: &'static str, data: &EventData) {
         let window = view.scope.inst().window;
         let path = self.node_path(view).unwrap_or_default();
-        let is_typed = matches!(data, EventData::Text(_) | EventData::Key(_));
+        let is_typed = matches!(
+            data,
+            EventData::Text(_) | EventData::Edited { .. } | EventData::Range(_) | EventData::Key(_)
+        );
         let data = match is_typed && self.is_secret(window, view.id) {
             true => super::HIDDEN.to_owned(),
             false => describe(data),

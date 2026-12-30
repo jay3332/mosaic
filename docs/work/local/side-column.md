@@ -1,7 +1,7 @@
 # The side column of the drawing board
 
-Status: working
-Updated: 2026-12-29 22:09 UTC
+Status: ready
+Updated: 2026-12-30 03:10 UTC
 Paths: `examples/ports/drawing_board/src/ui/{window,window_tests}.mos`
 
 On top of `local/four-together` (88c08dc84). It has no run of its own: it is tested with the joint branch.
@@ -20,6 +20,7 @@ On top of `local/four-together` (88c08dc84). It has no run of its own: it is tes
 - The other examples: with the same command, after `local/examples-audit`. What it says about controls behind something was looked at in each program (`seven_guis`, `sonner`, `sqlime`), and none is this fault. The places where views lie on others were read as well.
 - `std/ui`: the audit of each file that it can open alone, with the tests in it. `lists` has two places, and both are outside of a window of 320px. `basics`, `fields` and the parts of `markdown` can't be opened alone. `fields` was read where views lie on others, the rest only in a search for such places.
 - Not covered: a control of which only a part is behind such a box, and 200 % together with a narrow window.
+- **Together with the other branches** (`local/four-together`, which is in `local/both-next`): *Try* 52651994405 (native programs), 52661025780 (checker, interpreter, scene, prover, tools), 52636806158 (command line), 52665472331 (all Rust tests of pages) and 52663698040 (random programs) passed for this part.
 
 ## Questions
 

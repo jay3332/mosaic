@@ -36,6 +36,8 @@ accessibility = ["mosaic_shell?/accessibility", "mosaic_scene?/accesskit"]
 gpu = ["mosaic_shell?/gpu", "dep:mosaic_gpu"]
 # Kernels with `impl gpu` on the graphics card, for programs that have one in a work.
 kernels = ["runtime", "dep:mosaic_compute"]
+# Scenes in space and models, for programs that show some.
+space = ["runtime", "dep:mosaic_space", "mosaic_scene?/space"]
 # Running in a terminal.
 terminal = ["runtime", "dep:mosaic_tui"]
 # Reading and writing on the command line, for programs that show nothing. The other is there for addresses and the language.
@@ -73,6 +75,7 @@ mosaic_text = { path = "../mosaic_text", default-features = false, optional = tr
 mosaic_scene = { path = "../mosaic_scene", default-features = false, optional = true }
 mosaic_shell = { path = "../mosaic_shell", default-features = false, optional = true }
 mosaic_socket = { workspace = true, optional = true }
+mosaic_space = { workspace = true, optional = true }
 mosaic_tui = { path = "../mosaic_tui", optional = true }
 # Only for what runs shaders of programs.
 mosaic_gpu = { path = "../mosaic_gpu", optional = true }

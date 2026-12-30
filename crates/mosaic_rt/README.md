@@ -54,6 +54,7 @@ Nobody pays for what is left out.
 | `accessibility` | screen readers |
 | `gpu` | painting with the graphics processor |
 | `kernels` | kernels with `impl gpu` on a graphics card, for works in the background: Metal, or Vulkan on Linux and Windows. It is only in programs that call it |
+| `space` | things in space: `Scene3D`, and models from files. It is only in programs that have one |
 | `shaping` | Arabic, Hindi and others, ligatures, text from right to left |
 | `picture-emoji` | emoji of fonts that have them as pictures, as on Linux and Android |
 | `locale` | numbers, dates, units and lists in the languages of the program. Always there with the others; by itself it is what tests of functions need |

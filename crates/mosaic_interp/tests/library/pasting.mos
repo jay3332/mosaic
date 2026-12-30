@@ -73,6 +73,48 @@ test "nobody hears a password" {
   expect view.by_id("heard").text == ""
 }
 
+component Marked {
+  state text = "Hello"
+  state selection = TextRange.at(0)
+  state log: List<string> = []
+  state heard = 0
+  Column(on paste(items) => heard += items.count) {
+    TextInput(
+      text,
+      label: "Text",
+      selection: selection,
+      on selection_change(new) {
+        log.push("${new.start}-${new.end}")
+        selection = new
+      },
+      on change(new) {
+        log.push(new)
+        text = new
+      },
+    )
+    Text(log.join(" "), id: "log")
+    Text("$heard", id: "heard")
+  }
+}
+
+test "a field with a selection hears the place and then the text" {
+  let view = render Marked()
+  let field = view.find(.text_field)
+  field.focus()
+  view.select(1, 4)
+  view.paste([.text("ipp")])
+  expect field.value == "Hippo"
+  expect view.by_id("log").text == "1-4 4-4 Hippo"
+  // The next one goes to the caret.
+  view.paste([.text("😀"), .text("!")])
+  expect field.value == "Hipp😀!o"
+  expect view.by_id("log").text == "1-4 4-4 Hippo 6-6 Hipp😀!o"
+  expect view.by_id("heard").text == "0"
+  view.paste([.picture(png)])
+  expect view.by_id("log").text == "1-4 4-4 Hippo 6-6 Hipp😀!o"
+  expect view.by_id("heard").text == "1"
+}
+
 component Copies {
   consume clipboard
   property data: Bytes
