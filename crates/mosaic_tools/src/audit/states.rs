@@ -630,13 +630,7 @@ fn scrolls(scene: &Scene) -> Vec<(NodeId, Point)> {
 /// Does something with the program that may only take so many steps.
 fn within_steps<R>(stage: &mut Stage, act: impl FnOnce(&mut Stage) -> R) -> R {
     let before = stage.session().allow_steps(STEPS);
-    let (from, began) = (stage.session().steps(), std::time::Instant::now());
     let result = act(stage);
-    let (steps, time) = (
-        stage.session().steps() - from,
-        began.elapsed().as_secs_f64(),
-    );
-    eprintln!("STEPS {steps} {time:.2} {}", name(&stage.play().subject));
     stage.session().limit_steps(before);
     result
 }

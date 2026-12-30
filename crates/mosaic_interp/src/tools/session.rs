@@ -614,11 +614,6 @@ impl Session {
         self.runtime.step_limit.replace(most)
     }
 
-    /// How many steps the code has taken.
-    pub fn steps(&self) -> u64 {
-        self.runtime.steps()
-    }
-
     /// How many steps the code may take since the start.
     pub fn limit_steps(&mut self, most: Option<u64>) {
         self.runtime.step_limit = most;

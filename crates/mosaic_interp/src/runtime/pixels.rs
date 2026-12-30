@@ -102,7 +102,6 @@ impl Runtime {
             painter
                 .borrow_mut()
                 .steps_for(&drawn, size)
-                .inspect(|steps| eprintln!("PIXELS {steps} {size:?}"))
                 .is_none_or(|steps| steps > most)
         };
         let reference = match self.pixel_limit.is_some_and(takes_too_long) {
