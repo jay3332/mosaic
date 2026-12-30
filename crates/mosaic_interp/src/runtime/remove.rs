@@ -13,7 +13,7 @@ use super::theme::InForce;
 use crate::instance::{Level, Outdated, Scope};
 use crate::plan::{LayerPlan, SlotValue};
 use crate::task::{Body, Task};
-use crate::views::{Item, NodeView, Root, Shown, add_scopes_in, nodes_of};
+use crate::views::{Item, NodeView, Root, Shown, add_scopes_in, nodes_of, scopes_in};
 use crate::{Code, Trap, Value};
 
 /// Something that was removed and whose code hasn't run yet.
@@ -149,11 +149,7 @@ impl Runtime {
         items
             .iter()
             .for_each(|item| own_nodes(item, &mut self.going.1));
-        // Whoever didn't hear that it is there doesn't hear that it is gone.
-        let hearing: Vec<_> = (self.going.1[first..].iter().rev())
-            .filter(|node| !node.is_fresh.get() && node.listens(EventId::Disappear))
-            .cloned()
-            .collect();
+        let hearing = heard(&self.going.1[first..]);
         let mut has_code = !hearing.is_empty();
         if let Some(inst) = &scope.inst {
             has_code |= !inst.tasks.borrow().is_empty() || !inst.mounted.borrow().is_empty();
@@ -184,27 +180,77 @@ impl Runtime {
     /// Runs the code of what was removed, in the order in which it was removed. False if there is none.
     pub(super) fn end_removed(&mut self) -> Result<bool, Trap> {
         let mut has_run = false;
-        while let Some(Removed { scope, hearing }) = self.ending.pop_front() {
+        while let Some(removed) = self.ending.pop_front() {
             has_run = true;
-            if let Some(inst) = &scope.inst {
-                loop {
-                    let last = inst.tasks.borrow().last().cloned();
-                    let Some(task) = last else { break };
-                    self.cancel(&task)?;
-                }
-            }
-            for node in hearing {
-                self.tell(&node, EventId::Disappear, &mut [])?;
-            }
-            if let Some(inst) = &scope.inst {
-                loop {
-                    let last = inst.mounted.borrow_mut().pop();
-                    let Some(task) = last else { break };
-                    self.run_kept(&task)?;
-                }
-            }
+            self.end_scope(removed)?;
         }
         Ok(has_run)
+    }
+
+    fn end_scope(&mut self, Removed { scope, hearing }: Removed) -> Result<(), Trap> {
+        if let Some(inst) = &scope.inst {
+            loop {
+                let last = inst.tasks.borrow().last().cloned();
+                let Some(task) = last else { break };
+                let ended = self.cancel(&task);
+                self.has_ended(ended)?;
+            }
+        }
+        for node in hearing {
+            let heard = self.tell(&node, EventId::Disappear, &mut []);
+            self.has_ended(heard)?;
+        }
+        if let Some(inst) = &scope.inst {
+            loop {
+                let last = inst.mounted.borrow_mut().pop();
+                let Some(task) = last else { break };
+                let ended = self.run_kept(&task);
+                self.has_ended(ended)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Ends all code as if everything was removed, though the instances stay.
+    pub(super) fn end_scopes(&mut self) -> Result<(), Trap> {
+        let mut gone = Vec::new();
+        let ended = self.end_tops(&mut gone);
+        gone.iter().for_each(|scope| scope.gone.set(false));
+        ended
+    }
+
+    fn end_tops(&mut self, gone: &mut Vec<Rc<Scope>>) -> Result<(), Trap> {
+        self.end_removed()?;
+        // The windows come first, from last to first. The services are still there for them.
+        for top in self.tops().iter().rev() {
+            let first = gone.len();
+            add_inner_first(top, gone);
+            gone[first..].iter().for_each(|scope| scope.gone.set(true));
+            for scope in &gone[first..] {
+                let mut nodes = Vec::new();
+                let items = scope.contents.borrow();
+                items.iter().for_each(|item| own_nodes(item, &mut nodes));
+                drop(items);
+                let (scope, hearing) = (scope.clone(), heard(&nodes));
+                self.end_scope(Removed { scope, hearing })?;
+            }
+        }
+        while let Some(task) = self.loose.pop() {
+            let ended = self.cancel(&task);
+            self.has_ended(ended)?;
+        }
+        Ok(())
+    }
+
+    /// How the last code of something has ended. While all code ends, a stop is only noted, because the others have to end too.
+    pub(super) fn has_ended(&mut self, ended: Result<(), Trap>) -> Result<(), Trap> {
+        match (ended, &mut self.stops) {
+            (Err(trap), Some(stops)) if trap.code() != Code::Interrupted => {
+                stops.push(trap);
+                Ok(())
+            }
+            (ended, _) => ended,
+        }
     }
 
     /// Runs the `defer`s that a `mount` has left.
@@ -232,6 +278,26 @@ impl Runtime {
         }
         Ok(())
     }
+}
+
+/// Those of some nodes that listen to `disappear`, from last to first. Whoever didn't hear that it is there doesn't hear that it is gone.
+fn heard(nodes: &[Rc<NodeView>]) -> Vec<Rc<NodeView>> {
+    let nodes = nodes.iter().rev();
+    nodes
+        .filter(|node| !node.is_fresh.get() && node.listens(EventId::Disappear))
+        .cloned()
+        .collect()
+}
+
+/// An instance or block with everything in it, in the order in which it would be removed.
+fn add_inner_first(scope: &Rc<Scope>, found: &mut Vec<Rc<Scope>>) {
+    if scope.gone.get() {
+        return;
+    }
+    for inner in scopes_in(scope).iter().rev() {
+        add_inner_first(inner, found);
+    }
+    found.push(scope.clone());
 }
 
 /// The nodes directly in an instance or block, in tree order, but not those in scopes inside of it.

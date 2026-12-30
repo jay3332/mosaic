@@ -80,6 +80,8 @@ pub struct Restored {
     pub kept: usize,
     /// Those that start again.
     pub lost: Vec<Lost>,
+    /// Why code of the old program has stopped when it was ended. The new one goes on all the same.
+    pub stops: Vec<Trap>,
 }
 
 /// Something of a [`Snapshot`] that has no place any more.

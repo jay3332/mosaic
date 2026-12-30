@@ -2,10 +2,11 @@
 
 use std::rc::Rc;
 
-use mosaic_base::Span;
+use mosaic_base::{FileId, Span};
 
 use super::Runtime;
 use super::time::Wakes;
+use crate::code::Chunk;
 use crate::task::{Body, Pending, Task};
 
 /// Something that a program waits for, and goes on by itself when it comes.
@@ -15,7 +16,8 @@ pub struct Open {
     pub what: Awaits,
     /// Where the code waits for it. After that come the calls that wait for this one, from the inside to the outside.
     pub places: Vec<Span>,
-    /// The code never comes to its end, as in `while true { await clock.sleep(1s) }`.
+    /// The code never comes to its end, as in `while true { await clock.sleep(1s) }`. That of `http.subscribe` does if the server says so, but it is there
+    /// to go on as long as the program does.
     pub is_endless: bool,
     /// Which instance it belongs to. No two have the same number at the same time.
     pub instance: usize,
@@ -95,12 +97,14 @@ impl Runtime {
         let works = works.map(|(number, work)| (Awaits::Work(*number), work.task()));
         let all = known.chain(frames).chain(timers).chain(operations);
         let all = all.chain(works);
-        all.map(|(what, task)| Open::of(what, task)).collect()
+        let http = self.program.library_service("http");
+        let http = http.map(|(_, service)| service.span.file);
+        all.map(|(what, task)| Open::of(what, task, http)).collect()
     }
 }
 
 impl Open {
-    fn of(what: Awaits, task: &Rc<Task>) -> Self {
+    fn of(what: Awaits, task: &Rc<Task>, http: Option<FileId>) -> Self {
         let owner = task.owner.as_ref();
         let mut open = Self {
             what,
@@ -116,10 +120,16 @@ impl Open {
                 let place = call.and_then(|call| saved.chunk.spans.get(call));
                 open.places.extend(place);
                 // Nothing after it is ever done, however far out it is.
-                open.is_endless |= !saved.chunk.can_end(saved.pc);
+                open.is_endless |= !saved.chunk.can_end(saved.pc) || subscribes(&saved.chunk, http);
             }
             next = task.awaiters.borrow().first().cloned();
         }
         open
     }
+}
+
+/// Whether this is `http.subscribe`. `http` is the file that the library has it in.
+fn subscribes(chunk: &Chunk, http: Option<FileId>) -> bool {
+    let is_there = |span: &Span| Some(span.file) == http;
+    chunk.name == "subscribe" && chunk.spans.iter().any(is_there)
 }

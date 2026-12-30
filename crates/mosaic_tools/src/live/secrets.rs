@@ -1,19 +1,21 @@
 //! What is typed into a field for a password stays in the program: tools hear `•••`, wherever it has gone from there. See
-//! [`Secrets`](mosaic_interp::tools::Secrets).
+//! [`Secrets`](mosaic_interp::tools::Secrets). So does what says in a request who somebody is: see [`without_secrets`].
 
 use std::collections::HashSet;
 
-use mosaic_interp::tools::{Action, Given, HIDDEN, Session};
+use mosaic_interp::tools::{
+    Action, Given, HIDDEN, Session, hide_secrets, is_credential, without_secrets,
+};
 use mosaic_live::{Changed, Difference, Moment, Sent};
 use mosaic_scene::{NamedKey, NodeId};
 
 /// The word of [`STATES`](mosaic_live::STATES) for a field with a password.
 pub(crate) const SECRET: &str = "secret";
 
-/// Takes passwords out of everything that is said about a program.
+/// Takes passwords and credentials out of everything that is said about a program.
 pub fn hide(session: &Session, moment: &mut Moment) {
     let secrets = session.secrets();
-    let hide = |text: &mut String| secrets.hide_in(text);
+    let hide = |text: &mut String| hide_secrets(&secrets, text);
     hide(&mut moment.name);
     for window in &mut moment.windows {
         hide(&mut window.name);
@@ -83,6 +85,11 @@ fn changed(changed: &mut Changed, hide: &dyn Fn(&mut String)) {
     hide(&mut changed.path);
     for part in &mut changed.parts {
         hide(&mut part.at);
+        let is_hidden = is_credential(&part.at);
+        let hide = |text: &mut String| match is_hidden {
+            true => HIDDEN.clone_into(text),
+            false => hide(text),
+        };
         match &mut part.kind {
             Difference::Other { from, to } => {
                 hide(from);
@@ -155,7 +162,7 @@ pub(super) fn has_secret(session: &Session, action: &Action) -> bool {
         Action::Set(_, Given::Json(value)) => value.to_string(),
         _ => return false,
     };
-    session.secrets().hide(&text) != text.as_str()
+    without_secrets(&session.secrets(), &text) != text.as_str()
 }
 
 /// Does something with a session as [`Session::act`] does it, and says also how the action is written for others.
