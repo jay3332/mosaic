@@ -399,7 +399,17 @@ pub(super) fn first_difference(a: &str, b: &str) -> String {
 /// what is turned which part of it is painted, and for sizes in which order numbers are added.
 pub(super) fn is_enormous(scene: &Scene) -> bool {
     scene.nodes.alive().any(|ix| {
-        let r = scene.nodes[ix].rect();
-        [r.x, r.y, r.width, r.height].iter().any(|v| v.abs() > 1e6)
+        let node = &scene.nodes[ix];
+        let (r, scale) = (node.rect(), node.look.scale.abs());
+        [
+            r.x,
+            r.y,
+            r.width,
+            r.height,
+            r.width * scale,
+            r.height * scale,
+        ]
+        .iter()
+        .any(|v| v.abs() > 1e6)
     })
 }
