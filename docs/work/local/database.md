@@ -1,7 +1,7 @@
 # The package `database`
 
 Status: working
-Updated: 2026-12-30 08:38 UTC
+Updated: 2026-12-30 08:41 UTC
 Paths: packages/database, docs/design/{database,reach}.md, `files.whole_path` in std, crates/mosaic_{c,interp,js,play,rt,tools} and spec, .gitattributes
 
 Row 8 of [reach.md 7](../../design/reach.md#7-what-a-first-release-needs), on top of `local/six-together` (`10e8bfedb`). The design is [database.md](../../design/database.md), and the chapter for programs the [README](../../../packages/database/README.md).
@@ -28,7 +28,7 @@ Smaller ones, all in *Left out* or *Ask* of the design:
 
 ## How it was tested
 
-- **`database.c`** alone, by hand, on Linux: gcc 12 with `-Wall -Wextra -fsanitize=address,undefined`, with the SQLite 3.40.1 of the system and a small program around it. The run of `bb4955c3f` had no warnings and no findings, and its outputs were read. What came after it (a stop counts from the first moment of a call) hasn't run yet.
+- **`database.c`** alone, by hand, on Linux: gcc 12 with `-Wall -Wextra -fsanitize=address,undefined`, with the SQLite 3.40.1 of the system and a small program around it. No warnings and no findings, and its outputs were read: values and rows of each type, rules, steps, a newer file, transactions, the tables of a change with foreign keys, and a stop after 100 ms.
 - **In the interpreter**, with the binary of `six-5`, in which `files.whole_path` was replaced by another function, because it is newer: 6 tests of the package, 3 of `examples/notes`, and the program in the README. `mosaic check` finds nothing in `native`.
 - The order of transactions, with a stand-in for the C: two at once, a mistake in one, `database` in one (`.busy` after five seconds), and a view that goes away at six different moments. That was by hand, and isn't in the repository.
 
