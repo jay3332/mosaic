@@ -231,7 +231,7 @@ inside of `<application>`. Without it the program hears `Unplanned`.
 
 Code shrinkers need `-keep class dev.mosaic.** { *; }`. A transparent window needs a translucent theme. `run` returns at once, and the program starts with
 the activity and ends with it, while the process may stay and start another. The back gesture arrives as `NamedKey::Back`, also when there is nothing to
-go back to: then the program closes its window.
+go back to: then the program closes its window. iOS has none for the whole system. The finger arrives as any other, and `mosaic_rt` goes back with it.
 
 ## What differs between systems
 

@@ -273,12 +273,15 @@ fn fingers_wait_or_use_a_grip() {
     assert_eq!(carried(&stage), "b");
     stage.finger(1, PointerAction::Up, 10.0, 30.0);
     assert_eq!(stage.log(), ["a drop b before the end"]);
+    assert_eq!(stage.host.loose, 0);
     rest(&mut stage);
     // One that rests picks it up. If it doesn't move then, it was a long press.
     stage.finger(1, PointerAction::Down, 60.0, 30.0);
     stage.wait(600.0);
     stage.check();
     assert_eq!(carried(&stage), "b");
+    // It feels that once.
+    assert_eq!(stage.host.loose, 1);
     assert_eq!(stage.log(), [""; 0]);
     stage.finger(1, PointerAction::Up, 60.0, 30.0);
     assert_eq!(stage.log(), ["b long_press #1"]);

@@ -11,7 +11,7 @@ What agents need that people don't is in the design from the start: answers that
 | `mosaic new <name> [--template app\|phone\|dashboard\|site\|terminal\|tool\|library]` | Makes a package that runs, and says the next command. Its name for imports is made from that of the folder: `Mein Café` gives `mein_cafe` |
 | `mosaic check [path]` | Reports problems, with fixes. `--strict` adds layout proofs for every component, `--watch` repeats after changes, `--limit 10` or `--limit all` says how many are shown |
 | `mosaic fix [path]` | Applies every fix that is certain. `--all` also those marked likely, `--limit` as for `check` |
-| `mosaic fmt [path]` | Formats. `--check` only reports |
+| `mosaic fmt [path]` | Formats. `--check` only reports, `--limit` as for `check` |
 | `mosaic search <words>` | Finds packages in the [list](#packages-by-name), by their names and what they say about themselves |
 | `mosaic add <place> [--name …]` | Adds a dependency: a folder, a Git repository as `github.com/ana/charts` or `github.com/ana/charts@2.1`, or a name in the list, `charts` or `charts@2` |
 | `mosaic remove <name>…` | Removes dependencies |
@@ -207,7 +207,7 @@ Problems it reports by itself: content outside its container or the window, over
 
 `mosaic try App 'type "New item" "Buy milk"; press enter; click checkbox "Buy milk"; wait 1s'` runs the actions in order in a live instance and prints, for each, events sent, state changed, and the difference in the tree. Time stands still but for `wait`, which takes a time, or [what to wait for](#a-program-that-is-running): `wait text "Saved"`, `wait gone "Loading"`, `wait idle`.
 
-Actions: `click`, `double_click`, `context_menu`, `hover`, `focus`, `type`, `press`, `shortcut`, `pad`, `drag`, `scroll`, `paste`, `drop`, `select`, `wait`, `resize`, `back`, `set property value`. A view is named by role and label, by `#id`, or by text, and a number after it takes one of several: `click button "Delete" 2`. An action that can't be done says what there is instead, and ends it.
+Actions: `click`, `double_click`, `context_menu`, `hover`, `focus`, `type`, `press`, `shortcut`, `pad`, `drag`, `scroll`, `pinch`, `paste`, `drop`, `select`, `wait`, `resize`, `back`, `set property value`. A view is named by role and label, by `#id`, or by text, and a number after it takes one of several: `click button "Delete" 2`. An action that can't be done says what there is instead, and ends it.
 
 Three of them stand for what other programs give, in the order of the others: the view, and then what happens to it.
 

@@ -1,0 +1,50 @@
+# Zooming with two fingers
+
+Status: working
+Updated: 2026-12-30 08:29 UTC
+Paths: std/ui/zoom.mos, std/ui/scene3d.mos, std/ui/panes.mos, std/core/input.mos, std/core/test.mos, crates/mosaic_scene/src/input/wheel.rs, crates/mosaic_check/src/body/view/guard.rs, crates/mosaic_js/runtime/src/event.js, crates/mosaic_js/runtime/src/hands.js, docs/design/pinch.md
+
+What a program writes and why is in [pinch.md](../../design/pinch.md).
+
+## Done
+
+- **`Zoomable`** in `std.ui`: a picture, a plan or a table that people enlarge in its place. Two fingers, the wheel with Control or Command, a double click, two buttons, and the keys `+`, `-`, `0` and the arrows.
+- **`Pinch`**, the gesture behind it, for a canvas or a map of one's own, with `Pinched` and `Zoom` for the arithmetic. `Scene3D` and `PhotoViewer` had a gesture each, and use this one now.
+- **A handler for `wheel` can have a condition**, as one for `key`. Whoever uses the wheel is the last to get it, also within one view. Before, a gesture that listened in one phase kept windows from scrolling in the others, against 12-13.5, and on pages a gesture and the view's own handler both heard it. A `Wheel` has a `position`.
+- **Trackpads**: two fingers are a wheel with Control, as browsers and Windows send it. The shell for macOS makes that of `magnifyWithEvent:`, and pages of Safari's `gesturechange`. Nothing scrolls with Control any more, so a list stays when two fingers move apart over it.
+- **The page stays zoomable.** Two fingers beside such a view, and the keys with Control or Command, are the browser's. `PhotoViewer` took Control and `+` from it, and doesn't now.
+- **Tests**: `found.pinch(2)`, `found.scroll(by, modifiers: …)`, and `pinch "Plan" 2` in `mosaic try`, in the interpreter, natively and on pages.
+- **A tap when a carried thing comes loose** after a finger has rested on it: `.impact`, from the scene, in programs for iOS and Android. A grip, a mouse, a pen and keys don't tap, and neither do pages. `control_taps` doesn't reach it, which guide and design say: a hidden property for that would have taken more than fifty lines.
+- Specification, guide, skills, gallery, a preview for the site.
+
+## How it was tested
+
+Tool run 52709340268 has passed for `9bfe29f0e`: the command for Linux compiles, with the scene, the native library and the shell for Linux in it. With its command:
+
+- All eight tests of `zooming.mos` pass, and the corpus file, the changed `.mos` files and the guide's chapters 9 and 14 have no problems.
+- It found a mistake: a default value in `scene3d.mos` named a property, so no page could be built. `16bd0da7e` repairs that and changes only this file. No run has built it yet. It was tried in a copy of that command with the new text of the file put in: five programs with things in space pass their tests (`reach`, `rain`, `landing`, `chart`, `tower`), `zooming.mos` too, and 29 tests of a copy of `panes.mos`. `product` and `preview` need a model file, and `model` was refused as a single file, so those weren't tried.
+
+Scripts of a page, in bytes, as they are and packed, against the command before this work:
+
+| Page | Before | Now |
+| --- | --- | --- |
+| A button that counts | 3216, 1706 | 3216, 1706 |
+| One `on wheel` | 2583, 1410 | 2962, 1595 |
+| One `Zoomable` | | 28009, 12486 |
+
+## Not confirmed
+
+- The tests in Rust and in browsers (`event.page.js`) have never been compiled or run: the scene, the checker's case, the tap when something comes loose, `pinch` natively and on pages.
+- The shell for macOS, the part of `mosaic_fuzz` that makes programs with a wheel, and the native library as a file of its own: no run of this branch has compiled those.
+- Everything on a real screen or trackpad: two fingers on phones, `magnifyWithEvent:`, Safari, Windows.
+- In Safari on an iPhone, two taps may also enlarge the page. `touch-action: manipulation` on the view would keep it from that, and isn't set.
+- That the tap when something comes loose is felt, and is strong enough.
+
+## Questions
+
+None.
+
+## For others
+
+- `MOS_INTERFACE` is 63. `SceneView` has lost `wheel_zooms` and `wheel_zoom`.
+- X11, Wayland and an iPad with a trackpad tell of two fingers in ways of their own (XInput 2.4, `zwp_pointer_gestures_v1`, `UIPinchGestureRecognizer`). The shells don't ask for them.

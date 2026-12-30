@@ -1,0 +1,10 @@
+click 50,60
+click 50,60
+click 50,100
+wait 500
+back
+wait 500
+back
+click 50,60
+back
+back

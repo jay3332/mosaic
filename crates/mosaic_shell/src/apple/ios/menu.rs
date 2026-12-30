@@ -136,7 +136,7 @@ fn command(mtm: MainThreadMarker, one: &MenuItem) -> Retained<UIMenuElement> {
     // The delegate of the application hears it, as nothing before it in the chain has this method.
     let action = sel!(mosaicMenu:);
     let number = NSNumber::new_u32(one.number);
-    let attributes = match one.enabled {
+    let attributes = match one.enabled && !one.behind {
         true => UIMenuElementAttributes(0),
         false => UIMenuElementAttributes::Disabled,
     };

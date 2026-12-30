@@ -17,7 +17,7 @@ use crate::text::has_word;
 /// The handlers that one event has in a call or a phase.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Handling<'s, 'a> {
-    /// Those with a condition, which only `key` and `drop` can have, in the order in which they are asked.
+    /// Those with a condition, which only `key`, `wheel` and `drop` can have, in the order in which they are asked.
     pub guarded: &'s [&'a ast::Handler],
     /// The one without.
     pub last: Option<&'a ast::Handler>,
