@@ -47,7 +47,7 @@ fn make_folder() -> disk::Make {
 /// The time that files get which are changed in a test: that of its clock.
 fn time_of_test() -> Option<f64> {
     let is_test = with(|rt| rt.fake.is_some());
-    is_test.then(super::clock::mos_clock_now)
+    is_test.then(|| super::clock::mos_clock_now())
 }
 
 /// How a file is that the program has just changed.
