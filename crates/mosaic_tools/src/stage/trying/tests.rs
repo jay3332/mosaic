@@ -351,13 +351,13 @@ fn what_other_programs_give() {
     );
     assert_eq!(
         states(&format!("paste picture {shot}")),
-        ["got[0]: + \"picture 11\""]
+        ["got: [] -> [\"picture 11\"]"]
     );
     assert_eq!(
         states(&format!("drop #files file {notes}")),
-        ["got[0]: + \"file a b.txt 3\""]
+        ["got: [] -> [\"file a b.txt 3\"]"]
     );
-    assert_eq!(states("drop #files \"x\""), ["got[0]: + \"x\""]);
+    assert_eq!(states("drop #files \"x\""), ["got: [] -> [\"x\"]"]);
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
