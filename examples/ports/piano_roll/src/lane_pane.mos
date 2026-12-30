@@ -90,7 +90,7 @@ component LaneTab {
     pad_x: space.md,
     align: .center,
     role: .tab,
-    label: mode.long_name,
+    label: if mode.long_name.contains(mode.name) { mode.long_name } else { "${mode.name}, ${mode.long_name}" },
     selected: is_on,
     font: font.caption,
     color: if is_on { color.text } else { color.text_muted },
