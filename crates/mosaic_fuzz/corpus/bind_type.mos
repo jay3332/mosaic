@@ -9,4 +9,4 @@ component App {
   TextField("word", value: bind word)
 }
 
-// error bind.type in line 7
+// error bind.type in line 9

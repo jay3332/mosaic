@@ -6,4 +6,4 @@ func gap() -> px = space.md
 
 const alpha = gap()
 
-// error token.no_theme in line 5
+// error token.no_theme in line 7

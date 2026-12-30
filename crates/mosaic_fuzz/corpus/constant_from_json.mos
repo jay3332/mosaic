@@ -7,4 +7,4 @@ const first: int = if numbers.count == 2 { panic("it stops") } else { 1 }
 
 func main() { print("$first") }
 
-// error const.stops in line 4
+// error const.stops in line 6

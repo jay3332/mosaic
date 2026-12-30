@@ -242,7 +242,7 @@ import std.ui.{Button}
 fn only_what_is_heard_has_sound() {
     let page = |uses: &str, press: &str| {
         let (_, script) = compile(&format!(
-            "import std.media.{{Media, microphone, player, sounds}}\n\
+            "import std.media.{{Media, microphone, player, sounds}}\nimport std.ui.{{Button}}\n\
              export component App {{\n  {uses}\n  state n = 0\n  Button(\"Press $n\", on click {{\n    n += 1\n    {press}\n  }})\n}}\n"
         ));
         ["AudioContext", "mediaSession", "getUserMedia"].map(|name| script.contains(name))
@@ -262,7 +262,7 @@ fn only_what_is_heard_has_sound() {
 fn only_what_is_seen_has_video() {
     let page = |uses: &str, press: &str, shows: &str| {
         let (_, script) = compile(&format!(
-            "import std.media.{{CameraView, Media, Video, camera, player}}\n\
+            "import std.media.{{CameraView, Media, Video, camera, player}}\nimport std.ui.{{Button}}\n\
              export component App {{\n  {uses}\n  state n = 0\n  Column {{\n    Button(\"Press $n\", on click {{\n      n += 1\n      {press}\n    }})\n    \
              Image(image.url(\"/photo$n.jpg\"), label: \"A photo\")\n    {shows}\n  }}\n}}\n"
         ));

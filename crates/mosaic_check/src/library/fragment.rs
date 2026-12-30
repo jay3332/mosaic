@@ -39,6 +39,8 @@ const NEVER_CALLED: [&str; 11] = [
 /// assert_eq!(imports_for("Box(pad: space.md) { Text(\"Hi\") }"), "import std.ui.{Base}\n");
 /// assert_eq!(imports_for("Row { Text(json.encode(3)) }"), "import std.json\n");
 /// assert_eq!(imports_for("struct Button { width: px }\nconst one = Button(3px)"), "");
+/// assert_eq!(imports_for("struct Pair<Anchor> { first: Anchor }"), "");
+/// assert_eq!(imports_for("import std.ui.{Card}\nBox(pad: space.md)"), "");
 /// ```
 pub fn imports_for(code: &str) -> String {
     let words = words(code);
@@ -80,7 +82,8 @@ pub fn imports_for(code: &str) -> String {
     for (module, names) in templates {
         found.entry(module).or_insert(names);
     }
-    if has_tokens {
+    // Any import of the module brings them.
+    if has_tokens && !code.contains("import std.ui") {
         found
             .entry("ui")
             .or_insert_with(|| BTreeSet::from(["Base"]));
@@ -107,6 +110,8 @@ enum Place {
 
 struct Word<'a> {
     text: &'a str,
+    /// Where it ends in the text.
+    end: u32,
     place: Place,
     is_declared: bool,
     is_called: bool,
@@ -128,6 +133,8 @@ fn words(code: &str) -> Vec<Word<'_>> {
     let mut words = Vec::new();
     let mut in_import = false;
     let mut in_services = false;
+    // How many `<` are open behind a name that is declared: `struct Pair<A, B>`.
+    let mut in_params = 0;
     for (i, token) in tokens.iter().enumerate() {
         in_import = match kind(i) {
             T::Import => true,
@@ -144,6 +151,18 @@ fn words(code: &str) -> Vec<Word<'_>> {
             }
             _ => false,
         };
+        in_params = match kind(i) {
+            T::Lt if in_params > 0 => in_params + 1,
+            T::Lt if words.last().is_some_and(|word: &Word<'_>| {
+                word.is_declared && !in_import && tokens[i].span.start == word.end
+            }) =>
+            {
+                1
+            }
+            T::Gt if in_params > 0 => in_params - 1,
+            T::LBrace => 0,
+            _ => in_params,
+        };
         let is_behind_dot = matches!(before, T::Dot | T::QuestionDot);
         if !kind(i).is_name() || is_behind_dot && !in_import {
             continue;
@@ -156,10 +175,12 @@ fn words(code: &str) -> Vec<Word<'_>> {
             T::Draw | T::Platform | T::Kernel | T::App | T::As => true,
             // `for x in xs`, but `template Tall for Button`.
             T::For => is_lower,
+            T::Lt | T::Comma if in_params == 1 => true,
             _ => in_import,
         };
         words.push(Word {
             text: text(i),
+            end: token.span.end,
             place: match (before, kind(i + 1)) {
                 (T::Use, _) => Place::Use,
                 (_, T::Colon) => Place::Label,

@@ -131,6 +131,7 @@ fn icons_that_a_program_has() {
         "the list costs something without an import"
     );
     let picker = "import std.icons.{icons}
+import std.style.{IconData}
 func main(wanted: string) -> List<IconData> = icons.filter(icon => icon.name.contains(wanted))";
     assert_eq!(drawn(picker), paths.len());
 }

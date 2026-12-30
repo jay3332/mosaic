@@ -176,7 +176,7 @@ fn after_edit(old: &[File], new: &[File]) -> Vec<Said> {
     let (mut project, ids) = package(old, |i| old[i].path.clone());
     check(&project);
     for (id, file) in ids.iter().zip(new) {
-        project.set_file(*id, file.text.as_str());
+        project.set_file(*id, with_imports(&file.text));
     }
     said(&project, &check(&project), &ids)
 }
@@ -233,7 +233,7 @@ fn mistakes(all: &[Mistake]) -> Vec<Option<Finding>> {
     let (mut project, ids) = package(&right, |i| format!("p{i}.mos"));
     let right = said(&project, &check(&project), &ids);
     for (id, i) in ids.iter().zip(&single) {
-        project.set_file(*id, all[*i].wrong[0].text.as_str());
+        project.set_file(*id, with_imports(&all[*i].wrong[0].text));
     }
     let wrong = said(&project, &check(&project), &ids);
     let of = |said: &[Said], i: usize| -> Vec<Said> {
