@@ -137,9 +137,9 @@ impl Scene {
     fn switch_bar(&mut self, host: &mut dyn Host) -> bool {
         self.input.by_press = false;
         if let Some(bar) = self.bar_with_focus() {
-            let titles = self.titles_of(bar).into_iter();
-            let mut open = titles.filter(|&title| self.is_menu_open(title));
-            let open = open.next().map(|title| self.nodes.id(title));
+            let mut titles = self.titles_of(bar).into_iter();
+            let open = titles.find(|&title| self.is_menu_open(title));
+            let open = open.map(|title| self.nodes.id(title));
             let has_left = self.leave_bar(bar);
             // A press on the title of an open menu closes it.
             let Some(title) = open.and_then(|id| self.there(id)) else {
