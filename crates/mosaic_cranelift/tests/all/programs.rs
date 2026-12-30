@@ -18,6 +18,7 @@ use crate::common::interp::expected;
 use crate::common::parts::in_components;
 use crate::common::show::{Refined, Rng, random};
 use crate::common::{Count, Ran, compile, run, setting};
+use crate::small::with_imports;
 use crate::{edges, ir, languages, owned};
 
 /// A call to compare: a function without parameters, and the name of what it calls.
@@ -224,6 +225,7 @@ func other_even(row: int, more: List<int>, name: string) -> string {
   let text = "{\"row\": $row, \"more\": ${json.encode(more)}, \"name\": ${json.encode(name)}}"
   return match json.decode<Even>(text) { case ok(x) => json.encode([x])  case error(e) => "${e.path}: ${e.message}" }
 }
+import std.json
 "#;
 
 /// What `mosaic_c` tests the library with. It calls nearly all of it.
@@ -231,7 +233,7 @@ pub fn library() -> Project {
     let mut project = Project::new();
     let app = project.add_package("app", "");
     project.add_file(app, "main.mos", file("mosaic_c/tests/std.mos").as_str());
-    project.add_file(app, "same_names.mos", SAME_NAMES);
+    project.add_file(app, "same_names.mos", with_imports(SAME_NAMES));
     project
 }
 
@@ -385,7 +387,7 @@ fn functions_about_numbers() {
     for source in [edges::integers(), edges::FRACTIONS.to_owned()] {
         let mut project = Project::new();
         let app = project.add_package("app", "");
-        let file = project.add_file(app, "main.mos", source);
+        let file = project.add_file(app, "main.mos", with_imports(&source));
         let new = functions(&project, |f| f == file, setting("MOSAIC_CASES", 4), true);
         count.add(new.unwrap_or_else(|error| panic!("{error}")));
     }
@@ -400,7 +402,7 @@ fn functions_with_owners() {
     for seed in start..start + setting("MOSAIC_PROGRAMS", 120).div_ceil(40) as u64 {
         let mut project = Project::new();
         let app = project.add_package("app", "");
-        let source = owned::program(seed, 40);
+        let source = with_imports(&owned::program(seed, 40));
         let file = project.add_file(app, "main.mos", source.as_str());
         if let Some(path) = std::env::var_os("MOSAIC_SOURCE") {
             std::fs::write(path, &source).expect("a place for the source");

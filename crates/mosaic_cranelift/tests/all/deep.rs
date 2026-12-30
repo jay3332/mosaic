@@ -68,6 +68,7 @@ func json_at(n: int, kids: Kids, text: string, x: Large) -> float {
 }
 func json_everywhere() -> float { let deep = kids(490); return json_at(1000000, deep, json.encode(deep), Large(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, "t")) }
 func read_deep() -> int = match json.decode<Kids>("{\"name\": \"\", \"all\": [".repeated(200000)) { case ok(k) => k.all.count  case error(e) => e.message.count }
+import std.json
 "#;
 
 #[test]

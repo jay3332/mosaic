@@ -2,18 +2,23 @@
 
 use std::rc::Rc;
 
-use mosaic_check::Project;
+use mosaic_check::{Project, imports_for};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::{Func, FuncId, Program};
 
 use crate::common::interp::expected;
 use crate::common::{End, Ran, run};
 
+/// A program with the imports that it needs. They stand behind it, so that its lines stay where they are.
+pub fn with_imports(source: &str) -> String {
+    format!("{source}\n{}", imports_for(source))
+}
+
 /// The program, and its functions without parameters.
 pub fn program(source: &str) -> (Project, Program, Vec<FuncId>) {
     let mut project = Project::new();
     let app = project.add_package("app", "");
-    let file = project.add_file(app, "main.mos", source);
+    let file = project.add_file(app, "main.mos", with_imports(source));
     let checked = mosaic_check::check(&project);
     assert!(checked.is_ok(), "{:#?}", checked.diagnostics);
     let options = MonoOptions {
@@ -137,6 +142,7 @@ fn texts_and_lists() {
         func emptied(n: int) -> Set<int>? { var out: Set<int>? = Set.from([n]); for _ in 0..<n { out = none }; return out }
         func some_emptied() -> List<Set<int>?> = [emptied(0), emptied(1), emptied(2)]
         func same() { print(hello("print", 1)); print("") }
+        import std.json
     "#,
     );
 }
@@ -165,6 +171,7 @@ fn sets_out_of_json() {
         func words(text: string) -> Set<string>? = match json.decode<Set<string>>(text) { case ok(s) => s  case error(_) => none }
         func sets() -> List<Set<int>?> = [set("[1, 1]"), set("[1, 2, 1, 3, 2]"), set("[]"), set("[1, 1, true]")]
         func some_words() -> List<Set<string>?> = [words("[\"a\", \"b\", \"a\"]"), words("[\"a\", \"a\", 1]")]
+        import std.json
     "#,
     );
 }
@@ -179,6 +186,7 @@ fn conditions_that_stop() {
         func some() -> List<Half?> = [half(1), half(80), half(-5)]
         func zero() -> List<Half?> = [half(1), half(0)]
         func outside() -> string = match json.decode<List<Half>>("[1, 0]") { case ok(_) => "all"  case error(e) => "${e.path}: ${e.message}" }
+        import std.json
     "#,
     );
     assert!(ran.iter().all(|ran| matches!(ran.end, End::Value(_))));

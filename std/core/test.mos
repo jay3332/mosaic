@@ -48,6 +48,8 @@ export extend<E> TestView<E> {
   /// `on paste`. No `on key` hears of it.
   ///
   /// ```mosaic
+  /// import std.style.{Pixels}
+  ///
   /// test "a screenshot is attached" {
   ///   let view = render Chat()
   ///   view.paste([.picture(await Pixels(1, data: [255, 0, 0, 255]).png().value ?? [])])
@@ -63,6 +65,8 @@ export extend<E> TestView<E> {
   /// Shows a text in the field with the focus as an input method does while somebody chooses the characters, in place of what it showed before.
   ///
   /// ```mosaic
+  /// import std.ui.{TextField}
+  ///
   /// test "a word is finished" {
   ///   let view = render TextField(label: "Name", value: "")
   ///   view.find(.text_field, "Name").focus()

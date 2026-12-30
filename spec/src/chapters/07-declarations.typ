@@ -174,7 +174,7 @@ Every other exported item of the standard library belongs to exactly one #term[p
   [`std.num`], [More kinds of numbers], [`Add` `clamp` `Divide` `float2` `float3` `float4` `Lanes` `Multiply` `NumberBase` `Quantity` `Random` `Subtract` `Summable`],
   [`std.paths`], [Paths of files as texts], [`between` `clean` `ending` `folder` `inside` `is_from_top` `join` `name` `stem` `with_ending`],
   [`std.regex`], [Patterns in texts], [`Regex` `RegexError` `RegexGroup` `RegexMatch`],
-  [`std.scene3d`], [Things in space], [`Camera` `Cover` `Drag3D` `Environment` `Group` `Hit` `Light` `LightKind` `Material` `Mesh` `Pin` `Scene3D` `ScenePart` `Shape` `Surroundings`],
+  [`std.scene3d`], [Things in space], [`Camera` `Cover` `Drag3D` `Environment` `Group` `Hit` `Light` `LightKind` `Material` `Mesh` `Model` `ModelData` `ModelError` `ModelPart` `Pin` `Scene3D` `ScenePart` `Shape` `Surroundings`],
   [`std.sockets`], [Connections to a server that stay open], [`Socket` `socket` `SocketError`],
   [`std.style`], [Values for arguments and themes], [`Align` `Anchor` `Axis` `Blend` `ColumnSpan` `Corners` `Cursor` `curve` `ease` `ease_in_out` `ease_out` `Extent` `Fit` `gradient` `IconData` `ImageError` `InputKind` `Insets` `Justify` `Label` `linear` `LineStyle` `Live` `Motion` `Motions` `Offset` `oklch` `Overflow` `Paint` `palette` `Pixels` `Plain` `Repeat` `rgb` `Role` `Shadow` `ShadowLayer` `spring` `steps` `Sticky` `Stop` `TextAlign` `TextDirection` `TextSize` `TextWrap` `Theme` `Tracks` `Tristate`],
   [`std.tasks`], [Waiting for several things, or not for too long], [`first` `until` `within`],

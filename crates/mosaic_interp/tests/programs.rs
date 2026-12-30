@@ -924,6 +924,7 @@ test "inputs of a load" {
 work
 work
 */
+import std.ui.{Button}
 "#,
     );
 }

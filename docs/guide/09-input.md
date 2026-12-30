@@ -333,6 +333,9 @@ A letter alone, such as `Shortcut.types("e")`, belongs in a row or a list that c
 A text field keeps to itself what is selected in it. A program that works on that, as with a button for bold text, asks for it with `selection`:
 
 ```mosaic
+import std.input.{Command, Shortcut, TextRange}
+import std.ui.{Button, TextArea}
+
 export component Letter {
   state text = "Dear Ana"
   state selection = TextRange()

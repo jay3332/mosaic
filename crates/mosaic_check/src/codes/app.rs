@@ -257,13 +257,13 @@ component Cover { Image(image.url("https://example.com/cover.png"), label: "A de
         "A model is a file in the format glTF 2.0 that is complete by itself, with the ending `.glb`: programs for modelling call it glTF Binary. It is read when the program is built, so that nothing is wrong with it later. It has at most 256 MB. Compressed meshes and pictures in formats for one kind of graphics card aren't supported everywhere, and the message says what the file needs.",
         r#"
 // file: main.mos
-import scene3d.{Model, Scene3D}
+import std.scene3d.{Model, Scene3D}
 component Shop { Scene3D("A chair") { Model(asset("chair.glb")) } }
 // file: chair.glb
 a text
 "#,
         r#"
-import scene3d.{Mesh, Scene3D}
+import std.scene3d.{Mesh, Scene3D}
 component Shop { Scene3D("A box") { Mesh(.box(1, 1, 1)) } }
 "#,
     ),
@@ -273,11 +273,11 @@ component Shop { Scene3D("A box") { Mesh(.box(1, 1, 1)) } }
         "The names in `clip`, `poses`, `colors` and `materials` of a `Model`, and that of a `ModelPart`, are those that the file has. `asset(\"chair.glb\")` has all of them in its `clips`, `materials` and `parts`. A name that is only known while the program runs, or a model that somebody brings, isn't compared: there, a name that the file doesn't have does nothing.",
         r#"
 // file: main.mos
-import scene3d.{Model, Scene3D}
+import std.scene3d.{Model, Scene3D}
 component Shop { Scene3D("A chair") { Model(asset("chair.glb"), clip: "Walk") } }
 "#,
         r#"
-import scene3d.{Mesh, Scene3D}
+import std.scene3d.{Mesh, Scene3D}
 component Shop { Scene3D("A box") { Mesh(.box(1, 1, 1)) } }
 "#,
     ),

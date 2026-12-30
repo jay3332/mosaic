@@ -1132,6 +1132,8 @@ component Shots {
     on paste(items) => shots = items.compact_map(item => if let .picture(data) = item { data } else { none }),
   ) { "${shots.count}" }
 }
+import std.binary.{Bytes}
+import std.input.{DropItem}
 
 ## other words for what `files` does
 async func use_all(path: string) needs { files } {
@@ -1176,6 +1178,8 @@ component Main {
     Box { if !range.is_empty { Layer(anchor: .caret) { "at the caret" } } }
   }
 }
+import std.input.{TextRange}
+import std.ui.{SearchField, TextArea, TextField}
 
 ## what isn't the selection of a field
 component Main {
@@ -1190,3 +1194,5 @@ component Main {
     Text(text, selection: TextRange())
   }
 }
+import std.input.{TextRange}
+import std.ui.{NumberField}

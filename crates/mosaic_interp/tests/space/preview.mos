@@ -1,6 +1,8 @@
 //! Shows what is in a glTF file: drop it here, turn it around, and play its clips.
 
-import scene3d.{Camera, Mesh, Model, ModelData, Scene3D}
+import std.binary.{Bytes}
+import std.scene3d.{Camera, Mesh, Model, ModelData, Scene3D}
+import std.ui.{Button, DropZone, EmptyState, Select, Spinner}
 
 export component App {
   state file: (string, Bytes)? = none

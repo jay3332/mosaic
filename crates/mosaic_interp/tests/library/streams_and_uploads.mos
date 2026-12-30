@@ -2,6 +2,7 @@
 
 import std.http.{Body, HttpError, Request, Response, ServerEvent, Transfer}
 import std.test.{TestClock, TestHttp}
+import std.ui.{Button}
 
 func said(result: Result<Response, HttpError>) -> string = match result {
   case ok(answer) => "ok ${answer.status}, ${answer.bytes.count} bytes"

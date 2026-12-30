@@ -241,6 +241,7 @@ test "shows an answer while it is written" {
 ```mosaic
 import std.http.{HttpError, Request}
 import std.test.{TestClock, TestHttp}
+import std.ui.{Base}
 
 component News {
   consume http, clock, random
