@@ -83,7 +83,15 @@ fn program(source: &str) -> Rc<Program> {
         .map(|d| mosaic_base::render::text(project.sources(), d, false))
         .collect();
     assert!(errors.is_empty(), "{errors}");
-    Rc::new(mono_with(checked.program, &MonoOptions::app()).expect("a program that ends"))
+    // Components are shown by their names, so they are kept without an `app` too.
+    let options = MonoOptions {
+        roots: (checked.program.comps.indices())
+            .map(|id| checked.program.comps[id].path)
+            .filter(|path| path.as_str().starts_with("changed."))
+            .collect(),
+        ..MonoOptions::app()
+    };
+    Rc::new(mono_with(checked.program, &options).expect("a program that ends"))
 }
 
 /// Shows the app, or a component of it.

@@ -109,7 +109,7 @@ const OPEN: [&str; 3] = [
 ];
 
 /// Components of the library with a view that sticks out on purpose, and why.
-const STICKS_OUT: [&str; 25] = [
+const STICKS_OUT: [&str; 23] = [
     // The line under the tabs begins a bit further left, so that the words begin where the content does.
     "Tabs",
     // The next photo waits beside the stage, which cuts it off.
@@ -123,9 +123,6 @@ const STICKS_OUT: [&str; 25] = [
     "DetailPanel",
     // It has a `DetailPanel`.
     "DetailLayout",
-    // Tests of `SidebarLayout`.
-    "Places",
-    "ManyPlaces",
     // Its number is never longer than "99+", which only its user knows.
     "BottomItem",
     // The ring of what is in it needs room outside of what scrolls.
@@ -325,11 +322,12 @@ fn everything_in_the_library_fits() {
         .filter(|name| !MISTAKES.contains(&short(name).as_str()))
         .collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
-    let fits = (STICKS_OUT.iter().chain(&MISTAKES))
-        .find(|name| !refuted.iter().any(|r| short(r) == **name));
+    let fits: Vec<_> = (STICKS_OUT.iter().chain(&MISTAKES))
+        .filter(|name| !refuted.iter().any(|r| short(r) == **name))
+        .collect();
     assert!(
-        fits.is_none(),
-        "{fits:?} fits now, so it needs no exception"
+        fits.is_empty(),
+        "{fits:?} fit now, so they need no exception"
     );
     let known = all.len() - unknown.len();
     assert!(known * 100 >= all.len() * ANSWERED, "only {known}");
