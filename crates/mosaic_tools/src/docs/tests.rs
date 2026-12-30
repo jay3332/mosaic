@@ -1150,8 +1150,9 @@ fn a_package_comes_before_the_library() {
     );
     assert!(page.contains("Does something when pressed"), "{page}");
     assert!(page.contains("mosaic docs small.Button and mosaic docs ui.Button show one"));
-    let page = text(&library, "small.Button");
-    assert!(!page.contains("Does something when pressed"), "{page}");
+    let own = text(&library, "small.Button");
+    assert!(own.starts_with("component Button in small\n"), "{own}");
+    assert!(!own.contains("\n  use Primary  "), "{own}");
     // The looks of the library are for its own button.
     assert_eq!(page.matches("\n  use Primary  ").count(), 1, "{page}");
     assert_eq!(names(&library, "whale")[0], "Whale");
