@@ -62,13 +62,13 @@ app Small {
   window Main { Home() }
 }
 >> app.setting 3:3 `name`: an app has no setting `name`
->>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize` and `run`
+>>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize`, `schemes`, `file_types`, `once` and `run`
 >>   fix (likely): use `title`: 3:3 `name` -> `title`
 >> app.setting 4:3 `verison`: an app has no setting `verison`
->>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize` and `run`
+>>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize`, `schemes`, `file_types`, `once` and `run`
 >>   fix (likely): use `version`: 4:3 `verison` -> `version`
 >> app.setting 5:3 `colour`: an app has no setting `colour`
->>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize` and `run`
+>>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize`, `schemes`, `file_types`, `once` and `run`
 
 ## the same setting twice
 component Home { "Home" }
@@ -487,7 +487,6 @@ app Todo {
 }
 >> warning app.files_unasked 3:16 `[FileType("To-do list", endings: ["todo"], mime: "application/x-todo")]`: the system opens these files with the program, and the program never asks for them
 >>   note: `await arrivals.opened()` gives them
->>   note: `await arrivals.opened()` gives them
 
 ## an ending with its dot
 component Home { Text("Home") }
@@ -495,7 +494,7 @@ app Todo {
   file_types = [FileType("To-do list", endings: [".todo"], mime: "application/x-todo")]
   route "/" => Home()
 }
->> app.setting 3:16 `[FileType("To-do list", endings: [".todo"], mime: "application/x-todo")]`: an ending is written without the dot, unlike ".todo"
+>> app.setting 3:17 `FileType("To-do list", endings: [".todo"], mime: "application/x-todo")`: an ending is written without the dot, unlike ".todo"
 >>   note: for example `FileType("To-do list", endings: ["todo"], mime: "application/x-todo", is_own: true)`
 
 ## a whole address without a site

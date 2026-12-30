@@ -116,12 +116,12 @@ fn what_is_no_text() {
 
 #[test]
 fn a_file_is_part_of_the_program_as_it_is() {
-    let package = Package::new("bytes", "export const form = asset.bytes(\"form.pdf\")\n");
+    let package = Package::new("bytes", "export const paper = asset.bytes(\"form.pdf\")\n");
     let bytes = |checked: &Checked| {
         assert_eq!(problems(checked), Vec::<String>::new());
         let mut globals = checked.program.globals.iter();
-        let form = globals.find(|global| global.name.as_str().rsplit('.').next() == Some("form"));
-        match &form.expect("it is there").value.expr.kind {
+        let paper = globals.find(|global| global.name.as_str().rsplit('.').next() == Some("paper"));
+        match &paper.expect("it is there").value.expr.kind {
             ExprKind::Const(Const::Bytes(bytes)) => bytes.to_vec(),
             other => panic!("{other:?}"),
         }

@@ -41,7 +41,7 @@ fn size_within(width: u32, height: u32, max_side: u32) -> (u32, u32) {
         return (width, height);
     }
     // Rounded to nearest.
-    let side = |side: u32| ((u64::from(side) * within * 2 + longest) / (longest * 2)).max(1) as u32;
+    let side = |side: u32| ((u64::from(side) * within + longest / 2) / longest).max(1) as u32;
     (side(width), side(height))
 }
 

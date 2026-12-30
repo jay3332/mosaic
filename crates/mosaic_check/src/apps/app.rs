@@ -356,7 +356,6 @@ impl<'a> Checker<'a> {
             let is_known = SETTINGS.contains(&text);
             if !is_known {
                 let is_free = |name: &str| !ast.settings.iter().any(|(n, _)| n.name == name);
-                let free = SETTINGS.iter().copied().filter(|name| is_free(name));
                 let mut known = OTHER_SETTINGS.iter();
                 let known = known.find(|(other, better)| *other == text && is_free(better));
                 let diagnostic = Diagnostic::error(
@@ -387,7 +386,13 @@ impl<'a> Checker<'a> {
                         name.span,
                         *better,
                     ),
-                    None => or_similar(diagnostic, *name, free),
+                    // Not the next best one: `themes` beside a `theme` doesn't mean `schemes`.
+                    None => match crate::text::similar(text, SETTINGS) {
+                        Some(better) if is_free(better) => {
+                            or_similar(diagnostic, *name, [better])
+                        }
+                        _ => diagnostic,
+                    },
                 };
                 self.report(diagnostic.note(format!(
                     "the settings are {}",
