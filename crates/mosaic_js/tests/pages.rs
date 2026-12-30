@@ -580,16 +580,10 @@ fn what_goes_sideways_is_a_stop_only_without_a_script() {
             Some("Plan"),
             format!("Scroll(axis: .horizontal, label: \"Plan\") {{ {wide} }}"),
         ),
-        (
-            Some("Prices"),
-            "Markdown(\"# Prices\\n\\n|a|\\n|-|\")".to_owned(),
-        ),
         (None, format!("Scroll(axis: .horizontal) {{ {wide} }}")),
     ] {
         // Alone it would be the `<main>` of the page, which says its name itself.
-        let html = only(&format!(
-            "import markdown.{{Markdown}}\ncomponent Main {{ Column {{ {view} }} }}"
-        ));
+        let html = only(&format!("component Main {{ Column {{ {view} }} }}"));
         assert!(!html.contains("app.js"), "{html}");
         let found = stops(&html);
         assert_eq!(found.len(), 1, "{view}: {html}");
@@ -601,11 +595,17 @@ fn what_goes_sideways_is_a_stop_only_without_a_script() {
         assert!(found[0].contains("outline-offset:-2px"), "{}", found[0]);
 
         let html = only(&format!(
-            "import markdown.{{Markdown}}\ncomponent Main {{ state n = 0\n Column {{\n Button(on click => n += 1) {{ \"$n\" }}\n {view}\n }} }}"
+            "component Main {{ state n = 0\n Column {{\n Button(on click => n += 1) {{ \"$n\" }}\n {view}\n }} }}"
         ));
         assert!(html.contains("app.js"), "{html}");
         assert!(stops(&html).is_empty(), "{view}: {html}");
     }
+    // `Markdown` always has a script. The runtime gives the stop the name of the table, which is that of the heading above it.
+    let html = only(
+        "import markdown.{Markdown}\ncomponent Main { Markdown(\"# Prices\\n\\n|a|\\n|-|\") }",
+    );
+    assert!(html.contains("role=table aria-label=Prices"), "{html}");
+    assert!(stops(&html).is_empty(), "{html}");
     // The titles of a long table go along with its rows, so browsers are told to leave them out.
     let long = table.replace("[1, 2, 3]", "(0..<300).map(n => n)");
     let html = only(&format!("component Main {{ {long} }}"));
