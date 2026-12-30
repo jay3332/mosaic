@@ -101,8 +101,7 @@ fn java_methods(class: &str, is_static: bool) -> [BTreeMap<String, Signature>; 2
         let native = words.contains(&"native");
         if words.contains(&"static") != is_static
             || !(native || part.ends_with('{'))
-            || *result == "new"
-            || *result == "else"
+            || ["new", "else", ")"].contains(result)
         {
             continue;
         }
