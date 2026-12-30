@@ -342,7 +342,7 @@ component Mark {
   computed fill = if wrong { color.danger } else { color.accent }
   computed fill_strong = if wrong { color.danger_strong } else { color.accent_strong }
   /// A terminal draws a square as filled only if its edge has the color of what is inside.
-  computed is_flat = on && !round && look.ruled
+  computed is_flat = on && !round && !look.ruled
   /// It shows where the mark is in every row, whatever is inside of it.
   computed edge =
     if is_flat { fill } else if wrong { color.text_danger } else if on { color.mark_on } else { color.mark }

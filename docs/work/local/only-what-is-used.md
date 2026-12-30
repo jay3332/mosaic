@@ -1,7 +1,7 @@
 # Packages have only what the program uses
 
 Status: working
-Updated: 2026-12-30 10:23 UTC
+Updated: 2026-12-30 14:57 UTC
 Paths: `crates/mosaic_rt/src/{runtime.rs,front,services}`, `crates/mosaic_rt/android`, `crates/mosaic_shell/android`, `crates/mosaic_shell/src/{android,apple}`, `crates/mosaic_bundle/src/android`, `crates/mosaic_tools/src/build`, `crates/mosaic_secrets/src/system/apple.rs`, `crates/mosaic_c/src/whole/library.rs`, `crates/mosaic_cli/tests/examples/only_used.py`, `.github/workflows/shell.yml`
 
 ## What reached a package without being used
@@ -27,7 +27,7 @@ Paths: `crates/mosaic_rt/src/{runtime.rs,front,services}`, `crates/mosaic_rt/and
 - What a finger feels is in every program since the zoomable views have come in: something that comes loose does it by itself. No store asks about it.
 - Apple's store looks for `CLLocationManager` and wants a reason for it, so this may have concerned each app for iPhones.
 - **Linux:** `libcurl` is only a name there. It is opened when it is needed, and each program with pictures may need it, whose addresses nobody knows before. So it stays.
-- **Windows with MinGW:** `http` makes the program 77 kB larger, so its code isn't in the others. What stays are names: this linker keeps the list of all functions that the library may call. No store asks about it, so nothing is changed there. Programs made on Windows haven't been looked at.
+- **Windows, made on another system with MinGW:** the code of all services is in each program, not only the names. The compiler doesn't keep the functions of the library apart for this linker (`"function-sections": false` for `x86_64-pc-windows-gnu`), so the linker can't leave any out, and `Hook` changes nothing there. Counted from what each service adds on Linux and doesn't add here, that is at most about 330 kB of 3.9 MB. It costs nobody a permission or an entry in a store, so nothing is changed. Programs made on Windows with the linker of Microsoft haven't been looked at; for them the compiler does keep functions apart.
 - **Keys of `Info.plist` and permissions are right already.** `uses.rs` finds what is used. A reason in the `app` counts without the service, too, on purpose: for a function in Swift or Java (`docs/design/asks-the-system.md`).
 - **`PrivacyInfo.xcprivacy`** is in every project for iOS, always with one entry: times of files, reasons `C617.1` and `3B52.1`. Seen: the program calls `stat`, `lstat`, `fstat` and `fstatat`, and nothing else of Apple's list.
 
@@ -37,15 +37,15 @@ The program with a text, in bytes, optimized as `mosaic build` does it.
 
 | | Before | After |
 | --- | ---: | ---: |
-| macOS, the program | 2,521,312 | |
-| macOS, `.dmg` | 1,373,680 | |
-| iPhone, the program | 2,467,968 | |
-| Linux, the program | 3,106,496 | |
-| Linux, AppImage | 2,603,512 | |
-| Windows, made on Linux | 3,865,088 | |
-| Android, `classes.dex` | 90,572 | |
-| Android, `.apk` with both processors | | 5,330,881 |
-| Android, `.aab` | | 2,852,412 |
+| macOS, the program | 2,521,312 | 2,453,104 |
+| macOS, `.dmg` | 1,373,680 | 1,332,048 |
+| iPhone, the program | 2,467,968 | 2,434,456 |
+| Linux, the program | 3,106,496 | 3,069,528 |
+| Linux, AppImage | 2,603,512 | 2,578,936 |
+| Windows, made on Linux | 3,865,088 | 3,879,936 |
+| Android, `classes.dex` | 90,572 | 52,056 |
+| Android, `.apk` with both processors | | 5,355,457 |
+| Android, `.aab` | | 2,860,037 |
 
 ## Done
 
@@ -60,11 +60,14 @@ The program with a text, in bytes, optimized as `mosaic build` does it.
 - *Shell* 52710176764 (`apple`, only looking) has passed. It is of a commit from before all changes.
 - *Shell* 52713854073 (`linux`, only looking), of `6d064a20b`, before `Hook`: the packages are made, and the command compiles. One test of `mosaic_shell` failed, because it couldn't read the new Java files. It is repaired.
 - *Shell* 52726236071 (`apple`), of `7c9526f80`: the tests on a Mac, iPhone and iPad have passed, and the look for names has failed because of messages and what a finger feels, see above.
+- *Shell* 52741998209 (`apple`), of `8c0062b23`, has passed: no names in the program with a text, on macOS and iOS.
+- *Shell* 52771263863 (`phones`), of `local/all-next` with this branch in it, has passed on Android 24, 35 and 36.
+- *Shell* 52768812120 (`linux`), of `local/all-next` (`1c04ca9e6`), has failed at one name, `org.freedesktop.GeoClue2`. The code for the location is gone (the name of the portal is), but `org.freedesktop.GeoClue2.Manager` has 32 bytes, and such constants are most likely kept together. The test looks for `GeoClue2.Client` now, which is only there with the code.
 - *Shell* 52719754137 (`phones`, Android 36), of `2acca0afa`, has passed. The program with a text has none of the names, neither in the classes nor in the manifest nor in the library, and each other one has its own. The emulator shows, clicks and withdraws notifications through the new way. The unit tests for packages of Android and for what a program uses have passed, too.
 
 ## Not confirmed
 
-- The hook for plain messages hasn't been compiled yet.
+- The sizes after are from states with more in them than those before, so a part of the difference is something else. For Windows that is all of it.
 - What `classes.dex` had before is the size of all classes, compiled in the same run. It isn't from a package of that time.
 - A finished `classes.dex` (`Options::android_dex`) is packed as it is, with everything. `mosaic build` doesn't use one today. If a release of Mosaic brings one along some day, it needs one for each part.
 

@@ -1158,7 +1158,10 @@ fn a_radio_button_with_a_drawing_needs_no_outline() {
             };
             canvas.fill_rect(line, &crate::Paint::Solid(color), 0.0);
         }));
-        let spec = column().pad(20.0).fill(0xffff_ffff);
+        let spec = column()
+            .pad(20.0)
+            .fill(0xffff_ffff)
+            .p(PropId::FocusRing, Value::Color(LIGHT.accent));
         world.add(spec.with([radio.on(EventId::Click).with([drawing])]));
         world.frame();
         expect("a drawing", &mut world, expected);

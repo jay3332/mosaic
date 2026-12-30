@@ -105,7 +105,7 @@ component A {
 >>   fix (likely): use `radius.xs`: 6:31 `4px` -> `radius.xs`
 >>   fix (likely): say that it is meant to be the same in every theme: 6:31 `` -> `raw `
 >> warning style.literal 7:51 `#000000`: this color is written out, so no theme can change it
->>   note: there are `color.line`, `color.line_strong`, `color.fill`, `color.track`, `color.accent` and others
+>>   note: there are `color.line`, `color.line_strong`, `color.mark`, `color.mark_on`, `color.fill` and others
 >>   fix (likely): say that it is meant to be the same in every theme: 7:44 `` -> `raw `
 >> warning style.literal 8:74 `Shadow.soft(1px, 2px, #00000022)`: this shadow is written out, so no theme can change it
 >>   note: there are `shadow.sm`, `shadow.md`, `shadow.lg` and `shadow.focus`
@@ -182,7 +182,7 @@ component A {
 >>   fix (likely): use `space.xxs`: 5:25 `3px` -> `space.xxs`
 >>   fix (likely): say that it is meant to be the same in every theme: 5:14 `` -> `raw `
 >> warning style.literal 5:58 `#123456`: this color is written out, so no theme can change it
->>   note: there are `color.surface`, `color.surface_raised`, `color.surface_sunken`, `color.fill`, `color.track` and others
+>>   note: there are `color.surface`, `color.surface_raised`, `color.surface_sunken`, `color.mark`, `color.mark_on` and others
 >>   fix (likely): say that it is meant to be the same in every theme: 5:58 `` -> `raw `
 >> warning style.literal 6:25 `300px`: this distance is written out, so no theme can change it
 >>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg` and others
@@ -210,7 +210,7 @@ component A {
   }
 }
 >> warning style.literal 3:33 `#ff0000`: this color is written out, so no theme can change it
->>   note: there are `color.line`, `color.line_strong`, `color.fill`, `color.track`, `color.accent` and others
+>>   note: there are `color.line`, `color.line_strong`, `color.mark`, `color.mark_on`, `color.fill` and others
 >>   fix (likely): say that it is meant to be the same in every theme: 3:33 `` -> `raw `
 >> component.unknown_argument 3:71 `borderInline`: `Row` has no property `borderInline`
 >>   fix (certain): use `border_x`: 3:71 `borderInline` -> `border_x`
