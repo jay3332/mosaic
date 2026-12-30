@@ -8,7 +8,7 @@ use super::plan::{Own, leaves_of};
 use super::walk::{Found, Lost, Walk};
 use crate::answer::{Fact, Part, Reason, Refutation, Shown, Verdict, Why};
 use crate::prove::{Prover, slack_to_prove, slack_to_refute, stats};
-use crate::replay::{Example, Replay};
+use crate::replay::Example;
 
 /// The most classes of states in which a statement is looked at.
 const MOST_CLASSES: usize = 256;
@@ -106,7 +106,7 @@ impl<'p> Prover<'p> {
         if let Some(leaves) = leaves_of(self.program, &found, &cells) {
             example.leaves.extend(leaves);
         }
-        let replay = Replay::new(self.program, comp, example.clone(), None, &self.names);
+        let replay = self.replay(comp, example.clone(), None);
         Refutation {
             example,
             inputs: found.inputs,
