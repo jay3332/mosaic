@@ -22,6 +22,8 @@ component People {
   ]
 }
 
+component App { People(opens: true, count: 3) }
+
 func place(view: TestView<People.Event>) -> string {
   for role in [Role.button, .text_field, .column_header] {
     if let found = view.find_all(role).find(v => v.focused) { return found.label }
