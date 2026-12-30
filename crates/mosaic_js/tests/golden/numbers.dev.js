@@ -1,3 +1,13 @@
+const zero = () => 0;
+const compare = (self, other) => {
+  if (self < other) return 0;
+  else if (self > other) return 2;
+  else return 1;
+};
+const repeated = (self, times) => filled(times, self).join('');
+const pad_start = (self, width, with2) => repeated(String.fromCodePoint(with2), max(sub(width, count(self)), 0)) + self;
+const t = (t, t2) => t + t2;
+
 const main_gcd = (a, b) => {
   let x = a;
   let y = b;
@@ -28,16 +38,6 @@ const main_mean = values => {
   if (is_empty(values)) return;
   return sum(values) / values.length;
 };
-
-const zero = () => 0;
-const compare = (self, other) => {
-  if (self < other) return 0;
-  else if (self > other) return 2;
-  else return 1;
-};
-const repeated = (self, times) => filled(times, self).join('');
-const pad_start = (self, width, with2) => repeated(String.fromCodePoint(with2), max(sub(width, count(self)), 0)) + self;
-const t = (t, t2) => t + t2;
 
 const min = (a, b) => {
   const t = compare(b, a);
