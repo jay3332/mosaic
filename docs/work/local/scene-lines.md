@@ -1,7 +1,7 @@
 # Lines in scenes
 
 Status: ready
-Updated: 2026-12-30 13:19 UTC
+Updated: 2026-12-30 15:30 UTC
 Paths: `crates/mosaic_3d/src/line.rs`, `std/ui/scene3d.mos`, `crates/mosaic_space`, `crates/mosaic_check/src/body/view/space.rs`, chapter 21
 
 Step 7 of [space](../../design/space.md), its first part. Begun by the eighth machine, and taken over from it.
@@ -11,7 +11,7 @@ Step 7 of [space](../../design/space.md), its first part. Begun by the eighth ma
 - `Line(points, color:, width: = 2px)` in `scene3d`. It is as wide from afar as from near, has exactly its color, and is round at its corners. Of what things accept it has `at`, `animate`, `enter`, `exit` and `id`. Presses go through it, it casts no shadow, and the camera finds it like other things.
 - Neither painter knows about it. Before each picture, `mosaic_3d/src/line.rs` lays a ribbon toward the viewer, so the processor and the card show the same. `View.scale` and `Shot.scale` say how many pixels a px has, also while something moves and the processor paints fewer pixels.
 - Other words have messages: `thickness`, `material`, `path`, `from` and `to`, `turn`, `opacity`, `label`, `on click` and children.
-- `MOS_INTERFACE` was planned as 60. The common state has 63 meanwhile, and so has this branch.
+- `MOS_INTERFACE` was planned as 60. The common state has 63 meanwhile, and so has this branch. `local/seven-together` has 65.
 
 Found when it was read again:
 
