@@ -13,7 +13,7 @@ use mosaic_ir::outside::FromOutside;
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
     CellId, CellKind, CompId, CompKind, CompUse, Expr, ExprKind, FuncId, Handler, HandlerEvent,
-    Program, ServiceId,
+    Program, ServiceId, TyId,
 };
 
 use super::view::Plan;
@@ -147,6 +147,49 @@ impl<'a, 'p> Places<'a, 'p> {
     /// Whether the program has it, and not the library.
     pub fn is_own(&self, at: Span) -> bool {
         is_own(at, self.sources)
+    }
+
+    /// Where the program calls the function of the library that this place is in, directly or through others of the library.
+    pub fn callers_of(&self, at: Span) -> Vec<Span> {
+        let mut found = Calls {
+            program: self.program,
+            of: at,
+            within: None,
+            at: Span::default(),
+            holders: Vec::new(),
+            all: Vec::new(),
+        };
+        for (id, func) in self.program.funcs.iter_enumerated() {
+            (found.within, found.at) = (Some(id), func.span);
+            walk::walk_func(&mut found, func);
+        }
+        found.within = None;
+        for comp in &self.program.comps {
+            found.at = comp.span;
+            walk::walk_component(&mut found, comp);
+        }
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+        let mut next = found.holders;
+        while let Some(id) = next.pop() {
+            let declared = self.program.funcs[id].span;
+            if !seen.insert(id) {
+                continue;
+            } else if self.is_own(declared) {
+                out.push(declared);
+                continue;
+            }
+            for (within, _, at) in found.all.iter().filter(|(_, called, _)| *called == id) {
+                if self.is_own(*at) {
+                    out.push(*at);
+                } else {
+                    next.extend(*within);
+                }
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        out
     }
 
     /// The places in the program that lead to something, with the names of the components that they use, the nearest first. If there are none, its own.
@@ -441,6 +484,45 @@ pub(super) fn stays(places: &Places<'_, '_>, asks: &Asks, router: Option<CompId>
         }
     }
     out
+}
+
+/// Which functions name which others, for [`Places::callers_of`].
+struct Calls<'p> {
+    program: &'p Program,
+    /// The place that is looked for, and the functions that have it in them.
+    of: Span,
+    holders: Vec<FuncId>,
+    /// Where it is now.
+    within: Option<FuncId>,
+    at: Span,
+    /// In which function, which one, and where.
+    all: Vec<(Option<FuncId>, FuncId, Span)>,
+}
+
+impl Visitor for Calls<'_> {
+    fn func_id(&mut self, id: &FuncId, _: Option<&Vec<TyId>>) {
+        self.all.push((self.within, *id, self.at));
+    }
+
+    fn expr(&mut self, e: &Expr) {
+        let outer = std::mem::replace(&mut self.at, e.span);
+        let is_around = e.span.file == self.of.file
+            && e.span.start <= self.of.start
+            && self.of.end <= e.span.end;
+        if is_around && self.of != Span::default() {
+            self.holders.extend(self.within);
+        }
+        if let ExprKind::CallService(service, method, _) = &e.kind {
+            let made = self.program.comps.iter();
+            let made = made.filter_map(|comp| comp.implements.as_ref());
+            for of in made.filter(|of| of.service == *service) {
+                let called = of.methods[*method as usize];
+                self.all.push((self.within, called, e.span));
+            }
+        }
+        walk::walk_expr(self, e);
+        self.at = outer;
+    }
 }
 
 /// Looks for what reads the list of visited places.

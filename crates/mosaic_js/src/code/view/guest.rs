@@ -263,10 +263,20 @@ impl Gen<'_> {
                     at: Span::default(),
                 });
             }
-            self.missing.extend(needs.into_iter().map(|need| Missing {
-                what: need.what,
-                at: need.at,
-            }));
+            for need in needs {
+                let mut all = vec![need.at];
+                if !places.is_own(need.at) {
+                    // Some services are functions of the library around one of the runtime, such as `notifications.ask`.
+                    let callers = places.callers_of(need.at);
+                    if !callers.is_empty() {
+                        all = callers;
+                    }
+                }
+                self.missing.extend(all.into_iter().map(|at| Missing {
+                    what: need.what.clone(),
+                    at,
+                }));
+            }
         }
     }
 }
