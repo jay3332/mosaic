@@ -1,7 +1,7 @@
 # Web components, after step 1
 
 Status: working
-Updated: 2026-12-30 17:35 UTC
+Updated: 2026-12-30 19:22 UTC
 Paths: `crates/mosaic_js/runtime/src/{part,sound,microphone,camera,service,stop}.js`, `crates/mosaic_js/runtime/tests`, `crates/mosaic_js/src/code/view/guest.rs`, `crates/mosaic_js/tests/parts*`, `docs/design/web-parts.md`, `docs/guide/18-other-languages.md`, `skills/mosaic/references/targets.md`
 
 What parts of other pages do with sound, the microphone, videos and the camera, and which step comes next. The start is [web-parts-1.md](web-parts-1.md).
@@ -26,7 +26,7 @@ What parts of other pages do with sound, the microphone, videos and the camera, 
 
 ## How it was tested
 
-Not yet: the run is waiting.
+The first run (52817941699) found that a camera could still say "opened" after it was put to rest, if the element goes while the person is asked. That is repaired and has a test. The run for the repaired state is waiting. It also had two failures that aren't from here: `json` in `tests/library.rs` and `what_goes_sideways_is_a_stop_only_without_a_script` in `tests/pages.rs`.
 
 ## Questions
 

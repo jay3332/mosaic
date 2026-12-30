@@ -293,6 +293,8 @@ test('nothing is heard, and nobody listens, without a part that has to do with i
   same([e.paused, m.sounding._playing.size, mediaSession.playbackState, m.hearings.get(2)._stream, m.seeing._stream], [true, 0, 'none', undefined, undefined]);
   m.closeMicrophone(2, false), m.closeCamera(2);
   el.append(b), m.runTape(1, true), await until(() => !e.paused);
+  // The answer comes when it has gone.
+  m.openCamera(3, true), b.remove(), await pause(300), same([m.seeing._stream, m.seeing._news.map(one => one.$what)], [undefined, [6]]), m.closeCamera(3);
   m.closeTape(1), el.remove(), await pause(0), taken();
 });
 

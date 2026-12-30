@@ -44,10 +44,13 @@ export const openCamera = async (id, front) => {
     stream = await mediaDevices.getUserMedia({ video: { facingMode: { ideal: front ? 'user' : 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } });
     // The person has answered when nobody waited any more.
     if (seeing._id !== id) return freeCamera(stream);
+    // Or when the last element had gone, and it was told that already.   //?GUEST
+    if (resting._camera) return freeCamera(stream);              //?GUEST
     seeing._stream = stream;
     const [track] = stream.getVideoTracks(), way = track.getSettings().facingMode, isFront = way !== 'environment' && !(/back|rear|environment/i.test(track.label) && !way);
     const sides = await sidesOf(track, isFront);
     if (seeing._id !== id) return;
+    if (resting._camera) return;                                 //?GUEST
     track.onended = () => tellSight(cameraSight(3));
     p._isTurned = isFront;
     turnHome(p);
@@ -79,6 +82,8 @@ export const restCamera = rests => {
   freeCamera(seeing._stream);
   if (seeing._id) tellSight(cameraSight(6, unseen));
   const e = seeing._picture?._e;
+  // The first frame would say that it is open.
+  if (e) e.onresize = null;
   // `leaveHome` has put it there.
   if (e?.parentNode === document.head) e.remove();
 };
