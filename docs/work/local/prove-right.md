@@ -1,12 +1,12 @@
 # The prover: a wrong answer, slow answers, and the orders table
 
 Status: working
-Updated: 2026-12-30 11:28 UTC
+Updated: 2026-12-30 15:13 UTC
 Paths: crates/mosaic_{prove,fuzz,tools,check}, std/ui, examples/apps/orders, site/shots, site/files/shots
 
-`mosaic prove` said `refuted` for a button that fits, because its text was given by a `given`. Two pages took 14 s and 93 s to be "unknown". Both are repaired. On the way a worse mistake came up: **what was proved could be wrong with larger text**, because fonts never grew in proofs. That repair is written, but **not compiled yet**.
+`mosaic prove` said `refuted` for a button that fits, because its text was given by a `given`. Two pages took 14 s and 93 s to be "unknown". Both are repaired. On the way a worse mistake came up: **what was proved could be wrong with larger text**, because fonts never grew in proofs. That is repaired, too.
 
-**What was compiled and what wasn't.** The Tool builds of `2640ada45` and `2e3ae49f7` succeeded. Everything from `26b53c85f` on is neither compiled nor run, apart from the test in `examples/apps/orders`: a third Tool build is queued, and after it a Try of `mosaic_prove` and `mosaic_ir`. No test of `mosaic_prove`, `mosaic_fuzz` or `mosaic_check` has run on this branch at all.
+**What was compiled and what wasn't.** The Tool build of `cde7a6062` succeeded, and the numbers below are from its commands unless they name another one. The commits after it change `std/ui`, `tests/library.rs` and this report. They aren't compiled, and no test of `mosaic_prove`, `mosaic_fuzz` or `mosaic_check` has run in a Try of this branch. Another machine ran those of `mosaic_prove` for `40d9faf9f`; what failed there is under *Not confirmed*.
 
 ## Done
 
@@ -17,16 +17,19 @@ Paths: crates/mosaic_{prove,fuzz,tools,check}, std/ui, examples/apps/orders, sit
 | A search for an example went on for more than a minute after it was clear that there is no proof | It has a limit of its own, for ordinary statements in later states and for examples after a proof that is too hard. The limits of proofs are as they were |
 | `mosaic prove` decided everything twice that wasn't proved | Once |
 | "It takes too long to decide", without a place | It names up to two views, and what only limits are known of. For statements about states, as in `examples/apps/stack`, it names the turn and what only limits are known of there |
-| Fonts had their usual size in proofs, also where a person has larger text; only single lengths such as `control.height` grew. `Box(height: font.small.line)` was "proved" to be at most 20 px high, and is 40 px at twice the size. This is in `six-together` too | They grow as in the program: `26b53c85f`, **not compiled**. Line heights, `longest_word` and icons that are as large as a line follow from the font. Letter spacing doesn't grow in programs either |
-| In a `layout`, the prover forgot how high the rows of a list are, so a `RowList` in a card stayed unknown | It keeps that: `09b90c6f2`, **not compiled** |
-| After `for (i, x) in list.enumerated()` it no longer knew that functions in the items come from outside, so `TableLine` stayed unknown | It knows which items they are: `71b185848`, **not compiled** |
-| It stopped after four findings without a word, and such a component counted as answered | It says "stopped after 4 findings", and the component counts as not answered: `4f00a8846`, **not compiled** |
-| `card_pad` could be negative, which no card is | Its type is `CardPad`, which isn't: `e30003bb2`, **not compiled** |
+| Fonts had their usual size in proofs, also where a person has larger text; only single lengths such as `control.height` grew. `Box(height: font.small.line)` was "proved" to be at most 20 px high, and is 40 px at twice the size. This is in `six-together` too | They grow as in the program. Line heights, `longest_word` and icons that are as large as a line follow from the font. Letter spacing doesn't grow in programs either |
+| In a `layout`, the prover forgot how high the rows of a list are, so a `RowList` in a card stayed unknown | It keeps that |
+| After `for (i, x) in list.enumerated()` it no longer knew that functions in the items come from outside, so `TableLine` stayed unknown | It knows which items they are |
+| It stopped after four findings without a word, and such a component counted as answered | It says "stopped after 4 findings", and the component counts as not answered |
+| `card_pad` could be negative, which no card is | Its type is `CardPad`, which isn't |
+| All six sizes of text in one question were too hard for some components, such as `RadioGroup<…>`: "it takes too long to decide" | If that happens, each size is asked by itself, and only one of these questions is in memory at a time. What is proved in one question costs what it did. An example says `system.text_scale`. Statements about states aren't asked again |
+| `"to $name" == ""` made the prover ask itself the same without end, until the stack was full. Mine, and never on `main` | Every text begins with the empty one, and that is no longer cut off |
+| A `Tooltip` with 8 lines of text at 200 % was higher than a window of 256 px | It has 7 lines at most |
 | No example had a large table with fields | `examples/apps/orders`: 2000 orders, with a sum, a search, a choice of several, undo and redo. The header of the price stands above its field. It is in the tests for pages and in `site/shots/shots.json`. The site and the test of the prover find it by its folder. The README names no single example, so nothing is new there |
 
 New for whoever works on it: `mosaic-fuzz run givens` compares a `given` with the same constant, for random values, conditions and views. `mosaic-fuzz fits <path> [name]` asks the question of `everything_in_the_library_fits` about any program, with times and reasons.
 
-`VERSION` of the stored answers went from 2 to 3, so old ones aren't used any more. Nothing in the language changed.
+`VERSION` of the stored answers went from 2 to 4, so old ones aren't used any more. Nothing in the language changed.
 
 ## How it was tested
 
@@ -47,9 +50,12 @@ The orders table: no problems in `check`, 5 tests, `audit` with 0 of 55 criteria
 
 ## Not confirmed
 
-- All tests: `cargo test -p mosaic_prove`, `cargo test -p mosaic_fuzz --test givens`. The latter wants the same answer for 48 seeds, and two of them (28 and 30) differed in the build.
+- All tests in a Try. On the other machine, 110 tests of `mosaic_prove` passed with `40d9faf9f`, and three didn't. `nothing_wrong_is_proved` had two wrong expectations of mine in `honest/layouts.mos`; the command gives the right answers for the new ones. `examples_do_what_they_say` took 7.8 GB, because every size was asked by itself, which only happens now where it helps. `everything_in_the_library_fits` answered too little; see below.
+- `cargo test -p mosaic_fuzz --test givens`. It wants the same answer for 48 seeds, and two of them (28 and 30) differed in the build.
 - The verdicts of the library, before and after. Only the test can ask for them. If a proof is missing now, the limits to look at are `WORK_LATER` in `states/verdict.rs` and `STEPS_TO_SEARCH` in `prove/search.rs`. Neither should cost a proof, but either can cost an example, and so turn `refuted` into "unknown".
 - Whether to make a component again with what was found out costs noticeable time.
+- With `given forall x in list { … }`, the prover finds no example for a statement about every view that comes from the list, and says "unknown". It was so before this branch, and it is never a wrong answer.
+- `Debt` and `OneMail` were refuted and are unknown now. A line of 1 px still stands above their first row; the search ends before it finds the example.
 
 ## Questions
 
