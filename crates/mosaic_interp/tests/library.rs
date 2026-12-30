@@ -412,6 +412,19 @@ fn values_that_stop() {
     );
 }
 
+/// The same for a `watch` and an `async computed`, together with what else ends or changes something in the same turn.
+#[test]
+fn values_that_wait_for_the_views() {
+    check(
+        "waits_for_views.mos",
+        include_str!("library/waits_for_views.mos"),
+        WAITING,
+    );
+}
+
+const WAITING: &str = "0 is another one\n1 is another one\nnewest is milk\nlabel is tea\nlabel is salt\n\
+    milk was here\njam goes\nmilk goes\nbread goes";
+
 /// Each rung needs both values of the one below. Were the ones that stop worked out again for everybody who asks, the work would double with
 /// each rung, and the limit for the steps would end the program.
 #[test]

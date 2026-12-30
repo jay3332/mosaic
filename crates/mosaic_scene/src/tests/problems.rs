@@ -950,6 +950,20 @@ fn reached_by_keyboard() {
     );
 }
 
+#[test]
+fn what_is_dropped_can_be_pasted() {
+    let place = || {
+        block(60.0, 30.0, LIGHT.soft)
+            .on(EventId::Drop)
+            .called("Files")
+    };
+    let found = [(Kind::Keyboard, "Files")];
+    expect("dropped", &mut plain([place()]), &found);
+    expect("pasted", &mut plain([place().on(EventId::Paste)]), &[]);
+    let around = column().on(EventId::Paste).with([place()]);
+    expect("pasted around it", &mut plain([around]), &[]);
+}
+
 /// Whether a button does the same as a drag can't be seen. Without any, nothing does.
 #[test]
 fn what_a_drag_does() {
