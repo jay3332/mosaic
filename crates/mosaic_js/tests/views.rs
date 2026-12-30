@@ -1052,9 +1052,9 @@ fn first_screens() {
 fn a_page_has_only_what_it_asks_for() {
     let (kind, full) = ("e._kind = ", "setContext(keeping");
     for (path, asks) in [
-        // Its text field asks what pressed it.
+        // Their fields ask what pressed them.
         ("examples/todo.mos", [true, false]),
-        ("examples/pomodoro.mos", [false, false]),
+        ("examples/pomodoro.mos", [true, false]),
         ("examples/counter.mos", [false, false]),
         ("crates/mosaic_js/tests/programs/asks.mos", [true, true]),
     ] {
