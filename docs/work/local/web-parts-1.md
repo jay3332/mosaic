@@ -25,7 +25,7 @@ Step 1 of [web-parts.md](../../design/web-parts.md): `mosaic build --lib --targe
 ## What was found
 
 - `Review` is 11,887 bytes with its styles, 5,665 packed (run 52773274995). The design expected about 8 kB.
-- **Hostile styles** change no pixel of the package in the three browsers. The part written by hand had 24 other pixels in Chromium, by at most 1 of 255 at the round corners of its buttons. They come from its place: hostile styles had moved it, and an ordinary page with the part at that place has the same pixels.
+- **Hostile styles** change no pixel of the package in the three browsers. The part written by hand had 24 other pixels in Chromium, with 1 of 255 more or less red, at the round corners of its buttons. They come from its place: hostile styles had moved it, and an ordinary page with the part at that place has the same pixels.
 - Some services are functions of the library around one of the runtime. What is refused in them had a place in the library, or none. Now the build names the line in the program that calls them.
 - `gamepad` uses `router`, so every program with it is refused, and not only one with `as_keys`. The build names the component that has it.
 - A view that appears under a mouse is hovered by `lookUnder`, of which the browser knows nothing. When the mouse went on to the page around, the part stayed hovered. It hears movements outside now, and sends the missing `pointerout` inside.
