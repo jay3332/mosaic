@@ -15,8 +15,7 @@ use mosaic_check::package::Loader;
 
 use super::folder::Folder;
 use super::native::{
-    NOTICES, Ready, goals, links, notices, put, refused, runtime, take_along, unwritable,
-    uses_network, wrong,
+    NOTICES, Ready, goals, links, notices, put, refused, runtime, take_along, unwritable, wrong,
 };
 use super::native_fonts::{How as Fonts, native_files};
 use super::{Content, Options, Said, level};
@@ -129,8 +128,8 @@ pub fn build(
         let step = progress::begin(What::Packing);
         step.now(if is_android { ".aar" } else { ".xcframework" });
         let packed = if is_android {
-            let uses_network = uses_network(checked, true);
-            for_android(name, made, taken.all, uses_network, folder.path())
+            let uses = Uses::of(checked, true);
+            for_android(name, made, taken.all, uses, folder.path())
         } else {
             take_along(&taken.all, &mut folder)?;
             if !taken.all.is_empty() {
@@ -178,7 +177,7 @@ fn for_android(
     name: String,
     made: Vec<(Target, PathBuf, Built)>,
     files: Vec<mosaic_bundle::File>,
-    uses_network: bool,
+    uses: Uses,
     out: &Path,
 ) -> Result<Package, mosaic_bundle::Error> {
     let programs = made
@@ -194,7 +193,8 @@ fn for_android(
             .map(|class| (class.name, class.text))
             .collect(),
         files,
-        uses_network,
+        uses_network: uses.network,
+        reads_aloud: uses.voices,
     };
     android_library(&library, &programs, out)
 }

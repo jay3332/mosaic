@@ -26,6 +26,8 @@ pub use natives::android_start;
 use surface::{Picture, Surface};
 use window::Window;
 
+use mosaic_abi::Tap;
+
 use crate::app::App;
 use crate::clipboard::{Form, Offer};
 use crate::event::{Appearance, Event, Notice, NotificationEvent, RequestId, WindowState};
@@ -205,6 +207,12 @@ impl State {
 
 /// The system tells nothing about it but what is `Suspended` here.
 pub(crate) fn watch_session(_: &mut dyn Backend) {}
+
+pub(crate) fn tap(tap: Tap) {
+    if let Some(state) = state() {
+        state.activity.tap(tap as i32);
+    }
+}
 
 pub(crate) fn keep_awake(_: &mut dyn Backend, on: bool) {
     if let Some(state) = state() {

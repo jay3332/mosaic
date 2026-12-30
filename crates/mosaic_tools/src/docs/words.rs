@@ -397,6 +397,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "recognizer swipe touch gesturedetector pointerinput",
     ),
     ("gradient", "background fade linear"),
+    (
+        "haptics.tap",
+        "haptic feedback vibrate vibration vibrator buzz taptic rumble",
+    ),
     ("http", "network fetch request api ajax download"),
     (
         "if",
@@ -455,6 +459,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "store global singleton shared changenotifier collectasstate definestore environmentobject keepalive observable observableobject observedobject pinia redux riverpod stateflow stateobject viewmodel writable zustand bloc jotai mock fake stub",
     ),
     ("spec", "prove verify invariant"),
+    (
+        "speech.say",
+        "text to speech tts voice utterance synthesizer narrate read aloud speak",
+    ),
     ("spring", "animation bounce"),
     (
         "state",

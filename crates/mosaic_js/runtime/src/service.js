@@ -390,6 +390,50 @@ export const byPlace = (a, b) => {
 };
 /** `window` */
 export const openUrl = url => { if (isExternal(url)) open(url, '_blank', 'noopener') };
+/** `haptics.tap`, with the number of a case of `Tap`: ms, with pauses in between. A browser only does it once somebody has touched the page, and complains before. */
+export const tapDevice = tap => {
+  if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.([10, 20, [15, 60, 25], [30, 60, 30], [30, 50, 30, 50, 30]][tap]);
+};
+/**
+ * `speech.utter`, with a case of `Spoken`: 0 done, 1 unsupported, 2 refused, 3 no_voice, 4 failed. Browsers end long texts early, so they get single sentences,
+ * and not every browser tells the end.
+ */
+export function* readAloud(text, language) {
+  const voices = globalThis.speechSynthesis;
+  if (!voices) return 1;
+  const how = navigator.userActivation?.hasBeenActive === false ? 2 : yield wait(done => {
+    const said = [], main = tag => tag.split(/[-_]/)[0].toLowerCase().replace(/^no$/, 'nb'),
+      fits = voice => 2 * (voice.lang.replace('_', '-').toLowerCase() === language.toLowerCase()) + voice.default,
+      stop = () => { isOver = true, clearInterval(clock), voices.removeEventListener('voiceschanged', begin), said.length && voices.cancel() },
+      end = how => { isOver || (stop(), done(how)) },
+      begin = () => {
+        const all = voices.getVoices();
+        // Some browsers only load them when somebody asks.
+        if (said.length || !all.length && !seconds) return;
+        const voice = all.filter(voice => main(voice.lang) === main(language)).sort((a, b) => fits(b) - fits(a))[0];
+        if (all.length && !voice) return end(3);
+        for (const { segment } of Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'sentence' }).segment(text) : [{ segment: text }]) {
+          const one = new SpeechSynthesisUtterance(segment);
+          one.lang = voice?.lang ?? language, one.voice = voice ?? null;
+          one.onstart = () => { hasBegun = true };
+          one.onend = () => { one === said.at(-1) && end(0) };
+          one.onerror = ({ error }) => end({ 'not-allowed': 2, 'language-unavailable': 3, 'voice-unavailable': 3, canceled: 0, interrupted: 0 }[error] ?? 4);
+          said.push(one);
+        }
+        for (const one of said) voices.speak(one);
+      };
+    let isOver = false, hasBegun = false, seconds = 0;
+    const clock = setInterval(() => {
+      seconds++;
+      said.length ? (hasBegun ? voices.speaking || voices.pending : seconds <= 10) || end(hasBegun ? 0 : 4) : begin();
+    }, 1000);
+    // In a turn of its own, because it may be over at once.
+    voices.addEventListener('voiceschanged', begin), queueMicrotask(() => isOver || begin());
+    return stop;
+  });
+  if (how === 2) console.warn("speech.refused: the browser doesn't read aloud yet. It does once somebody has pressed something on the page");
+  return how;
+}
 /** Goes on in a turn after this one. */
 export function* nextTurn() { yield wait(queueMicrotask) }
 /** Tasks that wait with `window.closing()`. In a page they never go on: the browser asks the person, in its own words, as long as there is one. */

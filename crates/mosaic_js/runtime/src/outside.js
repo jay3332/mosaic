@@ -120,6 +120,8 @@ export function* testAppend(path, data) { return yield* testWrite(path, joinByte
 export function* testChoose() { return yield later([]) }
 /** Whoever is asked for something says no. */
 export function* testRefuse() { return yield later(false) }
+/** `speech.utter`: nobody hears it. */
+export function* testSpeak() { return yield later(0) }
 /** Nobody else is there who could change something. */
 export function* testNever() { yield wait(() => {}) }
 export function* testNextTurn() { yield later() }

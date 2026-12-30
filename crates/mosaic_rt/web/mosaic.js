@@ -138,6 +138,8 @@ export async function start(canvas, source) {
   // The number of the last wish to keep the screen on or not, and what the browser gives for it.
   let awake = 0;
   let lock = null;
+  // What stops a text that is read aloud, by its request.
+  const spoken = new Map();
   const mayNotify = async () => {
     const pressed = navigator.userActivation?.isActive !== false;
     const answer = "Notification" in window && (await Notification.requestPermission());
@@ -260,6 +262,69 @@ export async function start(canvas, source) {
       const isFull = !!document.fullscreenElement;
       wasm.mos_page_full(isFull);
       wasm.mos_page_done(request, isFull === !!on);
+    },
+    // The cases of `Tap`: ms, with pauses in between. A browser only does it once somebody has touched the page, and complains before.
+    tap: (number) => {
+      const taps = [10, 20, [15, 60, 25], [30, 60, 30], [30, 50, 30, 50, 30]];
+      if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(taps[number]);
+    },
+    // As `readAloud` in service.js of mosaic_js.
+    speak: async (request, at, length, tag, tagLength) => {
+      const [words, language] = [text(at, length), text(tag, tagLength)];
+      const voices = window.speechSynthesis;
+      const main = (tag) => tag.split(/[-_]/)[0].toLowerCase();
+      const fits = (voice) => 2 * (voice.lang.replace("_", "-").toLowerCase() === language.toLowerCase()) + voice.default;
+      const said = [];
+      let isOver = false;
+      let hasBegun = false;
+      let seconds = 0;
+      let clock;
+      const stop = () => {
+        isOver = true;
+        clearInterval(clock);
+        voices?.removeEventListener("voiceschanged", begin);
+        if (said.length) voices.cancel();
+      };
+      const end = (how) => {
+        if (isOver) return;
+        stop();
+        spoken.delete(request);
+        if (how === 2) console.warn("speech.refused: the browser doesn't read aloud yet. It does once somebody has pressed something on the page");
+        wasm.mos_page_spoken(request, how);
+      };
+      const begin = () => {
+        const all = voices.getVoices();
+        // Some browsers only load them when somebody asks.
+        if (said.length || (!all.length && !seconds)) return;
+        const voice = all.filter((voice) => main(voice.lang) === main(language)).sort((a, b) => fits(b) - fits(a))[0];
+        if (all.length && !voice) return end(3);
+        const sentences = window.Intl?.Segmenter ? [...new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(words)].map((part) => part.segment) : [words];
+        for (const sentence of sentences) {
+          const one = Object.assign(new SpeechSynthesisUtterance(sentence), { lang: voice?.lang ?? language, voice: voice ?? null });
+          one.onstart = () => (hasBegun = true);
+          one.onend = () => one === said.at(-1) && end(0);
+          one.onerror = ({ error }) => end({ "not-allowed": 2, "language-unavailable": 3, "voice-unavailable": 3, canceled: 0, interrupted: 0 }[error] ?? 4);
+          said.push(one);
+        }
+        for (const one of said) voices.speak(one);
+      };
+      spoken.set(request, stop);
+      await null; // The program is in the middle of something.
+      if (isOver) return;
+      if (!voices) return end(1);
+      if (navigator.userActivation?.hasBeenActive === false) return end(2);
+      voices.addEventListener("voiceschanged", begin);
+      clock = setInterval(() => {
+        seconds++;
+        if (!said.length) begin();
+        // Not every browser tells the end.
+        else if (hasBegun ? !voices.speaking && !voices.pending : seconds > 10) end(hasBegun ? 0 : 4);
+      }, 1000);
+      begin();
+    },
+    hush: (request) => {
+      spoken.get(request)?.();
+      spoken.delete(request);
     },
     keep_awake: async (on) => {
       const wish = ++awake;

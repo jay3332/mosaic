@@ -87,6 +87,7 @@ pub use shell::{Error, RawWindow, Shell, Waker};
 
 #[cfg(feature = "accessibility")]
 pub use accesskit;
+pub use mosaic_abi::Tap;
 pub use raw_window_handle;
 
 /// Runs a program until its last window is closed or it asks to end. Must be called on the main thread.
@@ -102,6 +103,12 @@ pub fn run(options: Options, app: impl App + 'static) -> Result<(), Error> {
 /// The time now, in ms, on the clock of [`Shell::now`]: for programs that aren't always in windows.
 pub fn now() -> f64 {
     platform::now()
+}
+
+/// Gives a short tap that a finger feels: on phones, and on a Mac while a finger is on its trackpad. Elsewhere it does nothing. Must be called on the main
+/// thread.
+pub fn tap(tap: Tap) {
+    platform::tap(tap);
 }
 
 /// The language that the person has chosen, as a BCP 47 tag, also for programs without windows. On Android only those know it.

@@ -334,6 +334,7 @@ fn answer(answer: &Answer) -> Json {
             }
             .into(),
         ),
+        Answer::Spoken(how) => one("spoken", how.name().into()),
         Answer::Scheduled(who) => one(
             "scheduled",
             match who {
@@ -400,6 +401,7 @@ fn read_answer(json: &Json) -> Option<Answer> {
             "refused" => NotAwake::Refused,
             _ => return None,
         }),
+        "spoken" => Answer::Spoken(Spoken::from_name(value.as_str()?)?),
         "scheduled" => Answer::Scheduled(match value.as_str()? {
             "by system" => Scheduled::BySystem,
             "while running" => Scheduled::WhileRunning,

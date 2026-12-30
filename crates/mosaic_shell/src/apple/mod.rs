@@ -24,7 +24,8 @@ pub(crate) use notes::{
 };
 pub(crate) use run_loop::Wake;
 pub(crate) use system::{
-    Native, clipboard_forms, keep_awake, offer_clipboard, read_clipboard_as, run, watch_session,
+    Native, clipboard_forms, keep_awake, offer_clipboard, read_clipboard_as, run, tap,
+    watch_session,
 };
 
 /// Not found, for positions and ranges.

@@ -821,6 +821,7 @@ mod tests {
         "Set",
         "ShareResult",
         "Size",
+        "Spoken",
         "StorageProblem",
         "TextSize",
         "Theme",

@@ -441,7 +441,9 @@ impl<'p> Gen<'p> {
                     }
                 }
             }
-            "testhttp.settle" | "testsocket.settle" => self.call("testSettle", Vec::new(), at),
+            "testhttp.settle" | "testsocket.settle" | "testspeech.settle" => {
+                self.call("testSettle", Vec::new(), at)
+            }
             // The last argument only says that the size depends on the fonts.
             "text_size" => {
                 let args = vec![next(), next(), next(), next()];
@@ -612,6 +614,7 @@ fn in_test(name: &str) -> Option<&'static str> {
         "files.save_as" | "notifications.ask" | "notifications.show" => "testRefuse",
         "share.send" | "notifications.schedule" => "testShare",
         "notifications.withdraw" => "idle",
+        "speech.utter" => "testSpeak",
         "storage.changed" | "window.keep_awake" => "testNever",
         "next_turn" => "testNextTurn",
         "window.announce" => "testSay",
@@ -621,7 +624,7 @@ fn in_test(name: &str) -> Option<&'static str> {
         "clipboard.write_text" => "testCopy",
         "clipboard.read_picture" => "testPastePicture",
         "clipboard.write_picture" => "testCopyPicture",
-        "window.close" | "window.open_url" => "idle",
+        "window.close" | "window.open_url" | "haptics.tap" => "idle",
         "system.language" => "testLanguage",
         "wire.open" => "testSocket",
         "wire.close" => "idle",
@@ -745,6 +748,8 @@ fn direct(name: &str) -> Option<&'static str> {
         "window.keep_awake" => "keepAwake",
         "window.set_full_screen" => "fillScreen",
         "window.open_url" => "openUrl",
+        "haptics.tap" => "tapDevice",
+        "speech.utter" => "readAloud",
         "focus.clear" => "clearFocus",
         "system.language" => "language",
         _ => return None,

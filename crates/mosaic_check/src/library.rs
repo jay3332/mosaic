@@ -220,6 +220,12 @@ pub const MODULES: [Public; 31] = [
         main: "core.services",
     },
     Public {
+        name: "haptics",
+        about: "Short taps that a finger feels",
+        files: &["core.haptics"],
+        main: "core.haptics",
+    },
+    Public {
         name: "hash",
         about: "Numbers and fingerprints that stand for values and bytes",
         files: &["core.hash", "core.keys"],
@@ -306,6 +312,12 @@ pub const MODULES: [Public; 31] = [
         main: "core.sockets",
     },
     Public {
+        name: "speech",
+        about: "Texts that are read aloud",
+        files: &["core.speech"],
+        main: "core.speech",
+    },
+    Public {
         name: "style",
         about: "Values for arguments and themes",
         files: &["core.style"],
@@ -368,7 +380,7 @@ pub const MODULES: [Public; 31] = [
 ];
 
 /// The module of each name that isn't in the one of its file: the file, the name and the module. No file has what the checker makes.
-const ELSEWHERE: [(&str, &str, &str); 36] = [
+const ELSEWHERE: [(&str, &str, &str); 38] = [
     ("core.types", "Point", "drawing"),
     ("core.types", "Size", "drawing"),
     ("core.types", "Rect", "drawing"),
@@ -400,6 +412,8 @@ const ELSEWHERE: [(&str, &str, &str); 36] = [
     ("core.services", "FileType", "app"),
     ("core.services", "Problem", "app"),
     ("core.sockets", "TestSocket", "test"),
+    ("core.haptics", "TestHaptics", "test"),
+    ("core.speech", "TestSpeech", "test"),
     ("ui.pickers", "search", "text"),
     ("ui.pickers", "match_score", "text"),
     ("", "Component", "test"),
@@ -421,7 +435,7 @@ const INSIDE: [&str; 5] = [
 ];
 
 /// Other words for the modules, as other languages have them. A word whose module comes to exist leaves the table.
-const OTHER_WORDS: [(&str, &str); 50] = [
+const OTHER_WORDS: [(&str, &str); 54] = [
     ("math", "num"),
     ("numbers", "num"),
     ("int", "num"),
@@ -443,6 +457,10 @@ const OTHER_WORDS: [(&str, &str); 50] = [
     ("gzip", "compression"),
     ("zlib", "compression"),
     ("crypto", "hash"),
+    ("haptic", "haptics"),
+    ("vibration", "haptics"),
+    ("tts", "speech"),
+    ("voice", "speech"),
     ("args", "cli"),
     ("string", "text"),
     ("strings", "text"),

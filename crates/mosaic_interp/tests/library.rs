@@ -1686,6 +1686,16 @@ fn screens_that_stay_on() {
 }
 
 #[test]
+fn taps_that_are_felt() {
+    check("felt.mos", include_str!("library/felt.mos"), "");
+}
+
+#[test]
+fn texts_that_are_read_aloud() {
+    check("spoken.mos", include_str!("library/spoken.mos"), "");
+}
+
+#[test]
 fn what_the_system_opens() {
     check("opened.mos", include_str!("library/opened.mos"), "");
 }

@@ -212,6 +212,8 @@ test "what was removed comes back" {
 | `router`, `window`, `focus` | Where in the program you are |
 | `system`, `log` | On what it runs; notes for you |
 | `socket`, from `std.sockets` | A server that [stays connected](11-async.md#stay-connected) |
+| `haptics`, from `std.haptics` | [A tap that a finger feels](09-input.md#a-tap-that-is-felt) |
+| `speech`, from `std.speech` | [Reading a text aloud](11-async.md#read-a-text-aloud) |
 | `cli`, from `std.cli` | The words, the input and the output of a [program for the command line](21-command-line.md) |
 
 Some of these can fail, and say so:

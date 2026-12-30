@@ -123,6 +123,7 @@ fn why_not(name: &str, called: &str) -> String {
         "clipboard" => "clipboard",
         "notifications" => "notifications",
         "share" => "other apps to share with",
+        "speech" => "voice",
         _ => return format!("its runtime doesn't have `{}`", spelled(called)),
     };
     format!("it has no {has_no}, so `{called}` can't work")

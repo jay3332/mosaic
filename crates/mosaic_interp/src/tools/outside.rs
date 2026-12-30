@@ -3,6 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 
+use mosaic_abi::Tap;
 use mosaic_base::FileId;
 use mosaic_paint::{Image as Pixels, Pixmap};
 use mosaic_scene::{ImageRef, Picture, Size, Str};
@@ -202,6 +203,10 @@ impl Platform for Recorder {
 
     fn close_window(&mut self, window: u32) {
         self.inner.close_window(window);
+    }
+
+    fn tap(&mut self, tap: Tap) {
+        self.inner.tap(tap);
     }
 
     fn open_url(&mut self, url: &str) {

@@ -118,6 +118,40 @@ export component App {
 
 `d.x_ratio` is 0 at the start of the view and 1 at its end. The rest is for people without a mouse. `focusable: true` lets the slider have the keyboard: then the keys Up and Right are an `increment`, Down and Left a `decrement`. Where lines begin on the right, Left is the one for more. A screen reader says `role`, `label` and `value_text`.
 
+## A tap that is felt
+
+A phone can give a finger a short tap. Say what has happened, and the phone knows how that feels:
+
+```mosaic
+import std.haptics.{haptics}
+import std.test.{TestHaptics}
+import std.ui.{Button}
+
+component Stars {
+  consume haptics
+  state count = 3
+  func choose(stars: int) {
+    count = stars
+    haptics.tap(.selection)
+  }
+  Row(gap: space.sm) {
+    for n in 1..5 key n { Button("$n", on click => choose(n)) }
+    Text("$count stars")
+  }
+}
+
+test "each star is felt" {
+  let haptics = TestHaptics()
+  let view = render Stars() with { haptics }
+  view.find(.button, "4").click()
+  expect haptics.taps == [.selection]
+}
+```
+
+- `.selection` is for each step of a choice, `.impact` for something that snaps into place or is at its end, and `.success`, `.warning` and `.error` for how something went.
+- Phones have it, a Mac while a finger is on its trackpad, and browsers on Android. Nobody is asked, and elsewhere nothing happens, without a word. So whatever a tap says has to be on the screen, too.
+- Leave it for moments that matter. A phone that taps at everything says nothing.
+
 ## Carrying things
 
 Cards go to another column, songs into a list, rows up and down. For this you need no `drag`. One view says what it carries, another says what it takes, and Mosaic does what is between:
@@ -348,7 +382,7 @@ About one person in six has a disability, and everybody has one sometimes: a bro
 - **Everything that can be pressed has a name.** It is the text inside, or `label: "Close"`. A `Box`, a `Row` or an `IconButton` that has none is a mistake, and the program isn't built. `mosaic tree` finds a `Button` that has none.
 - **Pictures have a `label`,** or say `label: .decorative`.
 - **`role` says what something is,** when it isn't a button: `role: .slider`, `role: .tab`, `role: .list`. Library components have the right ones.
-- **`live: .polite`** on a text that changes by itself, such as "3 results", has it read aloud. What isn't on the screen is said with `window.announce("Moved to Done")`, after `consume window`.
+- **`live: .polite`** on a text that changes by itself, such as "3 results", has it read aloud by a screen reader. What isn't on the screen is said with `window.announce("Moved to Done")`, after `consume window`.
 - **Color is never the only sign.** Beside the red there is a word or an icon.
 - **What works with the pointer works with the keyboard.** `mosaic tree` lists what doesn't.
 

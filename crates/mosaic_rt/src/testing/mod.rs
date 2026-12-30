@@ -387,7 +387,11 @@ fn give_answer() -> bool {
 fn answer_wishes() {
     for wish in services::wishes() {
         let (ticket, answer) = match wish {
-            Wish::Title(..) | Wish::Close(_) | Wish::OpenUrl(_) | Wish::Withdraw(_) => continue,
+            Wish::Title(..)
+            | Wish::Close(_)
+            | Wish::OpenUrl(_)
+            | Wish::Tap(_)
+            | Wish::Withdraw(_) => continue,
             Wish::Plan(ticket, _) => (ticket, Answer::Scheduled(Scheduled::Refused)),
             Wish::FullScreen { ticket, window, on } => {
                 state(|state| state.filling.push((ticket, window, on)));

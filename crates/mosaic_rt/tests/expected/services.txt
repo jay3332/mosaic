@@ -58,6 +58,7 @@ text: 0
 may notify: 1
 notification: 1
 share: 0
+read aloud: 0
 chosen: 0
 place: 0
 > wait 40
@@ -117,6 +118,8 @@ foreign after it: 2
 > done
   title: A title
   opens https://example.org/
+  tap: success
+  tap: selection
   clipboard: copied
   clipboard: a picture of 9 bytes
   asks whether it may show notifications

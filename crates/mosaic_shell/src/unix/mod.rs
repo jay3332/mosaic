@@ -34,6 +34,8 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use mosaic_abi::Tap;
+
 use crate::app::{App, PixelFormat, Target};
 use crate::event::{Appearance, Event, Notice, RequestId};
 use crate::geometry::Damage;
@@ -199,6 +201,9 @@ pub(crate) fn watch_session(backend: &mut dyn Backend) {
         common.session = Some(Box::new(session));
     }
 }
+
+/// Computers have nothing for it.
+pub(crate) fn tap(_: Tap) {}
 
 pub(crate) fn keep_awake(backend: &mut dyn Backend, on: bool) {
     let common = backend.common();

@@ -24,6 +24,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use mosaic_abi::Tap;
 use mosaic_interp::platform::{
     Answer, Converted, HttpFailure, HttpResponse, OperationId, PictureFailure, Platform, Request,
     Scheduled, StorageProblem, decode_picture, picture_from, picture_of_values,
@@ -33,6 +34,7 @@ use mosaic_interp::{Str, Trap};
 use mosaic_ir::Program;
 use mosaic_scene::{ImageRef, Picture};
 use mosaic_socket::News;
+use mosaic_speech::{Spoken, Voice};
 
 pub use self::files::{chosen, chosen_place, save};
 
@@ -51,6 +53,8 @@ pub enum Wish {
     Close(u32),
     /// An address in the browser.
     Open(String),
+    /// A short tap that a finger feels.
+    Tap(Tap),
     /// Text for the clipboard.
     Copy(String),
     /// The text on the clipboard. The answer is [`Answer::Text`].
@@ -71,6 +75,7 @@ enum Found {
     Socket(News),
     Converted(Result<Converted, PictureFailure>),
     Scheduled(Scheduled),
+    Spoken(Spoken),
     /// Somebody else has changed a file.
     Changed,
     /// The file of a picture, or why there is none, and the run that asked for it.
@@ -186,6 +191,8 @@ pub struct System {
     answers: HashMap<i32, Arc<Flow>>,
     /// None until the program has one.
     sockets: Option<Sockets>,
+    /// Texts that are read aloud.
+    voices: HashMap<OperationId, Voice>,
     /// Messages for later, each with whether it still is to be shown.
     plans: HashMap<String, Arc<AtomicBool>>,
     /// Those for which the screen stays on.
@@ -288,6 +295,7 @@ impl System {
             pictures: HashMap::new(),
             answers: HashMap::new(),
             sockets: None,
+            voices: HashMap::new(),
             plans: HashMap::new(),
             awake: HashSet::new(),
         }
@@ -442,6 +450,11 @@ impl Drop for System {
         for call in self.requests.values().chain(self.pictures.values()) {
             call.give_up();
         }
+        if !self.voices.is_empty() {
+            self.voices.clear();
+            // The command may end right after its program.
+            mosaic_speech::finish();
+        }
     }
 }
 
@@ -574,6 +587,16 @@ impl Platform for System {
                 self.awake.insert(id);
                 self.desk.wish(Wish::Ask(id, request));
             }
+            Request::Speak { text, language } => {
+                let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
+                let done = move |spoken| {
+                    if to_here.send((Some(id), Found::Spoken(spoken))).is_ok() {
+                        wake();
+                    }
+                };
+                let voice = Voice::new(text.to_string(), language.to_string(), done);
+                self.voices.insert(id, voice);
+            }
             Request::ReadClipboard => self.desk.wish(Wish::Paste(id)),
             // The program that shows them needs no permission.
             Request::AskToNotify => self.on_thread(Some(id), || Found::Agreed(true)),
@@ -634,9 +657,11 @@ impl Platform for System {
                 Found::Changed => Answer::Changed,
                 Found::Socket(news) => Answer::Socket(told(news)),
                 Found::Converted(made) => Answer::Converted(made),
+                Found::Spoken(how) => Answer::Spoken(how),
             };
             let Some(id) = id else { continue };
             self.requests.remove(&id);
+            self.voices.remove(&id);
             return Some((id, answer));
         }
         None
@@ -647,6 +672,7 @@ impl Platform for System {
             under_way.give_up();
         }
         self.watch.cancel(id);
+        self.voices.remove(&id);
         if self.awake.remove(&id) {
             self.desk.wish(Wish::Sleep(id));
         }
@@ -693,6 +719,10 @@ impl Platform for System {
 
     fn close_window(&mut self, window: u32) {
         self.desk.wish(Wish::Close(window));
+    }
+
+    fn tap(&mut self, tap: Tap) {
+        self.desk.wish(Wish::Tap(tap));
     }
 
     fn open_url(&mut self, url: &str) {

@@ -164,6 +164,7 @@ fn answers_can_be_read_again() {
         Answer::Agreed(true),
         Answer::Shared(Sharing::Copied),
         Answer::NotAwake(NotAwake::Refused),
+        Answer::Spoken(Spoken::NoVoice),
         Answer::Scheduled(Scheduled::WhileRunning),
         Answer::Changed,
         Answer::Socket(SocketNews::Open),

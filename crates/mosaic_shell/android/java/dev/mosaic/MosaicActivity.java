@@ -17,6 +17,7 @@ import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Choreographer;
+import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
 import android.view.Surface;
 import android.view.SurfaceHolder;
@@ -477,6 +478,19 @@ public class MosaicActivity extends Activity
     /** Keeps the screen on, as long as this can be seen. */
     void keepAwake(boolean on) {
         view.setKeepScreenOn(on);
+    }
+
+    /** Follows what the person has set for touches, and needs no permission. The number is that of a case of {@code Tap}. */
+    void tap(int number) {
+        boolean isNew = Build.VERSION.SDK_INT >= 30;
+        int[] kinds = {
+            HapticFeedbackConstants.CLOCK_TICK,
+            HapticFeedbackConstants.CONTEXT_CLICK,
+            isNew ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.CONTEXT_CLICK,
+            HapticFeedbackConstants.LONG_PRESS,
+            isNew ? HapticFeedbackConstants.REJECT : HapticFeedbackConstants.LONG_PRESS,
+        };
+        view.performHapticFeedback(kinds[number]);
     }
 
     void setTransparent() {

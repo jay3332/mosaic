@@ -33,6 +33,7 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("cli.put", "mos_cli_put", ACTS),
     ("clock.now", "mos_clock_now", SEES),
     ("focus.clear", "mos_focus_clear", ACTS),
+    ("haptics.tap", "mos_haptics_tap", ACTS),
     ("http.hang_up", "mos_http_close", ACTS),
     ("http.is_there", "mos_http_is_there", SEES),
     // On a page, the first call says that somebody will ask, so it stays also where nobody looks at the number.
@@ -102,6 +103,7 @@ const LATER: &[(&str, &str, &str)] = &[
     ),
     ("notifications.show", "mos_notifications_show", "bool"),
     ("share.send", "mos_share_send", "uint8_t"),
+    ("speech.utter", "mos_speech_utter", "uint8_t"),
     ("storage.changed", "mos_storage_changed", "uint8_t"),
     ("window.closing", "mos_window_closing", "uint8_t"),
     ("window.keep_awake", "mos_window_keep_awake", "uint8_t"),

@@ -11,6 +11,7 @@ use std::any::Any;
 use std::fmt;
 use std::time::Duration;
 
+use mosaic_abi::Tap;
 use mosaic_base::FileId;
 use mosaic_paint::Pixmap;
 use mosaic_scene::{ImageRef, Picture, Str};
@@ -18,6 +19,7 @@ use mosaic_scene::{ImageRef, Picture, Str};
 pub use mosaic_scene::FileEntry;
 
 pub use memory::{Files, Memory};
+pub use mosaic_abi::Spoken;
 pub(crate) use pictures::enlarged;
 pub use pictures::{
     Converted, PictureCall, PictureFailure, compare_picture, decode_picture, has_same_picture,
@@ -108,6 +110,11 @@ pub trait Platform: Any {
     /// Opens an address in the browser.
     fn open_url(&mut self, url: &str) {
         let _ = url;
+    }
+
+    /// Gives a short tap that a finger feels, where there is something for it.
+    fn tap(&mut self, tap: Tap) {
+        let _ = tap;
     }
 
     /// Takes back the message that was planned with this `id`: [`Request::Schedule`].
@@ -326,6 +333,13 @@ pub enum Request {
         /// Which one.
         window: u32,
     },
+    /// Reads a text aloud, until [`Platform::cancel`]. The answer is [`Answer::Spoken`]. There is one at a time.
+    Speak {
+        /// What is read.
+        text: Str,
+        /// The tag of its language: `de`, `en-GB`.
+        language: Str,
+    },
     /// Shows a message of the system. The answer is [`Answer::Agreed`].
     Notify {
         /// First line.
@@ -402,6 +416,8 @@ pub enum Answer {
     Shared(Sharing),
     /// The screen doesn't stay on, or not any longer.
     NotAwake(NotAwake),
+    /// What became of a text that was to be read aloud.
+    Spoken(Spoken),
     /// Who will show a message at its time.
     Scheduled(Scheduled),
     /// Text, if there is some.

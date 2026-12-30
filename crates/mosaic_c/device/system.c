@@ -20,6 +20,7 @@ double mos_random_float(void) {
 }
 
 void mos_window_set_title(mos_node inside, mos_str title) { MOS_UNUSED(inside), MOS_UNUSED(title); }
+void mos_haptics_tap(uint8_t tap) { MOS_UNUSED(tap); } // nothing to feel
 mos_str mos_system_platform(void) { return mos_str_ascii("device", 6); }
 mos_str mos_system_language(void) { return mos_str_ascii("en", 2); }
 bool mos_page_is_on_apple(void) { return false; }

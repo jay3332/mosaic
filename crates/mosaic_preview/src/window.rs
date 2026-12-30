@@ -445,6 +445,7 @@ impl Windows {
             }
             Wish::Close(number) => self.ask_to_close(cx, number, true),
             Wish::Open(url) => drop(cx.open_url(&url)),
+            Wish::Tap(tap) => mosaic_shell::tap(tap),
             Wish::Copy(text) => cx.write_clipboard(&text),
             Wish::Paste(id) => self.waiting.push((cx.read_clipboard(), Waiting::Text(id))),
             Wish::Ask(id, Request::ChooseFiles { types, many }) => {
