@@ -59,6 +59,8 @@ pub struct Cx {
     pub(crate) usual: Vec<Formula>,
     /// Steps that the solver may take for one question, if that was said.
     steps: Option<u64>,
+    /// With more facts than this, questions about all of them aren't asked, and code isn't followed any more.
+    pub(crate) most_facts: usize,
 }
 
 /// How many steps a question may take that only makes an answer more precise.
@@ -73,15 +75,23 @@ const BESIDE: u64 = 300_000;
 /// Most constants that a value may stand for in [`Cx::choices`].
 const MOST_CHOICES: usize = 24;
 
-/// With more facts than this, questions about all of them aren't asked, and code isn't followed any more. The largest pages have 30,000. A
-/// search through all days of a year would make several times as many, and need gigabytes.
+/// The usual [`Cx::most_facts`]. The largest pages have 30,000. A search through all days of a year would make several times as many, and need
+/// gigabytes.
 pub(crate) const MOST_FACTS: usize = 40_000;
 
 impl Cx {
     /// Without variables or facts.
     pub fn new() -> Self {
-        let mut cx = Self::default();
-        cx.solver.set_fact_limit(MOST_FACTS);
+        Self::within(MOST_FACTS)
+    }
+
+    /// The same with another [`Cx::most_facts`].
+    pub(crate) fn within(most_facts: usize) -> Self {
+        let mut cx = Self {
+            most_facts,
+            ..Self::default()
+        };
+        cx.solver.set_fact_limit(most_facts);
         cx
     }
 
@@ -206,7 +216,7 @@ impl Cx {
             return *holds;
         }
         // Nothing is asked about all facts any more, so whatever this would add to them is of no use.
-        if self.solver.facts().len() > MOST_FACTS {
+        if self.solver.facts().len() > self.most_facts {
             return false;
         }
         self.solver.prove_near(goal, QUICK).is_some()
