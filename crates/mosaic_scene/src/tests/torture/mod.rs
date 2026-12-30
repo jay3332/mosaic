@@ -189,6 +189,8 @@ impl Stage {
         if frame.damage.contains(&window) {
             self.allowed = 0;
         }
+        // It may be gone when somebody looks, and nobody knows for sure what it has covered.
+        self.unsure |= facts::is_enormous(&self.scene);
         facts::of_frame(&self.scene, &self.program)?;
         self.hear_access()?;
         Ok(frame)
@@ -240,7 +242,6 @@ impl Stage {
 
     fn looks_right(&mut self) -> Result<(), String> {
         if facts::is_enormous(&self.scene) {
-            self.unsure = true;
             return Ok(());
         }
         if !self.scene.is_settled() {
