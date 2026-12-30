@@ -16,13 +16,13 @@ With today's library, `SelectionBar` and `TileList` in dark are fine: `color.mar
 - **3.3.1**: nobody is asked about a field that was seen as wrong, with the reason next to it.
 - **4.1.3**: a finding for a message in the color for mistakes or for success that comes while a test runs, while everything else stays, and that no screen reader says.
 
-Over 42 programs, the examples and the two of the site, none of these has a finding, so there is no wrong alarm among them either. 1.4.12 was a question in all 42 of them and is one in 1 now, a program without views. 2.3.1 went from 19 to 5, and 1.4.13 from 12 to 10. All 42 together take 325 s of the processor instead of 301 s.
+Over 42 programs, 40 of the examples and the two of the site, none of these has a finding, so there is no wrong alarm among them either. 1.4.12 was a question in all 42 of them and is one in 1 now, a program without views. 2.3.1 went from 19 to 5, and 1.4.13 from 12 to 10. All 42 together take 325 s of the processor instead of 301 s.
 
 What is left for a person in these five: films, what no test and no state opens, and texts that nobody can tell from messages.
 
 ## Who answers what
 
-55 criteria: the audit answers 20 by itself, 9 partly, and asks a person about 26. The number is how many of 42 programs still have a question about it, all examples and the two of the site.
+55 criteria: the audit answers 20 by itself, 9 partly, and asks a person about 26. The number is how many of 42 programs still have a question about it.
 
 | Criterion | Level | Who answers | Asked in | What |
 | --- | --- | --- | --- | --- |
@@ -84,7 +84,7 @@ What is left for a person in these five: films, what no test and no state opens,
 
 ## What axe finds and the audit didn't
 
-axe-core 4.14.1 over the pages of the 37 examples that have one, in light and dark, 1280 and 390 px wide. It takes 68 s with the builds, so it is a test now, in the run Site beside the other tests in browsers: `run.py --target web` with `AXE`. `axe.txt` has what it may find.
+axe-core 4.14.1 over the pages of the 38 examples that have one, in light and dark, 1280 and 390 px wide. It takes 68 s with the builds, so it is a test now, in the run Site beside the other tests in browsers: `run.py --target web` with `AXE`. `axe.txt` has what it may find.
 
 | axe | Where | What came of it |
 | --- | --- | --- |
@@ -96,11 +96,12 @@ axe-core 4.14.1 over the pages of the 37 examples that have one, in light and da
 | `aria-required-children` | `orders`, a view that scrolls between a table and its rows | Left: the page makes it a stop for Tab |
 | `aria-prohibited-attr` | `orca`, a `Text` with a `label` | Left: it is a `<p>`, which can't have one |
 | `target-size` | `glow`, three lines of 16 px | Left: no test ends where they are, so the audit never sees them |
-| `page-has-heading-one`, `region`, `landmark-one-main`, `heading-order`, `aria-allowed-role` | 22 examples | Advice, and no criterion of WCAG |
+| `page-has-heading-one`, `region`, `landmark-one-main`, `heading-order`, `aria-allowed-role` | 23 examples | Advice, and no criterion of WCAG |
 
 ## Checks
 
 - `mosaic audit` over the 42 programs with a build of `70781d00f`. After that, only the check of labels has changed: it took what was chosen in a field for its name, in `board`, `calendar` and the previews.
+- The five examples that weren't among the 42: `receipts` has a finding, a text in the color for mistakes with 3.5:1 on the dark picture of the camera. It is real and still there.
 - `mosaic check`, `fmt --check` and `test` for the examples that have changed.
 - Not yet: `Try` and Clippy for the crates, and the test with axe with the repaired pages.
 
