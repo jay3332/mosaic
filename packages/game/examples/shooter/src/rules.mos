@@ -3,6 +3,8 @@
 import game.{Input, play, script}
 import game.replay.{Replay}
 import game.rules.{breaks}
+import std.drawing.{Point}
+import std.json
 import world.{Move, Thing, World, area, full_health}
 
 test "a shot breaks a rock, and a large one becomes two" {

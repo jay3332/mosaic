@@ -1,7 +1,7 @@
 # Signing in with OAuth: a package, `random.secret` and `arrivals.listen`
 
 Status: working
-Updated: 2026-12-30 17:45 UTC
+Updated: 2026-12-30 22:29 UTC
 Paths: packages/sign-in, std/core/services.mos, crates/mosaic_socket/src/door.rs, crates/mosaic_secrets/src/fresh.rs, crates/mosaic_rt/src/services, crates/mosaic_c/runtime, docs/design/sign-in.md
 
 ## Done
@@ -40,7 +40,15 @@ With the command of run 52803292635, on 71a9646f7, before the merge of `local/al
 - `arrivals.listen` in `mosaic run` with real connections: one that says nothing, `/favicon.ico`, a wrong `state` and then the right one, and a task that is cancelled. After both ends the port is closed. This is the test `listening::runs` in `mosaic_cli`, done by hand.
 - `random.secret` and `print` of two tokens that were kept as JSON: both are `•••`.
 
-Not run yet: the same in a program that was built, which `listening::builds` does in the workflow Build, and all of it on pages.
+The same again with the command of run 52850836138, on 8c3cb88ef of `local/batch-2`, where every program needs its imports: nothing to report.
+
+On GitHub, in `local/batch-1`:
+
+- Run 52846813113: all of `mosaic_interp`, with the tests "secrets" and "a browser comes to an address of this computer".
+- Run 52848409350: `listening::runs` in `mosaic_cli`. The four tests that fail in that run have nothing to do with this branch.
+- Run 52847972113: all of `mosaic_js`.
+
+Not run yet: the same in a program that was built, which `listening::builds` does in the workflow Build, and signing in on a page.
 
 ## For others
 

@@ -95,6 +95,8 @@ No component knows about the window. The dark tile keeps the sizes of the page a
 ### Projects with their own colors
 
 ```mosaic
+import std.ui.{Button}
+
 component ProjectCard {
   property project: Project
   event open()
@@ -117,6 +119,8 @@ People choose the color, so nobody knows it while the program is built. On `#ffd
 ### A dark part, and "Same as device"
 
 ```mosaic
+import std.ui.{Button}
+
 enum Brightness { case device, case light, case dark }
 
 component App {
@@ -144,6 +148,8 @@ component Hero {
 ### One program for a window and for a terminal
 
 ```mosaic
+import std.ui.{Page}
+
 theme Reader {
   look { hue = 250.0, tint = 0.6 }
   color {
@@ -191,7 +197,7 @@ This is the one rule. All others follow from it.
 
 **At each place in the window, themes lie on each other like sheets of paper. A sheet says some tokens, and leaves the others to the sheets below it.** All sheets at a place are its *pile*.
 
-1. A window begins with the theme of the `app`, below it the one that this extends, and so on down to `Base`.
+1. A window begins with the theme of the `app`, below it the one that this extends, and so on down to `Plain`, which has the nine tokens that every program needs.
 2. `theme: T` on a view puts `T` on top. The themes that `T` extends come with it, down to the first one that is there already. If `T` itself is there already, it moves to the top.
 3. `provide color.accent = e { … }` puts a sheet with one token on top.
 4. The value of a token comes from the highest sheet in which an entry for the token holds. In this sheet it is the last one that holds. ("Holds" is about [`when`](#3-when-in-a-theme). An entry outside of a `when` always holds.) If there is none, it is the value in the theme that declares the token.
@@ -277,7 +283,10 @@ In `First` the joint is always 4px, because `First` says it. That is the same ru
 **Sizes that grow with every pixel.** A length can be made from `window.width` and `window.height` with `+`, `-`, `*` and `/` by fixed numbers, `min`, `max`, `clamp` and `rounded`, and a `Font` or a `Shadow` from such lengths:
 
 ```mosaic
-theme Site {
+import std.num.{clamp}
+import std.ui.{Base}
+
+theme Site: Base {
   font { display = Font(look.font, size: clamp(window.width * 5%, 40px, 96px), line: clamp(window.width * 5.4%, 44px, 104px)) }
 }
 ```
@@ -338,7 +347,9 @@ Until `when` is there, themes ask for it with a token, `look.high_contrast`, in 
 ## 5 A theme for a part
 
 ```mosaic
-theme Compact { look { density = 0.8 } }
+import std.ui.{Base}
+
+theme Compact: Base { look { density = 0.8 } }
 
 component Files {
   Row {
@@ -358,6 +369,8 @@ component Files {
 - A `computed`, a `let` outside of the view and a handler belong to the place of their component. A function belongs to the place of the code that calls it:
 
   ```mosaic
+  import std.ui.{Base}
+
   func tone(is_late: bool) -> Color = if is_late { color.danger } else { color.text }
 
   component Badge {
@@ -384,6 +397,8 @@ component Files {
 **Layers.** A `Layer` belongs to the place where it is written, also if it is shown somewhere else. So a menu, a tooltip or a dialog has the pile of its part, with the tokens that are provided there. Its texts begin with `color.text` and `font.body` of this pile. (Additions 19 says "with the looks of texts of the window". That becomes "of its own theme".) There is one exception: **a layer doesn't lie on the paint**, so [`Painted`](#10-changes-in-the-library), and every theme that extends it, isn't in the pile of a layer. The menu of a yellow note is a menu like all others:
 
 ```mosaic
+import std.ui.{Button, MenuButton, MenuItem}
+
 component Note {
   property text: string
   property paper: Color
@@ -412,8 +427,11 @@ What a service shows in one place, such as toasts, has the theme of that place.
 **A choice of looks.** A theme is a value: it can be in a list, a property or a state. Each sample here shows its look, and not what the chosen one says about it:
 
 ```mosaic
+import std.style.{Theme}
+import std.ui.{Base}
+
 struct Choice { name: string, theme: Theme }
-theme Sepia { look { hue = 75.0, tint = 2.5 } }
+theme Sepia: Base { look { hue = 75.0, tint = 2.5 } }
 const choices: List<Choice> = [Choice("Sepia", Sepia), Choice("Night", Night)]
 
 component Reader {
@@ -445,6 +463,8 @@ component Reader {
 **A theme under the pointer** (entry 64). Additions 19 has `self.hovered` and its like for conditions. They work after `theme:` too:
 
 ```mosaic
+import std.ui.{Base}
+
 component Entry {
   property title: string
   property hint: string
@@ -474,6 +494,9 @@ Today the hint keeps its gray on the accent, with a contrast of 1.26. On the web
 `provide` gives a context to what is in its block. Now it gives a token too. No new word, and nothing new in the grammar. This program lets a person choose the look of everything:
 
 ```mosaic
+import std.json
+import std.ui.{Density, Hue, Slider}
+
 struct Looks {
   hue: Hue = 230.0
   density: Density = 1.0
@@ -537,6 +560,8 @@ The promise stays: what a program can show has a contrast of 4.5 for `on_x` on `
 So a program with a token `text_done` of its own can put a part in `Painted`, as long as nothing in this part is written in `text_done`. If something is, the error is right: a green text on a note in any color can't be read. The fix is in the token:
 
 ```mosaic
+import std.style.{oklch}
+
 theme Board {
   color {
     text_done: Color = (if dark { oklch(0.80, 0.15, 154.0) } else { oklch(0.48, 0.12, 154.0) }).readable_on([color.surface])
@@ -572,7 +597,9 @@ A pair is proved for every color that can be provided, if the value in front is
 Everything else is an error. One color in the list could be light and the other dark: on `#717171` and a gray that is only a little lighter, neither black nor white reaches 4.5. What is behind has to be opaque, so a `faded` provided color is no proof.
 
 ```mosaic
-theme Shop { color { accent = #0a5f7a, on_accent = #ffffff } }                    // fine, and wrong with `provide color.accent`
+import std.ui.{Base}
+
+theme Shop: Base { color { accent = #0a5f7a, on_accent = #ffffff } }                    // fine, and wrong with `provide color.accent`
 theme Shop { color { accent = #0a5f7a, on_accent = color.accent.readable() } }    // fine for every color
 ```
 
@@ -608,7 +635,7 @@ always on top              |  as in a window
 Additions 19 (58) decided that groups of tokens belong to packages. This is the rest.
 
 - **A token is package, group and name.** Two packages can both have a `color.toast`, and neither notices the other.
-- **A file sees** the tokens of `Base`, of its own package, and of the packages that it depends on. The names of groups are names only there.
+- **A file sees** the tokens of `Plain`, those that the themes of its package declare or extend, those that the themes of its dependencies declare, and those of `Base` if it imports anything from `std.ui`. The names of groups are names only there.
 - **A theme can say every token that its file sees**, without extending the theme that declares it. It may still extend one of the package, `theme Paper: ToastLook`, and that means the same.
 - **Without a word from the program**, a token has the value of the theme that declares it, worked out in the pile of the program (rule 4 of part 2). So a package that writes `toast: Color = color.surface_raised` looks like the program at once. That is how packages should do it.
 - **What a package shares** is what stands in its exported themes. Tokens of a theme that isn't exported can be used in the package, and nobody else can see them.
@@ -634,6 +661,9 @@ export theme Light { look { dark = false } }
 **The family of the accent follows `color.accent`.** Today `accent_soft`, `text_accent`, `focus` and `data_1` are made from `look.accent_hue`, so `provide color.accent` would change the buttons and nothing else. Now only `accent` is made from `look.accent_hue`, and the others from `accent`:
 
 ```mosaic
+import std.style.{oklch}
+import std.ui.{Base}
+
     text_accent: Color =
       like_accent(if dark { plain(0.77, 0.93) } else { plain(0.49, 0.25) }, if dark { 0.13 } else { 0.19 })
         .readable_on([color.surface, color.surface_raised, color.surface_sunken])
@@ -705,7 +735,7 @@ Tried with today's checker for `#2269dc`, `#ffd84d`, `#7c5cff`, `#757575`, black
 
 - `Color.readable_on` is written in Mosaic, so it is the same everywhere: first the color itself, then for each `i` from 1 to 100 this color `i / 100` darker, and `i / 100` lighter. The first one that has enough contrast on all is taken. (Both in turn, so that a white that is a little too weak becomes white, and not black.) If none has, black or white, whichever has more on the worst one. With an empty list it is the color itself.
 - `look.dark` has no value any more. `BaseDark` goes.
-- Types with ranges, exported beside `Base` and known everywhere like it:
+- Types with ranges, exported beside `Base` and imported like it from `std.ui`:
 
   | Type | From, to | For |
   | --- | --- | --- |

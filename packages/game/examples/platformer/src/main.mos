@@ -5,6 +5,9 @@ import game.keys.{Trigger}
 import game.replay.{Replay}
 import levels.{levels}
 import rules.{way_through}
+import std.json
+import std.test.{TestClock, TestStorage}
+import std.ui.{Button, Dialog, Heading, IconButton}
 import world.{Move, World, view}
 
 app Platformer {

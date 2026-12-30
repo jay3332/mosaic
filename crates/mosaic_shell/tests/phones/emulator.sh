@@ -31,12 +31,13 @@ until [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 
     tail -100 "$log"
     exit 1
   fi
+  # The launcher may be slow while the phone starts. Otherwise a dialog that says so keeps the focus from programs, and one that is there stays.
+  adb shell settings put global hide_error_dialogs 1 > /dev/null 2>&1 || true
   sleep 2
 done
 # It says so a little before programs can be installed.
 until adb shell pm path android > /dev/null 2>&1; do sleep 1; done
 adb shell input keyevent KEYCODE_MENU
-# The launcher may be slow after the start. Otherwise a dialog that says so keeps the focus from programs.
 adb shell settings put global hide_error_dialogs 1
 echo "Android $(adb shell getprop ro.build.version.release | tr -d '\r') after $SECONDS seconds"
 grep -i vsync "$log" || true

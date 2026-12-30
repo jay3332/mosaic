@@ -9,6 +9,7 @@ import lane_graph.{LaneGraph}
 import lane_space.{LaneSpace}
 import lanes.{Lane}
 import popup.{BarMenu}
+import std.ui.{IconButton, MenuItem, MenuLine, Segments}
 import velocity_lane.{VelocityLane}
 
 /// With the line below them.

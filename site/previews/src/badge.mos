@@ -1,5 +1,8 @@
 //! paint 354 fit
 
+import std.style.{IconData}
+import std.ui.{Badge, ListRow, RowList, Tone}
+
 struct Tool { name: string, status: string, tone: Tone = .neutral, icon: IconData? = none }
 
 const tools = [

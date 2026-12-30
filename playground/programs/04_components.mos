@@ -1,5 +1,7 @@
 //! Pieces of your own, with properties and events.
 
+import std.ui.{IconButton}
+
 component Rating {
   property title: string
   property stars: int = 0

@@ -4,6 +4,7 @@
 //! Cakes, sweets and ice cream. All of them get light from the top left.
 
 import shapes.{at, blob, block, curve, go, oval, polygon}
+import std.drawing.{Canvas, Path, Stroke}
 
 export const white = #ffffff
 /// Shadows on whatever is below.

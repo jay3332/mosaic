@@ -1,5 +1,8 @@
 // Messages at a time: `notifications.schedule` and `withdraw`.
 
+import std.test.{TestClock, TestNotifications}
+import std.ui.{Button}
+
 component Tea {
   consume clock, notifications
   state note = ""

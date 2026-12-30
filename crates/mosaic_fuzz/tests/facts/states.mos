@@ -1,5 +1,9 @@
 // Right programs that the checker has to accept: states of components and services, which others can change too.
 
+import std.num.{clamp}
+import std.test.{TestClock}
+import std.ui.{Button}
+
 type Percent = int where self >= 0 && self <= 100
 type Digit = int where self >= 0 && self < 10
 type Positive = int where self > 0

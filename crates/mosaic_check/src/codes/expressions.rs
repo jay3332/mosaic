@@ -21,9 +21,13 @@ func square() -> float = area(10px, 10px)
         "A default can't use the other parameters",
         "A default is found out before the call, from constants and functions of the module. Make the parameter optional, and choose the value in the function.",
         r#"
+import std.drawing.{Size}
+
 func box(width: px, height: px = width) -> Size = Size(width, height)
 "#,
         r#"
+import std.drawing.{Size}
+
 func box(width: px, height: px? = none) -> Size = Size(width, height ?? width)
 "#,
     ),
@@ -108,6 +112,8 @@ const gutters: int = columns - 1
         "A constant can't depend on anything outside",
         "A constant is computed while compiling. The time, chance, states, properties and tokens of a theme are only known when the program runs. Read them where they are needed.",
         r#"
+import std.time.{Instant}
+
 const started: Instant = clock.now()
 "#,
         r#"
@@ -383,6 +389,8 @@ func small(n: int) -> bool = match n {
         "The case holds another number of values",
         "A pattern names each value that the case holds, with `_` for those that aren't needed. Without parentheses, the case fits whatever it holds.",
         r#"
+import std.drawing.{Point}
+
 enum Step { case moved(from: Point, to: Point), case stopped }
 
 func moves(step: Step) -> bool = match step {
@@ -391,6 +399,8 @@ func moves(step: Step) -> bool = match step {
 }
 "#,
         r#"
+import std.drawing.{Point}
+
 enum Step { case moved(from: Point, to: Point), case stopped }
 
 func moves(step: Step) -> bool = match step {

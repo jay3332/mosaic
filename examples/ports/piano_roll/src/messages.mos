@@ -1,6 +1,7 @@
 //! What is asked before edits are lost, and what is found from last time.
 
 import song_files.{song_files}
+import std.ui.{Button, Dialog}
 
 export component FileQuestions {
   consume song_files

@@ -65,6 +65,8 @@ test \"looks again\" {
   let page = render Page() at (300px, 300px)
   page.find(.button, \"Write\").click()
 }
+import std.test.{TestClock}
+import std.ui.{Button}
 ";
 
 const FLAG: &str = "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><rect width='20' height='20' fill='#c02040'/></svg>";

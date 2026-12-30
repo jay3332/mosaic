@@ -6,6 +6,8 @@ This is step 1 of [section 5 of the design](../../docs/design/reach.md#5-games).
 
 ```mosaic
 import game.{Game, Input, Playable, mixed, play}
+import std.drawing.{Canvas, Point, Size}
+import std.ui.{Base}
 
 enum Move { case left, case right, case fire }
 

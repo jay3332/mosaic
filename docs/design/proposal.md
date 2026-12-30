@@ -154,6 +154,8 @@ struct Vec {
 **With traits, for generic code.** `std.num` has `Add`, `Subtract`, `Multiply<By = Self>`, `Divide<By = Self>` and `Summable`:
 
 ```mosaic
+import std.num.{Add}
+
 extend Vec: Add { }                       // it has `+` already, so nothing to write
 
 func total<T: Add>(items: List<T>, start: T) -> T = items.fold(start, (sum, x) => sum + x)

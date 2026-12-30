@@ -90,6 +90,7 @@ component App {
     case .cancelled => "cancelled"
   }
 }
+import std.input.{DragPhase}
 "#;
 
 #[test]
@@ -136,6 +137,7 @@ component App {
     )
   }
 }
+import std.input.{claim}
 "#,
     );
     shown.pointer(0, Down, 1, 50.0, 50.0);

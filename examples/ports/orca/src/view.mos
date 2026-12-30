@@ -3,6 +3,7 @@
 import library.{Entry, library}
 import palette.{Palette}
 import screen.{Field, Tile}
+import std.drawing.{Canvas, Point, Rect, Size}
 
 /// Letters are three quarters as high as their cells.
 export func letters(cell: Size) -> Font =

@@ -1,5 +1,7 @@
 //! paint 354 fit
 
+import std.ui.{TextArea}
+
 export component Preview {
   state note =
     "The key is under the blue pot. She eats at seven and at six, and only drinks from the running tap.\n\nThank you!"

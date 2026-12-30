@@ -1,6 +1,7 @@
 //! Takes answers while they come, from a server that waits in between. `parts.txt` is what it prints on every target.
 
 import std.http.{HttpError, Request, Response, Transfer}
+import std.json
 import std.tasks.{until}
 
 const server = "http://server.example"

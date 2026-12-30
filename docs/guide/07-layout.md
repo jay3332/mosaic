@@ -39,6 +39,8 @@ The most useful argument is the short one: `fill: true` takes the space that is 
 A usual screen: something fixed at the top, and below it something that takes the rest and scrolls.
 
 ```mosaic
+import std.ui.{IconButton}
+
 export component App {
   Column(width: .fill, height: .fill) {
     Row(height: 56px, pad_x: space.lg, gap: space.sm, border_bottom: color.line) {
@@ -63,6 +65,8 @@ export component App {
 Another usual screen has one thing in the middle. Put a `Scroll` around that too:
 
 ```mosaic
+import std.ui.{Button, Heading, TextField}
+
 export component App {
   state email = ""
 
@@ -85,6 +89,8 @@ The `Box` is as high as the window, and higher if its content needs more. With t
 The same way, a footer lies at the bottom of the window while a page is short, and below everything when it is long:
 
 ```mosaic
+import std.ui.{Heading}
+
 export component App {
   Scroll(height: .fill) {
     Column(fill: true) {
@@ -103,6 +109,8 @@ export component App {
 In a `Row` that is too narrow, texts become narrower first and wrap. Sizes in `px` never shrink. So give the text that may be cut `fill: true` and `overflow: .ellipsis`, and leave the rest alone:
 
 ```mosaic
+import std.ui.{Badge}
+
 export component App {
   Column(pad: space.lg, gap: space.md, width: 300px) {
     Row(gap: space.md) {
@@ -126,6 +134,8 @@ export component App {
 Without `fill: true`, everything in the row gives away some of its width. Then the words of a `Button`, `Badge`, `Switch`, `Checkbox`, `RadioGroup`, `MenuButton` or `Link` wrap as well, because of a long text beside them. `min_width: .hug` keeps them in one line:
 
 ```mosaic
+import std.ui.{Button}
+
 export component App {
   Column(pad: space.lg, gap: space.md, width: 300px) {
     Row(gap: space.md) {
@@ -149,6 +159,8 @@ If something doesn't fit at all, it sticks out at the end. It is never cut silen
 `Grid` puts its children into columns. `columns: 3` makes three equal ones. `.fit(min: 160px)` makes as many as there is room for, each at least that wide, which is right for a phone and a large display alike:
 
 ```mosaic
+import std.ui.{Base}
+
 const titles = ["Kindred", "Dune", "Emma", "Beloved", "Middlemarch", "The Dispossessed"]
 
 export component App {
@@ -180,6 +192,8 @@ A list of columns, `columns: [120px, 1fr, 2fr]`, gives each its own width. `fr` 
 First let layout do it: `.fit`, `Flow` and `max_width` need no conditions. When a narrow place needs a different arrangement, ask how much space the component *itself* has:
 
 ```mosaic
+import std.ui.{Heading}
+
 component BookPage {
   property title: string
   property children: View
@@ -237,6 +251,8 @@ Say that a button belongs into the head of a wide window, and below the text of 
 Let one component decide, and tell the other:
 
 ```mosaic
+import std.ui.{Button, Heading}
+
 component Head {
   property has_button: bool
   event add()
@@ -272,6 +288,8 @@ Now there is one button at every width. The rule: `self.width` is for what a com
 Since a `Box` puts its children on top of each other, a mark on a picture is easy: the picture first, then the mark with its own place.
 
 ```mosaic
+import std.ui.{Badge}
+
 export component App {
   Box(pad: space.xl) {
     Box(size: 160px) {
@@ -289,6 +307,8 @@ export component App {
 Things in a row overlap when each stands in a `Box` that is narrower than itself. What is too wide sticks out at the end, and the next one covers that. A `gap` can't be below `0px`.
 
 ```mosaic
+import std.ui.{Avatar}
+
 export component App {
   Row(pad: space.xl) {
     for name in ["Ana Ruiz", "Ben Okoro", "Mei Lin"] {

@@ -18,8 +18,6 @@ use crate::suggest::{Foreign, ONLY_CALLED, Use, foreign};
 use crate::text::{is_inside, list_of_names, similar};
 use crate::types::Wanted;
 
-mod former;
-
 impl Wanted {
     /// Whether a declaration is something of this kind. What can stand at a place is less: see [`Checker::fitting`].
     pub fn accepts(self, def: Def) -> bool {
@@ -79,11 +77,8 @@ impl<'a> Checker<'a> {
             format!("there is no {} `{text}` here", wanted.what()),
         );
 
-        let left = match self.is_strict() {
-            true => self.missing_import(diagnostic, name, module, wanted, holds),
-            false => self.missing_import_formerly(diagnostic, name, module, wanted, holds),
-        };
-        let Some(mut diagnostic) = left else {
+        let Some(mut diagnostic) = self.missing_import(diagnostic, name, module, wanted, holds)
+        else {
             return;
         };
 
@@ -198,7 +193,7 @@ impl<'a> Checker<'a> {
     /// Reports a name that an import would make known. Gives the error back if there is none.
     fn missing_import(
         &mut self,
-        diagnostic: Diagnostic,
+        mut diagnostic: Diagnostic,
         name: Ident,
         module: ModuleId,
         wanted: Wanted,
@@ -209,8 +204,22 @@ impl<'a> Checker<'a> {
             found.retain(|e| !is_in_space(e));
         }
         if wanted == Wanted::Value && !self.stands_in_call(name.span) {
-            // `search` alone is rather a variable that is missing.
-            found.retain(|e| e.origin != Origin::Library || !matches!(e.def, Def::Func(_)));
+            // `search` alone can also be a variable that is missing, so an import isn't certain.
+            let is_function =
+                |e: &Exported| e.origin == Origin::Library && matches!(e.def, Def::Func(_));
+            let (functions, others): (Vec<_>, Vec<_>) = found.into_iter().partition(is_function);
+            found = others;
+            // A function that isn't called can't be shown in a text.
+            let before =
+                &self.project.sources.file(name.span.file).text[..name.span.start as usize];
+            let is_in_text = before.ends_with('$') || before.ends_with("${");
+            if found.is_empty() && !functions.is_empty() && !is_in_text {
+                diagnostic = diagnostic.note(who_exports(&functions));
+                for exported in &functions {
+                    let (title, edit) = self.known_after(module, exported, name, wanted);
+                    diagnostic = diagnostic.fix_edits(FixStatus::Likely, title, vec![edit]);
+                }
+            }
         }
         let is_exported = !found.is_empty();
         let diagnostic = match self.with_import(diagnostic, name, module, wanted, found, hidden) {
@@ -322,9 +331,6 @@ impl<'a> Checker<'a> {
         module: ModuleId,
     ) -> Result<Diagnostic, Box<Diagnostic>> {
         let (found, hidden) = self.elsewhere(name.name, module, Wanted::Used);
-        if !self.is_strict() {
-            return self.with_first_import(diagnostic, name.name, module, found, hidden);
-        }
         self.with_import(diagnostic, name, module, Wanted::Used, found, hidden)
     }
 
@@ -364,12 +370,7 @@ impl<'a> Checker<'a> {
             .find_map(|wanted| {
                 let (found, _) = self.elsewhere(name, module, wanted);
                 let found = found.into_iter().find(|e| is_it(e.def));
-                let formerly = || {
-                    let found = self.in_library_formerly(name, module, wanted);
-                    let (path, def) = found.filter(|_| !self.is_strict())?;
-                    is_it(def).then(|| path.to_owned())
-                };
-                found.map(|e| e.path).or_else(formerly)
+                found.map(|e| e.path)
             })?;
         Some(vec![self.add_import(module, &path, name.as_str())])
     }
@@ -484,16 +485,15 @@ impl<'a> Checker<'a> {
         true
     }
 
-    /// What a name means that lacks nothing but an import from the library, how that is imported, and whether it is certainly meant.
-    /// Who forgets the import of something certain means it, and is told so. Only among flat views, a name that other toolkits have
-    /// for one of them isn't ours.
+    /// What a name means that lacks nothing but an import from `std.scene3d`. Only what things are is worth knowing before the import is
+    /// there. Among flat views, a name that other toolkits have for one of them isn't ours.
     pub fn not_imported(
         &self,
         name: Ident,
         from: ModuleId,
         wanted: Wanted,
         holds: Option<ViewKind>,
-    ) -> Option<(String, Def, FixStatus)> {
+    ) -> Option<Def> {
         if holds == Some(ViewKind::Flat) && is_view_elsewhere(name.name) {
             return None;
         }
@@ -502,24 +502,11 @@ impl<'a> Checker<'a> {
         if !is_called && !name.name.as_str().starts_with(char::is_uppercase) {
             return None;
         }
-        let (mut found, hidden) = self.elsewhere(name.name, from, wanted);
-        if self.is_strict() {
-            // Only what things are is worth knowing before the import is there.
-            let is_only = found.len() == 1 && hidden.is_none();
-            let one = found.pop().filter(|e| is_only && is_in_space(e))?;
-            return Some((one.path, one.def, FixStatus::Certain));
+        let (found, hidden) = self.elsewhere(name.name, from, wanted);
+        match found.as_slice() {
+            [one] if hidden.is_none() && is_in_space(one) => Some(one.def),
+            _ => None,
         }
-        if !found.is_empty() || hidden.is_some() {
-            return None;
-        }
-        let (path, def) = self.in_library_formerly(name.name, from, wanted)?;
-        // Many programs have an `Item` of their own. Nobody calls something else `Markdown`, and a `Material` belongs to things in space.
-        let status = match def {
-            Def::Other(_) => FixStatus::Certain,
-            _ if path == SCENE => FixStatus::Certain,
-            _ => FixStatus::Likely,
-        };
-        Some((path.to_owned(), def, status))
     }
 
     /// How a module is imported that a name in front of a dot means, if there is one with this last name. One that has what stands behind the
@@ -591,14 +578,12 @@ impl<'a> Checker<'a> {
         let ItemKind::Import(import) = &item.kind else {
             return None;
         };
-        let (mut found, mut hidden) = self.elsewhere(name.name, module, Wanted::Value);
-        if self.is_strict() || found.is_empty() && hidden.is_none() {
-            let (traits, hidden_trait) = self.elsewhere(name.name, module, Wanted::Trait);
-            hidden = hidden.or(hidden_trait);
-            for other in traits {
-                if found.iter().all(|one| one.path != other.path) {
-                    found.push(other);
-                }
+        let (mut found, hidden) = self.elsewhere(name.name, module, Wanted::Value);
+        let (traits, hidden_trait) = self.elsewhere(name.name, module, Wanted::Trait);
+        let hidden = hidden.or(hidden_trait);
+        for other in traits {
+            if found.iter().all(|one| one.path != other.path) {
+                found.push(other);
             }
         }
         // If the program and the library have it, the path says which one is meant.
@@ -644,9 +629,6 @@ impl<'a> Checker<'a> {
 
     /// The edit that adds an import to those that are there.
     pub fn add_line(&self, module: ModuleId, import: &str) -> Edit {
-        if !self.is_strict() {
-            return self.line_formerly(module, import);
-        }
         let file = self.modules[module].file;
         let text = &self.project.sources.file(file).text;
         import_place(text, self.project.parsed(file)).edit(file, import)

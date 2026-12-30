@@ -3,6 +3,9 @@
 
 //! The look of the shop: a palette, what its colors are for, and sizes of text.
 
+import std.style.{Motion, Paint, gradient, spring}
+import std.ui.{Base}
+
 const shadow_1 = #ded6fe
 const shadow_2 = #c8bbfd
 const shadow_3 = #9b86fa
@@ -28,7 +31,7 @@ const rose_8 = #c30060
 const rose_11 = #7f0054
 
 /// Most gradients are lists of colors and not paints, because a card or a header shows only a part of one.
-export theme Nibble {
+export theme Nibble: Base {
   color {
     /// Titles, prices and the bar at the bottom.
     brand: Color = if look.dark { shadow_1 } else { shadow_5 }

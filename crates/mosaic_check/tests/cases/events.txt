@@ -39,6 +39,7 @@ component Page {
     Button(icon: .plus) { "Save" }
   }
 }
+import std.ui.{Button}
 >> event.unhandled 4:5 `Field`: nothing here handles the event `change` of `Field`
 >>   1:25 `change`: declared here
 >>   fix (likely): handle it: 4:11 `` -> `on change(_) { }`
@@ -100,6 +101,7 @@ component Page {
     Button(on click { small += 1; step.done = true; steps = [] }) { "Reset" }
   }
 }
+import std.ui.{Button, Checkbox, Slider, TextField}
 >> event.unhandled 5:5 `TextField`: nothing here handles the event `change` of `TextField`
 >>   fields.mos `change`: declared here
 >>   note: `change` brings the new value, and nothing stores it
@@ -147,6 +149,7 @@ component Page {
     Text("x", on scroll => save())
   }
 }
+import std.ui.{Button}
 >> event.unknown 4:15 `clik`: neither `Button` nor views in general have an event `clik`
 >>   fix (likely): use `click`: 4:15 `clik` -> `click`
 >> event.unknown 5:15 `press`: neither `Button` nor views in general have an event `press`
@@ -166,6 +169,7 @@ component Page {
   func save() { }
   Button(on click => save(), on click { save() }) { "a" }
 }
+import std.ui.{Button}
 >> event.duplicate 3:33 `click`: `click` has a handler already
 >>   3:13 `click`: the first one is here
 >>   note: one handler can do both, one after the other
@@ -183,6 +187,7 @@ component Page {
     TextField(label: "e", value: name, on change(value) => name = "")
   }
 }
+import std.ui.{Button, TextField}
 >> event.parameters 5:55 `new`: `change` only brings `value`
 >>   fix (likely): leave out the rest: 5:50 `old, new` -> `new`
 >> event.parameters 6:55 `new`: `change` only brings `value`
@@ -207,6 +212,7 @@ component Page {
     Button(on click => return) { "e" }
   }
 }
+import std.ui.{Button}
 >> warning statement.unused 7:24 `count + 1`: nothing uses this value, and making it does nothing else
 >> statement.return 8:30 `3`: this is an `int`, and a handler has no result
 
@@ -226,6 +232,7 @@ component Page {
     Box(on key { await save() })
   }
 }
+import std.input.{Key}
 >> warning name.unused 12:16 `k`: nothing uses the parameter `k`
 >>   fix (certain): use `_` where a value isn't needed: 12:16 `k` -> `_`
 
@@ -306,6 +313,7 @@ component Page {
     Box(on key(k) { if k.is(.escape) { return true } }) { "" }
   }
 }
+import std.input.{Key}
 >> warning name.unused 11:16 `k`: nothing uses the parameter `k`
 >>   fix (certain): use `_` where a value isn't needed: 11:16 `k` -> `_`
 >> type.missing_else 13:22 `if k.is(.escape) { close(); true }`: without `else`, there is no answer when the condition is false
@@ -370,6 +378,7 @@ component Page {
     TextField(label: "a", value: "", on change(v) { v = "x"; all.push(v) })
   }
 }
+import std.ui.{TextField}
 >> assign.target 5:53 `v`: `v` is a parameter, so it can't be assigned to
 >>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = v`
 
@@ -390,6 +399,7 @@ component Page {
     TextField(label: "g", value: bind self.name)
   }
 }
+import std.ui.{Switch, TextField}
 
 ## bind to a property that can be bound
 component NameField {
@@ -407,6 +417,7 @@ component Page {
   state is_open = false
   NameField(value: bind name, open: bind is_open)
 }
+import std.ui.{Switch, TextField}
 
 ## what can't be bound
 const limit = "3"
@@ -439,6 +450,7 @@ component Page {
     print(bind name)
   }
 }
+import std.ui.{TextField}
 >> bind.target 15:39 `title`: `title` belongs to the parent, and nothing here tells it about a change
 >>   note: declare an event for it: `event change(title: string)`
 >> bind.target 16:39 `person.name`: this is a part of the property `person`, which only the parent changes
@@ -485,6 +497,7 @@ component Page {
     NumberField(label: "b", value: bind size.area)
   }
 }
+import std.ui.{NumberField}
 >> assign.target 6:41 `size.area`: this is a computed value, so nothing can be assigned to it
 
 ## an event that is handled and one that isn't
@@ -526,6 +539,7 @@ component Page {
     match picked { case p => Text(p, on click => print(p)); case none => "none" }
   }
 }
+import std.ui.{Button}
 
 ## handlers of handlers
 component Page {
@@ -533,12 +547,14 @@ component Page {
   func run(f: () -> void) { f() }
   Button(on click { run(() => { n += 1 }); let x = n; run(() => n = x) }) { "$n" }
 }
+import std.ui.{Button}
 
 ## a handler can't change the names around it
 component Page {
   property names: List<string>
   Column { for name in names { Button(on click => name = "x") { name } } }
 }
+import std.ui.{Button}
 >> assign.target 3:51 `name`: `name` is a copy of the item, so changing it would be lost
 >>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = name`
 
@@ -566,6 +582,7 @@ func shout(words: List<string>, todo: Todo) -> List<string> {
   todo.done = true
   return rest
 }
+import std.ui.{Button, Checkbox}
 >> assign.target 6:25 `todo.done`: `todo` is a copy of the item, so changing it would leave `todos` as it is
 >>   note: go through the positions instead: `for i in 0..<todos.count { todos[i].done = … }`
 >> assign.target 7:43 `todo.done`: `todo` is a copy of the item, so changing it would leave `todos` as it is
@@ -603,6 +620,7 @@ component Page {
     Text("$n")
   }
 }
+import std.ui.{Button}
 >> warning statement.unused 7:24 `hit`: this names a function, and doesn't call it
 >>   fix (likely): call it: 7:27 `` -> `()`
 >> warning statement.unused 8:51 `set`: this names a function, and doesn't call it
@@ -626,6 +644,7 @@ component Page {
     Text("$n")
   }
 }
+import std.ui.{Button}
 >> syntax.handler 4:24 `() => `: what follows `=>` runs when the event happens; it is not a function
 >>   fix (certain): remove `() =>`: 4:24 `() => ` -> ``
 >> syntax.handler 5:24 `() => `: what follows `=>` runs when the event happens; it is not a function
@@ -654,6 +673,8 @@ component Main {
     Button(on click { let _ = await store.save() }) { "b" }
   }
 }
+import std.files.{FileError}
+import std.ui.{Button}
 >> warning statement.lost_error 5:15 `save()`: this gives a `Result<void, FileError>`, and nothing looks at whether it has failed
 >>   note: `let _ = …` says that it doesn't matter, and an `async` function can wait and look
 >> warning statement.lost_error 6:18 `save()`: this gives a `Result<void, FileError>`, and nothing looks at whether it has failed
@@ -679,6 +700,7 @@ component Form {
     TextField(label: "Title", value: bind other.title)
   }
 }
+import std.ui.{TextField}
 >> bind.target 8:43 `page.title`: this is a part of the property `page`, which only the parent changes
 >>   note: `page_change` tells the parent about a whole new `page`
 >>   fix (likely): tell the parent: `on change(v) => page_change(page.with(title: v))`: 8:38 `bind ` -> ``, 8:53 `` -> `, on change(v) => page_change(page.with(title: v))`
@@ -741,6 +763,7 @@ async func known(key: Key) -> bool needs {} = key.text == "a"
 component Page {
   Box(on key(k) => await known(k)) { "" }
 }
+import std.input.{Key}
 >> async.no_wait 4:20 `await`: a `key` handler answers at once whether it has used the key, so it can't wait
 >>   note: write what has to wait in an `async` function, call it here, and `return true`
 
@@ -793,6 +816,7 @@ component Page {
   event back?()
   Title("a", on back => back(), on open(at) => print("$at"))
 }
+import std.ui.{Button}
 
 ## asking about events in the wrong way
 component Title {
@@ -813,6 +837,7 @@ component Page {
     if open != none { "a" }
   }
 }
+import std.ui.{Button}
 >> component.default 4:28 `open`: the default of a property can't use the event `open`
 >>   note: defaults are made from constants, tokens, contexts, pure functions and other properties, before the instance has anything else
 >> type.not_optional 6:8 `back`: whoever uses `Title` has to handle `back`, so it is never `none`
@@ -832,6 +857,7 @@ component Page {
     Text("$n")
   }
 }
+import std.ui.{Button, TextField}
 >> component.unknown_argument 4:17 `click`: `Button` has no property `click`
 >>   note: `click` is an event, which is handled with `on click => …`
 >>   fix (certain): handle the event: 4:17 `click: () => ` -> `on click => `
@@ -849,6 +875,7 @@ component App {
   state word: Word = "a"
   TextField("word", value: bind word)
 }
+import std.ui.{TextField}
 >> bind.type 5:33 `word`: this is a `string`, and `word` is a `Word`
 >>   note: a value that is bound goes both ways, so both have the same type; pass the value and handle the event to convert it
 
@@ -867,6 +894,7 @@ component Page {
     Text("$id ${names.count}")
   }
 }
+import std.ui.{Button}
 >> assign.target 9:25 `id`: `id` is a parameter, so it can't be assigned to
 >>   note: the component has a state with this name, which is `self.id` where something else has it
 >>   fix (likely): change the state `id`: 9:25 `` -> `self.`
@@ -889,6 +917,7 @@ component Page {
     Box(width: 1px, height: 1px, on key(k) { if k.shortcut(Shortcut("s")) { return true } })
   }
 }
+import std.input.{Shortcut}
 >> type.unknown_member 4:51 `key`: `Key` has no member `key`
 >>   note: `k.is(.enter)` asks for a key that has a name, `k.text` is what a key types, and `k.shortcut("s")` is ⌘S or Ctrl+S
 >>   fix (likely): write `e.is(.enter)`: 4:49 `e.key == "Enter"` -> `e.is(.enter)`
@@ -1003,6 +1032,8 @@ component Page {
     Button(on click => key(Key(named: .up))) { "b" }
   }
 }
+import std.input.{Key}
+import std.ui.{Button}
 >> event.forward 11:13 `key`: a handler for `key` answers whether the key is used, so it can't only pass it on
 >>   note: say what happens: `on key(k) => …`
 >> event.forward 11:21 `hover`: `Page` has no event `hover` to pass this on to
@@ -1026,6 +1057,7 @@ component Page {
     Box(on key(k) if k.is(.enter) { if open { return }; at = 1 }) { "" }
   }
 }
+import std.input.{Key}
 
 ## mistakes with conditions of handlers
 component Page {
@@ -1040,6 +1072,7 @@ component Page {
     Box(on key(k) => k.is(.up), on key(k) => k.is(.down)) { "" }
   }
 }
+import std.ui.{Button}
 >> event.duplicate 5:36 `key`: this never runs, because the handler before it takes every key
 >>   5:12 `key`: this one has no condition
 >>   note: the one without a condition comes last
@@ -1087,6 +1120,8 @@ component Page {
     Button(on click => place = .end) { if place.at_end { "a" } else { "b" } }
   }
 }
+import std.input.{ScrollPosition}
+import std.ui.{Button}
 >> event.unknown 7:15 `scroll`: neither `Scroll` nor views in general have an event `scroll`
 >>   fix (certain): use `change`: 7:15 `scroll` -> `change`
 
@@ -1095,6 +1130,8 @@ func size(item: DropItem) -> int = match item { case text(t) => t.count, case fi
 func name_of(item: DropItem) -> string = match item { case text(_) => "", case .file(name, _) => name, case picture(_) => "" }
 func fine(item: DropItem) -> string = match item { case text(_) => "", case file(file) => file.name, case picture(_) => "" }
 const made: List<DropItem> = [.file("a.txt", []), DropItem.file("a.txt", "a".to_bytes()), .file(File("a.txt", "a.txt"))]
+import std.files.{File}
+import std.input.{DropItem}
 >> match.payload 1:79 `file(name, data)`: a `DropItem.file` has one part, a `File`
 >>   note: `file.name` is its name, and `await files.read_bytes(file.path)` reads what is in it
 >> match.payload 2:80 `.file(name, _)`: a `DropItem.file` has one part, a `File`
@@ -1116,6 +1153,8 @@ component Shots {
     on paste(items) => shots = items.compact_map(item => if let .picture(data) = item { data } else { none }),
   ) { "${shots.count}" }
 }
+import std.binary.{Bytes}
+import std.input.{DropItem}
 >> match.missing 1:42 `match item`: no arm is for `picture(_)`
 >>   note: `case picture(data)` has the bytes of a PNG file, and `image.decode(data)` reads them. Only `on paste` brings one, so an `on drop` can have `case picture(_) {}`
 >>   fix (likely): add the arm: 3:31 `` -> `\n  case picture(_) => panic("not written yet")`
@@ -1148,7 +1187,7 @@ async func use_all(path: string) needs { files } {
 >>   fix (likely): use `move`: 7:23 `rename` -> `move`
 >> type.unknown_member 8:23 `stat`: the service `files` has no member `stat`
 >>   fix (likely): use `entry`: 8:23 `stat` -> `entry`
->> export.private_member 9:23 `pick`: `pick` of `files` is private, so only the module `core.services` knows it
+>> export.private_member 9:23 `pick`: `pick` of `files` is private, so only the standard library knows it
 >>   services.mos `pick`: declared here
 
 ## the selection of a field
@@ -1165,6 +1204,8 @@ component Main {
     Box { if !range.is_empty { Layer(anchor: .caret) { "at the caret" } } }
   }
 }
+import std.input.{TextRange}
+import std.ui.{SearchField, TextArea, TextField}
 
 ## what isn't the selection of a field
 component Main {
@@ -1179,6 +1220,8 @@ component Main {
     Text(text, selection: TextRange())
   }
 }
+import std.input.{TextRange}
+import std.ui.{NumberField}
 >> type.mismatch 5:56 `at`: this is an `int`, and a `TextRange?` is expected
 >> component.unknown_argument 6:45 `caret`: `TextInput` has no property `caret`
 >>   note: it has `value`, `selection`, `placeholder`, `multiline`, `enter_submits`, `secure`, `text_direction`, `input`, `read_only`, `max_length`, `caret_color`, `selection_color`, `placeholder_color`, and the arguments that every view takes, such as `width` and `pad`

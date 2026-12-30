@@ -4,6 +4,7 @@ A phone can give the finger a short tap: when a value snaps into place, or when 
 
 ```mosaic
 import std.haptics.{haptics}
+import std.ui.{Button}
 
 component Rating {
   consume haptics
@@ -52,6 +53,10 @@ export service haptics {
 - **In a test** nothing happens, and `TestHaptics` writes down what was wanted:
 
 ```mosaic
+import std.haptics.{haptics}
+import std.test.{TestHaptics}
+import std.ui.{Rating}
+
 test "each star is felt" {
   let haptics = TestHaptics()
   let view = render Rating() with { haptics }

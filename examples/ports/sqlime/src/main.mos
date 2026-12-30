@@ -4,9 +4,10 @@ import home.{Frame, Home}
 import library.{SqliteLibrary}
 import pages.{About, Settings}
 import sqlite.{sqlite}
+import std.ui.{Base}
 
 /// Black on white, and one blue.
-theme Paper {
+theme Paper: Base {
   look {
     hue = 250.0
     accent_hue = 250.0

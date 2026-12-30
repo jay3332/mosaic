@@ -12,6 +12,7 @@ use super::session::{PROMPT, Session};
 /// Asks twice, and writes before, meanwhile and afterwards.
 const TWICE: &str = r#"
 import std.cli.{cli}
+import std.ui.{Button}
 
 app Twice { run = main }
 

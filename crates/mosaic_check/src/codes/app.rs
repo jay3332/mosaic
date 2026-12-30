@@ -96,6 +96,8 @@ app Greeter { run = main }
         "The system opens files with the app, and nothing asks for them",
         "`file_types` in the `app` says which files the system opens with it. `await arrivals.opened()` gives them, in a loop, because more can come while the app runs. Without that, a file opens the app and nothing else happens.",
         r#"
+import std.app.{FileType}
+
 component Editor { Text("Nothing is open") }
 
 app Todo {
@@ -104,6 +106,8 @@ app Todo {
 }
 "#,
         r#"
+import std.app.{arrivals, FileType}
+
 component Editor {
   consume arrivals
   state name = "Nothing"
@@ -264,12 +268,14 @@ component Cover { Image(image.url("https://example.com/cover.png"), label: "A de
         r#"
 // file: main.mos
 import std.media.{sounds}
+import std.ui.{Button}
 component Coin { consume sounds; Button("Take it", on click => sounds.play(asset("coin.wav"))) }
 // file: coin.wav
 a text
 "#,
         r#"
 import std.media.{Media, sounds}
+import std.ui.{Button}
 component Coin { consume sounds; Button("Take it", on click => sounds.play(Media.url("https://example.com/coin.wav"))) }
 "#,
     ),
@@ -290,13 +296,13 @@ component Cover { Image(image.url("https://example.com/cover.png"), label: "A de
         "A model is a file in the format glTF 2.0 that is complete by itself, with the ending `.glb`: programs for modelling call it glTF Binary. It is read when the program is built, so that nothing is wrong with it later. It has at most 256 MB. Compressed meshes and pictures in formats for one kind of graphics card aren't supported everywhere, and the message says what the file needs.",
         r#"
 // file: main.mos
-import scene3d.{Model, Scene3D}
+import std.scene3d.{Model, Scene3D}
 component Shop { Scene3D("A chair") { Model(asset("chair.glb")) } }
 // file: chair.glb
 a text
 "#,
         r#"
-import scene3d.{Mesh, Scene3D}
+import std.scene3d.{Mesh, Scene3D}
 component Shop { Scene3D("A box") { Mesh(.box(1, 1, 1)) } }
 "#,
     ),
@@ -306,11 +312,11 @@ component Shop { Scene3D("A box") { Mesh(.box(1, 1, 1)) } }
         "The names in `clip`, `poses`, `colors` and `materials` of a `Model`, and that of a `ModelPart`, are those that the file has. `asset(\"chair.glb\")` has all of them in its `clips`, `materials` and `parts`. A name that is only known while the program runs, or a model that somebody brings, isn't compared: there, a name that the file doesn't have does nothing.",
         r#"
 // file: main.mos
-import scene3d.{Model, Scene3D}
+import std.scene3d.{Model, Scene3D}
 component Shop { Scene3D("A chair") { Model(asset("chair.glb"), clip: "Walk") } }
 "#,
         r#"
-import scene3d.{Mesh, Scene3D}
+import std.scene3d.{Mesh, Scene3D}
 component Shop { Scene3D("A box") { Mesh(.box(1, 1, 1)) } }
 "#,
     ),
@@ -421,6 +427,8 @@ explore Hello {
         "This asks something without words",
         "`notifications.ask(…)` shows a message, and says which of its buttons somebody has pressed. Once it was the question for permission, which is `notifications.request()` now. Every message asks for permission by itself, but browsers allow that only right after a press: call `request` first in the handler of the button that turns messages on.",
         r#"
+import std.ui.{Button}
+
 component Reminders {
   consume notifications
   state is_on = false
@@ -430,6 +438,8 @@ component Reminders {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Reminders {
   consume notifications
   state is_on = false
@@ -444,6 +454,8 @@ component Reminders {
         "More buttons than a message can have",
         "Phones show at most three buttons on a message, and others not many more. Whoever presses a button wants one quick thing. With `to`, a click on the message opens a page of the program, which has room for everything else.",
         r#"
+import std.ui.{Button}
+
 component Tea {
   consume notifications
   Button(
@@ -453,6 +465,8 @@ component Tea {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Tea {
   consume notifications
   Button("Start", on click => await notifications.ask("Tea is ready", buttons: ["1 min", "5 min"]))
@@ -464,6 +478,8 @@ component Tea {
         "No page has this address",
         "The link leads to a place in the program that no route has. That `/*rest` fits isn't enough, because it is for places that aren't there. While you write, this is a warning, so the program runs before all of its pages are there. A build for the web is finished only without broken links: it also looks at those whose addresses are put together, and at the name behind a `#`, which has to be the `id` of a view on that page.",
         r##"
+import std.ui.{Link}
+
 component Home { Link("Menu", href: "/menus") }
 component Menu { Text("Rice") }
 
@@ -473,6 +489,8 @@ app Restaurant {
 }
 "##,
         r##"
+import std.ui.{Link}
+
 component Home { Link("Menu", href: "/menu") }
 component Menu { Text("Rice") }
 
@@ -488,8 +506,8 @@ app Restaurant {
         "`Markdown` shows no HTML, so the text of a stranger can't bring any into the program. In a file that `markdown.files` reads, this is said once for each file, at the first place. A line that ends with `\\` goes on in a new one, `**` and `*` make words bold and slanted, and for everything else there are tags: `::video{name=\"pan\"}` in a line of its own can be any component, and `show` of `Markdown` says which. A sign that is meant stands in code, `` `<b>` ``, or as `\\<b>`.",
         r#"
 // file: main.mos
-import markdown.{Markdown}
-import markdown
+import std.markdown.{Markdown}
+import std.markdown
 const posts = markdown.files<Map<string, string>>("posts")
 export component Post { Markdown(posts[0].text) }
 // file: posts/rice.md
@@ -497,8 +515,8 @@ Wash it <b>twice</b>.
 "#,
         r#"
 // file: main.mos
-import markdown.{Markdown}
-import markdown
+import std.markdown.{Markdown}
+import std.markdown
 const posts = markdown.files<Map<string, string>>("posts")
 export component Post { Markdown(posts[0].text) }
 // file: posts/rice.md
@@ -511,6 +529,7 @@ Wash it **twice**.
         "The `app` names the systems that it is for, and one of them can play files of this kind only with something that isn't on every computer. MP3, Vorbis in `.ogg`, FLAC and WAV are read by the program itself, so they play everywhere. For the others it asks the system: on Linux that is GStreamer, which most desktops have. Without it, `player.problem` is `.unsupported`.",
         r#"
 import std.media.{Media, player}
+import std.ui.{Button}
 component Song { consume player; Button("Play", on click => player.play(Media("song.m4a"))) }
 
 app Needle {
@@ -520,6 +539,7 @@ app Needle {
 "#,
         r#"
 import std.media.{Media, player}
+import std.ui.{Button}
 component Song { consume player; Button("Play", on click => player.play(Media("song.mp3"))) }
 
 app Needle {
@@ -534,11 +554,13 @@ app Needle {
         "`sounds` is for a click or a coin: it reads the whole recording into the memory before it begins, and nobody can pause it. A song or a talk is for a `player`, which reads it bit by bit, says where it is, and has buttons for it. The limit is 30 s.",
         r#"
 import std.media.{Media, sounds}
+import std.ui.{Button}
 const talk = Media("talk.mp3", length: 5min)
 component Talk { consume sounds; Button("Play", on click => sounds.play(talk)) }
 "#,
         r#"
 import std.media.{Media, player}
+import std.ui.{Button}
 const talk = Media("talk.mp3", length: 5min)
 component Talk { consume player; Button("Play", on click => player.play(talk)) }
 "#,
@@ -549,8 +571,8 @@ component Talk { consume player; Button("Play", on click => player.play(talk)) }
         "A tag in Markdown, `::forecast{city=\"Oslo\"}`, is shown by the function that `Markdown` gets as `show`: `case tag(\"forecast\", values, _) => Forecast(city: values[\"city\"] ?? \"\")`. If the name stands nowhere in the code, no function can look for it. Then only what is in the tag is shown. `note`, `important`, `tip`, `warning` and `caution` are shown by `markdown.notes`, which is there without a `show`.",
         r#"
 // file: main.mos
-import markdown.{Block, Markdown}
-import markdown
+import std.markdown.{Block, Markdown}
+import std.markdown
 const posts = markdown.files<Map<string, string>>("posts")
 func shown(block: Block, usual: View) -> View = match block {
   case tag("forecast", values, _) => Text(values["city"] ?? "")
@@ -562,8 +584,8 @@ export component Post { Markdown(posts[0].text, show: shown) }
 "#,
         r#"
 // file: main.mos
-import markdown.{Block, Markdown}
-import markdown
+import std.markdown.{Block, Markdown}
+import std.markdown
 const posts = markdown.files<Map<string, string>>("posts")
 func shown(block: Block, usual: View) -> View = match block {
   case tag("forecast", values, _) => Text(values["city"] ?? "")
@@ -579,11 +601,15 @@ export component Post { Markdown(posts[0].text, show: shown) }
         "The link leads nowhere",
         "A place in the program begins with `/`, as in `/about`, and a part of the page that is shown is `#` with the `id` of a view, as in `#prices`. An address outside begins with `https:`, `http:`, `mailto:`, `tel:` or `sms:`. No target follows anything else: not `example.org` without its `https://`, not `about` without its `/`, and not `#` alone. What does something without leading anywhere is a `Button` with `on click`.",
         r##"
+import std.ui.{Link}
+
 component Foot {
   Link("About us", href: "about")
 }
 "##,
         r##"
+import std.ui.{Link}
+
 component Foot {
   Link("About us", href: "/about")
 }
@@ -615,6 +641,8 @@ app Notes {
         "Nobody has said where the site is",
         "`url.full(\"/menu\")` puts the address of the site before `/menu`, and `feed.write` does that with all of its addresses. The `app` says it with `site = \"https://…\"`.",
         r#"
+import std.url
+
 component Page { Text(url.full("/menu")) }
 
 app Notes {
@@ -622,6 +650,8 @@ app Notes {
 }
 "#,
         r#"
+import std.url
+
 component Page { Text(url.full("/menu")) }
 
 app Notes {
@@ -636,12 +666,14 @@ app Notes {
         "`facts.is_open` asks the system which time it is where the place is, and systems know such places by the names of the time zone database: a continent and a large city with the same clocks, such as `Europe/Vienna` or `America/New_York`. Nothing is open where nobody knows the time. `CET` or `+01:00` say nothing about summer.",
         r#"
 import std.facts
+import std.time.{Instant}
 
 func is_open(hours: List<facts.Hours>, now: Instant) -> bool =
   facts.is_open(hours, zone: "Vienna", at: now)
 "#,
         r#"
 import std.facts
+import std.time.{Instant}
 
 func is_open(hours: List<facts.Hours>, now: Instant) -> bool =
   facts.is_open(hours, zone: "Europe/Vienna", at: now)
@@ -652,11 +684,17 @@ func is_open(hours: List<facts.Hours>, now: Instant) -> bool =
         "This is no text of a shortcut",
         "A `Shortcut` has one small letter, digit or sign, and says everything else beside it: `shift: true`, `alt: true`. Without that it is Command and the letter on Apple's systems, and Control and the letter elsewhere. `Shortcut.types(\"n\")` is a letter alone, and `Shortcut.key(.f5)` a key that has a name.",
         r#"
+import std.input.{Shortcut}
+import std.ui.{Keys}
+
 component Bar {
   Keys(shortcut: Shortcut("Ctrl+Shift+Z"))
 }
 "#,
         r#"
+import std.input.{Shortcut}
+import std.ui.{Keys}
+
 component Bar {
   Keys(shortcut: Shortcut("z", shift: true))
 }
@@ -674,6 +712,8 @@ app Notes {
 }
 "#,
         r#"
+import std.url
+
 component Page { property name: string; Text(name) }
 
 app Notes {
@@ -686,12 +726,16 @@ app Notes {
         "These routes lead to each other",
         "Each `Redirect` leads on to another one, so nobody ever sees a page. One of them has to lead to a page.",
         r#"
+import std.ui.{Redirect}
+
 app Notes {
   route "/a" => Redirect(to: "/b")
   route "/b" => Redirect(to: "/a")
 }
 "#,
         r#"
+import std.ui.{Redirect}
+
 component Page { property name: string; Text(name) }
 
 app Notes {
@@ -768,6 +812,8 @@ app Notes {
 }
 "#,
         r#"
+import std.json
+
 app Notes {
   route "/numbers.json" => json.encode([1, 2])
 }
@@ -878,6 +924,8 @@ test "comes in" {
 }
 "#,
         r#"
+import std.test.{TestClock}
+
 component Hello { Text("Hello", enter: Transition(opacity: 0%)) }
 
 test "comes in" {
@@ -917,6 +965,8 @@ test "greets" {
 }
 "#,
         r#"
+import std.test.{TestClock}
+
 component Hello { Text("Hello") }
 
 test "greets" {
@@ -963,6 +1013,8 @@ app Sizes { run = main }
         "The app has no window with this name",
         "`window.open` takes one of the windows that the `app` declares: `window NoteList { … }` is `.note_list`. A package without an `app` has no windows. What it wants to open is up to the program that uses it, which gets an `event` or gives a `Command`.",
         r#"
+import std.ui.{Button}
+
 component Settings { Text("Settings") }
 component Home {
   consume window
@@ -975,6 +1027,8 @@ app Notes {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Settings { Text("Settings") }
 component Home {
   consume window
@@ -1001,6 +1055,8 @@ app Notes {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Settings { Text("Settings") }
 component Home {
   consume window

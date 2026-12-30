@@ -4,6 +4,7 @@
 //! touched at the same places. Then every view must stand at the same place, and the pictures must have the same colors as far as 16 bits have them.
 
 use mosaic_base::json::Json;
+use mosaic_check::imports_for;
 use mosaic_scene::{
     Button, Input, Key, Modifiers, NamedKey, NodeId, Point, PointerAction, PointerKind,
 };
@@ -19,6 +20,9 @@ const HEIGHT: u32 = 240;
 /// How far a view may be from its place, in px, from left to right. A device has no kerning, and the widths of its letters are rounded to 1/64 px,
 /// so a text can be a little wider or narrower, and what stands beside it moves. In these two examples that is less than half a pixel.
 const ACROSS: f32 = 0.5;
+/// The same for how wide a text is, and what is exactly as wide as a text in it. A pair of large letters can have more kerning than all the rest: the
+/// two t of the title "Settings" stand 0.94 px closer than on a device.
+const KERNING: f32 = 1.0;
 /// The same from top to bottom, where nothing depends on letters: 1/64 px is what a device counts in.
 const DOWN: f32 = 1.0 / 64.0;
 /// How far a color may be off, of 256: 16 bits have only 32 steps of red and blue, and so do the edges and shadows that a device paints. Without
@@ -188,15 +192,29 @@ fn same_at(file: &str, path: &Path, all: &[&[Act]]) {
             .remove(0);
         let normal = views(&mut stage);
         assert_eq!(normal.len(), seen.views.len(), "{file} {acts:?}");
-        for ((depth, kind, place), view) in normal.iter().zip(&seen.views) {
+        for (n, ((depth, kind, place), view)) in normal.iter().zip(&seen.views).enumerate() {
             let say = format!("{file} {acts:?}: {kind} {place:?}, and {view:?}");
             assert_eq!(*depth, view.depth, "{say}");
             // What holds the whole window is nothing of the program.
             assert!(*depth == 0 || *kind == view.kind, "{say}");
             let Some(place) = place else { continue };
+            let inside = normal.iter().zip(&seen.views).skip(n + 1);
+            let is_text = kind == "Text"
+                || inside
+                    .take_while(|(it, _)| it.0 > *depth)
+                    .any(|(it, on_device)| {
+                        it.1 == "Text"
+                            && it.2.is_some_and(|it| (it[2] - place[2]).abs() <= DOWN)
+                            && on_device.place[2] == view.place[2]
+                    });
             for (i, normal) in place.iter().enumerate() {
                 let far = (normal - view.place[i] as f32 / 64.0).abs();
-                let most = if i % 2 == 0 { ACROSS } else { DOWN };
+                let most = match i {
+                    0 => ACROSS,
+                    2 if is_text => KERNING,
+                    2 => ACROSS,
+                    _ => DOWN,
+                };
                 assert!(far <= most, "{say}");
             }
         }
@@ -266,7 +284,7 @@ fn settings_are_the_same_on_a_device() {
 /// What the compiler says about a program, and the lines that it names.
 #[track_caller]
 fn refused(main: &str, expected: &[(&str, usize)]) {
-    let folder = TestFolder::package(main);
+    let folder = TestFolder::package(&format!("{main}\n{}", imports_for(main)));
     let Ok(Err(ended)) = play(folder.path()) else {
         panic!("it is refused: {main}");
     };
@@ -313,7 +331,7 @@ fn what_a_device_cant_do_has_a_place() {
         ],
     );
     let has_none = "it can't paint a `draw`, neither with `paint` nor with `pixel`";
-    let light = "draw Light {\n  func pixel(at: Point, size: Size) -> Color = #ffffff\n}\n";
+    let light = "draw Light {\n  func pixel(at: Point, size: Size) -> Color = #ffffff\n}\nimport std.drawing.{Point, Size}\n";
     refused(
         &format!("{}{light}", with("  Light(width: 9px, height: 9px)")),
         &[(has_none, 3)],
@@ -403,11 +421,13 @@ fn texts_of_numbers_and_dates() {
                 format!("    Column {{\n{}    }}\n", texts.collect::<String>())
             };
             let (left, right) = texts.split_at(8);
-            let folder = TestFolder::package(&format!(
+            let mut main = format!(
                 "app Small {{ window Main {{ Home() }} }}\ncomponent Home {{\n  Row {{\n{}{}  }}\n}}\n",
                 column(left),
                 column(right),
-            ));
+            );
+            main += &imports_for(&main);
+            let folder = TestFolder::package(&main);
             folder.write(
                 "mosaic.toml",
                 format!("name = \"small\"\nversion = \"1.0.0\"\nlanguage = \"{language}\"\n"),
@@ -429,7 +449,7 @@ fn random_numbers() {
     let main = "app Small { window Main { Home() } }\n\
                 component Home {\n  consume random\n  state all: List<int> = []\n  Column {\n    \
                 Button(on click => { all = (1..40).map(_ => random.int(1, 6)) }) { \"Roll\" }\n  \
-                Text(if all.is_empty { \"none\" } else { \"${all.min()} to ${all.max()}\" })\n  }\n}\n";
+                Text(if all.is_empty { \"none\" } else { \"${all.min()} to ${all.max()}\" })\n  }\n}\nimport std.ui.{Button}\n";
     let program = played(main);
     assert!(
         program
@@ -513,7 +533,7 @@ component Home {
     TextField(value: bind name, label: \"Name\", on submit => done += 1)
     Text(\"$name, $done\")
   }
-}
+}\nimport std.ui.{TextField}
 ";
 
 #[test]
@@ -548,7 +568,7 @@ component Home {
       }
     }
   }
-}
+}\nimport std.ui.{Button}
 ";
     let program = played(rows);
     let look = |steps: &[Step]| {
@@ -668,6 +688,7 @@ component Amount {
     Text(\"A long sentence beside it\")
   }
 }
+import std.ui.{RadioGroup}
 ",
     );
     let seen = (program.run(320, 240, &[Step::Look]))
@@ -757,7 +778,7 @@ fn a_program_that_stops_says_why() {
 component Home {
   state all = [1]
   Button(on click => all[7] = 2) { \"Stop\" }
-}
+}\nimport std.ui.{Button}
 ",
     );
     let mut playing = program.start(200, 100, || {}).expect("it runs");

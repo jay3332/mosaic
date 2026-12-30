@@ -1,5 +1,7 @@
 //! The file that the original writes: PPM in the form `P3`, a picture as text.
 
+import std.binary.{Bytes}
+
 /// `bytes` has red, green and blue of each pixel, from left to right and from top to bottom.
 export func ppm(width: int, height: int, bytes: Bytes) -> string {
   var lines = ["P3", "$width $height", "255"]

@@ -1,5 +1,7 @@
 // The time that a test lets pass is that of its windows too, also if nothing in the program has asked for it: a layer shows when the pointer has rested.
 
+import std.test.{TestClock}
+
 component App {
   Column {
     Box(role: .image, label: "pad", width: 100px, height: 40px) {

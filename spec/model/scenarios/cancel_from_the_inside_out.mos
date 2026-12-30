@@ -1,3 +1,6 @@
+import std.test.{TestClock}
+import std.ui.{Button}
+
 /// Two searches: the first is cancelled while it waits for two calls, the second one gets to its end.
 component App {
   consume clock

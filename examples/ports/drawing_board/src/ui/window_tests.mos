@@ -1,6 +1,8 @@
 //! The window with a mouse and keys, as a person would use it.
 
 import main.{Main}
+import std.drawing.{Point}
+import std.test.{TestClock}
 
 /// What the device keeps, as long as the test runs.
 service Kept for storage {

@@ -1,5 +1,7 @@
 //! Components that lead back to themselves through functions. Each one goes completely, or the sanitizer says at the end of the test what stays.
 
+import std.ui.{Button}
+
 struct Host { enter: (Entry) -> void, leave: (string) -> void, closes: bool }
 struct Entry { name: string, act: () -> void }
 context host: Host = Host(enter: _ => {}, leave: _ => {}, closes: false)

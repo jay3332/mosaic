@@ -1,5 +1,7 @@
 //! Computes for as long as it takes until a graphics card is opened, and ends soon after that: by itself, or because it stops.
 
+import std.threads.{in_background}
+
 app Ends { run = main }
 
 kernel mixed(n: int, by: int) -> int {

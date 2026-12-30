@@ -1,3 +1,6 @@
+import std.test.{TestClock}
+import std.ui.{Button}
+
 /// One task ends, and four wait for it. They go on in the order in which they began to wait, all in one turn.
 component App {
   consume clock

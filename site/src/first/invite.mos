@@ -1,5 +1,7 @@
 //! The program that the first page explains, word for word `site/programs/invite.mos`.
 
+import std.ui.{Avatar, Button}
+
 export component InviteRow {
   property name: string
   event invite()

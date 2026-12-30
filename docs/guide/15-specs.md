@@ -9,6 +9,8 @@ A test tries one case. But a title can have any length, and a window any width. 
 Here is a row for a book, with a note such as "Lent to Ana". It looks right:
 
 ```mosaic
+import std.ui.{Button}
+
 export component BookRow {
   property title: string
   property note: string
@@ -70,6 +72,8 @@ The third possible answer is **unknown**: Mosaic couldn't decide it, and says wh
 The other kind of promise is about time: what a person can do, step by step. Here somebody borrows a book. That can fail.
 
 ```mosaic
+import std.ui.{Button}
+
 struct Loan { days: int }
 
 enum LendError { case offline, case lent_out }

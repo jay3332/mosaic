@@ -2,6 +2,7 @@
 
 import midi.{Message, all_sounds_off, reset_controllers}
 import schedule.{Loop, Schedule, Score, on_all_channels}
+import std.binary.{Bytes}
 import timeline.{Timeline}
 import track.{bpm_of}
 

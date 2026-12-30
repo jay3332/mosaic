@@ -1,5 +1,7 @@
 //! SQLite's interface for C, the part that a program needs to keep its data.
 
+import std.binary.{Bytes}
+
 export extern c "sqlite3.h" link "sqlite3" {
   /// An open database.
   type Database = "sqlite3*" close: sqlite3_close_v2

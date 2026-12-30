@@ -153,9 +153,15 @@ const eighteen = ‹1px¦alpha()›
 theme Alpha { extra { a: float = ‹1.0¦extra.b›; b: float = extra.a } }
 component Bravo { Box(theme: Alpha) { "a" } }
 === theme.duplicate_token
-theme Alpha { look { hue = 140.0; ‹tint¦hue› = 0.5 } }
+theme Alpha: Base { look { hue = 140.0; ‹tint¦hue› = 0.5 } }
 === theme.contrast
-theme Alpha { color { accent = #003366; on_accent = ‹#ffffff¦#004477› } }
+theme Alpha: Base { color { accent = #003366; on_accent = ‹#ffffff¦#004477› } }
+component Bravo { Box(theme: Alpha) { "a" } }
+=== theme.contrast_used warning
+theme «Alpha» { color { surface = ‹#fffbe6¦#c8c0a0›; text = #1c1a14; focus = #1c1a14 } }
+component Bravo { Box(theme: Alpha) { EmptyState(title: "a", text: "b") } }
+=== theme.high_contrast warning
+theme Alpha: Base { look { dark = true }; color { on_accent = ‹if look.high_contrast { #101010 } else { #ffffff }¦#ffffff› } }
 component Bravo { Box(theme: Alpha) { "a" } }
 === theme.pair
 theme Alpha { color { ‹extra = #003366; ¦›on_extra = #ffffff } }
@@ -198,7 +204,7 @@ Row(gap: ‹raw ¦›3px) { "alpha" }
 === style.literal warning view
 Box(background: ‹color.surface¦#336699›) { "alpha" }
 === style.literal warning
-template Alpha for Row { set gap = ‹space.md¦3px› }
+template Alpha for Row { set gap = ‹space.md¦3px›; set pad_x = space.md }
 === layout.function
 draw «Alpha»(a: float) { func ‹paint¦painting›(canvas: Canvas, size: Size) { canvas.fill_circle(size.center, 1px * a, #ff0000) } }
 component Bravo { Alpha(a: 1.0) }

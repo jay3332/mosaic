@@ -40,6 +40,7 @@ component Page {
     Divider()
   }
 }
+import std.ui.{Button, Divider, TextField}
 >> export.private_type 5:24 `Item`: this is exported, but the type `Item` in it isn't, so others couldn't name it
 >>   1:8 `Item`: `Item` is declared here
 >>   10:21 `Item`: the same here
@@ -73,6 +74,7 @@ component C {
   }
 }
 func faded(color: Color) -> Color = color.faded(50%)
+import std.ui.{Base}
 
 ## neither a token nor a member of what is named like a group
 component A {
@@ -81,6 +83,7 @@ component A {
   Text("$space", color: color.accnt, on click { space.md = 3; space.halves(); color = color.text })
 }
 component B { Text("Hi", color: color) }
+import std.ui.{Base}
 >> type.unknown_member 2:33 `accnt`: `Color` has no member `accnt`
 >>   fix (likely): use the token `color.accent`: 2:33 `accnt` -> `accent`
 >> type.unknown_member 4:31 `accnt`: `Color` has no member `accnt`
@@ -209,6 +212,7 @@ component B {
     A("x", foo: 1)
   }
 }
+import std.ui.{Base}
 >> component.unknown_argument 4:7 `nam`: `A` has no property `nam`
 >>   fix (likely): use `name`: 4:7 `nam` -> `name`
 >> component.unknown_argument 5:12 `nam`: `A` has no property `nam`
@@ -237,6 +241,7 @@ component B {
     A("x", children: "y") { "z" }
   }
 }
+import std.ui.{Base}
 >> component.duplicate_argument 4:12 `name: "y"`: `name` is given twice
 >>   4:7 `"x"`: the first time here
 >> component.duplicate_argument 5:18 `name: "y"`: `name` is given twice
@@ -259,6 +264,7 @@ component C {
     Divider { "y" }
   }
 }
+import std.ui.{Divider}
 >> component.no_children 5:12 `{`: `A` has no property `children`, so nothing can stand in it
 >> component.no_children 6:7 `{`: `B` has no property `children`, so nothing can stand in it
 >>   note: its views are given by name: `B(content: { … })`; only a property `children: View` gets what stands in braces behind the call
@@ -284,6 +290,7 @@ component A {
   property d2: px = c
   Row(pad: a, gap: b, width: c, height: d) { "x" }
 }
+import std.ui.{Base}
 
 ## what defaults can't use
 service saved { state name = "" }
@@ -301,6 +308,7 @@ component A {
   property g: bool = window.width > 500px
   Column { "$a $b $c $d $g $open $size ${f()}"; Button(on click => e()) { "x" } }
 }
+import std.ui.{Button}
 >> component.default 8:22 `open`: the default of a property can't use the state `open`
 >>   note: defaults are made from constants, tokens, contexts, pure functions and other properties, before the instance has anything else
 >> component.default 9:21 `size`: the default of a property can't use the computed value `size`
@@ -485,6 +493,7 @@ component Page {
     Choice(options: [1, 2], value: "a", name: n => "$n", on change => { })
   }
 }
+import std.ui.{Button}
 >> type.mismatch 21:22 `1`: this is an `int`, and a `string` is expected
 >>   21:25 `2`: here too
 >>   fix (likely): write it as a text: 21:22 `1` -> `"1"`, 21:25 `2` -> `"2"`
@@ -633,6 +642,7 @@ component Page {
     Box(on click => print("a")) { Left() }
   }
 }
+import std.ui.{Button}
 >> access.no_label 16:5 `Button`: this can be used, and has no name for people who only hear the program
 >>   note: put a text inside, or say what it is with `label: "…"`
 >> component.endless 25:43 `Right()`: without a value for `content`, `Left` always shows itself, so this never ends
@@ -762,6 +772,7 @@ func describe(e: A.Event) -> string = match e {
 const first: A.Event = .change(2)
 const same = A.Event.done == .done
 func wrong(e: A.Event) -> string = match e { case change(_) => "x" }
+import std.ui.{Button}
 >> warning name.unused 5:38 `n`: nothing uses the parameter `n`
 >>   fix (certain): use `_` where a value isn't needed: 5:38 `n` -> `_`
 >> match.missing 13:36 `match e`: no arm is for `done`
@@ -836,6 +847,8 @@ component A {
     Turned(gap: space.sm) { "a" }
   }
 }
+import std.drawing.{Canvas, Children, Limits, Point, Size}
+import std.ui.{Base}
 >> layout.function 1:6 `Bars`: `Bars` has no `func paint(canvas: Canvas, size: Size)`, so nothing says what it paints
 >>   fix (certain): call `painting` so: 2:8 `painting` -> `paint`
 >> layout.function 4:6 `Empty`: `Empty` has no `func paint(canvas: Canvas, size: Size)`, so nothing says what it paints
@@ -860,6 +873,8 @@ layout Same(gap: px) {
   func arrange(all: Children, room: Limits) -> Size { return Size(gap, room.width) }
 }
 component A { Same(gap: space.sm) { Dot(level: 1.0) } }
+import std.drawing.{Canvas, Children, Limits, Size}
+import std.ui.{Base}
 >> warning name.unused 4:8 `third`: nothing in `Dot` uses the function `third`
 >>   fix (likely): remove it: 4:3 `func third() -> px = 1px * level / 3…` -> ``
 
@@ -869,6 +884,8 @@ draw Plasma(time: Duration, tint: Color) {
   func wave(x: float) -> float = (x + time / 1s).sin()
 }
 component Sky { Plasma(time: 1s, tint: color.accent, width: 100px, height: 100px) }
+import std.drawing.{Point, Size}
+import std.ui.{Base}
 
 ## layouts and drawings without what they need
 draw Nothing(tint: Color) { func other() -> int = 3 }
@@ -878,6 +895,7 @@ draw Turned { func paint(size: Size, canvas: Canvas) {} }
 draw Short { func pixel(at: Point) -> Color = #ffffff }
 layout Large { func arrange(children: Children, limits: Limits) -> px = 3px }
 draw Two { func one() {}; func two() {} }
+import std.drawing.{Canvas, Children, Limits, Point, Size}
 >> layout.function 1:6 `Nothing`: `Nothing` has no `func paint(canvas: Canvas, size: Size)`, so nothing says what it paints
 >>   note: if `other` is meant, it needs this name and these parameters
 >> layout.function 2:8 `Nowhere`: `Nowhere` has no `func arrange(children: Children, limits: Limits) -> Size`, so nothing says where its children are
@@ -902,6 +920,8 @@ draw Bars {
   }
 }
 component A { Bars(levels: [1.0], gap: 3px) }
+import std.drawing.{Canvas, Rect, Size}
+import std.ui.{Base}
 >> syntax.misplaced 2:3 `property`: what a `draw` takes stands in its parentheses: `draw Bars(levels: List<float>, gap: px = 2px)`
 >>   3:3 `property`: and this
 >>   fix (certain): move it there: 1:10 `` -> `(levels: List<float>, gap: px = 2px)`, 2:1 `  property levels: List<float>…` -> ``, 3:1 `  property gap: px = 2px…` -> ``
@@ -936,6 +956,7 @@ component Save {
 component Page {
   Save(on_submit: () => print("sent"), on save { print("saved") })
 }
+import std.ui.{Button, TextField}
 >> syntax.handler 12:12 `on_click`: a handler is written `on click => …`
 >>   fix (likely): write `on click`: 12:12 `on_click: ` -> `on click => `, 12:26 `` -> `()`
 >> syntax.handler 13:12 `on_click`: a handler is written `on click => …`
@@ -954,7 +975,7 @@ component Page {
 >>   note: it has `children`, `gap`, `align`, `justify`, and the arguments that every view takes, such as `width` and `pad`
 
 ## what nothing uses, beside a template and a theme
-theme Quiet { radius { md = 2px } }
+theme Quiet: Base { radius { md = 2px } }
 
 template Low for Button { set height = 24px }
 
@@ -962,9 +983,10 @@ export component A {
   consume clock
   Button(use Low, on click => print("go")) { "Go" }
 }
+import std.ui.{Base, Button}
 >> warning name.unused 1:7 `Quiet`: nothing in this module uses the theme `Quiet`
 >>   note: without `export`, others can't use it either
->>   fix (likely): remove it: 1:1 `theme Quiet { radius { md = 2px } }…` -> ``
+>>   fix (likely): remove it: 1:1 `theme Quiet: Base { radius { md = 2px } }…` -> ``
 >>   fix (likely): export it: 1:1 `` -> `export `
 >> warning needs.unused 6:11 `clock`: the component `A` doesn't use `clock`
 >>   fix (certain): remove `clock`: 6:3 `consume clock…` -> ``
@@ -980,6 +1002,7 @@ component Page {
     Text("a", value: "b")
   }
 }
+import std.ui.{Progress}
 >> component.unknown_argument 4:14 `40%`: only `label` of `Progress` can be given without its name
 >>   fix (certain): name it `value`: 4:14 `` -> `value: `
 >> component.unknown_argument 5:14 `done`: only `label` of `Progress` can be given without its name
@@ -1000,6 +1023,7 @@ component People {
     Checkbox(label: "Name", items: ["Ada"])
   }
 }
+import std.ui.{Checkbox, Table, TableColumn}
 >> component.unknown_argument 3:28 `items`: `Table` has no property `items`
 >>   fix (certain): use `rows`: 3:28 `items` -> `rows`
 >> component.unknown_argument 4:29 `items`: `Checkbox` has no property `items`
@@ -1010,6 +1034,7 @@ component People {
   state chosen = "Ada"
   Select(label: "Name", items: ["Ada"], name: name => name, value: bind chosen)
 }
+import std.ui.{Select}
 >> component.unknown_argument 3:25 `items`: `Select` has no property `items`
 >>   fix (certain): use `options`: 3:25 `items` -> `options`
 
@@ -1057,6 +1082,7 @@ component Page {
     "$name $part"
   }
 }
+import std.ui.{Slider, Switch, TextField}
 >> component.missing_property 7:5 `Switch`: `Switch` also needs `value: bool`
 >>   fields.mos `value`: declared here
 >>   note: `value: bind …` passes a `state`, and stores what `change` brings in it
@@ -1112,6 +1138,7 @@ component Third {
 ## a state that is given like a property
 component Child { state count = 0; Button("$count", on click => count += 1) }
 component Page { Child(count: 3) }
+import std.ui.{Button}
 >> component.unknown_argument 2:24 `count`: `Child` has no property `count`
 >>   1:25 `count`: declared here
 >>   note: `count` is a `state`, which belongs to `Child` alone; a `property` gets its value from outside
@@ -1128,6 +1155,7 @@ component Page {
   state name = ""
   Column { Switch(bind on) TextField(checked: bind name) "$name $on" }
 }
+import std.ui.{Switch, TextField}
 >> bind.property 4:19 `bind`: `Switch` never says that `label` has changed, so there is nothing to bind
 >>   note: what it changes is its `value`
 >>   fix (likely): bind `value`: 4:19 `` -> `label: "…", value: `
@@ -1156,6 +1184,7 @@ component Watching {
   watch twice { print("$twice") }
 }
 component App { Column { Background(); Watching(count: 1, padding: space.md); "a" } }
+import std.ui.{Base}
 >> component.unknown_argument 10:59 `padding`: `Watching` has no property `padding`
 >>   fix (certain): use `pad`: 10:59 `padding` -> `pad`
 
@@ -1218,6 +1247,8 @@ export draw Dot(kind: Kind) {
     if kind == .a { canvas.fill_rect(Rect(0px, 0px, size.width, size.height), color.accent) }
   }
 }
+import std.drawing.{Canvas, Children, Limits, Rect, Size}
+import std.ui.{Base}
 >> export.private_type 4:27 `Named`: this is exported, but the trait `Named` in it isn't, so others couldn't name it
 >>   3:7 `Named`: `Named` is declared here
 >>   fix (likely): export `Named` too: 3:1 `` -> `export `
@@ -1301,6 +1332,7 @@ component Page {
     Button("a", height: 12px, max_width: 20px, on click => print("a"))
   }
 }
+import std.ui.{Button}
 >> warning access.small_view 6:14 `10px`: this is only 10px wide, and controls need at least 24px
 >>   note: a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller
 >>   fix (likely): make it large enough: 6:14 `10px` -> `24px`, 6:28 `10px` -> `24px`
@@ -1330,6 +1362,7 @@ component Page {
     Box(role: if on { .image } else { .group }, label: "a") { Switch("a", value: bind on) }
   }
 }
+import std.ui.{Button, Switch}
 >> warning access.in_picture 6:14 `Button("b", on click => print("b"))`: this can be used, and is inside of a picture, so people who only hear the program never find it
 >>   5:15 `.image`: this makes one picture of all that is inside
 >>   note: a view with several things in it is a `.group`, and only the part that shows something is the picture
@@ -1350,6 +1383,7 @@ component Page {
     Column(align: if middle { .center } else { .stretch }) { "a"; Divider() }
   }
 }
+import std.ui.{Divider}
 >> warning layout.no_size 4:16 `Divider()`: nobody sees this line: a `Row` gives it no width, so it is 0px wide
 >>   fix (likely): let it stand between the others: 4:24 `` -> `axis: .vertical`
 >>   fix (likely): let it take the space that is left: 4:24 `` -> `fill: true`
@@ -1390,6 +1424,7 @@ component Page {
     Box(on click => n += 1, label: "l", focus_ring: if n > 0 { .clear } else { color.focus }) { "$n $name" }
   }
 }
+import std.ui.{Button}
 >> warning access.focus_ring 7:61 `clear`: with this, nothing shows that it has the keyboard focus
 >>   note: whoever uses the keyboard has to see where it is: change the view `when focus_visible`, or leave the ring
 >> warning access.focus_ring 13:7 `Box(width: 40px, height: 40px, label: "d", on click => n += 1)`: nothing shows that this has the keyboard focus
@@ -1417,6 +1452,7 @@ component Page {
     Text("l", color: raw #eeeeee, background: raw #ffffff, opacity: if faint { 50% } else { 100% })
   }
 }
+import std.ui.{Base}
 >> warning access.contrast 5:26 `#777777`: this text can't be read well: its contrast is 1.26, and it needs 3
 >>   5:51 `#888888`: this is behind it
 >>   fix (likely): use `#212121`, the nearest color that can be read: 5:26 `#777777` -> `#212121`
@@ -1455,6 +1491,7 @@ component Page {
   }
 }
 app Shown { window Main { Page() } }
+import std.ui.{Base}
 >> warning access.contrast 3:40 `#8a8a8a`: this text can't be read well: its contrast is 3.45, and it needs 4.5
 >>   3:65 `#ffffff`: this is behind it
 >>   fix (likely): use `#767676`, the nearest color that can be read: 3:40 `#8a8a8a` -> `#767676`
@@ -1489,6 +1526,7 @@ component Page {
     TextInput(value: "Mail it", label: "Text", on change => {})
   }
 }
+import std.ui.{Button}
 >> warning access.other_name 7:19 `"Send"`: this is called “Send”, and “Mail it” is written on it: who says what they read to the computer can't use it
 >>   7:52 `"Mail it"`: this is what people read
 >>   note: leave out `label`, or begin it with the words that can be read
@@ -1529,6 +1567,8 @@ component Places {
   func go(at: Drag) -> px = 100px * at.x_ratio
   func push(at: Drag) { f += at.delta.x }
 }
+import std.input.{Drag}
+import std.ui.{Button}
 >> warning access.only_drag 11:34 `on drag(at) => a += at.delta.x`: this can only be done by dragging, and not everybody can do that
 >>   note: let a press, a button or a key do the same
 >> warning access.only_drag 18:34 `on drag(at) => push(at)`: this can only be done by dragging, and not everybody can do that
@@ -1589,6 +1629,7 @@ component Page {
     Heading("w", level: 4)
   }
 }
+import std.ui.{Card, EmptyState, Heading}
 >> warning access.heading_jump 9:25 `3`: this heading has level 3, and the one before it has level 1
 >>   8:5 `Heading("b", level: 1)`: the heading before it is here
 >>   note: who jumps from heading to heading looks for the part between them
@@ -1624,6 +1665,7 @@ component Page {
     TextInput(value: bind text, label: "x", value_text: "y")
   }
 }
+import std.ui.{Button}
 >> warning access.no_effect 5:49 `"b"`: nobody hears this label: the control around it is called by the texts in it
 >>   note: write `label` at the control, if it should be called this way
 >> warning access.no_effect 7:73 `"h"`: nobody hears this label: the control around it is called by the texts in it
@@ -1659,6 +1701,7 @@ component Page {
 }
 component Around { consume focus; Button(on click => focus.to("email")) { "n" } }
 component Alone { consume focus; Column { Button(on click => focus.to("email")) { "o" } } }
+import std.ui.{Button}
 >> warning focus.no_view 3:61 `"x"`: no view here has the `id` "x", so nothing gets the focus
 >>   note: an `id` belongs to the component that writes it, and this one and those around it have `email`, `given`, `inside`, `mine` and `shown`
 >> warning focus.no_view 9:26 `"emial"`: no view here has the `id` "emial", so nothing gets the focus
@@ -1678,6 +1721,7 @@ component App {
     Heading("d", level: 4)
   }
 }
+import std.ui.{Heading}
 >> warning access.heading_jump 6:25 `4`: this heading has level 4, and the one before it has level 2
 >>   4:5 `Heading("b", level: 2)`: the heading before it is here
 >>   note: who jumps from heading to heading looks for the part between them
@@ -1702,6 +1746,7 @@ component App {
     Text({ Text("j") Text("k") })
   }
 }
+import std.ui.{Button}
 >> syntax.block_value 14:18 `{`: a block is not a value here
 >>   fix (likely): write the value without braces: 14:18 `{ "h" }` -> `"h"`
 >> view.statement 15:34 `return`: every view in a block is shown, so there is nothing to return
@@ -1709,7 +1754,7 @@ component App {
 >>   note: braces with views are for what takes a `View`
 
 ## fixes that replace a member replace all of it
-theme Dense {
+theme Dense: Base {
   look { dark = false }
   color { surface = #ffffff }
   control { small = 12px }
@@ -1726,6 +1771,7 @@ component Page {
   }
 }
 app Hello { theme = Dense; window Main() { Page() } }
+import std.ui.{Base, Button}
 >> access.small_target 9:33 `small`: `Button` is only 12px high, and controls need at least 24px
 >>   note: a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller
 >>   fix (likely): make it large enough: 9:25 `control.small` -> `24px`
@@ -1746,12 +1792,13 @@ app Hello { theme = Dense; window Main() { Page() } }
 >>   fix (likely): use `#767676`, the nearest color that can be read: 14:22 `.white` -> `raw #767676`
 
 ## the same for the background of a text
-theme Mine {
+theme Mine: Base {
   look { dark = false }
   color { accent = #003366; on_accent = #ffffff; tint = color.accent.lighter(60%) }
 }
 component Page { Text("Hello", color: color.on_accent, background: color.tint) }
 app Hello { theme = Mine; window Main() { Page() } }
+import std.ui.{Base}
 >> theme.contrast 5:74 `tint`: `color.on_accent` can't be read well on this color in `Mine`: the contrast is 1.24, and it needs 4.5
 >>   note: the nearest color with the same hue and enough contrast is `#6b7887`
 >>   fix (likely): use `#6b7887` in every theme: 5:68 `color.tint` -> `raw #6b7887`
@@ -1759,6 +1806,7 @@ app Hello { theme = Mine; window Main() { Page() } }
 ## the same for a size
 enum Sizes { case plain; const own: Extent = .hug }
 component Own { Column(width: Sizes.own) { Box(width: self.width / 2, height: 20px) } }
+import std.style.{Extent}
 >> layout.cyclic 2:55 `self.width`: `self.width` is only known if the width of `Own` doesn't depend on what it shows
 >>   2:37 `own`: the width depends on what is inside here
 >>   fix (likely): let the parent decide the width: 2:31 `Sizes.own` -> `.fill`

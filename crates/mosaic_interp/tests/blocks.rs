@@ -139,6 +139,8 @@ test "a scroll bar goes away" {
   view.by_id("long").scroll(Point(0px, -200px))
   clock.advance(850ms)
 }
+import std.drawing.{Point}
+import std.test.{TestClock}
 "#;
     let (count, wrong) = run("changes", &Project::single("changes.mos", text));
     assert!(wrong.is_empty(), "\n{wrong}");
@@ -193,6 +195,7 @@ test "keys without a focus" {
   view.press(.down)
   expect view.text == "1 keys"
 }
+import std.ui.{Button, TextField}
 "#;
     let (count, wrong) = run("focus", &Project::single("focus.mos", text));
     assert!(wrong.is_empty(), "\n{wrong}");
@@ -348,6 +351,7 @@ test "a photo" {
   let made = [Snapshot([1, 2, 3], size: Size(4px, 3px))]
   expect made == []
 }
+import std.drawing.{Size}
 "#;
 
 /// There can be people in it, and what a test says ends in logs.

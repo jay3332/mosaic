@@ -81,6 +81,7 @@ component Either {
     assert self.children[0].children[0].left == self.left  // proved
   }
 }
+import std.test.{fits}
 "#;
 
 #[test]
@@ -162,12 +163,15 @@ fn statements_hold_for_each_size_of_text() {
         let source = |setting: &str| {
             format!(
                 r#"
+import std.ui.{{Base}}
+
 component Bar {{
   Column(width: 200px, height: 60px) {{ Box(width: 100px, height: {height}) }}
   spec {{ assert self.children[0].height <= {usual}px }}
   spec {{ assert self.children[0].height <= {most}px }}
 }}
 app Small {{
+  theme = Base
   {setting}
   window Main {{ Bar() }}
 }}
@@ -194,12 +198,14 @@ fn an_example_says_how_large_text_is() {
     let source = |most: u32| {
         format!(
             r#"
+import std.ui.{{Base}}
+
 component Bar {{
   Column(width: 200px, height: 60px) {{ Box(width: 100px, height: font.small.line) }}
   spec {{ assert self.children[0].height <= {most}px }}
   spec {{ assert self.children[0].width <= 90px }}
 }}
-app Small {{ window Main {{ Bar() }} }}
+app Small {{ theme = Base; window Main {{ Bar() }} }}
 "#
         )
     };

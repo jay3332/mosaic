@@ -379,6 +379,7 @@ export component Home {
   consume player
   Button("Listen", on click => player.play(MEDIA))
 }
+import std.ui.{Button}
 "#;
 
     const ADDRESSED: &str = r#"const site = "https://example.com"

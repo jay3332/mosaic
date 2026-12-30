@@ -59,6 +59,7 @@ component A { consume outbox; Button(on click => submit()) { "Send" } }
 component B { Button(on click => submit()) { "Send" } }
 func f() needs { outbox } { submit() }
 export component Main { Column { A(); B() } }
+import std.ui.{Button}
 
 // file: api.mos
 export service outbox { state count = 0; func add() { count += 1 } }
@@ -252,6 +253,7 @@ async func all(texts: List<string>) needs { store } {
     case _ => { }
   }
 }
+import std.ui.{Button, TextField}
 >> warning statement.lost_error 13:24 `await store.save(text)`: this gives a `Result<void, string>`, and nothing looks at whether it has failed
 >>   note: `let _ = …` says that it doesn't matter
 >>   fix (likely): say what happens then: 13:24 `` -> `if let .error(e) = `, 13:46 `` -> ` { … }`
@@ -289,6 +291,7 @@ component A {
   watch store.items.count => store.save()
   mount { store.save() }
 }
+import std.ui.{Button}
 >> warning statement.lost_error 9:23 `store.save()`: this gives a `Result<void, string>`, and nothing looks at whether it has failed
 >>   note: `let _ = await …` says that it doesn't matter
 >>   fix (likely): say what happens then: 9:23 `` -> `if let .error(e) = await `, 9:35 `` -> ` { … }`
@@ -349,6 +352,7 @@ component Timer {
     }) { "Right" }
   }
 }
+import std.ui.{Button}
 >> warning async.old_value 10:5 `sum`: `sum` is read here, before the `await`, so what changes it while this waits is lost
 >>   10:12 `await http2.size(url)`: this waits
 >>   fix (likely): wait first, and then read `sum`: 10:5 `` -> `let result = await http2.size(url)\n    `, 10:12 `await http2.size(url)` -> `result`
@@ -514,6 +518,7 @@ component Main {
   func go() { spawn tick() }
   Button(on click => go()) { "Go" }
 }
+import std.ui.{Button}
 >> async.no_wait 2:15 `spawn`: `spawn` is for code that can wait, and this function isn't `async`
 >>   note: a call of an `async` function by itself starts a task
 >>   fix (likely): remove `spawn`, and let `pure` have effects: 2:12 `` -> ` needs { }`, 2:15 `spawn ` -> ``
@@ -572,6 +577,7 @@ component Main {
   }
   func change(by: (int) -> void) { by(1) }
 }
+import std.ui.{Button}
 >> warning async.no_pause 1:32 `clock.sleep(1s)`: this only lets time pass, and nothing waits for it, so the code goes on at once
 >>   fix (likely): wait for it: 1:32 `` -> `await `, 1:1 `` -> `async `
 >> warning async.no_pause 5:11 `clock.sleep(1s)`: this only lets time pass, and nothing waits for it, so the code goes on at once
@@ -611,6 +617,7 @@ component Main {
   func busy() { while true { tick() } }
   async func tick() { await clock.sleep(1s) }
 }
+import std.ui.{Button}
 >> warning async.no_pause 4:32 `clock.sleep(1s)`: this only lets time pass, and nothing waits for it, so the code goes on at once
 >>   fix (likely): wait for it: 4:32 `` -> `await `
 >> warning async.no_pause 5:26 `tick()`: this loop never waits, so it starts tasks until the memory is full, and none of them can go on
@@ -644,6 +651,7 @@ component Main {
   func count() -> int? { while true { n += next()?; tick() } }
   async func tick() { await clock.sleep(1s) }
 }
+import std.ui.{Button}
 
 ## spawn before something else than a call
 component Main {
@@ -658,6 +666,7 @@ component Main {
   }
   async func tick(n: int) { await clock.sleep(n * 1s) }
 }
+import std.ui.{Button}
 >> async.operand 4:30 `async () => { await tick(1); print("x") }`: `spawn` starts a task by calling an `async` function, and this isn't such a call
 >>   fix (certain): call the lambda, which starts it: 4:72 `` -> `()`
 >> syntax.expected 5:29 `async`: expected a value; put parentheses around the `async` function, but found `async`
@@ -676,6 +685,7 @@ component Main {
   consume clock
   Button(on click { spawn { await clock.sleep(1s); print("x") }; await clock.sleep(1s) }) { "a" }
 }
+import std.ui.{Button}
 >> syntax.block_value 3:27 `{`: `spawn` starts a call, and this is a block
 >>   fix (likely): start it as an `async` lambda: 3:27 `` -> `(async () => `, 3:64 `` -> `)()`
 
@@ -692,6 +702,7 @@ component Main {
   }
   async func work() -> Work { await clock.sleep(1s); return Work(name: "x") }
 }
+import std.ui.{Button}
 >> async.task_value 8:79 `t`: a task can only be named, awaited or left alone, not used as a value
 >>   note: nothing cancels a task from outside: it ends with the instance that it belongs to, or with the `watch` that started it. So change the state that such a `watch` follows
 >> async.task_value 9:76 `t`: a task can only be named, awaited or left alone, not used as a value
@@ -742,6 +753,7 @@ component Page {
     "$read ${sum.total}"
   }
 }
+import std.ui.{Button}
 >> effect.hidden 19:33 `() => next()`: this lambda has effects, and the type that is expected here is for functions without
 >>   note: only the types `(…) -> void` and `async (…) -> T` allow effects
 >>   note: it calls `next`, which changes `n`
@@ -767,6 +779,8 @@ component Right {
     "${clock.today.day} ${tomorrow.day} ${first.day} ${utc.day}"
   }
 }
+import std.time.{Date}
+import std.ui.{Button}
 >> warning clock.old_date 3:23 `Date.at(clock.now(), offset: clock.utc_offset(clock.now()))`: this date is read once, and is wrong after midnight
 >>   note: `clock.today` is the date of now, and what shows it follows
 >>   fix (likely): follow the date: 3:3 `state` -> `computed`, 3:23 `Date.at(clock.now(), offset: clock.utc_offset(clock.now()))` -> `clock.today`

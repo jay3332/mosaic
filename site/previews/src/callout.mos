@@ -1,5 +1,7 @@
 //! paint 354 fit
 
+import std.ui.{Button, Callout}
+
 export component Preview {
   state by_valley = false
   Column(gap: space.md) {

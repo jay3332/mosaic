@@ -4,6 +4,7 @@ import beat_rules.{Outcome, conclude}
 import checks.{Answer}
 import monitor.{Monitor, Pace}
 import status.{Beat, Status}
+import std.time.{Instant}
 import words.{under_maintenance}
 
 /// What somebody says with a call, in the question of the address: `?status=up&msg=OK&ping=12`.

@@ -1,5 +1,8 @@
 //! paint 240 244 --steps 'click button; hover menu_item:Turn'
 
+import std.input.{Shortcut}
+import std.ui.{MenuButton, MenuItem}
+
 export component Preview {
   state turn = 0
   state grid = true

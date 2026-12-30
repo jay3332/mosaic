@@ -12,6 +12,7 @@ fn new_packages_have_no_problems() {
     let folder = Folder::new(&[]);
     for template in [
         "app",
+        "bare",
         "phone",
         "dashboard",
         "site",

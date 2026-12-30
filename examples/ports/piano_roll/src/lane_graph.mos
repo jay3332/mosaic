@@ -13,6 +13,8 @@ import playback.{playback}
 import roll_paint.{BeatGrid}
 import snap.{Snap}
 import stage.{Playhead}
+import std.drawing.{Point, Size}
+import std.input.{Pointer, Wheel}
 import track.{Track}
 import track_colors.{track_tint}
 

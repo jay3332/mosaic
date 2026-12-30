@@ -56,6 +56,7 @@ component Main {
     Button(on click => asks = true) { "Ask" }
   }
 }
+import std.ui.{Base, Button}
 "#;
 
 /// Two components have the same view as their root, and each hears of the side that it uses, also of a view that takes the place of the first one.
@@ -88,6 +89,7 @@ component Inner {
   }
   watch self.height { print("high ${(self.height / 1px).round()}") }
 }
+import std.ui.{Button}
 "#;
 
 /// The first focus goes into a component, and keys that nobody uses scroll. What is `inert` gets nothing.
@@ -116,6 +118,7 @@ component Main {
     }
   }
 }
+import std.ui.{Button}
 "#;
 
 /// A view that is found by its `id` can be the root of another component, which has a choice of roots.
@@ -137,6 +140,7 @@ component Either {
     Box(id: "either", focusable: true) { Text("narrow") }
   }
 }
+import std.ui.{Button}
 "#;
 
 /// A finger on what can be dragged scrolls nothing, wherever the handler is written. What is said to assistive technology takes no room.
@@ -157,6 +161,7 @@ component Handle {
   event drag(d: Drag)
   Box(id: "given", height: 100px, on drag(d) => drag(d))
 }
+import std.input.{Drag}
 "#;
 
 /// A field without a ring has none, though another element in it has the focus.
@@ -196,6 +201,7 @@ component Pair {
     Box(size: 100%, label: "over", background: #00ff00)
   }
 }
+import std.style.{gradient}
 "#;
 
 /// An icon without a thickness of its own has that of its data. A gradient is there in a grid whose columns fit in a limited width, whether anything is in it or not.
@@ -220,6 +226,8 @@ component Main {
     Button(on click => rows = 1 - rows) { "Rows" }
   }
 }
+import std.style.{IconData, Stop}
+import std.ui.{Button}
 "##;
 
 /// Only addresses that `Address` reads are links, whether they are known when the program is built or not.
@@ -260,6 +268,7 @@ component Main {
     ColorField(label: "Tint", value: tint, swatches: [("Red", #dc2626), ("Blue", #2563eb)], on change(to) => tint = to)
   }
 }
+import std.ui.{Button, ColorField, Divider, Progress, Segments, Slider, Switch, Tabs}
 "#;
 
 #[test]

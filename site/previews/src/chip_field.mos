@@ -1,5 +1,7 @@
 //! paint 354 300 --click 'text_field:Labels' --steps 'type d'
 
+import std.ui.{ChipField}
+
 struct Label { name: string, id: int }
 
 const labels = [

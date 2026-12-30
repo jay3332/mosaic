@@ -2,8 +2,9 @@
 //! Everything that reads gives `none` for a text that can't be understood.
 
 import dates.{DateRange}
-import json
 import models.{Activity, BookingSummary, Destination, User}
+import std.json
+import std.time.{Date}
 
 /// Names of the server, and those of the fields here. `json` takes the names of a struct as they are.
 const names = [

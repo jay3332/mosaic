@@ -81,6 +81,7 @@ async func main(args: List<string>) -> int needs { cli, files } {
 
 ```mosaic
 import std.cli.{cli}
+import std.ui.{Button}
 
 component Picker {
   property names: List<string>
@@ -192,6 +193,8 @@ The largest danger is what makes Mosaic good for interfaces: each value that cha
 
 ```mosaic
 import game.{Game, Input, Playable, play}
+import std.drawing.{Canvas, Point}
+import std.ui.{Base}
 
 struct Ship { at: Point, speed: Point, health: int = 3 }
 
@@ -246,6 +249,8 @@ test "a shot counts" {
 ### Many pictures at once
 
 ```mosaic
+import std.drawing.{Rect}
+
 export struct Sprite {
   rect: Rect
   part: Rect? = none

@@ -19,8 +19,14 @@
 //! ```
 
 import protocol.{Tokens, code_in, is_local, path_of, question, request, tokens_in}
+import std.app.{arrivals}
+import std.http.{HttpError}
+import std.json
+import std.locale.{Words}
 import std.secrets.{SecretError, secrets}
 import std.tasks.{first, until}
+import std.time.{Instant}
+import std.url.{Url}
 
 /// A service with which people can sign in. All of this comes from the service, when you tell it about your program. Tell it that the program is a
 /// "public" or "native" one: it has no secret, because everybody who has the program could read it there.
@@ -131,6 +137,8 @@ export enum Status {
 /// Who is signed in. [OAuth] is the real one, and [TestAccount] the one for tests.
 ///
 /// ```mosaic
+/// import std.ui.{Button}
+///
 /// component Shelves {
 ///   consume account
 ///   state problem: SignInError? = none

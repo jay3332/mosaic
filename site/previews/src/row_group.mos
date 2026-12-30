@@ -1,5 +1,7 @@
 //! paint 354 fit
 
+import std.ui.{ListRow, NumberField, RowGroup, Switch}
+
 export component Preview {
   state bell = true
   state days = 3

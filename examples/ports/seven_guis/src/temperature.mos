@@ -1,5 +1,7 @@
 //! Task 2: two fields that follow each other. What isn't a number changes nothing in the other one.
 
+import std.ui.{TextField}
+
 export component Temperature {
   state celsius = "0"
   state fahrenheit = "32"

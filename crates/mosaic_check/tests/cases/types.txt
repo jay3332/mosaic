@@ -531,6 +531,8 @@ func f(text: string) -> int {
     case error(_) => 0
   }
 }
+import std.json.{JsonError}
+import std.json
 
 ## never fits everywhere
 func f(x: int?) -> int = x ?? panic("no")
@@ -638,6 +640,7 @@ func at_once(bytes: Bytes) -> Bytes = [0].concat(bytes)
 func with_type(bytes: Bytes) -> Bytes = [uint8(0), 1].concat(bytes)
 func other(names: List<string>) -> List<int> = [1, 2].concat(names)
 func fine(numbers: List<int>) -> List<int> = [1, 2].concat(numbers)
+import std.binary.{Bytes}
 >> type.mismatch 1:39 `[0]`: this is a list of `int`, and `bytes` is a `List<uint8>`
 >>   note: what stands before a `.` gets no type from what is around it; `let start: List<uint8> = [0]` gives it one
 >>   fix (likely): begin with `uint8(0)`: 1:40 `0` -> `uint8(0)`
@@ -652,6 +655,7 @@ export component Page {
     RadioGroup<Light>(label: "Light", options: [none, .low], name: x => "a", value: light, on change => print("a"))
   }
 }
+import std.ui.{RadioGroup}
 >> type.mismatch 5:42 `none`: a `Light` is always there, so it can't be `none`
 >>   note: `Light?` is the type of a `Light` or `none`
 >>   fix (likely): write the type: `RadioGroup<Light?>(…)`: 5:15 `` -> `<Light?>`
@@ -676,6 +680,7 @@ export component Page {
     Table(label: "Toys", rows: toys, key: p => p.name, columns: [TableColumn("Name", text: p => p.name)].filter(_ => true))
   }
 }
+import std.ui.{Table, TableColumn}
 >> export.private_type 4:23 `Pet`: this is exported, but the type `Pet` in it isn't, so others couldn't name it
 >>   1:8 `Pet`: `Pet` is declared here
 >>   fix (likely): export `Pet` too: 1:1 `` -> `export `
@@ -816,6 +821,8 @@ component Page {
   }
 }
 func double(m: Meter) -> float = m * 2.0
+import std.input.{History}
+import std.ui.{Button, TextField}
 >> type.mismatch 7:12 `"b"`: this is a `string`, and a `History<string>` is expected
 >>   fix (likely): change its `value`: 7:9 `` -> `.value`
 >> type.operator 8:13 `count + 1`: `+` doesn't work between a `History<int>` and a number
@@ -835,14 +842,15 @@ func double(m: Meter) -> float = m * 2.0
 >>   fix (likely): use its `value`: 20:34 `m` -> `m.value`
 
 ## lengths and angles where a number is expected
-theme A { look { hue = 90deg } }
+theme A: Base { look { hue = 90deg } }
 func f() -> float = 90deg
 func g() -> int = 12px
 func h() -> float = 1.5deg
 func i(width: px) -> float = width
->> type.mismatch 1:24 `90deg`: this is a `deg`, and a `Hue` is expected
+import std.ui.{Base}
+>> type.mismatch 1:30 `90deg`: this is a `deg`, and a `Hue` is expected
 >>   note: `radians()` gives the number of radians
->>   fix (likely): write `90.0`: 1:24 `90deg` -> `90.0`
+>>   fix (likely): write `90.0`: 1:30 `90deg` -> `90.0`
 >> type.mismatch 2:21 `90deg`: this is a `deg`, and a `float` is expected
 >>   note: `radians()` gives the number of radians
 >>   fix (likely): write `90.0`: 2:21 `90deg` -> `90.0`
@@ -859,6 +867,7 @@ func i(width: px) -> float = width
 import days.{first}
 func a() -> int = first(Date(2026, 1, 1))
 func b(days: List<Date>) -> List<int> = days.map(first)
+import std.time.{Date}
 // file: days.mos
 export struct Date { day: int }
 export func first(date: Date) -> int = date.day

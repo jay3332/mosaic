@@ -27,6 +27,8 @@ component Board {
     Box(carry: first) { "The first" }
   }
 }
+import std.input.{DropItem}
+import std.ui.{Heading}
 
 ## what a drop takes
 struct Task {
@@ -48,6 +50,7 @@ component Board {
     Box(on click(p: Pointer) => print("g")) { "g" }
   }
 }
+import std.input.{DropItem, Pointer}
 >> drop.type 9:12 `drop`: `drop` takes what the type says, and here is none
 >>   note: `on drop(task: Task) => …` takes a view with `carry: task`, and `on drop(items: List<DropItem>) => …` files and text from other programs
 >>   fix (likely): take files and text from other programs: 9:16 `` -> `(_: List<DropItem>)`
@@ -84,6 +87,7 @@ component Board {
     for task in tasks key task.id { Row(carry: task) { task.title } }
   }
 }
+import std.input.{DropItem}
 >> event.guard 9:40 `if before == none`: the condition can't ask about `before`
 >>   note: the place is only looked for once something takes it
 >>   note: ask in the handler, which can do nothing then

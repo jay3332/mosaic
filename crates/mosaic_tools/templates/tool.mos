@@ -2,6 +2,7 @@
 //! by itself.
 
 import std.cli.{CliView, TestCli, cli}
+import std.ui.{TextField}
 
 app __Name__ {
   title = "__title__"

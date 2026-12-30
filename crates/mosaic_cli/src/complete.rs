@@ -246,7 +246,7 @@ pub fn names() -> Vec<(String, String)> {
         let pages = library.pages.iter().flat_map(|page| {
             let docs = &page.declarations[0].docs;
             let docs = mosaic_tools::declarations::first_sentence(docs);
-            // `File`, and `markdown.File` because another one has the same name.
+            // `Button`, and `ui.Button` if a package has another one.
             let mut names = vec![page.name.clone(), library.question(page)];
             names.dedup();
             names.into_iter().map(move |name| (name, docs.clone()))

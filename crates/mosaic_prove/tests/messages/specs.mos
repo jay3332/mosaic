@@ -109,3 +109,6 @@ component Remark {
     assert self.height >= 20px
   }
 }
+
+import std.test.{accessible, fits}
+import std.ui.{Button}

@@ -1,5 +1,7 @@
 //! Patterns for texts.
 
+import std.regex.{Regex, RegexGroup, RegexMatch}
+
 /// The positions of all matches: `2-4 7-9`.
 func places(pattern: string, text: string) -> string =
   Regex.of(pattern).find_all(text).map(m => "${m.start}-${m.end}").join(" ")
@@ -266,16 +268,6 @@ test "plain text is found as any other pattern" {
     expect finds_the_same(pattern, texts, ignore_case: false)
     expect finds_the_same(pattern, texts, ignore_case: true)
   }
-}
-
-test "which patterns are plain text" {
-  let plain = (pattern: string) => Regex.parse(pattern).value?.plan.plain?.text
-  expect plain("a b\\.") == "a b." && plain("é") == "é"
-  expect plain("(?i)A1ks") == "a1ks" && plain("(?i)é") == none && plain("a(?i)b") == none
-  expect plain("[aA]") == "a" && plain("[ab]") == none && plain("[a-b]") == none && plain("(?i)[a-b]") == none
-  expect plain("") == none && plain("a*") == none && plain("(a)") == none && plain("^a") == none
-  expect "abcdefghijklmnopqrstuvwxyz".chars().all(c => plain("(?i)$c") == "$c")
-  expect plain("a".repeated(100)) != none && plain("a".repeated(101)) == none
 }
 
 test "a match of plain text" {

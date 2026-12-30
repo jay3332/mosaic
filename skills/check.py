@@ -28,6 +28,9 @@ ROOT = SKILLS.parent
 # so that this list gets shorter.
 KNOWN = []
 
+# The lines that the inside of a component gets before it.
+IMPORTS = re.compile(r"\A(import std\.\w+(\.\{[^}]*\})?\n)+\n")
+
 BEFORE = "component Example {\n"
 # A component needs something to show, and a block about its other members has nothing.
 AFTER = {False: "}\n", True: '  Text("")\n}\n'}
@@ -79,11 +82,21 @@ def built():
 def check(mosaic, block):
     """The problems of an example, with their lines in it."""
 
+    def with_imports(file):
+        """Gives the inside of a component the imports from the library that it can't have itself. Says how many lines these are."""
+        text = file.read_text(encoding="utf-8")
+        subprocess.run([mosaic, "fix", file], capture_output=True)
+        fixed = file.read_text(encoding="utf-8")
+        if IMPORTS.sub("", fixed, count=1) != text:
+            file.write_text(text, encoding="utf-8")
+        return file.read_text(encoding="utf-8").count("\n") - text.count("\n")
+
     def ask(before, after):
         with tempfile.TemporaryDirectory() as folder:
             file = Path(folder, "example.mos")
             lines = "\n".join(block.lines) + "\n"
             file.write_text(before + (indent(lines, "  ") if before else lines) + after, encoding="utf-8")
+            first = before.count("\n") + (with_imports(file) if before else 0)
             problems = []
             for command in (["check", "--limit", "all"], ["fmt", "--check"]):
                 answer = subprocess.run([mosaic, *command, "--json", file], capture_output=True, encoding="utf-8")
@@ -92,7 +105,7 @@ def check(mosaic, block):
                 except (ValueError, KeyError):
                     sys.exit(f"{shown(block.path)}:{block.first}: no answer\n{answer.stdout}{answer.stderr}")
         for problem in problems:
-            problem["line"] -= before.count("\n")
+            problem["line"] -= first
         return problems
 
     def has(problems, code):

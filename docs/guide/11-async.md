@@ -5,6 +5,8 @@ Some things take time: an answer from a server, a file, a pause. A program must 
 ## Wait a moment
 
 ```mosaic
+import std.ui.{Button}
+
 export component App {
   consume clock
   state words = "Ready?"
@@ -42,6 +44,10 @@ If the component goes away while something is waiting, the waiting ends too. You
 What comes from a server can fail. A function that may fail says so in its result: `Result<Book, HttpError>` is either `.ok` with a book, or `.error` with what went wrong.
 
 ```mosaic
+import std.http.{HttpError}
+import std.json
+import std.ui.{ErrorNote, Segments, Skeleton}
+
 struct Book {
   title: string
   number_of_pages: int = 0
@@ -99,6 +105,8 @@ Show gray bars, a `Skeleton`, where something will be, and not a wheel in the mi
 To send is something that you *do*, so it belongs into a handler:
 
 ```mosaic
+import std.ui.{Button, TextArea, Toasts, toasts}
+
 struct Review { isbn: string, text: string }
 
 component ReviewForm {
@@ -146,6 +154,8 @@ export component App {
 A search shouldn't ask the server for every letter. So its function begins with a pause:
 
 ```mosaic
+import std.ui.{EmptyState, SearchField}
+
 const titles = ["Emma", "Dune", "Kindred", "Beloved", "Middlemarch", "The Dispossessed"]
 
 async func search(words: string) -> List<string> needs { clock } {
@@ -187,6 +197,7 @@ Each letter changes `query`, so `search` is called again, and the call for the l
 ```mosaic
 import std.http.{Request}
 import std.test.{TestHttp}
+import std.ui.{Base}
 
 component Answer {
   property question: string
@@ -231,6 +242,7 @@ test "shows an answer while it is written" {
 ```mosaic
 import std.http.{HttpError, Request}
 import std.test.{TestClock, TestHttp}
+import std.ui.{Base}
 
 component News {
   consume http, clock, random
@@ -280,6 +292,7 @@ A chat, a shared board and the state of a machine need a server that speaks with
 ```mosaic
 import std.sockets.{Socket, socket}
 import std.test.{TestSocket}
+import std.ui.{Button}
 
 export component ChatPage {
   provide socket = Socket("wss://chat.example/rooms/5") { Room() }
@@ -334,6 +347,8 @@ test "what is written without a connection arrives later" {
 
 ```mosaic
 import std.media.{Media, PlayerBar, player}
+import std.test.{TestClock}
+import std.ui.{Button}
 
 const songs = [
   Media.url("https://example.org/rain.mp3").with(title: "Rain", length: 3min),
@@ -373,6 +388,7 @@ test "the second song begins after the first" {
 
 ```mosaic
 import std.media.{Media, Video, player}
+import std.ui.{Button}
 
 const said = """
 WEBVTT
@@ -406,7 +422,8 @@ component Stage {
 
 ```mosaic
 import std.media.{Media, microphone, player}
-import std.test.{TestMicrophone}
+import std.test.{TestClock, TestMicrophone}
+import std.ui.{Button, Progress}
 
 component Memo {
   consume microphone
@@ -462,6 +479,7 @@ test "somebody doesn't want to be recorded" {
 ```mosaic
 import std.media.{CameraView, Snapshot, camera}
 import std.test.{TestCamera}
+import std.ui.{Button}
 
 component Receipt {
   consume camera
@@ -505,6 +523,7 @@ test "somebody doesn't want to be seen" {
 ```mosaic
 import std.speech.{speech}
 import std.test.{TestSpeech}
+import std.ui.{Button}
 
 const steps = ["Peel the onions", "Heat the oil", "Wait until they are golden"]
 
@@ -561,6 +580,7 @@ The weather here, the way home, the shops near by: `location` knows where the de
 ```mosaic
 import std.location.{LocationError, Place, location}
 import std.test.{TestLocation}
+import std.ui.{Button}
 
 export component Shops {
   consume location
@@ -651,6 +671,8 @@ If the program stops all the same, nothing goes on, and nobody can catch it. But
 While your code computes, the window can't move. For a sum of ten numbers nobody notices. For a file with a million lines, everything stands still. Then let the work happen in the background:
 
 ```mosaic
+import std.threads.{in_background}
+
 component Words {
   property text: string
   async computed count = in_background(() => count_words(text))

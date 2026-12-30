@@ -21,6 +21,7 @@ component Bed {
     for seed in seeds key seed.name { Text(seed.name) }
   }
 }
+import std.ui.{Base}
 "#;
 
 const SEEDS: &str = "/// 🌱\nexport struct Seed { name: string, days: int = 3 }\n\n/// Puts it into the ground.\nexport func sow(seed: Seed) -> List<Seed> = [seed]\n";
@@ -265,7 +266,7 @@ fn completion_in_code_that_is_not_finished() {
         for (code, expected) in UNFINISHED {
             for rest in ["\n}\n", "\n}\n\ncomponent Other { Text(\"b\") }\n", ""] {
                 let code = format!(
-                    "component App {{\n  state items = [\"a\"]\n  state count = 0\n  state is_open = false\n  {code}{rest}"
+                    "import std.ui.{{Button}}\n\ncomponent App {{\n  state items = [\"a\"]\n  state count = 0\n  state is_open = false\n  {code}{rest}"
                 );
                 let labels = offered(&mut answers, &code);
                 let place = labels.iter().position(|label| label == expected);
@@ -334,17 +335,18 @@ fn words(code: &str) -> Vec<(usize, String, String)> {
 fn the_next_word_is_offered_after_its_first_letter() {
     on_large_stack(|| {
         // Words before a name that somebody invents.
-        const DECLARES: &str =
-            "app component computed const enum event for func let property state struct test";
+        const DECLARES: &str = "app component computed const enum event for func let property service state struct test";
         for (name, step) in [("counter", 1), ("todo", 5), ("chat", 7)] {
             let code = example(name);
             let mut answers = Answers::new();
             let mut missed = [Vec::new(), Vec::new()];
             let mut all = 0;
             for (start, word, before) in words(&code).into_iter().step_by(step) {
-                let is_invented = DECLARES.split(' ').any(|declares| before == declares);
-                // `text: string`, where the name is new, too.
                 let rest = &code[start + word.len()..];
+                // `case all` in an enum names something new, and `case all => 1` means one that is there.
+                let is_invented = DECLARES.split(' ').any(|declares| before == declares)
+                    || before == "case" && !rest.starts_with(" =>");
+                // `text: string`, where the name is new, too.
                 let is_named = rest.starts_with(": ") && matches!(&*before, "(" | "{" | ",");
                 if word.len() < 2 || is_invented || is_named {
                     continue;

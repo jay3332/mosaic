@@ -3,9 +3,13 @@
 import agenda.{Event, agenda}
 import editor.{Editor}
 import month.{MonthView}
+import std.input.{Shortcut}
+import std.test.{TestClock}
+import std.time.{Date}
+import std.ui.{Base, Button, Heading, IconButton, Segments, Toasts, Tooltip, toasts}
 import week.{WeekView}
 
-theme Paper {
+theme Paper: Base {
   look {
     hue = 70.0
     accent_hue = 40.0

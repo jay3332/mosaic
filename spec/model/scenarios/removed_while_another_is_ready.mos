@@ -1,3 +1,6 @@
+import std.test.{TestClock}
+import std.ui.{Button}
+
 /// Two tasks get ready at once. The first one takes away the component of the second, but views follow only when no task is ready.
 component App {
   consume clock

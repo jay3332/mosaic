@@ -1,5 +1,8 @@
 //! Events, when they happen, and how they share the width of a day.
 
+import std.json
+import std.time.{Date, Time}
+
 /// Which part of life an event belongs to.
 export enum Kind {
   case work

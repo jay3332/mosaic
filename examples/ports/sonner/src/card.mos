@@ -4,6 +4,9 @@ import countdown.{Countdown}
 import face.{Face}
 import stack.{Manner, Stack, WayOut, narrow_window}
 import state.{toast}
+import std.input.{Drag}
+import std.style.{Align, Motion}
+import std.time.{Instant}
 import store.{Entry}
 import swipe.{Swipe}
 import toast.{Settings, time_of}

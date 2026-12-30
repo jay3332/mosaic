@@ -8,12 +8,16 @@ pub const ENTRIES: &[Entry] = &[
         "The font may be missing",
         "The theme names a font that doesn't come with the program, so it is only shown where it happens to be installed. Put the file of the font into the folder `fonts` beside `mosaic.toml`, or use one that is always there, such as `system`.",
         r#"
-theme Office {
+import std.ui.{Base}
+
+theme Office: Base {
   font { title = Font(family: "Garamont", size: 28px, line: 34px) }
 }
 "#,
         r#"
-theme Office {
+import std.ui.{Base}
+
+theme Office: Base {
   font { title = Font(family: "system", size: 28px, line: 34px) }
 }
 "#,
@@ -23,11 +27,17 @@ theme Office {
         "A motion is for a part of a view, not for one property",
         "`Motions` has a motion for each of four parts: `place` for where a view is painted, `size` for what layout works with, `color` for what it is filled and drawn with, and `opacity`. What belongs to one part moves together, because it is seen as one change. The motion without a name is for all parts that aren't named. A `Motion` by itself is the same for all of them.",
         r#"
+import std.style.{Motions}
+import std.ui.{Base}
+
 component Panel {
   Box(animate: Motions(motion.settle, background: motion.quick), background: color.surface) { "One" }
 }
 "#,
         r#"
+import std.style.{Motions}
+import std.ui.{Base}
+
 component Panel {
   Box(animate: Motions(motion.settle, color: motion.quick), background: color.surface) { "One" }
 }
@@ -38,12 +48,16 @@ component Panel {
         "This is only known in a `when`",
         "Whether the pointer is over a view, or the view is pressed or has the focus, is only known to the rules of its look: `when hovered { set background = color.hover }`. For anything else, listen to the event and keep a state.",
         r#"
+import std.ui.{Button}
+
 component Save {
   event save()
   Button(on click => save(), opacity: if hovered { 80% } else { 100% }) { "Save" }
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Save {
   event save()
   Button(on click => save(), when hovered { set opacity = 80% }) { "Save" }
@@ -55,6 +69,8 @@ component Save {
         "A `gap` can't be below 0",
         "The space between children counts as 0 where it is below 0, so they don't overlap. Those that should, such as faces, stand in boxes that are narrower than they are: a face of 40px in a `Box` with a `width` of 28px sticks out by 12px, below the next one. For the last one, `pad_end` makes room. In a `Column`, the same goes for the `height`. Only a `Layer` can have a `gap` below 0, and lies over its view then.",
         r#"
+import std.ui.{Avatar}
+
 component Faces {
   property names: List<string>
   Row(gap: -12px) {
@@ -63,6 +79,8 @@ component Faces {
 }
 "#,
         r#"
+import std.ui.{Avatar}
+
 component Faces {
   property names: List<string>
   Row(pad_end: space.md) {
@@ -91,11 +109,15 @@ component Page {
         "A fixed value where the theme has one",
         "Colors, space, fonts, radii, shadows and motion come from the theme, so that everything fits together and can be changed in one place. Take the token that comes closest. If the value is meant exactly so, write `raw` in front.",
         r#"
+import std.ui.{Base}
+
 component Note {
-  Text("Hi", pad: 13px)
+  Text("Hi", pad: 13px, color: color.text_muted)
 }
 "#,
         r#"
+import std.ui.{Base}
+
 component Note {
   Column { Text("Hi", pad: space.md); Text("Hi", pad: raw 13px) }
 }
@@ -106,6 +128,8 @@ component Note {
         "The rule can never apply",
         "The condition of the `when` can't hold, by itself or together with the one of a `when` around it. So the rule does nothing. Correct the condition, or leave the rule out.",
         r#"
+import std.ui.{Base}
+
 component Panel {
   Column(width: .fill, when self.width < 600px {
     set gap = space.sm
@@ -114,6 +138,8 @@ component Panel {
 }
 "#,
         r#"
+import std.ui.{Base}
+
 component Panel {
   Column(
     width: .fill,
@@ -147,12 +173,16 @@ component Story {
         "The rule never has an effect",
         "Whenever this `set` holds, a stronger one gives the same property another value. Of two rules that hold, the later one wins. So write the general rule first, and the more special one after it.",
         r#"
+import std.ui.{Button}
+
 template Calm for Button {
   when hovered && focused { set opacity = 100% }
   when hovered { set opacity = 80% }
 }
 "#,
         r#"
+import std.ui.{Button}
+
 template Calm for Button {
   when hovered { set opacity = 80% }
   when hovered && focused { set opacity = 100% }
@@ -181,12 +211,16 @@ component Tip {
         "The pointer can only change the look",
         "A rule about `hovered`, `pressed`, `focused` and the like changes arguments that every view has. It can't change a property of the component, because the code of the component would then depend on the pointer.",
         r#"
+import std.ui.{Button}
+
 component Save {
   event save()
   Button(on click => save(), when hovered { set busy = true }) { "Save" }
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Save {
   event save()
   Button(on click => save(), when hovered { set opacity = 80% }) { "Save" }
@@ -198,6 +232,8 @@ component Save {
         "The template uses itself",
         "A template takes over the settings of those that it uses, so it can't use itself, directly or through others.",
         r#"
+import std.ui.{Button}
+
 template Calm for Button {
   use Quiet
 }
@@ -208,6 +244,8 @@ template Quiet for Button {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 template Calm for Button {
   use Quiet
 }
@@ -222,10 +260,14 @@ template Quiet for Button {
         "Two templates have the same name",
         "Templates for different components may share a name, but not those for the same one.",
         r#"
+import std.ui.{Button}
+
 template Calm for Button { set opacity = 80% }
 template Calm for Button { set background = color.surface }
 "#,
         r#"
+import std.ui.{Button}
+
 template Calm for Button {
   set opacity = 80%
   set background = color.surface
@@ -237,11 +279,15 @@ template Calm for Button {
         "The template can't set this",
         "`set` changes a property of the component that the template is for, or an argument that every view has, and the value has its type.",
         r#"
+import std.ui.{Button}
+
 template Calm for Button {
   set colour = color.text_muted
 }
 "#,
         r#"
+import std.ui.{Button}
+
 template Calm for Button {
   set color = color.text_muted
 }
@@ -252,6 +298,8 @@ template Calm for Button {
         "There is no such template for this component",
         "`use` names a template for this component or for `View`, or a gesture. A template for another component doesn't count.",
         r#"
+import std.ui.{Button}
+
 template Calm for Button { set opacity = 80% }
 
 component Note {
@@ -276,6 +324,8 @@ component Saved {
 }
 "#,
         r#"
+import std.ui.{Base}
+
 component Saved {
   Row(gap: space.sm) { Icon(.check); Text("Saved") }
 }
@@ -286,7 +336,9 @@ component Saved {
         "The text is hard to read",
         "A color named `on_x` is for text on `x`, and the `text` colors and those of the group `code` are for text on the surfaces. Each pair needs enough contrast to be read by nearly everyone: 4.5 to 1. The message names the nearest color that has enough.",
         r#"
-theme Sun {
+import std.ui.{Base}
+
+theme Sun: Base {
   color {
     accent = #ffd84d
     on_accent = #ffffff
@@ -294,11 +346,55 @@ theme Sun {
 }
 "#,
         r#"
-theme Sun {
+import std.ui.{Base}
+
+theme Sun: Base {
   color {
     accent = #ffd84d
     on_accent = #3d2f00
   }
+}
+"#,
+    ),
+    warning(
+        "theme.contrast_used",
+        "A color of the library is hard to read on the theme's ground",
+        "A component of the standard library that the program shows uses a color that the theme doesn't give, and it has too little contrast on `surface` of the theme. Such a color is the one of `Base`, which was chosen for another ground. Give it a value, or let the theme extend `Base`, so that it gives all colors that the library uses.",
+        r#"
+import std.ui.{EmptyState}
+
+theme Clay {
+  color {
+    surface = #c8c0a0
+    text = #1c1a14
+    focus = #1c1a14
+  }
+}
+
+component Inbox { EmptyState(title: "No messages", text: "They come in here") }
+
+app Mail {
+  theme = Clay
+  window Main(title: "Mail") { Inbox() }
+}
+"#,
+        r#"
+import std.ui.{EmptyState}
+
+theme Clay {
+  color {
+    surface = #c8c0a0
+    text = #1c1a14
+    text_muted = #3d3a2e
+    focus = #1c1a14
+  }
+}
+
+component Inbox { EmptyState(title: "No messages", text: "They come in here") }
+
+app Mail {
+  theme = Clay
+  window Main(title: "Mail") { Inbox() }
 }
 "#,
     ),
@@ -307,7 +403,9 @@ theme Sun {
         "The token needs its own value",
         "Tokens may be made from others in any order, but not in a circle. The message shows the way around.",
         r#"
-theme Wide {
+import std.ui.{Base}
+
+theme Wide: Base {
   space {
     md = space.lg * 0.5
     lg = space.md * 2
@@ -317,7 +415,9 @@ theme Wide {
 component Note { Text("Hi", pad: space.md, theme: Wide) }
 "#,
         r#"
-theme Wide {
+import std.ui.{Base}
+
+theme Wide: Base {
   space {
     md = 16px
     lg = space.md * 2
@@ -332,7 +432,9 @@ component Note { Text("Hi", pad: space.md, theme: Wide) }
         "The token gets two values",
         "A theme gives every token one value. Another value for the dark form is an `if look.dark { … } else { … }`, or stands in a theme that extends this one.",
         r#"
-theme Wide {
+import std.ui.{Base}
+
+theme Wide: Base {
   space {
     md = 16px
     md = 20px
@@ -340,7 +442,9 @@ theme Wide {
 }
 "#,
         r#"
-theme Wide {
+import std.ui.{Base}
+
+theme Wide: Base {
   space { md = 20px }
 }
 "#,
@@ -350,7 +454,9 @@ theme Wide {
         "This is hard to read for people who want more contrast",
         "People can ask their system for more contrast, and the library has stronger colors for them. A color that a theme sets itself stays as it is, and may not go together with these. Give it another value there, with `if look.high_contrast { … } else { … }`. For everybody else the colors are right.",
         r#"
-theme Harbor {
+import std.ui.{Base}
+
+theme Harbor: Base {
   look { dark = true }
   color { on_accent = #ffffff }
 }
@@ -360,7 +466,9 @@ component Boats {
 }
 "#,
         r#"
-theme Harbor {
+import std.ui.{Base}
+
+theme Harbor: Base {
   look { dark = true }
   color { on_accent = if look.high_contrast { #101010 } else { #ffffff } }
 }
@@ -403,7 +511,9 @@ app Mosaic {
         "The theme for the dark is a light one",
         "`dark_theme` and `terminal_dark_theme` are shown where dark colors are asked for. A theme is light unless it says `look { dark = true }`, or extends one that does. Without it, every color that the theme doesn't set itself has its light form. An app without a `dark_theme` gets the dark form of its own theme.",
         r#"
-theme Night {
+import std.ui.{Base}
+
+theme Night: Base {
   look { hue = 260.0 }
 }
 
@@ -415,7 +525,9 @@ app Greeter {
 }
 "#,
         r#"
-theme Night {
+import std.ui.{Base}
+
+theme Night: Base {
   look { hue = 260.0, dark = true }
 }
 
@@ -450,11 +562,15 @@ theme Sea {
         "There is no theme here",
         "The value of a token depends on where a view stands, because themes can change on the way. Constants and services stand nowhere. Read the token in the component.",
         r#"
+import std.ui.{Base}
+
 service marks {
   func tint(urgent: bool) -> Color = if urgent { color.danger } else { color.text }
 }
 "#,
         r#"
+import std.ui.{Base}
+
 func tint(urgent: bool) -> Color = if urgent { color.danger } else { color.text }
 "#,
     ),
@@ -463,11 +579,15 @@ func tint(urgent: bool) -> Color = if urgent { color.danger } else { color.text 
         "The theme has no such token",
         "The group has no token with this name. The message suggests one that is close. To add one, give it a value in your theme.",
         r#"
+import std.ui.{Base}
+
 component Note {
   Text("Hi", color: color.text_mutted)
 }
 "#,
         r#"
+import std.ui.{Base}
+
 component Note {
   Text("Hi", color: color.text_muted)
 }

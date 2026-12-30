@@ -2,6 +2,7 @@
 
 import pattern.lines.{Shade}
 import pattern.make.{Sheet, room}
+import std.drawing.{Canvas, Point, Rect, Size, Stroke}
 
 export draw Picture(
   sheet: Sheet,

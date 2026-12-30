@@ -263,6 +263,7 @@ type Percent = int where self >= 0
 extend Percent {
   func +(other: Percent) -> int = 1
 }
+import std.drawing.{Point}
 >> operator.foreign 6:8 `*`: `float` belongs to the language, and so do its signs
 >>   note: `Vector` can have it: with `func *(by: float)` there, `n * v` means `v * n`
 >> operator.foreign 9:8 `%`: `Point` is declared in another package, so its signs are, too
@@ -412,8 +413,8 @@ extend Money: Add {
 }
 func twice<T: AdditiveArithmetic>(x: T) -> T = x
 >> name.unknown 2:15 `Add`: there is no trait `Add` here
->>   note: the module `std.num` of the library exports it
->>   fix (likely): import it from `std.num`: 1:1 `` -> `import std.num.{Add}\n\n`
+>>   note: the module `std.num` exports it
+>>   fix (certain): import it from `std.num`: 1:1 `` -> `import std.num.{Add}\n\n`
 >> name.unknown 5:15 `AdditiveArithmetic`: there is no trait `AdditiveArithmetic` here
 >>   note: An operator is a function with the sign as its name: `func +(other: Money) -> Money`. A trait of your own can ask for it.
 

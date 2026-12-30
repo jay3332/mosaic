@@ -1,5 +1,8 @@
 // A context without a value of its own has no other place for one: it is what the views around provide.
 
+import std.time.{Date}
+import std.ui.{Button}
+
 context day: Date
 
 component Inner {

@@ -1,6 +1,7 @@
 //! Which key does what. Some keys mean something else in the lanes and on the page for the tempo.
 
 import desk.{Page, Pane, Tool}
+import std.input.{Key, Modifiers, NamedKey}
 
 export enum Action {
   case play_or_pause

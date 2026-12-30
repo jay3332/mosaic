@@ -4,6 +4,7 @@ import addresses.{extension_of, host_of, is_web, name_of}
 import blocks.{parse}
 import inline.{parse_inline}
 import marks.{plain_text}
+import std.time.{Date, Instant, Time}
 
 export struct Document {
   /// As it is given to the `files` service.

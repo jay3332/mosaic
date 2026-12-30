@@ -1,3 +1,6 @@
+import std.test.{TestClock}
+import std.ui.{Button}
+
 /// The run that is cancelled asks for another one, and so do the next ones, twice in all.
 component App {
   consume clock

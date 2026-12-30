@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 /// Every implementation asks the one outside of it. One that nobody uses isn't made, and App itself doesn't see what it provides.
 component App {
   consume bank
