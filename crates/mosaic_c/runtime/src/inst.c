@@ -150,16 +150,18 @@ void *mos_item_new(const mos_kind *kind, mos_frame *up, uint32_t pos, mos_node p
   return b;
 }
 
-static void free_cells(void *block, const void *how) {
+static void free_frame(void *block, const void *how) {
   const mos_kind *kind = how;
-  kind->drop(block);
-  mos_free(block, kind->size);
+  mos_frame *f = block;
+  if (kind->drop && !(f->flags & MOS_FRAME_EMPTY)) kind->drop(f);
+  mos_frame *self = f->keeps & MOS_KEEPS_SELF ? ((mos_block *)f)->self : NULL, *up = f->keeps & MOS_KEEPS_UP ? f->up : NULL;
+  mos_free(f, kind->size);
+  if (self) mos_frame_drop(self);
+  if (up) mos_frame_drop(up);
 }
 void mos_frame_free(mos_frame *f) {
-  mos_frame *self = f->keeps_self ? ((mos_block *)f)->self : NULL;
-  if (f->kind->drop && !(f->flags & MOS_FRAME_EMPTY)) mos_free_deep(f, f->kind, free_cells);
+  if (f->keeps || (f->kind->drop && !(f->flags & MOS_FRAME_EMPTY))) mos_free_deep(f, f->kind, free_frame);
   else mos_free(f, f->kind->size);
-  if (self) mos_frame_drop(self);
 }
 
 // `on appear` of a node: a frame at its place, that isn't in any other list.
@@ -221,15 +223,6 @@ static void add_ending(mos_frame *f, bool (*call)(void *cx, const void *data), b
     ending_room = room;
   }
   endings[ending_count++] = (ending){mos_frame_keep(f), call, rests};
-  // What runs then can look for something around it, as for the services of a test. Those frames may be removed by then.
-  for (mos_frame *up = f->up; up; up = up->up) mos_frame_keep(up);
-}
-static void drop_ending(mos_frame *f) {
-  while (f) {
-    mos_frame *up = f->up;
-    mos_frame_drop(f);
-    f = up;
-  }
 }
 void mos_ending(mos_frame *f, bool (*call)(void *cx, const void *data)) { add_ending(f, call, false); }
 
@@ -244,10 +237,18 @@ bool mos_end_removed(void) {
       if (e.frame->flags & MOS_FRAME_INST) end_tasks((mos_inst *)e.frame, e.rests);
       if (!e.rests && e.frame->kind->disappear && !(e.frame->flags & MOS_FRAME_UNSEEN)) e.frame->kind->disappear(e.frame);
     }
-    drop_ending(e.frame);
+    mos_frame_drop(e.frame);
   }
   ending_at = ending_count = 0;
   return true;
+}
+
+// Something still owns what was removed, so its code can run, and look for what is around it.
+static void keep_up(mos_frame *f) {
+  if (!f->kind->looks_around || !outer(f) || f->keeps & MOS_KEEPS_UP) return;
+  mos_frame *service = f->up->kind->provider ? f->up->kind->provider(f->up, f->pos) : NULL;
+  if (service) f->up = service;
+  f->keeps |= MOS_KEEPS_UP, mos_frame_keep(f->up);
 }
 
 void mos_frame_remove(mos_frame *f, bool nodes) {
@@ -261,8 +262,9 @@ void mos_frame_remove(mos_frame *f, bool nodes) {
   if (tasks) add_ending(f, NULL, true);
   if (f->owners > 1) {
     // Until now it was enough that the frame around it was there.
-    mos_frame *self = f->flags & MOS_FRAME_ITEM && !(f->flags & MOS_FRAME_INST) && !f->keeps_self ? ((mos_block *)f)->self : NULL;
-    if (self) f->keeps_self = true, mos_frame_keep(self);
+    mos_frame *self = f->flags & MOS_FRAME_ITEM && !(f->flags & MOS_FRAME_INST) && !(f->keeps & MOS_KEEPS_SELF) ? ((mos_block *)f)->self : NULL;
+    if (self) f->keeps |= MOS_KEEPS_SELF, mos_frame_keep(self);
+    keep_up(f);
     if (f->kind->visit) mos_circle_maybe(f);
   }
   mos_frame_drop(f);

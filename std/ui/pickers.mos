@@ -333,6 +333,12 @@ export component Select<T: Equatable> {
     error: error,
     named: true,
     width: if hide_label { .auto } else { .fill },
+    // What stands beside it in a `Flow` goes to the next line before nobody can read the choice.
+    min_width: if hide_label {
+      .auto
+    } else {
+      min(widest, 56px) + 2 * space.md + space.xs + control.icon + 2px
+    },
     on label_click => focus.to("choice"),
   ) {
     if quiet {
@@ -1465,6 +1471,16 @@ test "an arrow key only changes a list, and Enter decides" {
   expect view.events == [.change("Pear")]
   view.press(.enter)
   expect view.events == [.change("Pear"), .change("Pear"), .choose("Pear")]
+}
+
+test "in a Flow, a Select goes to the next line before nobody can read the choice" {
+  let view = render Flow(gap: space.md) {
+    TextField("Name", value: "", width: 200px, on change {})
+    Select("City", options: ["Amsterdam", "Berlin"], name: c => c, value: "Berlin", on change {})
+  }
+  view.resize(width: 280px, height: 400px)
+  let name = view.find(.text_field, "Name")
+  expect view.find(.combo_box, "City").bounds.y > name.bounds.y + name.bounds.height
 }
 
 test "a whole name counts without Enter" {

@@ -77,6 +77,25 @@ func given(name: string) -> bool = name.contains('a')
 >> type.mismatch 5:50 `'a'`: this is a `char`, and a `string` is expected
 >>   fix (certain): put it into a text: 5:50 `'a'` -> `"a"`
 
+## a text where a character is expected
+func clock(minutes: int) -> string = "$minutes".pad_start(2, "0")
+const quote: char = "'"
+const double: char = "\""
+const dollar: char = "\$"
+const line: char = "\n"
+const two: char = "ab"
+>> type.mismatch 1:62 `"0"`: this is a `string`, and a `char` is expected
+>>   fix (certain): a `char` has single quotes: 1:62 `"0"` -> `'0'`
+>> type.mismatch 2:21 `"'"`: this is a `string`, and a `char` is expected
+>>   fix (certain): a `char` has single quotes: 2:21 `"'"` -> `'\''`
+>> type.mismatch 3:22 `"\""`: this is a `string`, and a `char` is expected
+>>   fix (certain): a `char` has single quotes: 3:22 `"\""` -> `'"'`
+>> type.mismatch 4:22 `"\$"`: this is a `string`, and a `char` is expected
+>>   fix (certain): a `char` has single quotes: 4:22 `"\$"` -> `'$'`
+>> type.mismatch 5:20 `"\n"`: this is a `string`, and a `char` is expected
+>>   fix (certain): a `char` has single quotes: 5:20 `"\n"` -> `'\n'`
+>> type.mismatch 6:19 `"ab"`: this is a `string`, and a `char` is expected
+
 ## a dollar sign in a text
 func shell(home: string) -> string {
   let paths = "$PATH:${HOME}/bin"

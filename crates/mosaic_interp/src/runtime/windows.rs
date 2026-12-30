@@ -571,6 +571,11 @@ impl Runtime {
         });
     }
 
+    /// Whether the program is shown in a terminal, wherever it runs now.
+    pub(crate) fn is_in_terminal(&self) -> bool {
+        self.is_terminal
+    }
+
     /// Whether a window has dark colors.
     pub(crate) fn is_dark_in(&self, window: u32) -> bool {
         self.windows[window as usize].around.dark

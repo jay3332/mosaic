@@ -8,6 +8,9 @@ use mosaic_syntax::ast::{self, BinaryOp, ExprKind};
 
 use super::Body;
 
+const NAME_IT: &str = "give the value a name where it is tested";
+const LEAVE_THERE: &str = "leave where the value gets its name";
+
 /// `value != none` or `value == none`
 struct Test<'a> {
     value: &'a ast::Expr,
@@ -30,7 +33,8 @@ impl Body<'_, '_> {
             let text = self.c.text(test.value.span).to_owned();
             let after = Span::new(test.whole.file, test.whole.end, i.then.span.end);
             let fix = simple_name(test.value)
-                .and_then(|name| self.as_let(test.whole, format!("let {name} = {name}")));
+                .and_then(|name| self.as_let(test.whole, format!("let {name} = {name}")))
+                .map(|(span, new)| (NAME_IT, span, new));
             let name = last_word(&text);
             let better = format!("`if let {name} = {text} {{ … }}` gives the value itself a name");
             self.explain(from, after, &test, &better, fix);
@@ -45,7 +49,7 @@ impl Body<'_, '_> {
         let Some(end) = stmts.last().map(|s| s.span.end) else {
             return;
         };
-        for stmt in stmts {
+        for (at, stmt) in stmts.iter().enumerate() {
             let ast::StmtKind::Expr(ast::Expr {
                 kind: ExprKind::If(i),
                 ..
@@ -69,14 +73,32 @@ impl Body<'_, '_> {
             let text = self.c.text(test.value.span).to_owned();
             let name = last_word(&text);
             let is_new = |name: Symbol| !self.names[self.block..].iter().any(|(n, _)| *n == name);
-            let fix = simple_name(test.value).filter(|name| is_new(*name));
-            let fix = fix.map(|name| {
-                let head = Span::new(stmt.span.file, stmt.span.start, i.then.span.start);
-                (head, format!("let {name} = {name} else "))
-            });
-            let better = format!(
-                "`let {name} = {text} else {{ … }}` leaves if there is none, and gives the value itself a name"
-            );
+            let simple = simple_name(test.value);
+            let (fix, better) = match simple {
+                // A second `let` in the same block can't have the name.
+                Some(name) if !is_new(name) => {
+                    let declared = stmts[..at].last().and_then(|before| {
+                        let end = declares_alone(before, name)?;
+                        let to = Span::new(end.file, end.start, i.then.span.start);
+                        let is_plain = !self.c.text(before.span).ends_with('}');
+                        is_plain.then(|| (LEAVE_THERE, to, " else ".to_owned()))
+                    });
+                    let better = format!(
+                        "a `let` can leave itself if there is none: `let {name} = … else {{ … }}`"
+                    );
+                    (declared, better)
+                }
+                _ => {
+                    let fix = simple.map(|name| {
+                        let head = Span::new(stmt.span.file, stmt.span.start, i.then.span.start);
+                        (NAME_IT, head, format!("let {name} = {name} else "))
+                    });
+                    let better = format!(
+                        "`let {name} = {text} else {{ … }}` leaves if there is none, and gives the value itself a name"
+                    );
+                    (fix, better)
+                }
+            };
             let after = Span::new(stmt.span.file, stmt.span.end, end);
             self.explain(from, after, &test, &better, fix);
         }
@@ -89,7 +111,7 @@ impl Body<'_, '_> {
         after: Span,
         test: &Test<'_>,
         better: &str,
-        fix: Option<(Span, String)>,
+        fix: Option<(&str, Span, String)>,
     ) {
         let text = self.c.text(test.value.span).to_owned();
         let file = &self.c.project.sources.file(after.file).text;
@@ -119,9 +141,8 @@ impl Body<'_, '_> {
                 format!("this doesn't change the type of `{text}`"),
             );
             new.notes = vec![better.to_owned()];
-            if let Some((span, text)) = &fix {
-                let title = "give the value a name where it is tested";
-                new = new.fix(FixStatus::Likely, title, *span, text.clone());
+            if let Some((title, span, text)) = &fix {
+                new = new.fix(FixStatus::Likely, *title, *span, text.clone());
                 new.fixes.rotate_right(1);
             }
             *diagnostic = new;
@@ -182,6 +203,22 @@ fn test(e: &ast::Expr, with: BinaryOp) -> Option<Test<'_>> {
                 value,
                 whole: e.span,
             })
+        }
+        _ => None,
+    }
+}
+
+/// The end of `let name = …`, if that is all that this does.
+fn declares_alone(stmt: &ast::Stmt, name: Symbol) -> Option<Span> {
+    match &stmt.kind {
+        ast::StmtKind::Let {
+            mutable: false,
+            pattern,
+            ty: None,
+            value,
+            or_else: None,
+        } if matches!(pattern.kind, ast::PatternKind::Name(own) if own == name) => {
+            Some(value.span.at_end())
         }
         _ => None,
     }

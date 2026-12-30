@@ -50,7 +50,7 @@ export extend<E> TestView<E> {
   /// ```mosaic
   /// test "a screenshot is attached" {
   ///   let view = render Chat()
-  ///   view.paste([.picture(await Pixels(1, data: [255, 0, 0, 255]).png().value ?? [])])
+  ///   view.paste([.picture((await Pixels(1, data: [255, 0, 0, 255]).png()).value ?? [])])
   ///   expect view.has(.image, "Attached picture")
   /// }
   /// ```

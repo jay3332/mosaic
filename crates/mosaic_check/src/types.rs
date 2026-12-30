@@ -348,7 +348,12 @@ impl<'a> Checker<'a> {
         let message = if wanted == 0 {
             format!("`{}` has no type parameters", name.name)
         } else if given == 0 {
-            let example = if wanted == 1 { "int" } else { "string, int" };
+            let example = match wanted {
+                // Its events have a type that nobody can write.
+                _ if name.name == "TestView" => "E",
+                1 => "int",
+                _ => "string, int",
+            };
             format!(
                 "`{}` needs {} in `< >`, as in `{}<{example}>`",
                 name.name,
@@ -364,7 +369,11 @@ impl<'a> Checker<'a> {
             )
         };
         let mut diagnostic = Diagnostic::error("type.arguments", span, message);
-        if name.name == sym().self_type {
+        if given == 0 && name.name == "TestView" {
+            diagnostic = diagnostic.note(
+                "a view has the events of its component, so a function that takes any of them has a type parameter: `func save<E>(view: TestView<E>)`",
+            );
+        } else if name.name == sym().self_type {
             diagnostic = diagnostic.note(
                 "a trait can't say \"the same type with other items\", so each type has a function of its own for that",
             );
@@ -579,6 +588,12 @@ impl<'a> Checker<'a> {
                                 .note("components are used as values of the type `View`")
                                 .fix(FixStatus::Likely, "use `View`", name.span, "View")
                         };
+                    }
+                    Def::Other(id) if self.others[id].is_service() => {
+                        diagnostic = diagnostic.note(format!(
+                            "no function takes or gives one: a test makes its own, as in `let made = {}(…)`, and a function or `const` can give what stands in the parentheses",
+                            name.name
+                        ));
                     }
                     _ => {}
                 }

@@ -1678,13 +1678,15 @@ export component Table<T> {
       least: if let pad = card_pad { least - min(pad, space.lg) * 2 } else { least + 2px },
       narrow: Column(gap: space.xs) {
         if rows.count > 1 && columns.any(c => c.order != none) {
-          SortButton(
-            columns: columns.filter(c => c.order != none).map(c => c.title),
-            sorted: orders.last?.column ?? "",
-            direction: direction(orders.last?.column ?? ""),
-            align_self: .end,
-            on sort(column) => press(column),
-          )
+          // A `Scroll` around the table leaves room for the ring of the focus.
+          Box(align_self: .end, pad: raw 4px) {
+            SortButton(
+              columns: columns.filter(c => c.order != none).map(c => c.title),
+              sorted: orders.last?.column ?? "",
+              direction: direction(orders.last?.column ?? ""),
+              on sort(column) => press(column),
+            )
+          }
         }
         provide only_near = if is_long { many_rows } else { none } {
           RowList(
@@ -3016,6 +3018,20 @@ test "the menu of a row in a group has room for its ring" {
   let menu = view.find(.button, "More: Invoice").bounds
   let group = view.find(.group).bounds
   expect menu.x + menu.width + 4px <= group.x + group.width
+}
+
+test "the button that sorts a narrow table has room for its ring" {
+  let view = render Table(
+    label: "People",
+    rows: ["Ana", "Ben"],
+    key: name => name,
+    row: name => ListRow(title: name),
+    least_width: 700px,
+    columns: [TableColumn("Name", text: name => name, order: (a, b) => a.compare(b))],
+  )
+  view.resize(width: 320px, height: 400px)
+  let button = view.find(.button, "Sort").bounds
+  expect button.y >= 4px && button.x + button.width <= 316px
 }
 
 test "a press on an opened row only closes it" {
