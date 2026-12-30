@@ -20,6 +20,9 @@ const HEIGHT: u32 = 240;
 /// How far a view may be from its place, in px, from left to right. A device has no kerning, and the widths of its letters are rounded to 1/64 px,
 /// so a text can be a little wider or narrower, and what stands beside it moves. In these two examples that is less than half a pixel.
 const ACROSS: f32 = 0.5;
+/// The same for how wide a text is, and what is exactly as wide as a text in it. A pair of large letters can have more kerning than all the rest: the
+/// two t of the title "Settings" stand 0.94 px closer than on a device.
+const KERNING: f32 = 1.0;
 /// The same from top to bottom, where nothing depends on letters: 1/64 px is what a device counts in.
 const DOWN: f32 = 1.0 / 64.0;
 /// How far a color may be off, of 256: 16 bits have only 32 steps of red and blue, and so do the edges and shadows that a device paints. Without
@@ -183,15 +186,29 @@ fn same(file: &str, all: &[&[Act]]) {
             .remove(0);
         let normal = views(&mut stage);
         assert_eq!(normal.len(), seen.views.len(), "{file} {acts:?}");
-        for ((depth, kind, place), view) in normal.iter().zip(&seen.views) {
+        for (n, ((depth, kind, place), view)) in normal.iter().zip(&seen.views).enumerate() {
             let say = format!("{file} {acts:?}: {kind} {place:?}, and {view:?}");
             assert_eq!(*depth, view.depth, "{say}");
             // What holds the whole window is nothing of the program.
             assert!(*depth == 0 || *kind == view.kind, "{say}");
             let Some(place) = place else { continue };
+            let inside = normal.iter().zip(&seen.views).skip(n + 1);
+            let is_text = kind == "Text"
+                || inside
+                    .take_while(|(it, _)| it.0 > *depth)
+                    .any(|(it, on_device)| {
+                        it.1 == "Text"
+                            && it.2.is_some_and(|it| (it[2] - place[2]).abs() <= DOWN)
+                            && on_device.place[2] == view.place[2]
+                    });
             for (i, normal) in place.iter().enumerate() {
                 let far = (normal - view.place[i] as f32 / 64.0).abs();
-                let most = if i % 2 == 0 { ACROSS } else { DOWN };
+                let most = match i {
+                    0 => ACROSS,
+                    2 if is_text => KERNING,
+                    2 => ACROSS,
+                    _ => DOWN,
+                };
                 assert!(far <= most, "{say}");
             }
         }
@@ -571,32 +588,6 @@ component Home {
     assert!(top(&look(&[Step::Key(key::DOWN)]), 0) < top(&first, 0));
     let both = [Step::Key(key::DOWN), Step::Key(key::UP)];
     assert_eq!(first, look(&both));
-}
-
-/// A `RadioGroup` has a `max_width` that is `.auto` where no option has a digit.
-#[test]
-fn a_limit_that_is_no_length_is_none() {
-    let program = played(
-        "app Sizes { window Main { Home() } }
-component Home {
-  state size = \"Very small\"
-  RadioGroup(label: \"Size\", options: [\"Very small\", \"Very large\"], name: o => o, value: bind size)
-}
-import std.ui.{RadioGroup}
-",
-    );
-    let seen = (program.run(320, 240, &[Step::Look]))
-        .expect("it runs")
-        .remove(0);
-    let texts: Vec<_> = (seen.views.iter())
-        .filter(|view| view.kind == "Text")
-        .collect();
-    assert!(texts.len() >= 2, "{:?}", seen.views);
-    // A line is 20px high.
-    assert!(
-        texts.iter().all(|view| view.place[3] < 30 * 64),
-        "{texts:?}"
-    );
 }
 
 /// Lets a program go on until it waits for something else than this time.

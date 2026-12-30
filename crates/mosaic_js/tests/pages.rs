@@ -17,7 +17,8 @@ fn build(source: &str) -> Output {
 
 /// The same with an icon, which makes a page that can be installed. Nobody looks for the file here.
 fn build_with(source: &str, icon: Option<&str>) -> Output {
-    let project = Project::single("small.mos", source.to_owned());
+    let source = &format!("{source}\n{}", mosaic_check::imports_for(source));
+    let project = Project::single("small.mos", source.as_str());
     let mut checked = mosaic_check::check(&project);
     let shown: String = (checked.diagnostics.iter())
         .filter(|found| found.is_error())
@@ -48,8 +49,7 @@ fn page(output: &Output, path: &str) -> String {
 
 /// The page of a program with one window.
 fn only(source: &str) -> String {
-    let imports = mosaic_check::imports_for(source);
-    page(&build(&format!("{source}\n{APP}\n{imports}")), "index.html")
+    page(&build(&format!("{source}\n{APP}\n")), "index.html")
 }
 
 /// The start tags of the elements with a name.

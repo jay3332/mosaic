@@ -36,6 +36,7 @@ export const openLayer = (o, el, at, shown, hidden) => {
     // Nobody gets into a hint, so it never has a focus to give back. It goes when the focus is on its way to something else.
     if (el.parentNode._hint?._in[0]?._n !== el) back = document.activeElement;                    //?STACK
     if (back === document.body) back = focusOfPage();             //?GUEST
+    at._home = back;                                              //?GUEST
     if (at._wall) appendWall(el, at._wall);                       //?GUEST
     // Layers inside of it were ready before it, and are in front of it.
     const inside = layers.filter(n => el.contains(n)).sort((a, b) => a._layer._nr - b._layer._nr), numbers = [...inside.map(n => n._layer._nr), ++placing._made];   //?STACK
@@ -56,6 +57,9 @@ export const openLayer = (o, el, at, shown, hidden) => {
     placing._sizes.unobserve(el);
     hidden?.();
     holdPage();                                                   //?GUEST
+    back = at._home;                                              //?GUEST
+    // The page can open one of another element from this one, and close this one first.   //?GUEST
+    for (const { _layer: on } of layers) if (el.contains(on._home)) on._home = back;   //?GUEST
     if (focus === document.body && focusOfPage() !== focus) return;   //?GUEST
     if (back?.isConnected && (el.contains(focus) || focus === document.body)) back.focus({ preventScroll: true });   //?STACK
   });

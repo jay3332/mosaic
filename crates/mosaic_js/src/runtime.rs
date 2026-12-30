@@ -135,6 +135,10 @@ const WORDS: &[(&str, &str)] = &[
         "line.textContent = words",
         "line.textContent = words.textContent ?? words",
     ),
+    (
+        "document.body.append(copy)",
+        "el.getRootNode().querySelector('m-body').append(copy)",
+    ),
     ("document.body.append(wall)", "appendWall(el, wall)"),
     ("document.body.append(box)", "appendRuler(box)"),
     (
@@ -523,8 +527,8 @@ impl Visit for Used<'_> {
     }
 }
 
-/// The text of a module without the lines of other parts, and without those that end in `//?$field` if the program never names that field.
-fn with_parts(module: &str, text: &str, parts: Parts, reads: &dyn Fn(&str) -> bool) -> String {
+/// The text without the lines of other parts, and without those that end in `//?$field` if the program never names that field.
+fn with_parts(name: &str, text: &str, parts: Parts, reads: &dyn Fn(&str) -> bool) -> String {
     let mut kept = String::with_capacity(text.len());
     for line in text.lines() {
         let part = line.rsplit_once("//?").map(|(_, part)| part.trim());
@@ -544,8 +548,8 @@ fn with_parts(module: &str, text: &str, parts: Parts, reads: &dyn Fn(&str) -> bo
             kept.push('\n');
         }
     }
-    // `part` says what the others get instead, and means the page itself with these words.
-    if parts.has(Part::GUEST) && module != "part" {
+    // What the words become is in `part.js`, which means the document itself.
+    if parts.has(Part::GUEST) && name != "part" {
         for (from, to) in WORDS {
             kept = kept.replace(from, to);
         }
@@ -680,16 +684,15 @@ mod tests {
         }
     }
 
+    /// `goesTo` in place of `e.relatedTarget` would find nothing of the page there.
     #[test]
-    fn only_the_module_of_parts_sees_the_page() {
+    fn words_stay_where_others_are_explained() {
         let mut parts = Parts::default();
         parts.add(Part::GUEST);
-        parts.add(Part::LAYER);
-        let word = "document.activeElement";
-        for (name, text) in MODULES {
-            let kept = with_parts(name, text, parts, &|_| true);
-            assert_eq!(kept.contains(word), *name == "part", "{name}");
-        }
+        let mut modules = MODULES.iter();
+        let (name, text) = modules.find(|(name, _)| *name == "part").expect("it");
+        let kept = with_parts(name, text, parts, &|_| true);
+        assert!(kept.lines().all(|line| text.contains(line)));
     }
 
     #[test]

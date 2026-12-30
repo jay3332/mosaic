@@ -127,6 +127,7 @@ export const words = [
   ["_scroller.scrollTop += moved", "_scroller.scrollBy({ top: moved, behavior: 'instant' })"],
   ["([inert])') ?? document.body", "([inert])') ?? voiceHome(words)"],
   ["line.textContent = words", "line.textContent = words.textContent ?? words"],
+  ["document.body.append(copy)", "el.getRootNode().querySelector('m-body').append(copy)"],
   ["document.body.append(wall)", "appendWall(el, wall)"],
   ["document.body.append(box)", "appendRuler(box)"],
   ["clientHeight: h } = document.documentElement", "clientHeight: h } = seenBox()"],
