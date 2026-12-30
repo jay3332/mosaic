@@ -5,7 +5,7 @@ import { globSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { missing } from '../lib/content.mjs';
+import { missing, named } from '../lib/content.mjs';
 import { highlighter, lines } from '../lib/highlight.mjs';
 import { icons } from '../lib/icons.mjs';
 import { inlines, parse, plain } from '../lib/markdown.mjs';
@@ -41,6 +41,23 @@ test('tables with bars in code', () => {
 test('commands that a page uses and `mosaic` does not have', () => {
   const { blocks } = parse('Try `mosaic run` or `mosaic check`.\n\n```sh\nmosaic new a\n$ mosaic test --watch\n```\n\n```text\nmosaic lost\n```\n');
   assert.deepEqual(missing(blocks, ['check', 'new']).sort(), ['run', 'test']);
+});
+
+test('a name that two types have leads to the one that a program means', () => {
+  const known = { page: { path: 'reference/File' } };
+  const second = { page: { path: 'reference/markdown.File', module: 'markdown' } };
+  const site = { reference: new Map([['File', known]]), modules: new Map([['File', [second]]]) };
+  const at = (programs, before = '', page = {}) => named(site, { path: 'guide/x', blocks: programs.map(text => ({ type: 'code', text })), ...page }, 'File', programs[0], before);
+  assert.equal(at(['let a: File = b']), known);
+  assert.equal(at(['import markdown.{File, Markdown}\nlet a: File = b']), second);
+  assert.equal(at(['import std.markdown.{\n  File,\n}']), second);
+  assert.equal(at(['import std.files.{File}']), known);
+  assert.equal(at(['let a: File = b', 'import markdown.{File}']), second);
+  assert.equal(at(['let a: markdown.File = b'], 'let a: markdown.'), second);
+  assert.equal(at(['struct File(name: string)', 'import markdown.{File}']), undefined);
+  assert.equal(at(['import shelf.{File}']), undefined);
+  assert.equal(at(['let a: File = b'], '', { path: 'reference/markdown.files', module: 'markdown' }), second);
+  assert.equal(at(['let a: File = b'], '', { path: 'reference/files' }), known);
 });
 
 test('a heading of the second level begins a part, and everything up to the next lies in it', () => {

@@ -1,4 +1,4 @@
-// `vault` of std/core/secrets.mos: a page has none, and a test has one in memory.
+// `vault` of std/core/secrets.mos: a page has none, and a test has one in memory. Built with DEV, which says so.
 import * as m from 'mosaic';
 import { same, test } from './check.js';
 import { program, until } from './page.js';
