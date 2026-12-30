@@ -26,7 +26,7 @@ Paths: crates/mosaic_fuzz, crates/mosaic_js/runtime, and what a mistake that was
 - All page tests of the runtime (`node tests/run.mjs`), each in both variants: right.
 - Old open numbers. `ui` 300116, 80889 and 200163 are right now. `ui` 200722 differs in Chromium only by the width of a text, which comes from the font, and in Node by what the mouse is on, because the stand-in breaks lines elsewhere. `ui` 200565 was a mistake of the random programs. `pure` 971362 is below. `torture` 1440, 1560, 4639 and 5481 pass, but what these numbers make has changed since they were noted, so this doesn't say whether the old mistakes are gone.
 
-- Unfinished programs, on 7b6831b48. All parts of 0 to 8000: 1.5 programs in a second with four processes on this busy computer, because `check` and `editor` take nearly a second for each. A million of them would take days, so these two parts only get a smaller range. What was found is below. `1660`, `1888` and a chunk that broke off from 4000 on only took too long because the computer was busy: alone, each takes 2 s.
+- Unfinished programs, with the checker of dfe7cefc2 and the files of 36cef981c. All parts of 0 to 8000: 1.5 programs in a second with four processes on this busy computer, because `check` and `editor` take nearly a second for each. A million of them would take days, so these two parts only get a smaller range. What was found is below. `1660`, `1888` and a chunk that broke off from 4000 on only took too long because the computer was busy: alone, each takes 2 s.
 
 ## Questions
 
@@ -41,7 +41,7 @@ None.
   func one() -> int needs { } = 1
   func a() { let a: Three = [[1].fold(0, (_, _) => one()), 9, 0] }
   ```
-- **Checker, a wrong type in the inner form of a right program** (`unfinished` 1584, on 7b6831b48 and ae6c0fe17): `invalid IR: a place of type int[3] is recorded as List<int>`. Only the check that random programs do says it, and the program itself runs right. Without the `swap` it is right as well.
+- **Checker, a wrong type in the inner form of a right program** (`unfinished` 1584, with the files of 36cef981c): `invalid IR: a place of type int[3] is recorded as List<int>`. Only the check that random programs do says it, and the program itself runs right. Without the `swap` it is right as well.
 
   ```mosaic
   func main() {
