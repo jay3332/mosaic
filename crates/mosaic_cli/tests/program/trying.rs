@@ -210,7 +210,7 @@ component Films {
     for name in [\"Tides\", \"Salt\"] key name { Button(name, on click => chosen = name) }
     Text(\"${gamepad.pads.count} here, chosen: $chosen\")
   }
-}
+}\nimport std.ui.{Button}
 ",
     );
     let actions = "pad down; pad down; pad south; pad left_shoulder; pad north";

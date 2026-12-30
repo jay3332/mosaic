@@ -1,3 +1,9 @@
+import std.drawing.{Point}
+import std.input.{Modifiers, NamedKey}
+import std.style.{Role, TextDirection}
+import std.test.{TestView}
+import std.ui.{Badge, Button, Dialog, MenuButton, MenuItem, Slider, Table, TableColumn, TextField}
+
 /// A `Table` is one stop for Tab, and the arrow keys go through its cells.
 
 struct Person { id: string, name: string, age: int }

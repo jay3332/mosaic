@@ -1,5 +1,7 @@
 // A loop over a list that never changes goes on after a wait, where native programs had forgotten the list.
 
+import std.test.{TestClock}
+
 component App {
   consume clock
   mount {

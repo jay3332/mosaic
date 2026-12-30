@@ -116,6 +116,8 @@ export component App {
 Without `fill: true`, everything in the row gives away some of its width. Then the words of a `Button`, `Badge`, `Switch`, `Checkbox`, `RadioGroup`, `MenuButton` or `Link` wrap as well, because of a long text beside them. `min_width: .hug` keeps them in one line:
 
 ```mosaic
+import std.ui.{Button}
+
 export component App {
   Column(pad: space.lg, gap: space.md, width: 300px) {
     Row(gap: space.md) {

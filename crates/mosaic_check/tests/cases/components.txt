@@ -1745,7 +1745,7 @@ import std.ui.{Button}
 >>   note: braces with views are for what takes a `View`
 
 ## fixes that replace a member replace all of it
-theme Dense {
+theme Dense: Base {
   look { dark = false }
   color { surface = #ffffff }
   control { small = 12px }
@@ -1762,6 +1762,7 @@ component Page {
   }
 }
 app Hello { theme = Dense; window Main() { Page() } }
+import std.ui.{Base, Button}
 >> access.small_target 9:33 `small`: `Button` is only 12px high, and controls need at least 24px
 >>   note: a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller
 >>   fix (likely): make it large enough: 9:25 `control.small` -> `24px`
@@ -1782,12 +1783,13 @@ app Hello { theme = Dense; window Main() { Page() } }
 >>   fix (likely): use `#767676`, the nearest color that can be read: 14:22 `.white` -> `raw #767676`
 
 ## the same for the background of a text
-theme Mine {
+theme Mine: Base {
   look { dark = false }
   color { accent = #003366; on_accent = #ffffff; tint = color.accent.lighter(60%) }
 }
 component Page { Text("Hello", color: color.on_accent, background: color.tint) }
 app Hello { theme = Mine; window Main() { Page() } }
+import std.ui.{Base}
 >> theme.contrast 5:74 `tint`: `color.on_accent` can't be read well on this color in `Mine`: the contrast is 1.24, and it needs 4.5
 >>   note: the nearest color with the same hue and enough contrast is `#6b7887`
 >>   fix (likely): use `#6b7887` in every theme: 5:68 `color.tint` -> `raw #6b7887`
@@ -1795,6 +1797,7 @@ app Hello { theme = Mine; window Main() { Page() } }
 ## the same for a size
 enum Sizes { case plain; const own: Extent = .hug }
 component Own { Column(width: Sizes.own) { Box(width: self.width / 2, height: 20px) } }
+import std.style.{Extent}
 >> layout.cyclic 2:55 `self.width`: `self.width` is only known if the width of `Own` doesn't depend on what it shows
 >>   2:37 `own`: the width depends on what is inside here
 >>   fix (likely): let the parent decide the width: 2:31 `Sizes.own` -> `.fill`

@@ -320,7 +320,7 @@ import std.ui.{Base}
 >>   fix (likely): use `#6e6e6e`: 2:24 `#c0c0c0` -> `#6e6e6e`
 
 ## a theme that only a test names has nothing to do with the rest of the program
-theme Faint {
+theme Faint: Base {
   color { text_muted = #c0c0c0 }
   control { small = 12px }
 }
@@ -332,48 +332,53 @@ test "in another theme" {
   let view = render Shown()
   expect view.has(.text, "Hi")
 }
+import std.ui.{Base}
 
 ## what a test shows must be readable in its theme, too
-theme Faint { color { surface = #ffffff, text = #aaaaaa, text_muted = #c0c0c0 } }
+theme Faint: Base { color { surface = #ffffff, text = #aaaaaa, text_muted = #c0c0c0 } }
 component Shown { Column(theme: Faint) { "Hi" } }
 test "in another theme" {
   let view = render Shown()
   expect view.has(.text, "Hi")
 }
 app Hello { window Main() { Column { "Hi" } } }
+import std.ui.{Base}
 >> theme.contrast 1:49 `#aaaaaa`: `color.text` can't be read well on `color.surface`: the contrast is 2.32, and it needs 4.5
 >>   1:33 `#ffffff`: the color behind it is here
 >>   note: the nearest color for `color.text` with the same hue and enough contrast is `#767676`
 >>   fix (likely): use `#767676`: 1:49 `#aaaaaa` -> `#767676`
 
 ## themes that only an exploration shows, and what they extend
-theme Pale { color { text_muted = #c0c0c0 } }
+theme Pale: Base { color { text_muted = #c0c0c0 } }
 theme Paler: Pale { color { text_muted = #d0d0d0 } }
 component Card { "Hi" }
 explore Card { vary theme in [Paler, Paler.dark] }
 app Hello { window Main() { Card() } }
+import std.ui.{Base}
 
 ## a theme that the program and a test name
-theme Faint { color { text_muted = #c0c0c0 } }
+theme Faint: Base { color { text_muted = #c0c0c0 } }
 component Card { Column(theme: Faint) { "Hi" } }
 test "in another theme" {
   let view = render Column(theme: Faint) { Card() }
   expect view.has(.text, "Hi")
 }
 app Hello { window Main() { Card() } }
+import std.ui.{Base}
 >> theme.contrast 1:36 `#c0c0c0`: `color.text_muted` can't be read well on `color.surface_sunken`: the contrast is 1.65, and it needs 4.5
 >>   note: the same goes for `color.text_muted` on `color.surface` and `color.text_muted` on `color.surface_raised`
 >>   note: the nearest color for `color.text_muted` with the same hue and enough contrast is `#6e6e6e`
 >>   fix (likely): use `#6e6e6e`: 1:36 `#c0c0c0` -> `#6e6e6e`
 
 ## the theme of the app in a test
-theme Faint { color { text_muted = #c0c0c0 } }
+theme Faint: Base { color { text_muted = #c0c0c0 } }
 component Card { "Hi" }
 test "in the theme of the app" {
   let view = render Column(theme: Faint) { Card() }
   expect view.has(.text, "Hi")
 }
 app Hello { theme = Faint; window Main() { Card() } }
+import std.ui.{Base}
 >> theme.contrast 1:36 `#c0c0c0`: `color.text_muted` can't be read well on `color.surface_sunken`: the contrast is 1.65, and it needs 4.5
 >>   note: the same goes for `color.text_muted` on `color.surface` and `color.text_muted` on `color.surface_raised`
 >>   note: the nearest color for `color.text_muted` with the same hue and enough contrast is `#6e6e6e`

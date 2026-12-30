@@ -91,8 +91,10 @@ component App {{
         assert_eq!(larger(&mut shown, 0.8), usual);
     }
     // Also with a single theme, where the values could be written into the program.
-    let single = (follows.replace("(theme: Small)", ""))
-        .replace("theme Small: Light { control { high = 20px } }", "");
+    let single = (follows.replace("(theme: Small)", "")).replace(
+        "theme Small: Light { control { high = 20px } }\nimport std.scene3d.{Light}",
+        "",
+    );
     for mut shown in shown("web", &single) {
         shown.printed();
         let one = "30/42 400, 64 64, 42 10";
@@ -119,6 +121,7 @@ component App {
     Box(width: 100px, height: 900px)
   }
 }
+import std.ui.{TextArea, TextField}
 "#;
     use PointerAction::{Down, Move, Up};
     let has_focus = |shown: &mut Shown| shown.rt.window_scene(0).focused().is_some();
@@ -161,6 +164,7 @@ component App {
     Select(label: "City", hide_label: true, options: ["Oslo", "Rome", "Lima"], name: c => c, value: bind city)
   }
 }
+import std.ui.{Select}
 "#;
     use PointerAction::{Down, Up};
     /// Whether the first two entries look the same beside their words.
