@@ -153,7 +153,7 @@ A program that never changes such an attribute writes it into the HTML. If it do
 
 | Property | HTML |
 |---|---|
-| `label: .text` | `aria-label`, unless it is the text inside. `alt` on `<img>` |
+| `label: .text` | `aria-label`, unless it is the text inside. `alt` on `<img>`. ARIA forbids a name for an element without a meaning, so one that has no role gets `group`, and a `Text` `img`, because its name stands for its words; a `Text` with `live` or with something in it that can have the focus is a `group` too |
 | `label: .decorative`, `hidden` | `aria-hidden=true` |
 | `hint` | `aria-description` |
 | `value_now`, `value_min`, `value_max` | `aria-valuenow`, `aria-valuemin`, `aria-valuemax`, none of them when the first is 0 and the others are equal: nothing was given then. `setRange(el, now, min, max)` if one of them can change |

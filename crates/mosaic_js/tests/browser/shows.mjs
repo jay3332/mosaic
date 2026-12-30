@@ -59,7 +59,7 @@ const treeOf = async page => {
   const boxOf = id => ask(id, `function () { return (${BOX_OF})(this) }`);
   /** Chromium tells the first two to assistive technology, but not here. */
   const attributes = async id => await ask(id, `function () {
-    return { current: this.ariaCurrent, text: this.ariaValueText || this.dataset?.value, isSaid: !!(this.parentNode?.closest?.('.away')) };
+    return { isText: !!this.matches?.('.tx'), current: this.ariaCurrent, text: this.ariaValueText || this.dataset?.value, isSaid: !!(this.parentNode?.closest?.('.away')) };
   }`) || {};
   const textOf = id => ask(id, TEXT_OF);
   /** All items, in the order of the tree: `{ id, role, name, value, states }`. What is described only by its value has that as its description. */
@@ -127,7 +127,7 @@ const treeByElements = page => {
     }).filter(({ role }) => role);
   };
   return {
-    items, boxOf: id => page.evaluate(id => { const { x, y, width, height } = seen[id].getBoundingClientRect(); return [x, y, width, height] }, id), attributes: id => page.evaluate(`id => ({ isSaid: !!seen[id].closest(".away") })`, id),
+    items, boxOf: id => page.evaluate(id => { const { x, y, width, height } = seen[id].getBoundingClientRect(); return [x, y, width, height] }, id), attributes: id => page.evaluate(`id => ({ isText: seen[id].matches(".tx"), isSaid: !!seen[id].closest(".away") })`, id),
     textOf: id => page.evaluate(`id => (${TEXT_OF}).call(seen[id])`, id),
     reach: id => page.evaluate(id => seen[id].scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' }), id), focus: id => page.evaluate(id => seen[id].focus(), id),
   };
@@ -193,8 +193,9 @@ const session = async (browser, address, [width, height]) => {
     await rest();
     const all = [];
     let last = 0;
-    for (const { id, box, role, name, value, states } of await items()) {
-      const about = await attributes(id);
+    for (const { id, box, role: kind, name, value, states } of await items()) {
+      // The name of a `Text` stands for its words, which is what ARIA has only for pictures.
+      const about = await attributes(id), role = kind === 'image' && about.isText ? 'text' : kind;
       // What appears in a page that was there already is said, which begins with a text that nobody sees. A page that opens says nothing by itself.
       if (about.isSaid && isLater) continue;
       const at = box || await boxOf(id), text = role === 'text' ? await textOf(id) : 0;
