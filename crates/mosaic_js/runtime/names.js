@@ -76,6 +76,7 @@ export const parts = {
   ROUTER: 'links to places in the app',
   FILES: 'routes that are files, whose links the browser follows',
   ADOPT: 'a first screen that is in the HTML',
+  SEVERAL: 'templates with several nodes, or that begin with the mark of a place',
   HOME: '`render … with` services, and with that a place of their own',
   LOOKED: 'tests, which look at a window before the browser has painted it',
   RESTART: '`view.restart()` in tests',

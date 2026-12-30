@@ -368,7 +368,7 @@ const USES: &[Use] = {
         },
         Use {
             name: "the first screen in the page",
-            parts: &[ADOPT],
+            parts: &[ADOPT, SEVERAL],
             ..NO_USE
         },
         Use {

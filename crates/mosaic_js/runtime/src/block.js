@@ -21,20 +21,25 @@ export const parse = (html, many) => {
 // The first screen, which is in the HTML already. The first node of each template has an attribute `_`, or is a comment that begins with `_`. Its value is the
 // number of the template in the order in which the program makes them, and for one with several nodes `+` and how many nodes further the last one is.
 export const adopting = { _nodes: null, _i: 0 };
-export const markOf = n => n.nodeType === 8 ? n.data[0] === '_' ? n.data.slice(1) : null : n.nodeType === 1 ? n.getAttribute('_') : null;
+export const markOf = n => {
+  if (n.nodeType === 8) return n.data[0] === '_' ? n.data.slice(1) : null;      //?SEVERAL
+  return n.nodeType === 1 ? n.getAttribute('_') : null;
+};
 export const nodeAfter = (n, count) => {
   while (count--) n = n.nextSibling;
   return n;
 };
 export const moreOf = mark => +mark.split('+')[1] || 0;
 export const nextAdopted = html => {
-  const n = adopting._nodes[adopting._i++], more = moreOf(markOf(n));
-  if (!html.startsWith(n.nodeType === 8 ? '<!' : '<' + n.localName)) throw n;
-  if (!more) return n;
-  const last = nodeAfter(n, more);
-  // In place of a fragment.
-  return { firstChild: n, lastChild: last, insertBefore: (own, at) => n.parentNode.insertBefore(own, at || last.nextSibling) };
+  const n = adopting._nodes[adopting._i++];
+  let start = '<' + n.localName;
+  if (n.nodeType === 8) start = '<!';                           //?SEVERAL
+  if (!html.startsWith(start)) throw n;
+  if (moreOf(markOf(n))) return severalFrom(n, nodeAfter(n, moreOf(markOf(n))));    //?SEVERAL
+  return n;
 };
+/** In place of a fragment. */
+export const severalFrom = (n, last) => ({ firstChild: n, lastChild: last, insertBefore: (own, at) => n.parentNode.insertBefore(own, at || last.nextSibling) });
 /** The `i`-th node of a template in `parent`, where blocks and components can be before it, which the page has already. */
 export const nodeAt = (parent, i) => {
   // What a template with several nodes gives begins with its own first one, which has a mark too.
@@ -47,12 +52,19 @@ export const nodeAt = (parent, i) => {
   }
 };
 export const findAdopted = into => {
-  const found = document.evaluate('.//*[@_]|.//comment()[starts-with(.,"_")]', into, null, 7), nodes = adopting._nodes = [];
+  const nodes = adopting._nodes = [];
+  let found = into.querySelectorAll('[_]');
+  found = marksIn(into);                                        //?SEVERAL
   adopting._i = 0;
-  for (let i = 0; i < found.snapshotLength; i++) {
-    const n = found.snapshotItem(i), number = parseInt(markOf(n));
+  found.forEach((n, i) => {
+    const number = parseInt(markOf(n));
     nodes[number >= 0 ? number : i] = n;
-  }
+  });
+};
+/** Every node with a mark, comments too. */
+export const marksIn = into => {
+  const found = document.evaluate('.//*[@_]|.//comment()[starts-with(.,"_")]', into, null, 7);
+  return Array.from({ length: found.snapshotLength }, (_, i) => found.snapshotItem(i));
 };
 /** In `make`, templates give the nodes of `into`. All of them have to be used. */
 export const withAdopted = (make, into) => {

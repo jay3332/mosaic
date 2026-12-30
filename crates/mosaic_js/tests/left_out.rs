@@ -492,6 +492,28 @@ fn short_waits() {
     }
 }
 
+/// Taking over the first screen is the same for all programs, but only some have templates that begin with something else than an element, or go on
+/// after it.
+#[test]
+fn templates_with_several_nodes() {
+    for (views, is_there) in [
+        ("Text(\"$n\")", false),
+        ("if n > 0 { Text(\"$n\") }", false),
+        ("if n > 0 {\n Text(\"$n\")\n Text(\"b\")\n }", true),
+        ("Perhaps(on: n > 0)", true),
+    ] {
+        let source = format!(
+            "component Main {{ state n = 0\n Column {{\n Text(\"a\", role: .button, on click => n += 1)\n {views}\n }} }}
+component Perhaps {{ property on: bool\n if on {{ Text(\"c\") }} }}
+{APP}"
+        );
+        let output = build_with(&source, &Options::release(Entry::App));
+        let script = output.text("app.js").expect("a script");
+        assert!(script.contains("[_]"), "{views}");
+        assert_eq!(script.contains("starts-with"), is_there, "{views}");
+    }
+}
+
 /// Views of a program, whether its script has a say in links, and whether it follows some of them itself.
 const LINKS: &[(&str, bool, bool, &str)] = &[
     (
