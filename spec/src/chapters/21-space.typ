@@ -3,7 +3,7 @@
 = Things in space <space>
 
 A `Scene3D` shows things that have a place in space, as a camera sees them. This chapter says which views are things, where they are seen, what they are told, and how assistive technology and tests find them.
-The names are those of the standard module `std.scene3d` (#sec("declarations-prelude")).
+The names are those of the standard module `std.scene3d` (#sec("declarations-library")).
 
 == Two kinds of views <space-kinds>
 
