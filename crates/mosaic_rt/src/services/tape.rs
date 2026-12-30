@@ -237,7 +237,9 @@ mod heard {
         },
         #[cfg(feature = "headless")]
         is_late: |line, _| {
-            let deck = super::DECK.lock().unwrap_or_else(super::PoisonError::into_inner);
+            let deck = super::DECK
+                .lock()
+                .unwrap_or_else(super::PoisonError::into_inner);
             matches!(&*deck, Some(super::Deck::Heard(heard)) if heard.deck.is_late(line))
         },
     };
