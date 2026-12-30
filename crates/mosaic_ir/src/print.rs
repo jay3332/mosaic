@@ -588,6 +588,10 @@ impl<'a> Printer<'a> {
             }
         }
         self.line();
+        if app.follows_text_size {
+            self.out.push_str("text_scale = system.text_scale");
+            self.line();
+        }
         put!(self, "fidelity = {:?}", app.fidelity);
         self.line();
         put!(self, "optimize = {:?}", app.optimize);

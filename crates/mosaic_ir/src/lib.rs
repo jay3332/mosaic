@@ -624,6 +624,11 @@ pub struct App {
     pub terminal_theme: ThemeId,
     /// Theme for terminals with a dark background.
     pub terminal_dark_theme: ThemeId,
+    /// `text_scale = system.text_scale`: fonts and controls follow the size of text that the person has chosen.
+    pub follows_text_size: bool,
+    /// How many themes there are for one size of text, if [`opt::OptOptions::sizes`] has made them for all: those of the next step of
+    /// [`mosaic_abi::TEXT_SIZES`] come behind them, in the same order. Otherwise 0.
+    pub size_themes: u32,
     /// How alike targets must be.
     pub fidelity: Fidelity,
     /// What release builds favor.
@@ -671,6 +676,17 @@ impl App {
         let schemes = self.schemes.iter().map(String::as_str);
         let place = mosaic_abi::Address::of_program(address, schemes)?;
         Some(format!("/{place}"))
+    }
+
+    /// The numbers that a theme has, one for each size of text that the program has its themes for.
+    pub fn in_each_size(&self, theme: ThemeId) -> impl Iterator<Item = ThemeId> + use<> {
+        let count = self.size_themes;
+        let steps = if count == 0 {
+            1
+        } else {
+            mosaic_abi::TEXT_SIZES.len() as u32
+        };
+        (0..steps).map(move |step| ThemeId(theme.0 + step * count))
     }
 }
 

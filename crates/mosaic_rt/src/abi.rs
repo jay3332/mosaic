@@ -1139,6 +1139,7 @@ pub struct App {
     pub arrive_files: Option<unsafe extern "C" fn(window: *mut Frame, paths: *mut List<TextRef>)>,
     pub schemes: *const *const c_char,
     pub once: bool,
+    pub size_themes: u8,
 }
 
 impl App {

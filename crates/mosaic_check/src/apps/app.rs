@@ -12,7 +12,7 @@ use crate::members::Env;
 use crate::types::Wanted;
 
 /// The settings of an app.
-const SETTINGS: [&str; 15] = [
+const SETTINGS: [&str; 16] = [
     "id",
     "title",
     "version",
@@ -22,6 +22,7 @@ const SETTINGS: [&str; 15] = [
     "dark_theme",
     "terminal_theme",
     "terminal_dark_theme",
+    "text_scale",
     "fidelity",
     "optimize",
     "schemes",
@@ -31,7 +32,7 @@ const SETTINGS: [&str; 15] = [
 ];
 
 /// Names that are given to settings elsewhere.
-const OTHER_SETTINGS: [(&str, &str); 17] = [
+const OTHER_SETTINGS: [(&str, &str); 19] = [
     ("name", "title"),
     ("identifier", "id"),
     ("bundle_id", "id"),
@@ -42,6 +43,8 @@ const OTHER_SETTINGS: [(&str, &str); 17] = [
     ("homepage", "site"),
     ("base_url", "site"),
     ("light_theme", "theme"),
+    ("text_size", "text_scale"),
+    ("font_scale", "text_scale"),
     ("main", "run"),
     ("scheme", "schemes"),
     ("url_schemes", "schemes"),
@@ -110,6 +113,8 @@ impl<'a> Checker<'a> {
             dark_theme: base,
             terminal_theme: self.std_theme("TerminalTheme").unwrap_or(base),
             terminal_dark_theme: base,
+            follows_text_size: false,
+            size_themes: 0,
             fidelity: Fidelity::default(),
             optimize: Optimize::default(),
             windows: Vec::new(),
@@ -346,6 +351,22 @@ impl<'a> Checker<'a> {
         Some(diagnostic.fix(FixStatus::Certain, title, value.span, new))
     }
 
+    /// `text_scale = system.text_scale`, the one setting that isn't constant.
+    fn text_scale(&mut self, value: &ast::Expr) {
+        let written: String = self.text(value.span).split_whitespace().collect();
+        if written == "system.text_scale" {
+            if let Some(app) = &mut self.program.app {
+                app.follows_text_size = true;
+            }
+            return;
+        }
+        let message = "`text_scale` can only be `system.text_scale`";
+        let diagnostic = Diagnostic::error("app.setting", value.span, message)
+            .note("texts and controls are as large then as the person wants them in all programs, and without this setting they have the size of the theme")
+            .fix(FixStatus::Likely, "use `system.text_scale`", value.span, "system.text_scale");
+        self.report(diagnostic);
+    }
+
     fn settings_of_app(&mut self, module: ModuleId, ast: &'a ast::App) {
         let mut once = Once::default();
         for (name, value) in &ast.settings {
@@ -402,6 +423,10 @@ impl<'a> Checker<'a> {
             }
             if text == "run" {
                 // It isn't a constant, and is checked with the windows.
+                continue;
+            }
+            if text == "text_scale" {
+                self.text_scale(value);
                 continue;
             }
             let ty = match is_known {

@@ -241,6 +241,8 @@ impl Stage {
                 reduced_motion: around.reduced_motion,
                 rtl: around.rtl,
                 can_hover: !around.touch,
+                // `larger_text` makes it larger, also in programs that don't follow the person.
+                text_size: 0,
             });
             if let Some(size) = around.size {
                 let height = size.height.unwrap_or(HIGH);

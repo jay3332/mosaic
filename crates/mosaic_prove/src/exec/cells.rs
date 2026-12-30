@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+use mosaic_abi::TEXT_SIZES;
 use mosaic_base::Symbol;
 use mosaic_ir::stacks::{PileId, Window};
 use mosaic_ir::{CellId, CellKind, ThemeId, Ty, TyId};
@@ -252,7 +253,17 @@ impl Machine<'_> {
                     let around = around
                         .into_iter()
                         .map(|id| self.stacks.on(window(false), id, None));
-                    windows.chain(around).collect()
+                    let usual: Vec<PileId> = windows.chain(around).collect();
+                    // Each size of text that the person can have has themes of its own.
+                    let steps = if self.follows_text_size() {
+                        TEXT_SIZES.len() as u8
+                    } else {
+                        1
+                    };
+                    let all =
+                        (0..steps).flat_map(|step| usual.iter().map(move |pile| (*pile, step)));
+                    all.map(|(pile, step)| self.stacks.sized(pile, step))
+                        .collect()
                 }
                 None => {
                     // Their sizes are cells of a terminal, so only an app for terminals has them.
@@ -282,6 +293,28 @@ impl Machine<'_> {
             self.environment.themes = Rc::new(themes);
         }
         self.environment.themes.clone()
+    }
+
+    /// Whether the person can choose the size of text. A terminal has only one.
+    fn follows_text_size(&self) -> bool {
+        let app = self.program.app.as_ref();
+        app.is_some_and(|app| app.follows_text_size)
+            && !app.is_some_and(|app| self.has_cells && app.targets == ["terminal"])
+    }
+
+    /// When the text has which size, a step of [`TEXT_SIZES`]. Nothing if it always has the usual one.
+    pub fn text_sizes(&mut self) -> Vec<(u8, Formula)> {
+        if !self.follows_text_size() {
+            return Vec::new();
+        }
+        let themes = self.themes();
+        let when = |step: u8| {
+            let of_size = themes
+                .iter()
+                .filter(|(_, pile)| self.stacks.step(*pile) == step);
+            (step, Formula::or(of_size.map(|(when, _)| when.clone())))
+        };
+        (0..TEXT_SIZES.len() as u8).map(when).collect()
     }
 
     /// `dark` is the token `look.dark` of the theme in use.

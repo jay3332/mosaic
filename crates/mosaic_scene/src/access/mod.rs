@@ -14,6 +14,8 @@ mod around;
 mod kit;
 mod meaning;
 mod text;
+#[cfg(feature = "accesskit")]
+mod uikit;
 mod walk;
 
 use std::ops::Range;
@@ -255,6 +257,9 @@ pub(crate) struct AccessState {
     /// What AccessKit was told to read out last, when there is time and at once.
     #[cfg(feature = "accesskit")]
     voices: [Option<Str>; 2],
+    /// AccessKit speaks to UIKit.
+    #[cfg(feature = "accesskit")]
+    pub(crate) uikit: bool,
     /// What was said, the last one at the end.
     said: Vec<Str>,
     /// What wasn't given out yet.
@@ -351,6 +356,8 @@ impl Scene {
     pub fn end_access(&mut self) {
         self.access = AccessState {
             said: std::mem::take(&mut self.access.said),
+            #[cfg(feature = "accesskit")]
+            uikit: self.access.uikit,
             ..AccessState::default()
         };
     }

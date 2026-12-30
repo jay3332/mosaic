@@ -408,7 +408,8 @@ fn structs_are_the_same_in_c() {
         focus_token,
         push,
         travelled,
-        right_to_left
+        right_to_left,
+        size_themes
     );
     same!(
         out,

@@ -165,11 +165,14 @@ component Entries<T: Equatable> {
   property value: T?
   /// In a list that opens: the entry that it begins with. There the arrow keys only move, and Enter chooses. In others they choose at once.
   property start: int? = none
+  /// It was opened with a finger. Then nothing says where the arrow keys are, until somebody uses them.
+  property touched: bool = false
   event choose(item: T)
   /// Enter or a press, after `choose`. For lists that are always open.
   event decide?(item: T)
   consume clock, focus
   state at = max(start ?? 0, 0)
+  state has_keys = false
   state typed = ""
   state typed_at = Instant(0.0)
 
@@ -185,6 +188,7 @@ component Entries<T: Equatable> {
     label: label,
     focus_group: .vertical,
     on key(k) {
+      has_keys = true
       if k.is(.down) {
         go(at + 1)
       } else if k.is(.up) {
@@ -214,7 +218,7 @@ component Entries<T: Equatable> {
     for (i, item) in items.enumerated() key i {
       let chosen = value == item
       Row(
-        use Entry(marked: start != none && at == i),
+        use Entry(marked: start != none && at == i && (has_keys || !touched)),
         id: "$i",
         role: .option,
         label: name(item),
@@ -314,6 +318,7 @@ export component Select<T: Equatable> {
   consume focus
   /// Where the open list begins.
   state start: int? = none
+  state touched = false
   state field_width = 0px
   computed chosen_at = if let chosen = value { options.index_of(chosen) } else { none }
   /// About as wide as the longest name, so that what stands beside it seldom moves with a choice.
@@ -357,9 +362,13 @@ export component Select<T: Equatable> {
     },
     when quiet && start == none && hovered && !disabled { set background = color.hover },
     on resize(size) => field_width = size.width,
-    on click => start = if start == none { chosen_at ?? 0 } else { none },
+    on click(p) {
+      touched = p.kind is .touch
+      start = if start == none { chosen_at ?? 0 } else { none }
+    },
     on key(k) {
       if start != none { return false }
+      touched = false
       if k.is(.down) || k.is(.up) {
         start = chosen_at ?? 0
       } else if k.is(.character) && k.types(k.text) {
@@ -417,6 +426,7 @@ export component Select<T: Equatable> {
             row: row,
             value: value,
             start: start,
+            touched: touched,
             on choose(option) {
               change(option)
               start = none

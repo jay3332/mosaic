@@ -106,6 +106,8 @@ pub struct Look {
     pub rtl: Option<bool>,
     /// The main pointer can be over something without pressing it, as a mouse can and a finger can't.
     pub can_hover: bool,
+    /// The size of text that the person wants, a step of [`mosaic_abi::TEXT_SIZES`]. A program without `text_scale` doesn't follow it.
+    pub text_size: u8,
 }
 
 impl Default for Look {
@@ -115,6 +117,7 @@ impl Default for Look {
             reduced_motion: false,
             rtl: None,
             can_hover: true,
+            text_size: 0,
         }
     }
 }
@@ -533,6 +536,7 @@ impl Runtime {
 
     /// The person prefers something else now, for all windows.
     pub fn set_look(&mut self, look: Look) {
+        let is_text_as_before = self.look.text_size == look.text_size;
         let rtl = self.is_right_to_left(look);
         // The language of the system can be another one now.
         let is_same = |window: &Window| window.around.rtl == rtl;
@@ -552,8 +556,9 @@ impl Runtime {
                 scene.set_reduced_motion(look.reduced_motion);
                 scene.set_can_hover(look.can_hover);
                 scene.set_rtl(rtl);
-                if was_dark != look.dark {
+                if was_dark != look.dark || !is_text_as_before {
                     rt.show_theme(window)?;
+                    rt.show_parts(window)?;
                     let top = rt.windows[window as usize].top.clone();
                     rt.services
                         .iter()

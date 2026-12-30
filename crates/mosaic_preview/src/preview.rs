@@ -679,6 +679,8 @@ impl Preview {
             reduced_motion,
             rtl,
             can_hover: _,
+            // For the tools it is about every program, also about one that doesn't follow it.
+            text_size: _,
         } = self.around.look;
         let language = self.around.place.language.clone();
         let mut all = vec![("locale".to_owned(), language)];

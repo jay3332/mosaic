@@ -584,6 +584,20 @@ final class Tests: XCTestCase {
         waitFor("Pointer", "phase: Down")
     }
 
+    /// The system knows which field has the keyboard. Without that, tests of programs can't type into it.
+    func testTyping() {
+        start(["PROBE_TEXT": "1"])
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 20))
+        let introduction = app.buttons["Continue"]
+        if introduction.waitForExistence(timeout: 2) { introduction.tap() }
+        let field = app.textFields["Text"]
+        XCTAssert(field.waitForExistence(timeout: 20))
+        until("the field has the keyboard") { field.value(forKey: "hasKeyboardFocus") as? Bool == true }
+        field.typeText("Milk")
+        until("the text is there") { lines().contains { $0.lowercased() == "text \"milk\"" } }
+        until("the field says it") { (field.value as? String)?.lowercased() == "milk" }
+    }
+
     /// The last one, because the system keeps the size.
     func testWindow() throws {
         try XCTSkipUnless(isPad, "only iPads have windows")

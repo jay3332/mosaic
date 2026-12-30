@@ -757,7 +757,11 @@ export component MenuBar {
     Box(commands: all) {
       // Whatever changes in the menus, a new one tells it.
       for said in [for_system(menus, settings)] key said {
-        SystemMenus(said: said, on choose(number) => do_number(all, number), on missing => is_in_window = true)
+        SystemMenus(
+          said: said,
+          on choose(number) => do_number(all, number),
+          on missing => is_in_window = true,
+        )
       }
     }
   } else {

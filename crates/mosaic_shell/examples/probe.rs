@@ -1036,7 +1036,11 @@ fn tree(metrics: Metrics, checked: bool, text: &str) -> accesskit::TreeUpdate {
         nodes,
         tree: Some(TreeInfo::new(NodeId(1))),
         tree_id: TreeId::ROOT,
-        focus: NodeId(if text.is_empty() { 2 } else { 4 }),
+        focus: NodeId(if text.is_empty() && !flag("PROBE_TEXT") {
+            2
+        } else {
+            4
+        }),
     }
 }
 

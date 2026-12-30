@@ -652,6 +652,9 @@ typedef struct mos_app {
   void (*arrive_files)(struct mos_frame *window, mos_list *paths);  // `arrivals.arrive_files`: it has opened these files
   const char *const *schemes; // how the addresses of the program begin, and a null behind them. Null if there are none
   bool once;                  // whoever starts the program again gets the one that runs
+  // For a program that follows the size of text of the system: how many of `themes` there are for one size. Behind them they come again in the same
+  // order for each larger one, in the steps of `TEXT_SIZES` in mosaic_abi. Everywhere else a theme is one of the first ones. Otherwise 0.
+  uint8_t size_themes;
 } mos_app;
 
 // `main` of a program is `return mos_main(&app, argc, argv);`.

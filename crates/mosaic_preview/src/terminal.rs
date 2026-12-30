@@ -114,7 +114,7 @@ struct Terminal {
 impl Terminal {
     fn look(&self, cx: &Shell) -> Look {
         let now = cx.appearance();
-        self.show.look(now.dark, now.reduced_motion, false)
+        self.show.look(now.dark, now.reduced_motion, false, 1.0)
     }
 
     /// Starts the program in a terminal of this size.

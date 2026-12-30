@@ -31,14 +31,16 @@
 //! - A pile is one whole theme. [`Stacks::on`] forgets what is around it, because a theme has a value for every token.
 //! - The form of a theme that a program makes while it runs, with `theme.dark` or `theme.light`, is this theme with another
 //!   `look.dark`, and with everything that is made from that.
+//! - A pile also has a size of text, a step of [`TEXT_SIZES`]: that of its window. Fonts and controls are larger in it, and with them what is made from them.
 //! - A layer has the pile of the place where it is written.
 
 mod places;
 
-use mosaic_base::{Span, define_index};
+use mosaic_abi::{TEXT_SIZES, follows_text, sized};
+use mosaic_base::{Idx, Span, define_index};
 
 use crate::opt::evaluate::{Evaluator, TokenValues};
-use crate::{Const, Expr, ExprKind, Program, ThemeId, TokenId, TypeTable};
+use crate::{Const, Expr, ExprKind, Program, ThemeId, TokenId, Ty, TypeTable};
 
 pub use places::Places;
 pub(crate) use places::named;
@@ -83,6 +85,8 @@ pub struct Stacks {
     dark: Option<TokenId>,
     /// `false` and `true`, for the forms of a theme.
     said: [Expr; 2],
+    /// How many themes the program has.
+    themes: u32,
 }
 
 /// The forms of a theme: as it is, light, and dark.
@@ -103,6 +107,7 @@ impl Stacks {
             windows: Window::ALL.map(|window| of_window(program, window, dark)),
             dark,
             said,
+            themes: program.themes.len() as u32,
         }
     }
 
@@ -114,9 +119,19 @@ impl Stacks {
     /// The pile with this theme on top. `is_dark` is for the forms that a running program makes; a form that the theme says itself has
     /// a number of its own.
     pub fn on(&self, pile: PileId, theme: ThemeId, is_dark: Option<bool>) -> PileId {
-        // A whole theme covers everything that lies below it.
-        let _ = pile;
-        whole(theme, is_dark)
+        // A whole theme covers everything that lies below it. The size of text stays.
+        self.sized(whole(theme, is_dark), self.step(pile))
+    }
+
+    /// The same pile with this size of text, a step of [`TEXT_SIZES`]. Only a program whose app follows the size of text has others than 0.
+    pub fn sized(&self, pile: PileId, step: u8) -> PileId {
+        let whole = self.themes * FORMS;
+        PileId(pile.0 % whole.max(1) + u32::from(step) * whole)
+    }
+
+    /// The size of text of a pile.
+    pub fn step(&self, pile: PileId) -> u8 {
+        (pile.0 / (self.themes * FORMS).max(1)) as u8
     }
 
     /// The pile of a layer that is written at a place with this one.
@@ -126,7 +141,7 @@ impl Stacks {
 
     /// The theme on top of a pile.
     pub fn top(&self, pile: PileId) -> ThemeId {
-        ThemeId(pile.0 / FORMS)
+        ThemeId(pile.0 / FORMS % self.themes.max(1))
     }
 
     /// Whether the pile is the dark or the light form of [`Self::top`] that a running program made.
@@ -142,7 +157,8 @@ impl Stacks {
         self.dark
     }
 
-    /// What a token is in a pile, made from other tokens of the same pile. `None` if nobody gives it a value, which the checker has reported.
+    /// What a token is in a pile, made from other tokens of the same pile. For a token that [follows the size of text](follows_text) this is the usual
+    /// value, which [`make_larger`] is for. `None` if nobody gives it a value, which the checker has reported.
     pub fn value<'a>(
         &'a self,
         program: &'a Program,
@@ -166,18 +182,61 @@ impl Stacks {
         evaluator: &mut Evaluator<'_>,
         pile: PileId,
     ) -> TokenValues {
-        evaluator.tokens(|token| self.value(program, pile, token))
+        let step = self.step(pile);
+        let usual = evaluator.tokens(|token| self.value(program, pile, token));
+        if step == 0 {
+            return usual;
+        }
+        // From the usual values: a size that is made from another one is larger once, and not twice.
+        let larger = program.tokens.iter_enumerated().map(|(id, token)| {
+            let mut value = follows_text(token.name.as_str())
+                .then(|| evaluator.written(&usual, id, Span::default()))??;
+            make_larger(program, &mut value, step);
+            Some(value)
+        });
+        let larger: Vec<Option<Expr>> = larger.collect();
+        evaluator.tokens(|token| {
+            let follows = follows_text(program.tokens[token].name.as_str());
+            match &larger[token.index()] {
+                Some(value) => Some(value),
+                None if follows => None,
+                None => self.value(program, pile, token),
+            }
+        })
     }
 
     /// The name of a pile, for people.
     pub fn name(&self, program: &Program, pile: PileId) -> String {
         let theme = program.themes.get(self.top(pile));
         let name = theme.map_or("none", |theme| theme.name.as_str());
-        match self.form(pile) {
+        let name = match self.form(pile) {
             None => name.to_string(),
             Some(false) => format!("{name}.light"),
             Some(true) => format!("{name}.dark"),
+        };
+        match TEXT_SIZES.get(usize::from(self.step(pile))) {
+            Some(size) if self.step(pile) > 0 => format!("{name}, text {size}x"),
+            _ => name,
         }
+    }
+}
+
+/// Makes the value of a token larger, a length or the size and the lines of a font, if it is a constant. Everything else in it stays.
+pub fn make_larger(program: &Program, value: &mut Expr, step: u8) {
+    match &mut value.kind {
+        ExprKind::Const(Const::Float(length)) => *length = sized(*length, step),
+        ExprKind::Convert(_, of) | ExprKind::Some(of) => make_larger(program, of, step),
+        ExprKind::Struct(parts) => {
+            let Ty::Struct(id, _) = program.types.get(value.ty) else {
+                return;
+            };
+            for (field, part) in program.structs[*id].fields.iter().zip(parts) {
+                if matches!(field.name.as_str(), "size" | "line") {
+                    make_larger(program, part, step);
+                }
+            }
+        }
+        _ => {}
     }
 }
 
