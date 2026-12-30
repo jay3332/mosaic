@@ -15,7 +15,7 @@ pub use address::Address;
 pub use day::Day;
 pub use location::{NoLocation, Place};
 pub use space::{Around, Between, File, Kept, Met, Pixels, Shot, Space, Spot, Take};
-pub use text_size::{TEXT_SIZES, follows_text, sized, text_step};
+pub use text_size::{TEXT_SIZES, follows_text, has_text_sizes, sized, text_step};
 
 /// Declares a C-like enum with names, lookup by name, and lookup by number.
 macro_rules! named_enum {

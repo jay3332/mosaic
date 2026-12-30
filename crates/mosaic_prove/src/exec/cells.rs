@@ -296,11 +296,13 @@ impl Machine<'_> {
         self.environment.themes.clone()
     }
 
-    /// Whether the person can choose the size of text. A terminal has only one.
+    /// Whether the person can choose the size of text on one of the targets.
     fn follows_text_size(&self) -> bool {
+        let has_sizes = |target: &Symbol| mosaic_abi::has_text_sizes(target.as_str());
         let app = self.program.app.as_ref();
-        app.is_some_and(|app| app.follows_text_size)
-            && !app.is_some_and(|app| self.has_cells && app.targets == ["terminal"])
+        app.is_some_and(|app| {
+            app.follows_text_size && (app.targets.is_empty() || app.targets.iter().any(has_sizes))
+        })
     }
 
     /// When the text has which size, a step of [`TEXT_SIZES`]. Nothing if it always has the usual one.

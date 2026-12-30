@@ -7,7 +7,7 @@ use mosaic_check::Project;
 use mosaic_interp::Look;
 use mosaic_interp::testing::items;
 use mosaic_ir::mono::{MonoOptions, mono_with};
-use mosaic_ir::opt::{OptLevel, OptOptions, opt};
+use mosaic_ir::opt::{OptLevel, OptOptions, Sizes, opt};
 use mosaic_paint::{Pixmap, Renderer};
 use mosaic_scene::{Input, Key, NamedKey, PointerAction};
 
@@ -24,6 +24,7 @@ fn shown(target: &str, source: &str) -> impl Iterator<Item = Shown> {
     levels.into_iter().map(move |level| {
         let options = OptOptions {
             level,
+            sizes: Sizes::Running,
             ..OptOptions::default()
         };
         Shown::run(
@@ -35,7 +36,7 @@ fn shown(target: &str, source: &str) -> impl Iterator<Item = Shown> {
     })
 }
 
-/// With `text_scale`, fonts and controls follow the size that the person wants, and what is made from them follows, too: each once.
+/// Fonts and controls follow the size that the person wants, and what is made from them follows, too: each once.
 #[test]
 fn texts_have_the_size_that_the_person_wants() {
     let source = |setting: &str| {
@@ -75,7 +76,7 @@ component App {{
         shown.frame(16.0);
         shown.printed()
     };
-    let follows = source("text_scale = system.text_scale");
+    let follows = source("");
     let usual = "all 15/21 400, 32 32, 21 10; part 15/21 400, 20 20, 21 10";
     for mut shown in shown("web", &follows) {
         assert_eq!(shown.printed(), usual);
@@ -98,8 +99,14 @@ component App {{
         let one = "30/42 400, 64 64, 42 10";
         assert_eq!(larger(&mut shown, 2.0), format!("all {one}; part {one}"));
     }
-    // A program that doesn't ask for it stays as it is, and so does one in a terminal.
-    for mut shown in shown("web", &source("")).chain(shown("terminal", &follows)) {
+    // Saying it changes nothing.
+    for mut shown in shown("web", &source("text_scale = system.text_scale")) {
+        shown.printed();
+        assert!(larger(&mut shown, 2.0).starts_with("all 30/42"));
+    }
+    // A program that doesn't want it stays as it is, and so does one in a terminal.
+    let stays = source("text_scale = 1");
+    for mut shown in shown("web", &stays).chain(shown("terminal", &follows)) {
         shown.printed();
         assert_eq!(larger(&mut shown, 2.0), "");
     }

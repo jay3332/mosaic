@@ -948,7 +948,7 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 4. **Real files** (medium): built ([report](../work/local/files.md), [design](cores.md#9-files)). `files.entries(folder)` with name, size, date and whether it is a folder; make, move, copy; choose a folder; the path of a chosen file, so that "Save" writes to it.
 5. **Notifications** (small): at a time built, `notifications.schedule(…, at:, id:)` and `withdraw(id)` ([report](../work/local/announce.md)). Buttons, answers and `to:` a route are being built, as [`asks-the-system.md`](asks-the-system.md#messages-with-an-answer) has them.
 6. **Arrow keys by place in a `.both` group** (small): built.
-7. **The text size that the user has chosen** (medium): [designed](asks-the-system.md#the-color-and-the-text-size-of-the-user), as one line in an `app`.
+7. **The text size that the user has chosen** (medium): [built](asks-the-system.md#the-color-and-the-text-size-of-the-user), without a line in the `app`.
 8. **Languages** (large): built ([languages.md](languages.md)).
 
 **Then**

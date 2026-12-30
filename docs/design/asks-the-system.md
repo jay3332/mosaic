@@ -2,7 +2,7 @@
 
 **This is designed, and not built**, except for [what comes before a window closes](#before-a-window-closes) and the setting [`text_scale`](#the-color-and-the-text-size-of-the-user). [Addresses and files](#addresses-and-files-that-the-system-opens) and [messages with an answer](#messages-with-an-answer) are being built. What the shells can do for it is there on all systems: [`desktops-2`](../work/local/desktops-2.md).
 
-**One rule.** A program asks by using something: a name, a handler or a setting. The compiler sees that, and only then is anything listened to, connected or asked. There is no permission to declare, and a program that uses none of this pays nothing.
+**One rule.** A program asks by using something: a name, a handler or a setting. The compiler sees that, and only then is anything listened to, connected or asked. There is no permission to declare, and a program that uses none of this pays nothing. The one exception is the [size of text](#the-color-and-the-text-size-of-the-user), which every program follows.
 
 ## A program
 
@@ -21,7 +21,6 @@ service timer {
 app Timers {
   theme = Base
   accent = system.accent ?? #3a6ff7
-  text_scale = system.text_scale
   window Main { Router() }
   on sleep { storage.set("at", "${clock.now().ms}") }
   on wake { timer.catch_up() }
@@ -43,11 +42,18 @@ Both are cells like `dark`, so all code may read them, and what depends on them 
 - `accent` takes the place of `color.accent` in all themes of the program, and `color.on_accent`, `accent_soft` and what else is made from it follow. A color that can't be read on the background of the theme is made lighter or darker until it can.
 - `text_scale` multiplies `font.*` and the sizes of controls. It is kept between 1 and 2: a proof about texts that fit takes any value in this range, so what is proved holds for everybody.
 
-**Not by itself.** [`additions.md`](additions.md#what-is-still-missing) had `font.*` follow the text size in every program. Now a program says so in one line, and `mosaic new` writes that line. In a page nothing changes: there the text size of the browser counts already.
+**By itself.** Every program follows the size of text, as all programs on a phone are expected to. For a time it was a line in each `app`, `text_scale = system.text_scale`, which `mosaic new` wrote. Then a program without it stayed small for the people who need large text, and its author didn't hear of it.
+
+- **A program that doesn't want that says `text_scale = 1`**, in the same setting. It is for what can't be shown larger, such as a board that fills the window. The line `text_scale = system.text_scale` is still right, and changes nothing.
+- **A view of Mosaic in a program of another kind**, such as one in Swift, keeps the usual size for now.
+- **In pages nothing changes**: there the text size of the browser counts already. Nor does anything in terminals, on macOS and on chips, which have no size to tell.
+- **Pictures and tests keep the usual size.** `mosaic render`, `try`, `test` and `audit` don't ask the system. They have the size 1 unless `--text-scale` says another one, so what they show is the same on every computer.
+- **`mosaic prove` tries each step** for an `app` with a target that has sizes. A statement such as `self.height <= 50px` can be refuted now, when it only held for the usual size. A package without an `app` is proved in the usual size.
+- **A native program has its themes six times**, once for each step. For `settings` these are 25 kB. With `text_scale = 1`, or for macOS, it has them once.
 
 **`text_scale` is built, in a smaller form:**
 
-- It takes exactly `system.text_scale`. A program can't read `system.text_scale` anywhere else yet, and can't calculate with it here, since nobody has asked for more.
+- It takes exactly `1` or `system.text_scale`. A program can't read `system.text_scale` anywhere else yet, and can't calculate with it here, since nobody has asked for more.
 - There are six steps, 1, 1.15, 1.3, 1.5, 1.75 and 2, and a program takes the nearest one. A native program has the values of its themes worked out once for each, so that nothing is calculated while it runs and other tokens that are made from fonts follow. `mosaic prove` tries each step, which is all that there is.
 - iPhones and iPads, Android and the desktops give their size. macOS has none for all programs, terminals and chips neither.
 
@@ -479,4 +485,4 @@ Each step needs a number of `MOS_INTERFACE` for native programs, except for the 
 
 ## Questions
 
-1. Is it right that `text_scale` is a line in each program, which `mosaic new` writes, and not what every program does by itself? I propose it because of the rule that nothing happens without being asked for. It means that older programs stay small for people who need large text, until somebody adds the line.
+1. Is it right that every program follows the size of text by itself, and `text_scale = 1` turns that off? I propose it because people expect it of all programs on a phone. It means that a program with heights in pixels can cut its texts for them until somebody has looked at it with `mosaic render --text-scale 2`.

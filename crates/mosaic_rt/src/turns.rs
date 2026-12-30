@@ -83,7 +83,7 @@ pub(crate) struct Appearance {
     pub reduced_motion: bool,
     pub right_to_left: bool,
     pub can_hover: bool,
-    /// The size of text that the user wants, a step of [`mosaic_abi::TEXT_SIZES`]. A program without `text_scale` doesn't follow it.
+    /// The size of text that the user wants, a step of [`mosaic_abi::TEXT_SIZES`]. A program with `text_scale = 1` doesn't follow it.
     pub text_size: u8,
 }
 
