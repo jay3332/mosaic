@@ -240,7 +240,12 @@ fn differ(path: &str, size: (f32, f32), steps: &[&str], ways: &[(bool, &str)]) -
             wrong.push(format!("{by}: {problems}"));
         }
         assert_eq!(found.len(), wanted.len());
-        let (most, near, room) = if by == "soft" { (3, 0, 0) } else { (40, 1, 40) };
+        // Where faces of two things lie in each other, each card has other pixels in front.
+        let (most, near, room) = if by == "soft" {
+            (3, 0, 0)
+        } else {
+            (40, 1, 100)
+        };
         for (i, (found, wanted)) in found.iter().zip(&wanted).enumerate() {
             let shown = common::from_base64(found.as_str().expect("a text"));
             let shown = png::decode(&shown).unwrap_or_else(|_| panic!("a picture"));
