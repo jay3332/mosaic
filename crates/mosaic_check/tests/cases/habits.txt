@@ -636,7 +636,7 @@ component Other { Box(pad: Insets(8px, 16px), radius: Corners(8px)) { "a" } }
 struct Edge { é: (px, px) }
 component Card { property around: Insets; "a" }
 component Page { state edge = Edge(é: (space.md, space.md)); Card(around: (edge).é) }
->> type.mismatch 3:75 `(edge).é`: this is a `(px, px)`, and an `Insets` is expected
+>> type.mismatch 3:76 `(edge).é`: this is a `(px, px)`, and an `Insets` is expected
 
 ## the pointer comes and leaves
 component Page { state is_on = false; Box(on hover(h) => is_on = h) { Text("a", color: if is_on { color.accent } else { color.text }) } }
