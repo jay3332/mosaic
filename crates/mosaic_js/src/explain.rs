@@ -325,6 +325,11 @@ const USES: &[Use] = {
             ..NO_USE
         },
         Use {
+            name: "sound and the microphone",
+            modules: &["sound", "microphone"],
+            ..NO_USE
+        },
+        Use {
             name: "foreign code",
             word: "`extern js`",
             modules: &["extern"],

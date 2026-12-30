@@ -73,7 +73,7 @@ pub fn build(
     // The windows of a phone belong to the app.
     let fronts: &[Front] = if is_phone { &[] } else { &[Front::Window] };
     let mut made = Vec::new();
-    let mut has_space = false;
+    let (mut has_space, mut has_sound) = (false, false);
     for goal in &goals {
         let links = links(workspace, *goal);
         let how = if options.develop {
@@ -107,6 +107,7 @@ pub fn build(
             match whole::build_library(program, workspace.sources(), &whole, &exports) {
                 Ok(built) => {
                     has_space |= built.space;
+                    has_sound |= !built.sound.is_empty();
                     made.push((*goal, file, built));
                 }
                 Err(error) => return wrong(error).map(Err),
@@ -167,7 +168,7 @@ pub fn build(
         take_along(&taken.all, &mut folder)?;
     }
     let front = (!is_phone).then_some(Front::Window);
-    let has = [false, false, has_space];
+    let has = [false, false, has_space, has_sound];
     folder.write(
         NOTICES,
         notices(goals[0], front, has, &taken.notices).as_bytes(),

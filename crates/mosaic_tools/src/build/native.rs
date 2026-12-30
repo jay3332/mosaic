@@ -97,6 +97,7 @@ pub fn build(
     };
     let mut about = about(workspace, checked, app)?;
     let goals = goals(target, options.develop);
+    about.plays_in_background = uses.background && target != "macos";
     if target == "android" {
         if uses.network {
             about
@@ -134,7 +135,7 @@ pub fn build(
     });
     let mut programs = Vec::new();
     let mut card = None;
-    let (mut has_kernels, mut has_space) = (false, false);
+    let (mut has_kernels, mut has_space, mut has_sound) = (false, false, false);
     for goal in &goals {
         let place_of_one = match &work {
             Some(work) => work.join(goal.rust_name()),
@@ -184,6 +185,7 @@ pub fn build(
                 card = card.or(built.card);
                 has_kernels |= built.kernels;
                 has_space |= built.space;
+                has_sound |= !built.sound.is_empty();
             }
             Err(error) => {
                 _ = list.iter().try_for_each(fs::remove_file);
@@ -195,7 +197,7 @@ pub fn build(
     about.notices = notices(
         goals[0],
         Some(front),
-        [card.is_some(), has_kernels, has_space],
+        [card.is_some(), has_kernels, has_space, has_sound],
         &taken.notices,
     );
     let program = &programs[0];
@@ -526,7 +528,7 @@ impl Ready {
 pub fn notices(
     host: Target,
     front: Option<Front>,
-    [has_card, has_kernels, has_space]: [bool; 3],
+    [has_card, has_kernels, has_space, has_sound]: [bool; 4],
     fonts: &[Notice],
 ) -> String {
     // As `mosaic_c::whole` makes the library.
@@ -553,6 +555,9 @@ pub fn notices(
     }
     if has_space {
         features.push("space");
+    }
+    if has_sound {
+        features.push("sound");
     }
     // Icons are a part of the usual controls.
     let mut all = mosaic_rt::notices::notices(host.rust_name(), &features, true);

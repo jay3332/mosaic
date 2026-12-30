@@ -12,10 +12,13 @@ mod bodies;
 mod joined;
 #[path = "../../../../ci/left_out.rs"]
 mod left_out;
+#[path = "../../../mosaic_interp/tests/library/media/joined.rs"]
+mod media;
 mod monkey;
 mod native;
 mod person;
 mod pixels;
+mod sound;
 mod source;
 
 use std::path::{Path, PathBuf};

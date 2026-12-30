@@ -386,6 +386,8 @@ mod tests {
                     "http.",
                     "location.",
                     "wire.",
+                    "tape.",
+                    "microphone.",
                     "pad_port.",
                     "vault.",
                     "storage.",

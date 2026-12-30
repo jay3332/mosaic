@@ -240,6 +240,26 @@ impl Images {
     }
 
     /// Whether it is known that it can't be shown.
+    /// The file of a picture, if it is here and nothing has to be waited for.
+    #[cfg(feature = "sound")]
+    pub fn file_of(&self, image: ImageRef) -> Option<Vec<u8>> {
+        let entry = self.all.get(&image.0)?;
+        let of_name = entry.names.iter().find_map(|name| match name {
+            Name::Address(address) if !address.contains(':') => {
+                crate::services::files::read_asset(address).ok()
+            }
+            // SAFETY: the data is part of the program, and was there with this length.
+            Name::Static(Kind::File, place, length) => {
+                Some(unsafe { std::slice::from_raw_parts(*place as *const u8, *length).to_vec() })
+            }
+            _ => None,
+        });
+        of_name.or_else(|| match &entry.state {
+            State::New(Source::Bytes(data)) => Some(data.to_vec()),
+            _ => None,
+        })
+    }
+
     pub fn is_broken(&self, image: ImageRef) -> bool {
         let entry = self.all.get(&image.0);
         entry.is_none_or(|entry| matches!(entry.state, State::Broken))

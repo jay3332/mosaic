@@ -8,6 +8,7 @@ mod memory;
 mod pad;
 mod pictures;
 mod socket;
+mod tape;
 
 use std::any::Any;
 use std::fmt;
@@ -32,6 +33,7 @@ pub use pictures::{
     picture_from, picture_of_values,
 };
 pub use socket::{SocketCall, SocketNews};
+pub use tape::{Cover, Heard, Sense, Shown, Silence, TapeCall, TapeNews, TapeWhat};
 
 use crate::foreign::Name;
 use crate::value::Image;
@@ -90,6 +92,11 @@ pub trait Platform: Any {
     /// Closes a connection of a socket with the code 1000, or gives up connecting. Its number means nothing any more.
     fn close_socket(&mut self, line: i32) {
         let _ = line;
+    }
+
+    /// Does something with a player, a short sound or the microphone. What becomes of it is asked for with [`Request::NewsOfTape`].
+    fn tape(&mut self, call: TapeCall) {
+        let _ = call;
     }
 
     /// How a gamepad is held now.
@@ -427,6 +434,12 @@ pub enum Request {
     ShowAtPrompt,
     /// Something with a connection of a socket. The answer is [`Answer::Socket`].
     Socket(SocketCall),
+    /// What happens next to the player with this number. The answer is [`Answer::Tape`].
+    NewsOfTape(i32),
+    /// Where this player is. The answer is [`Answer::Place`].
+    PlaceOfTape(i32),
+    /// What happens next to the recording with this number. The answer is [`Answer::Microphone`].
+    NewsOfMicrophone(i32),
     /// Waits for what happens next to a gamepad. The answer is [`Answer::Pad`].
     Pad,
     /// Something with a text that the system keeps for the program, under this name. What is asked for is done in this order. The answer is
@@ -480,6 +493,12 @@ pub enum Answer {
     Location(Located),
     /// What has happened to a connection.
     Socket(SocketNews),
+    /// What has happened to a player.
+    Tape(TapeNews),
+    /// A place in a recording, in milliseconds.
+    Place(f64),
+    /// What has happened to a recording with the microphone.
+    Microphone(Heard),
     /// What has happened to a gamepad.
     Pad(PadNews),
     /// A text that the system keeps, or what became of it.

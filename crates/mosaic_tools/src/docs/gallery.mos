@@ -3,6 +3,7 @@
 
 import markdown.{Markdown}
 import scene3d.{Camera, Group, Light, Mesh, Model, ModelPart, Pin, Scene3D}
+import std.media.{PlayerBar}
 
 struct Person {
   name: string
@@ -379,6 +380,9 @@ component Gallery {
       Bar { Heading("Trips") }
       PageScroll(fill: true, role: .main) { Text("Nine days in Lisbon") }
     }
+
+    // PlayerBar
+    PlayerBar()
 
     // Redirect
     if name == "start" { Redirect(to: "/") }

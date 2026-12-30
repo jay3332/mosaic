@@ -1,6 +1,7 @@
 //! What a program for phones and macOS has to say about itself.
 
 use mosaic_base::{ASKS, Ask, Symbol};
+use mosaic_c::whole::{plays_from_elsewhere, plays_in_background};
 use mosaic_check::Checked;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
@@ -12,12 +13,14 @@ use mosaic_ir::{
 /// What a program has to say because something in it that isn't left out uses it.
 #[derive(Clone, Default)]
 pub struct Uses {
-    /// It sends requests, has connections, or shows pictures that may be somewhere else, for which it has to have the permission.
+    /// It sends requests, has connections, or shows pictures or plays recordings that may be somewhere else, for which it has to have the permission.
     pub network: bool,
     /// It reads texts aloud.
     pub voices: bool,
     /// It puts pictures on the clipboard.
     pub pictures: bool,
+    /// Its sound goes on while nobody looks at it.
+    pub background: bool,
     /// What people are asked for before the program gets it.
     pub asks: Vec<&'static Ask>,
 }
@@ -34,7 +37,9 @@ impl Uses {
         let Ok(program) = mono_with(checked.program.clone(), &only) else {
             return uses;
         };
+        uses.background = plays_in_background(&program);
         let mut has_addresses = false;
+        let mut has_player = false;
         for func in program.funcs.iter() {
             if let FuncBody::Intrinsic(name) = func.body {
                 let name = name.as_str();
@@ -42,6 +47,7 @@ impl Uses {
                 uses.voices |= name == "speech.utter";
                 uses.pictures |= name == "clipboard.write_picture";
                 has_addresses |= name == ADDRESS;
+                has_player |= name == "tape.load" || name == "tape.begin";
                 let asked = ASKS.iter().find(|ask| ask.has(name));
                 // Nobody tells a program in another one where the device is.
                 let asked = asked.filter(|ask| !is_library || ask.service != "location");
@@ -58,8 +64,10 @@ impl Uses {
             });
         }
         // Only Android wants to know that.
-        uses.network =
-            uses.network || target == "android" && has_addresses && loads_pictures(program);
+        uses.network = uses.network
+            || target == "android"
+                && (has_player && plays_from_elsewhere(&program)
+                    || has_addresses && loads_pictures(program));
         uses
     }
 }
@@ -167,6 +175,16 @@ mod tests {
     }
 
     #[test]
+    fn recordings_with_an_address_need_the_network() {
+        let plays = |media| PLAYS.replace("MEDIA", media);
+        for service in ["player", "sounds"] {
+            let one = |media| plays(media).replace("player", service);
+            assert!(asks(&one("Media.url(\"https://example.com/a.mp3\")")));
+            assert!(!asks(&one("Media.bytes([1, 2])")));
+        }
+    }
+
+    #[test]
     fn a_program_that_loads_nothing_asks_for_nothing() {
         assert!(!asks("export component Home { \"Hello\" }\n"));
         assert!(!asks(OWN));
@@ -243,6 +261,14 @@ export component Home {
 component Room {
   consume socket
   if socket.connected { "Here" } else { "Away" }
+}
+"#;
+
+    const PLAYS: &str = r#"import std.media.{Media, player}
+
+export component Home {
+  consume player
+  Button("Listen", on click => player.play(MEDIA))
 }
 "#;
 

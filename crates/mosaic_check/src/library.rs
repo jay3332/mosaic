@@ -158,7 +158,7 @@ pub(crate) const LIBRARY: &str = "std";
 pub(crate) const EVERYTHING: &str = "prelude";
 
 /// All public modules.
-pub const MODULES: [Public; 36] = [
+pub const MODULES: [Public; 37] = [
     Public {
         name: "app",
         about: "What the program itself can say and hear",
@@ -280,6 +280,12 @@ pub const MODULES: [Public; 36] = [
         main: MARKDOWN,
     },
     Public {
+        name: "media",
+        about: "Sound: short ones, and a player for long ones",
+        files: &["core.media", "ui.player"],
+        main: "core.media",
+    },
+    Public {
         name: "num",
         about: "More kinds of numbers",
         files: &[
@@ -399,7 +405,7 @@ pub const MODULES: [Public; 36] = [
 ];
 
 /// The module of each name that isn't in the one of its file: the file, the name and the module. No file has what the checker makes.
-const ELSEWHERE: [(&str, &str, &str); 43] = [
+const ELSEWHERE: [(&str, &str, &str); 46] = [
     ("core.types", "Point", "drawing"),
     ("core.types", "Size", "drawing"),
     ("core.types", "Rect", "drawing"),
@@ -433,6 +439,9 @@ const ELSEWHERE: [(&str, &str, &str); 43] = [
     ("core.services", "Problem", "app"),
     ("core.secrets", "TestSecrets", "test"),
     ("core.sockets", "TestSocket", "test"),
+    ("core.media", "TestSounds", "test"),
+    ("core.media", "TestPlayer", "test"),
+    ("core.media", "TestMicrophone", "test"),
     ("core.location", "TestLocation", "test"),
     ("core.haptics", "TestHaptics", "test"),
     ("core.speech", "TestSpeech", "test"),
@@ -460,7 +469,7 @@ const INSIDE: [&str; 6] = [
 ];
 
 /// Other words for the modules, as other languages have them. A word whose module comes to exist leaves the table.
-const OTHER_WORDS: [(&str, &str); 65] = [
+const OTHER_WORDS: [(&str, &str); 69] = [
     ("math", "num"),
     ("numbers", "num"),
     ("int", "num"),
@@ -501,6 +510,10 @@ const OTHER_WORDS: [(&str, &str); 65] = [
     ("socket", "sockets"),
     ("websocket", "sockets"),
     ("ws", "sockets"),
+    ("sound", "media"),
+    ("sounds", "media"),
+    ("audio", "media"),
+    ("music", "media"),
     ("gamepads", "gamepad"),
     ("controller", "gamepad"),
     ("joystick", "gamepad"),

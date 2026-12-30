@@ -13,6 +13,7 @@ mod pad;
 mod parts;
 mod socket;
 mod storage;
+mod tape;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -29,12 +30,14 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use mosaic_abi::Tap;
 use mosaic_gamepad::Pads;
 use mosaic_interp::platform::{
-    Answer, Chosen, Converted, HttpFailure, HttpResponse, OperationId, PadAxes, PictureFailure,
-    Platform, Request, Scheduled, StorageProblem, decode_picture, picture_from, picture_of_values,
+    Answer, Chosen, Converted, Heard, HttpFailure, HttpResponse, OperationId, PadAxes,
+    PictureFailure, Platform, Request, Scheduled, Sense, Silence, StorageProblem, TapeCall,
+    decode_picture, picture_from, picture_of_values,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap};
 use mosaic_ir::Program;
+use mosaic_media::Output;
 use mosaic_scene::{ImageRef, Picture};
 use mosaic_secrets::{Owner, Told, Vault};
 use mosaic_socket::News;
@@ -48,6 +51,7 @@ use self::messages::{Message, Questions, Tells, Which};
 use self::parts::Flow;
 use self::socket::{Sockets, told};
 use self::storage::Storage;
+use self::tape::Tapes;
 
 /// Something that the front end does for the program.
 #[derive(Clone, Debug, PartialEq)]
@@ -83,6 +87,11 @@ enum Found {
     File(Done),
     Agreed(bool),
     Socket(News),
+    Tape(mosaic_media::News),
+    Captured(mosaic_media::Captured),
+    Heard(Heard),
+    /// Where a player is, in milliseconds.
+    Place(f64),
     Pad(mosaic_gamepad::News),
     Secret(Told),
     Converted(Result<Converted, PictureFailure>),
@@ -206,6 +215,10 @@ pub struct System {
     answers: HashMap<i32, Arc<Flow>>,
     /// None until the program has one.
     sockets: Option<Sockets>,
+    /// None until something sounds.
+    tapes: Option<Tapes>,
+    /// In place of them if nobody shall hear anything.
+    silence: Option<Silence>,
     /// Texts that are read aloud.
     voices: HashMap<OperationId, Voice>,
     /// None until the program asks for gamepads.
@@ -241,6 +254,8 @@ pub struct Around {
     pub folder: PathBuf,
     /// Where the paths of its files begin, if not in that folder. For a program of the command line that is where somebody is.
     pub files_in: Option<PathBuf>,
+    /// Nothing is heard, because nobody knows that the program runs. Players go by the clock.
+    pub is_silent: bool,
     /// How many ms ago the time of the runtime began.
     pub ago: f64,
     /// Whether the front end shows messages of the system by itself: [`Wish::Message`].
@@ -318,6 +333,10 @@ impl System {
             pictures: HashMap::new(),
             answers: HashMap::new(),
             sockets: None,
+            tapes: None,
+            // Tests of `mosaic run` say so, too.
+            silence: (around.is_silent || std::env::var_os("MOSAIC_SILENT").is_some())
+                .then(Silence::default),
             voices: HashMap::new(),
             pads: None,
             vault: None,
@@ -326,6 +345,16 @@ impl System {
             shows_messages: around.shows_messages,
             is_lasting: false,
         }
+    }
+
+    fn tapes(&mut self) -> &mut Tapes {
+        let tapes = self.tapes.get_or_insert_with(|| {
+            let name = self.agent.split('/').next().unwrap_or_default();
+            let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
+            Tapes::new(name, Output::System, to_here, wake)
+        });
+        tapes.know(&self.desk.0.borrow().assets);
+        tapes
     }
 
     fn storage(&mut self) -> &mut Storage {
@@ -654,6 +683,26 @@ impl Platform for System {
                     .get_or_insert_with(|| Sockets::new(self.to_here.clone(), self.wake.clone()));
                 sockets.start(id, call, &self.agent);
             }
+            Request::NewsOfTape(line) => match &mut self.silence {
+                Some(silence) => silence.wait(id, line),
+                None => self.tapes().news(id, line),
+            },
+            Request::NewsOfMicrophone(number) => {
+                if self.silence.is_none() {
+                    self.tapes().news_of_microphone(id, number);
+                } else {
+                    // Like a place, below.
+                    let silent = Found::Heard(Heard::new(Sense::Silent));
+                    let _ = self.to_here.send((Some(id), silent));
+                    (self.wake)();
+                }
+            }
+            Request::PlaceOfTape(line) => {
+                let place = self.tapes.as_ref().map_or(0.0, |tapes| tapes.place(line));
+                // It is an answer like any other, but nobody has to be woken for it: whoever starts something looks for answers next.
+                let _ = self.to_here.send((Some(id), Found::Place(place)));
+                (self.wake)();
+            }
             Request::Pad => {
                 let pads = (self.pads)
                     .get_or_insert_with(|| pad::pads(self.to_here.clone(), self.wake.clone()));
@@ -791,6 +840,10 @@ impl Platform for System {
                 Found::Chosen(what) => Answer::Chosen(what),
                 Found::Changed => Answer::Changed,
                 Found::Socket(news) => Answer::Socket(told(news)),
+                Found::Tape(news) => Answer::Tape(tape::told(news)),
+                Found::Place(place) => Answer::Place(place),
+                Found::Captured(news) => Answer::Microphone(tape::captured(news)),
+                Found::Heard(heard) => Answer::Microphone(heard),
                 Found::Pad(news) => Answer::Pad(pad::told(news)),
                 Found::Secret(told) => Answer::Secret(told),
                 Found::Converted(made) => Answer::Converted(made),
@@ -801,10 +854,25 @@ impl Platform for System {
             self.voices.remove(&id);
             return Some((id, answer));
         }
-        None
+        let (id, news) = self.silence.as_mut()?.next_news()?;
+        Some((id, Answer::Tape(news)))
+    }
+
+    fn tape(&mut self, call: TapeCall) {
+        match &mut self.silence {
+            Some(silence) => {
+                silence.call(&call);
+                (self.wake)();
+            }
+            None if call == TapeCall::EndAll => self.tapes = None,
+            None => self.tapes().call(call),
+        }
     }
 
     fn cancel(&mut self, id: OperationId) {
+        if let Some(silence) = &mut self.silence {
+            silence.cancel(id);
+        }
         if let Some(under_way) = self.requests.remove(&id) {
             under_way.give_up();
         }
@@ -980,6 +1048,7 @@ mod tests {
             utc_offset: |_| 3_600_000.0,
             folder: folder.path().to_owned(),
             files_in: None,
+            is_silent: true,
             ago: 0.0,
             shows_messages: true,
             wake: Arc::new(|| {}),
