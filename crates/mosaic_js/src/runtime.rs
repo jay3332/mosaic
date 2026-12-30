@@ -1,9 +1,10 @@
 //! The runtime: its sources, which are a part of the compiler, and the pieces of them that a program needs.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use mosaic_base::{Span, Symbol};
 
+use crate::js::tree::{Binding, Prop};
 use crate::js::walk::{Visit, read as walk};
 use crate::js::{Expr, Item, Script, Var, Vars, read, scope};
 
@@ -35,7 +36,7 @@ macro_rules! parts {
     };
 }
 parts! {
-    SCOPE THEME WAYS DIRECTION TASKS UNTIL WATCH ASYNC SETTLE TIME LOOP GONE UNDO ENDS PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP FIELD
+    SCOPE THEME WAYS DIRECTION TASKS UNTIL WATCH ASYNC SETTLE TIME LOOP GONE UNDO ENDS PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP SOMETIMES FIELD
     SELECTION SENDS CARET SIDEWAYS HISTORY CHOSEN LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LEADS LOST LINK OPENS ROUTER FILES ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TYPING FULL BACK TITLE STATE CUT CARD LATE RELEASE CARRY OFF DEV AGAIN TESTED
 }
 
@@ -251,17 +252,20 @@ impl Runtime {
     /// such a function, there is a number.
     pub(crate) fn link_without(mut self, script: &mut Script, is_out: &dyn Fn(&str) -> bool) {
         self.parts = self.parts.without(is_out);
-        let mut asked = Asked(vec![false; script.vars.len()]);
+        let mut asked = Asked {
+            vars: vec![false; script.vars.len()],
+            fields: HashSet::new(),
+        };
         for item in &script.items {
             asked.expr(&item.value);
         }
         walk::stmts(&mut asked, &script.start);
         for (var, _) in &script.exports {
-            asked.0[var.0 as usize] = true;
+            asked.vars[var.0 as usize] = true;
         }
         for (name, part) in NEEDS {
             let var = self.vars.get(name).filter(|_| !is_out(name));
-            if !is_out(part.name()) && var.is_some_and(|var| asked.0[var.0 as usize]) {
+            if !is_out(part.name()) && var.is_some_and(|var| asked.vars[var.0 as usize]) {
                 self.parts.add(*part);
             }
         }
@@ -269,9 +273,12 @@ impl Runtime {
             .map(|(name, var)| (Symbol::new(name), *var))
             .collect();
         let mut found: Vec<Item> = Vec::new();
-        let mut names = std::collections::HashSet::new();
+        let mut names = HashSet::new();
+        // A program that was changed can still have a value from before.
+        let reads =
+            |field: &str| self.parts.has(Part::AGAIN) || asked.fields.contains(&Symbol::new(field));
         for (name, text) in MODULES {
-            let text = with_parts(text, self.parts);
+            let text = with_parts(text, self.parts, &reads);
             let items = read::module(&text, &mut script.vars).unwrap_or_else(|(at, what)| {
                 let line = text[..at].matches('\n').count() + 1;
                 panic!("{name}.js, line {line} without the parts that aren't used: {what}")
@@ -369,15 +376,36 @@ pub(crate) fn names_of(modules: &[&str]) -> std::collections::HashSet<Symbol> {
     .collect()
 }
 
-/// Which variables something mentions.
-struct Asked(Vec<bool>);
+/// Which variables and properties something mentions.
+struct Asked {
+    vars: Vec<bool>,
+    fields: HashSet<Symbol>,
+}
 
 impl Visit for Asked {
     fn expr(&mut self, e: &Expr) {
-        if let Expr::Var(var) = e {
-            self.0[var.0 as usize] = true;
+        match e {
+            Expr::Var(var) => self.vars[var.0 as usize] = true,
+            Expr::Member(_, name, _) => {
+                self.fields.insert(name.text);
+            }
+            Expr::Object(props) => {
+                for prop in props {
+                    if let Prop::Named(name, _) | Prop::Getter(name, _) = prop {
+                        self.fields.insert(name.text);
+                    }
+                }
+            }
+            _ => {}
         }
         walk::expr(self, e);
+    }
+
+    fn binding(&mut self, b: &Binding) {
+        if let Binding::Object(parts) = b {
+            self.fields.extend(parts.iter().map(|(name, ..)| name.text));
+        }
+        walk::binding(self, b);
     }
 }
 
@@ -409,14 +437,18 @@ impl Visit for Used<'_> {
     }
 }
 
-/// The text without the lines of other parts.
-fn with_parts(text: &str, parts: Parts) -> String {
+/// The text without the lines of other parts, and without those that end in `//?$field` if the program never names that field of an event.
+fn with_parts(text: &str, parts: Parts, reads: &dyn Fn(&str) -> bool) -> String {
     let mut kept = String::with_capacity(text.len());
     for line in text.lines() {
         let part = line.rsplit_once("//?").map(|(_, part)| part.trim());
         // Comments may talk about it.
-        let part = part.filter(|part| part.bytes().all(|b| b.is_ascii_uppercase()));
-        if part.is_none_or(|part| parts.has_name(part)) {
+        let part = part
+            .filter(|part| part.starts_with('$') || part.bytes().all(|b| b.is_ascii_uppercase()));
+        if part.is_none_or(|part| match part.starts_with('$') {
+            true => reads(part),
+            false => parts.has_name(part),
+        }) {
             kept.push_str(line);
             kept.push('\n');
         }

@@ -150,7 +150,10 @@ export component Window {
     // Each of these stands alone. A box around them would lie on the board and take its presses.
     if is_narrow {
       TopRow(is_apple: is_apple, on resize(size) => top_row = size.height)
-      Hint(is_apple: is_apple, align_self: .top, offset_y: top_row, pad_x: space.lg)
+      // The words of welcome need the room, and the hint that would be there is about a mouse and a keyboard.
+      if !desk.is_welcoming {
+        Hint(is_apple: is_apple, align_self: .top, offset_y: top_row, pad_x: space.lg)
+      }
       BottomRow(is_apple: is_apple, room: height - 260.0)
     } else {
       Column(align_self: .top, align: .center, gap: space.sm, pad_top: space.lg) {

@@ -106,7 +106,7 @@ impl Folder {
 
 /// What a server answers.
 type Answers = BTreeMap<String, Vec<u8>>;
-/// The paths that it was asked for.
+/// What a server was asked for, in this order.
 type Asked = Arc<Mutex<Vec<String>>>;
 
 fn fine(body: &[u8]) -> Vec<u8> {

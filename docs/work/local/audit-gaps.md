@@ -55,7 +55,7 @@ Advice only: `glow`, `jless`, and the previews `avatar`, `box`, `command_palette
 
 ## For others
 
-- `Chart` in the library shows its values in a panel of its own. The pointer can go onto it, but Escape closes it only while the chart has the focus. The audit doesn't see that, because the panel isn't a layer. Not changed.
+- `Chart` in the library showed its values in a panel that Escape closed only while the chart had the focus. Repaired on `local/chart-escape`, where the audit sees such things too.
 
 - `Stage::refit` makes the window as high as what is in it after something has changed.
 - The JSON of `mosaic audit` has another form: findings are in `findings`, and no longer in `criteria`.

@@ -16,9 +16,6 @@ use super::git::{HashList, Writer};
 use super::store::files_in;
 use super::tree::{LONGEST_PATH, MOST_BYTES, MOST_FILES, Tree};
 
-/// Files by their paths, and where their contents are.
-type Places = Vec<(String, Range<usize>)>;
-
 const BLOCK: usize = 512;
 /// The most bytes of one, packed or not: a file needs two blocks more for a long path, one for its head, and a part of one at its end.
 pub(crate) const MOST: u64 = MOST_BYTES + (MOST_FILES as u64 * 4 + 2) * BLOCK as u64;
@@ -90,7 +87,7 @@ fn checksum(head: &[u8]) -> u32 {
 /// What is in an archive. All of it can be a version.
 pub(crate) struct Archive {
     tar: Vec<u8>,
-    files: Places,
+    files: Vec<(String, Range<usize>)>,
     /// See [`Tree::size`].
     pub size: u64,
 }
@@ -143,6 +140,9 @@ impl Archive {
         list.hash()
     }
 }
+
+/// The files of an archive by their paths, each with the place of its content.
+type Places = Vec<(String, Range<usize>)>;
 
 /// Finds the files with their contents, and what they need on a disk.
 fn files(tar: &[u8]) -> Result<(Places, u64), String> {
@@ -221,6 +221,6 @@ fn crc32(data: &[u8]) -> u32 {
         }
         table
     };
-    let step = |crc: u32, byte: &u8| TABLE[usize::from(crc as u8 ^ byte)] ^ (crc >> 8);
+    let step = |crc: u32, byte: &u8| TABLE[usize::from(crc as u8 ^ byte)] ^ crc >> 8;
     !data.iter().fold(!0, step)
 }

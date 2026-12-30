@@ -1,7 +1,6 @@
 //! The interpreter.
 
 use std::cell::RefCell;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
 use mosaic_base::FileId;
@@ -11,8 +10,8 @@ use mosaic_ir::{FuncId, Program};
 use mosaic_paint::Pixmap;
 
 use super::check::Checker;
-use super::parts::panicked;
 use super::{Backend, Ending, Job, Outcome, window};
+use crate::caught::caught;
 
 /// A world with nothing but `print` and `storage`. All pictures are as somebody has approved them.
 #[derive(Default)]
@@ -120,8 +119,8 @@ impl Interpreter {
             }
         };
         // Other programs that were checked together with this one shouldn't suffer from its panic.
-        let end = catch_unwind(AssertUnwindSafe(run))
-            .unwrap_or_else(|panic| Ending::Broken(panicked(&*panic).kind));
+        let end = caught(run)
+            .unwrap_or_else(|panic| Ending::Broken(format!("{}: {}", panic.kind, panic.detail)));
         let lines = std::mem::take(&mut *printed.borrow_mut());
         trees.append(&mut pictures.borrow_mut());
         Outcome { lines, trees, end }
