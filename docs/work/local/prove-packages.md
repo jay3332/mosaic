@@ -1,7 +1,7 @@
 # The prover: packages at every size of text, and examples for lists
 
 Status: working
-Updated: 2026-12-30 18:44 UTC
+Updated: 2026-12-30 18:45 UTC
 Paths: crates/mosaic_{prove,fuzz,ir,interp}, std/ui
 
 This goes on from [`prove-right`](prove-right.md) as of `627a4541b`, on `local/all-next`.
@@ -28,6 +28,8 @@ This goes on from [`prove-right`](prove-right.md) as of `627a4541b`, on `local/a
 | `RatingInRow`, a test | Its text stuck out at 200 % | It may break |
 
 At the usual size, these look as before. A `NumberField` cuts nothing off there, since no `int` is that long.
+
+**Pictures.** I found none in the repository that shows one of these at larger text: the golden pictures of `mosaic_paint` have none of them, and the previews, the gallery and `site/shots` are made at the usual size. What can look different is what tools make on demand at larger text: `mosaic render`, `tree` and `audit` of a program with `SelectionBar`, `TileList` with boxes or `NumberField`. The preview in a window now makes the text of a component without an `app` as large as the system says, too. The tools don't make it larger twice, because they tell the program the usual size and enlarge its tokens themselves. I read this in the code and haven't seen it run.
 
 New exceptions in `tests/library.rs`, each with its reason: `TimeCells`, `NumberedStep` and `Panel`. Each of them only sticks out by itself, and what is around it in the library leaves it more room.
 
