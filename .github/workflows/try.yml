@@ -1,123 +1,55 @@
+# Only to measure how much smaller finished programs get. This branch is never merged.
 name: Try
-
-# Tests some crates of a branch, for machines that are too small to compile them. Two ways to ask for it:
-# - a push whose newest message ends with `[test mosaic_media mosaic_solver]`
-# - `gh workflow run try.yml --ref local/look-media -f crates='mosaic_media mosaic_solver'`, also for other systems.
-#   `-f skip='gallery::sizes'` leaves tests out that are known to fail, or need more memory than there is. Say so in the report
-#   `-f library=true` runs only the tests in the crates themselves: on Windows, the programs in C of `mosaic_rt` can't be linked
-#   `-f update=true` writes the expected texts of the parser, the checker, JavaScript, C and `mosaic bind` anew. They are in the artifact `expected`,
-#   as a patch: read every line before you keep it
-#   `-f features='mosaic_fuzz/js mosaic_fuzz/c'` turns on features that aren't on by themselves. With these two, random programs are compared
-#   on pages and as native programs too
 on:
-  push:
-    branches: ["local/**"]
   workflow_dispatch:
-    inputs:
-      crates:
-        description: Names of crates, with spaces between them
-        required: true
-      skip:
-        description: Names of tests that don't run, with spaces between them
-      library:
-        description: Whether only the tests in the crates themselves run, and not those in their folder `tests`
-        type: boolean
-      update:
-        description: Whether expected texts are written anew
-        type: boolean
-      features:
-        description: Features that are on too, such as `mosaic_fuzz/js`, with spaces between them
-      system:
-        description: Where the tests run
-        default: ubuntu-latest
-        type: choice
-        options: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
 
 permissions:
   contents: read
 
 env:
   CARGO_INCREMENTAL: 0
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
-  # Tests take several times as long as compiling. Checks of numbers and `debug_assert` stay, as they don't depend on this.
-  CARGO_PROFILE_DEV_OPT_LEVEL: 2
+  CARGO_PROFILE_DEV_DEBUG: 0
   RUST_MIN_STACK: 16777216
+  BASE: 67a5afd5e0158a03583d4950a592dae41375bb63
 
 jobs:
-  test:
-    name: Test what was asked for
-    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[test ') }}
-    runs-on: ${{ inputs.system || 'ubuntu-latest' }}
-    # For the job, so that a push that asks for nothing doesn't end a run of the one before. Runs for other crates go on beside it.
-    concurrency:
-      group: try-${{ github.ref }}-${{ inputs.system }}-${{ inputs.crates }}
-      cancel-in-progress: true
+  size:
+    name: Finished programs before and after
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with: { path: new }
+      - uses: actions/checkout@v4
+        with: { path: old, ref: "${{ env.BASE }}" }
       - uses: Swatinem/rust-cache@v2
-        with:
-          key: try
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld libegl1 libgl1-mesa-dri
-      - name: Which crates
-        env:
-          ASKED: ${{ inputs.crates || github.event.head_commit.message }}
-          SKIP: ${{ inputs.skip }}
-          MORE: ${{ inputs.features }}
+        with: { workspaces: "new -> ../target", key: theme-size, cache-on-failure: true }
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld
+      # The packages of others are compiled once for both.
+      - name: Build the command from both
         run: |
-          # Only names of crates that are there, whatever else the text says.
-          parts=
-          for name in $(printf '%s' "$ASKED" | grep -oE 'mosaic_[a-z0-9_]+' | sort -u); do
-            if [ -d "crates/$name" ]; then parts="$parts -p $name"; else echo "::warning::there is no crate $name"; fi
+          for state in old new; do
+            (cd $state && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" cargo build -p mosaic_cli)
+            cp target/debug/mosaic mosaic-$state
           done
-          [ -n "$parts" ] || { echo "::error::no crate is named"; exit 1; }
-          # Without these, cargo leaves some of the tests out and says nothing. `whole.yml` has the same.
-          features=
-          for feature in mosaic_interp/check mosaic_prove/check mosaic_rt/test-host mosaic_tui/pictures \
-            $(printf '%s' "$MORE" | grep -oE 'mosaic_[a-z0-9_]+/[a-z0-9-]+'); do
-            case "$parts " in *" ${feature%/*} "*) features="$features --features $feature" ;; esac
+      - name: Build the programs with both
+        run: |
+          for state in old new; do
+            for program in counter.mos mail; do
+              XDG_CACHE_HOME="$PWD/cache-$state" ./mosaic-$state build --target linux "$state/examples/$program" -o "out-$state-${program%.mos}"
+            done
           done
-          echo "PARTS=$parts" >> "$GITHUB_ENV"
-          echo "FEATURES=$features" >> "$GITHUB_ENV"
-          skip=
-          for name in $(printf '%s' "$SKIP" | grep -oE '[a-z0-9_:]+'); do skip="$skip --skip $name"; done
-          echo "SKIP=${skip:+--$skip}" >> "$GITHUB_ENV"
-      # `views` and `css` compare with Chromium, and leave everything out without it.
-      - if: runner.os == 'Linux' && contains(env.PARTS, 'mosaic_js')
+      - name: What they take
         run: |
-          npm install --no-save --prefix crates/mosaic_js playwright
-          npx --prefix crates/mosaic_js playwright install --with-deps chromium
-          echo "MOSAIC_BROWSER=1" >> "$GITHUB_ENV"
-      - if: inputs.update
-        run: printf 'UPDATE=1\nUPDATE_GOLDEN=1\nMOSAIC_BLESS=1\n' >> "$GITHUB_ENV"
-      - run: cargo test $PARTS $FEATURES ${{ inputs.library && '--lib' || '' }} --no-fail-fast $SKIP
-      # What the runtime of pages says about itself, as in CI. The bundler comes from the benchmarks.
-      - if: always() && runner.os == 'Linux' && contains(env.PARTS, 'mosaic_js')
-        timeout-minutes: 10
-        run: |
-          npm ci --prefix bench/web
-          NAMES=1 node crates/mosaic_js/runtime/tests/run.mjs
-      # Chapter 11 of the specification, written down as a program, on random trees.
-      - if: always() && runner.os == 'Linux' && contains(env.PARTS, 'mosaic_layout')
-        run: |
-          for kinds in "" "limits" "grids limits"; do
-            python3 spec/model/check_layout.py 1 6000 $kinds || failed=1
+          for program in counter mail; do
+            for state in old new; do
+              file="out-$state-$program/$program"
+              echo "=== $program $state: $(stat -c %s "$file") bytes"
+              size -A -d "$file" | tee "$program-$state.txt"
+            done
+            echo "=== $program: section, before, after"
+            join -a1 -a2 -e0 -o0,1.2,2.2 <(awk 'NF >= 2 {print $1, $2}' "$program-old.txt" | sort) <(awk 'NF >= 2 {print $1, $2}' "$program-new.txt" | sort) | awk '$2 != $3 {print $0, $3 - $2}'
           done
-          exit ${failed:-0}
-      - if: always() && inputs.update
-        run: git diff -- crates > expected.patch
-      - if: always() && inputs.update
-        uses: actions/upload-artifact@v4
-        with:
-          name: expected
-          path: expected.patch
-          retention-days: 3
-      - if: always() && runner.os == 'Linux'
-        run: cargo fmt $PARTS --check && cargo clippy $PARTS $FEATURES --all-targets --no-deps -- -D warnings
