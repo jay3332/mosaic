@@ -713,6 +713,9 @@ impl Visitor for Look<'_> {
             | NodeKind::SceneView
             | NodeKind::Group
             | NodeKind::Mesh
+            | NodeKind::Lamp
+            | NodeKind::Pin
+            | NodeKind::Backdrop
             | NodeKind::Custom => {}
         }
         walk_node(self, block, node);

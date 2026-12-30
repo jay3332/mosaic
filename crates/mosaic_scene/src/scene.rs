@@ -574,7 +574,7 @@ impl Scene {
             // Nothing that layout knew about it helps in the new place.
             node.cache = NodeCache::default();
             node.shown = Rect::default();
-            if node.is_thing() {
+            if node.is_boxless() {
                 node.cache = NodeCache::hidden();
                 node.is_painted();
             }
@@ -602,6 +602,7 @@ impl Scene {
             if matches!(node.kind, NodeKind::Layer | NodeKind::Scroll)
                 || node.any(Flags::STICKY.and(Flags::BACKDROP))
                 || node.lazy().is_some()
+                || node.is_pin()
             {
                 special.push(ix);
             }
@@ -690,6 +691,9 @@ impl Scene {
         add(&mut self.backdrops, backdrop);
         if kind == NodeKind::Layer {
             self.list_layer(ix);
+        }
+        if self.nodes[ix].is_pin() {
+            self.pin_came(ix);
         }
     }
 
@@ -857,6 +861,7 @@ impl Scene {
             stuck: node.stuck(),
             scrolled: node.scroll().map_or((0, 0), |s| s.pixels(scale)),
             layer: match (node.layer(), node.lift()) {
+                _ if node.is_pin() => (crate::space::pin_at(node), true),
                 (Some(layer), _) => (layer.at, layer.open),
                 (None, Some(lift)) => (lift.at, true),
                 (None, None) => (Point::default(), true),
@@ -871,6 +876,7 @@ impl Scene {
         Geometry {
             nodes: &self.nodes,
             old: &self.old,
+            spaces: self.spaces.as_ref(),
             scale: self.window.scale,
             grid: self.grid,
             still: NIL,
@@ -959,6 +965,10 @@ impl Scene {
     fn image_came(&mut self, image: ImageRef) {
         for (ix, place) in self.pictures.came(image) {
             match place {
+                Shows::Content if self.nodes[ix].is_thing() => {
+                    self.in_space(Step::Cover(ix));
+                    continue;
+                }
                 Shows::Content => self.mark_layout(ix, false),
                 Shows::Background => {}
                 Shows::Scrim => self.damage.all(),
@@ -981,6 +991,10 @@ impl Scene {
         let nodes: Vec<u32> = self.nodes.alive().collect();
         for ix in nodes {
             let node = &self.nodes[ix];
+            if node.picture_on() == Some(image) {
+                self.in_space(Step::Cover(ix));
+                continue;
+            }
             let own = matches!(&node.content, Content::Image(i) if i.source == image);
             let drawn = matches!(&node.content, Content::Canvas(d) if d.shows(image));
             if own && resized {
@@ -1002,6 +1016,7 @@ impl Scene {
     pub fn each_image(&self, f: &mut dyn FnMut(ImageRef)) {
         for ix in self.nodes.alive() {
             let node = &self.nodes[ix];
+            node.picture_on().into_iter().for_each(&mut *f);
             match &node.content {
                 Content::Image(own) => f(own.source),
                 Content::Canvas(drawn) => drawn.each_image(f),
@@ -1087,12 +1102,7 @@ impl Scene {
     /// The box of a node in the window, in px, as of the last frame. The smallest box around it if it is turned.
     /// Nothing if it isn't shown.
     pub fn rect(&self, node: NodeId) -> Option<(Point, Size)> {
-        let ix = self.nodes.find(node)?;
-        if !self.nodes[ix].has(Flags::ATTACHED) {
-            return None;
-        }
-        self.geometry()
-            .locate(ix, When::Now, self.window.pixels())?;
+        let ix = self.placed(node)?;
         let r = self.geometry().window_rect(ix, When::Now);
         Some((Point::new(r.x, r.y), Size::new(r.width, r.height)))
     }
@@ -1128,6 +1138,17 @@ impl Scene {
         let [left, top, right, bottom] =
             [all.left, all.top, all.right, all.bottom].map(|v| v as f32 / s);
         Some(mosaic_paint::Rect::new(left, top, right, bottom))
+    }
+
+    /// Whether a node has a box in the window, as of the last frame. This takes less time than to ask which one.
+    pub fn is_placed(&self, node: NodeId) -> bool {
+        self.placed(node).is_some()
+    }
+
+    fn placed(&self, node: NodeId) -> Option<u32> {
+        let ix = self.nodes.find(node)?;
+        let is_there = self.nodes[ix].has(Flags::ATTACHED);
+        (is_there && self.geometry().is_there(ix, When::Now)).then_some(ix)
     }
 
     /// The value of a property by the styles of a node, or its default. Values that are moving are the ones they move

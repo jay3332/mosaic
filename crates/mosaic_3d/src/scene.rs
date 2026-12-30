@@ -10,7 +10,7 @@ use crate::light::Light;
 use crate::material::{Cover, Material};
 use crate::math::{Bounds, Matrix, Place, Turn, Vec3, order, vec3};
 use crate::mesh::{Mesh, Vertex, new_id};
-use crate::model::{Model, Playing, Pose};
+use crate::model::{Model, Pose, Stance, Stand};
 use crate::outline::Outline;
 use crate::particles::{Bearing, Particles};
 use crate::view::View;
@@ -33,8 +33,8 @@ pub enum Thing {
     Many(Arc<Many>),
     /// A light.
     Light(Light),
-    /// A model, and which of its clips it shows.
-    Model(Arc<Model>, Vec<Playing>),
+    /// A model, and how it is shown.
+    Model(Arc<Model>, Stand),
     /// Many small things that move, and how many seconds ago the first of them appeared. Rays go through them.
     Particles(Arc<Particles>, f64),
 }
@@ -61,7 +61,7 @@ impl From<Light> for Thing {
 
 impl From<Arc<Model>> for Thing {
     fn from(model: Arc<Model>) -> Self {
-        Self::Model(model, Vec::new())
+        Self::Model(model, Stand::default())
     }
 }
 
@@ -85,6 +85,8 @@ pub(crate) struct Item {
     pub material: Arc<Material>,
     /// Where it is in the thing.
     own: Matrix,
+    /// Bones have taken it to its place in the model, so it is in that and not in the part that it belongs to.
+    is_bent: bool,
     pub world: Matrix,
     /// In the world, around all copies.
     pub bounds: Bounds,
@@ -163,6 +165,10 @@ struct Object {
     items: Vec<Item>,
     /// Lights, and where they are in the thing.
     lights: Vec<(Light, Matrix)>,
+    /// The model that it is a part of, and where it is in that.
+    held: Option<(u32, Matrix)>,
+    /// The parts of a model that belong to other objects.
+    holds: Vec<Id>,
 }
 
 #[derive(Clone)]
@@ -333,6 +339,8 @@ impl Scene {
             fade: Fade::NONE,
             items: Vec::new(),
             lights: Vec::new(),
+            held: None,
+            holds: Vec::new(),
         };
         let index = self.free.pop().unwrap_or_else(|| {
             self.slots.push(Slot {
@@ -536,14 +544,26 @@ impl Scene {
         let mut open = vec![(self.roots.first, Matrix::IDENTITY, false, Fade::NONE)];
         while let Some((next, parent, moved, fade)) = open.pop() {
             let Some(index) = next else { continue };
-            let slot = &mut self.slots[index as usize];
+            let slot = &self.slots[index as usize];
             let id = Id {
                 index,
                 round: slot.round,
             };
-            let Some(object) = &mut slot.object else {
+            let Some(object) = &slot.object else {
                 continue;
             };
+            let new = object.new;
+            if new {
+                self.refresh(id);
+            }
+            // The model was here before what is in it, so its place is right.
+            let held = self.at(index).held.map(|(model, own)| {
+                let model = self.at(model);
+                let thing = model.world * model.own_place.matrix();
+                (thing, thing * own)
+            });
+            let slot = &mut self.slots[index as usize];
+            let object = slot.object.as_mut().expect("it was there");
             open.push((object.next, parent, moved, fade));
             object.fade = fade;
             if object.opacity < 1.0 {
@@ -555,19 +575,19 @@ impl Scene {
             }
             let moved = std::mem::take(&mut object.moved) || moved;
             if moved {
-                object.world = parent * object.place.matrix();
+                object.world =
+                    held.map_or_else(|| parent * object.place.matrix(), |(_, world)| world);
             }
-            let new = std::mem::take(&mut object.new);
-            if new {
-                object.refresh(id);
-            }
+            object.new = false;
             if new || moved {
                 let thing = object.world * object.own_place.matrix();
+                let model = held.map_or(thing, |(model, _)| model);
                 for item in &mut object.items {
-                    item.settle(&thing);
+                    item.settle(if item.is_bent { &model } else { &thing });
                 }
             }
-            open.push((object.children.first, object.world, moved, object.fade));
+            let children = (object.children.first, object.world, moved, object.fade);
+            open.push(children);
         }
     }
 
@@ -1066,11 +1086,26 @@ pub(crate) fn facing(world: &Matrix, own: &Matrix, right: Vec3, up: Vec3) -> Mat
     }
 }
 
-impl Object {
-    /// Makes the items and lights anew, without their places in the world.
+impl Scene {
+    /// Makes the items and lights of an object anew, without their places in the world. Those of a model can belong to objects
+    /// in it.
     fn refresh(&mut self, id: Id) {
-        self.items.clear();
-        self.lights.clear();
+        let object = self.at_mut(id.index);
+        let before = std::mem::take(&mut object.holds);
+        // What a model has given it stays, as long as it is nothing by itself.
+        if object.held.is_none() || !matches!(object.thing, Thing::Group) {
+            object.held = None;
+            object.items.clear();
+            object.lights.clear();
+        }
+        for part in before {
+            if let Some(part) = self.get_mut(part) {
+                part.held = None;
+                part.items.clear();
+                part.lights.clear();
+                part.moved = true;
+            }
+        }
         let item = |mesh: &Arc<Mesh>, material: &Arc<Material>| Item {
             object: id,
             part: 0,
@@ -1078,64 +1113,145 @@ impl Object {
             pose: None,
             material: material.clone(),
             own: Matrix::IDENTITY,
+            is_bent: false,
             world: Matrix::IDENTITY,
             bounds: Bounds::EMPTY,
             stamps: None,
             facing: false,
             passable: false,
         };
-        match &self.thing {
+        let object = self.at_mut(id.index);
+        match &object.thing {
             Thing::Group => {}
-            Thing::Light(light) => self.lights.push((*light, Matrix::IDENTITY)),
-            Thing::Mesh(mesh, material) => self.items.push(item(mesh, material)),
-            Thing::Many(many) => self.items.push(Item {
+            Thing::Light(light) => object.lights.push((*light, Matrix::IDENTITY)),
+            Thing::Mesh(mesh, material) => object.items.push(item(mesh, material)),
+            Thing::Many(many) => object.items.push(Item {
                 stamps: Some(many.places.iter().map(|(p, c)| (p.matrix(), *c)).collect()),
                 facing: many.facing,
                 ..item(&many.mesh, &many.material)
             }),
-            Thing::Particles(particles, time) => self.items.push(Item {
+            Thing::Particles(particles, time) => object.items.push(Item {
                 stamps: Some(particles.at(*time).into()),
                 facing: particles.bearing == Bearing::Facing,
                 passable: true,
                 ..item(&particles.mesh, &particles.material)
             }),
-            Thing::Model(model, playing) => {
-                let stance = model.stance(playing);
-                for (i, node) in model.nodes().iter().enumerate() {
-                    let own = stance.nodes[i];
-                    if let Some(light) = node.light {
-                        self.lights.push((light, own));
-                    }
-                    if node.parts.is_empty() {
-                        continue;
-                    }
-                    let mut bones = model.bones(node, &stance);
-                    // Bones have taken it to its place already. If that mirrored it, this is undone and left to the matrix,
-                    // so that everything knows which sides are the outer ones.
-                    let own = if bones.is_empty() {
-                        own
-                    } else if model.is_mirrored(node, &stance) {
-                        let mirror = Matrix {
-                            x: -Vec3::X,
-                            ..Matrix::IDENTITY
-                        };
-                        bones.iter_mut().for_each(|b| *b = mirror * *b);
-                        mirror
-                    } else {
-                        Matrix::IDENTITY
-                    };
-                    for (mesh, material) in &node.parts {
-                        self.items.push(Item {
-                            part: i as u32,
-                            pose: mesh.bend(&stance.forms[i], &bones).map(Arc::new),
-                            own,
-                            ..item(mesh, material)
-                        });
-                    }
-                }
+            Thing::Model(model, stand) => {
+                let (model, stand) = (model.clone(), stand.clone());
+                self.stand(id, &model, &stand, &item);
             }
         }
     }
+
+    /// Gives a model and its parts what they show.
+    fn stand(
+        &mut self,
+        id: Id,
+        model: &Model,
+        stand: &Stand,
+        item: &dyn Fn(&Arc<Mesh>, &Arc<Material>) -> Item,
+    ) {
+        let nodes = model.nodes();
+        // For each node the object that it belongs to by itself, and how it is moved.
+        let mut parts: Vec<Option<Id>> = vec![None; nodes.len()];
+        let mut moved = Vec::new();
+        for part in &stand.parts {
+            let is_free = parts.get(part.node as usize) == Some(&None);
+            if is_free && self.can_hold(id, part.object) {
+                parts[part.node as usize] = Some(part.object);
+                moved.push((part.node, part.place));
+            }
+        }
+        let stance = model.stance(&stand.playing, &moved);
+        // For each node the object that has it, and where it is in that.
+        let mut owners: Vec<(Id, Matrix)> = Vec::with_capacity(nodes.len());
+        for (i, node) in nodes.iter().enumerate() {
+            let owner = if let Some(part) = parts[i] {
+                let object = self.at_mut(part.index);
+                object.held = Some((id.index, stance.nodes[i]));
+                object.moved = true;
+                self.at_mut(id.index).holds.push(part);
+                (part, Matrix::IDENTITY)
+            } else {
+                match node.parent.map(|p| owners[p as usize]) {
+                    Some((owner, around)) if owner != id => (owner, around * stance.own[i]),
+                    _ => (id, stance.nodes[i]),
+                }
+            };
+            owners.push(owner);
+            let (owner, own) = owner;
+            if let Some(light) = node.light {
+                self.at_mut(owner.index).lights.push((light, own));
+            }
+            for new in model_items(model, i, &stance, own) {
+                let other = |(old, _): &&(Arc<Material>, _)| Arc::ptr_eq(old, new.material);
+                let material = stand.materials.iter().find(other);
+                let object = self.at_mut(owner.index);
+                object.items.push(Item {
+                    object: owner,
+                    part: i as u32,
+                    pose: new.pose,
+                    own: new.own,
+                    is_bent: new.is_bent,
+                    ..item(new.mesh, material.map_or(new.material, |(_, new)| new))
+                });
+            }
+        }
+    }
+
+    /// Whether an object can stand for a part of a model: it is in that, and nothing by itself.
+    fn can_hold(&self, model: Id, part: Id) -> bool {
+        let Some(object) = self.get(part) else {
+            return false;
+        };
+        let mut next = object.parent;
+        while let Some(index) = next.filter(|index| *index != model.index) {
+            next = self.at(index).parent;
+        }
+        let is_free = object.held.is_none() && matches!(object.thing, Thing::Group);
+        next.is_some() && is_free
+    }
+}
+
+/// A mesh of a node, as it is at some time.
+struct Bent<'a> {
+    mesh: &'a Arc<Mesh>,
+    material: &'a Arc<Material>,
+    pose: Option<Arc<Pose>>,
+    own: Matrix,
+    is_bent: bool,
+}
+
+/// The meshes of a node that is somewhere in the object that has it.
+fn model_items<'a>(model: &'a Model, i: usize, stance: &Stance, own: Matrix) -> Vec<Bent<'a>> {
+    let node = &model.nodes()[i];
+    if node.parts.is_empty() {
+        return Vec::new();
+    }
+    let mut bones = model.bones(node, stance);
+    let is_bent = !bones.is_empty();
+    // Bones have taken it to its place already. If that mirrored it, this is undone and left to the matrix, so that everything
+    // knows which sides are the outer ones.
+    let own = if !is_bent {
+        own
+    } else if model.is_mirrored(node, stance) {
+        let mirror = Matrix {
+            x: -Vec3::X,
+            ..Matrix::IDENTITY
+        };
+        bones.iter_mut().for_each(|b| *b = mirror * *b);
+        mirror
+    } else {
+        Matrix::IDENTITY
+    };
+    let bent = |(mesh, material): &'a (Arc<Mesh>, Arc<Material>)| Bent {
+        mesh,
+        material,
+        pose: mesh.bend(&stance.forms[i], &bones).map(Arc::new),
+        own,
+        is_bent,
+    };
+    node.parts.iter().map(bent).collect()
 }
 
 #[cfg(test)]

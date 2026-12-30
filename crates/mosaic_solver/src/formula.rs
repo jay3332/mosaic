@@ -1,11 +1,13 @@
 //! Boolean combinations of linear comparisons.
 
 use std::collections::HashSet;
+use std::hash::{Hash, Hasher};
 use std::ops::{BitAnd, BitOr, Not};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
+use crate::index::hash_of;
 use crate::rational::Rational;
-use crate::term::{BoolVar, Term};
+use crate::term::{BoolVar, Term, Var};
 
 /// How a [`Linear`] compares its term with 0.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -25,6 +27,74 @@ pub struct Linear {
     pub term: Term,
     /// The comparison.
     pub relation: Relation,
+    /// The same as a limit of a sum, once it was needed. Hundreds of questions are about the same facts.
+    scaled: Once,
+}
+
+impl Linear {
+    pub(crate) fn scaled(&self) -> &Scaled {
+        self.scaled.0.get_or_init(|| Scaled::new(&self.term))
+    }
+}
+
+/// `term <= 0` as `sum <= limit`, or as `sum >= limit`. The sum has coprime whole coefficients, of which the first is positive.
+#[derive(Clone, Debug)]
+pub(crate) struct Scaled {
+    pub(crate) sum: Arc<[(Var, Rational)]>,
+    pub(crate) hash: u64,
+    pub(crate) limit: Rational,
+    /// What the term was divided by to get the sum. Positive.
+    pub(crate) shared: Rational,
+    /// It was also negated, so the limit is a lower one.
+    pub(crate) is_negated: bool,
+}
+
+impl Scaled {
+    /// `term` must have variables.
+    pub(crate) fn new(term: &Term) -> Self {
+        let factors = term.parts().iter().map(|(_, factor)| factor);
+        let shared = factors.fold(Rational::ZERO, |shared, factor| shared.gcd(factor));
+        let is_negated = term.parts()[0].1.is_negative();
+        let (sum, limit): (Arc<[_]>, _) = if shared.is_one() && !is_negated {
+            (term.parts().into(), -term.constant())
+        } else {
+            let scale = if is_negated { -&shared } else { shared.clone() };
+            let parts = term.parts().iter();
+            let sum = parts.map(|(var, factor)| (*var, factor / &scale)).collect();
+            (sum, -term.constant() / scale)
+        };
+        Self {
+            hash: hash_of(&*sum),
+            sum,
+            limit,
+            shared,
+            is_negated,
+        }
+    }
+
+    /// The same for `-term`.
+    pub(crate) fn negated(&self) -> Self {
+        Self {
+            is_negated: !self.is_negated,
+            ..self.clone()
+        }
+    }
+}
+
+/// What follows from the rest, and so doesn't matter for whether two are the same.
+#[derive(Clone, Debug, Default)]
+struct Once(OnceLock<Scaled>);
+
+impl PartialEq for Once {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Once {}
+
+impl Hash for Once {
+    fn hash<H: Hasher>(&self, _: &mut H) {}
 }
 
 /// A statement about variables. Cheap to clone: parts are shared.
@@ -61,7 +131,11 @@ impl Formula {
     pub fn linear(term: Term, relation: Relation) -> Self {
         match term.as_constant() {
             Some(value) => Self::Const(relation.holds(value)),
-            None => Self::Linear(Arc::new(Linear { term, relation })),
+            None => Self::Linear(Arc::new(Linear {
+                term,
+                relation,
+                scaled: Once::default(),
+            })),
         }
     }
 

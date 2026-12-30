@@ -18,6 +18,8 @@ pub(crate) struct Sight {
     pub turn: f32,
     pub tilt: f32,
     pub parallel: bool,
+    /// The thing that the middle counts from.
+    pub follow: Option<u32>,
 }
 
 /// What to paint for a picture.
@@ -26,6 +28,16 @@ pub(crate) struct Larger {
     /// What the painted picture has more at its left and at its top.
     pub left: usize,
     pub top: usize,
+}
+
+impl Larger {
+    /// Copies the wanted part of the painted picture, which is so wide.
+    pub fn cut(&self, picture: &[u32], width: usize, to: &mut [u32]) {
+        let rows = picture.chunks_exact(self.view.width as usize);
+        for (row, from) in to.chunks_exact_mut(width).zip(rows.skip(self.top)) {
+            row.copy_from_slice(&from[self.left..][..width]);
+        }
+    }
 }
 
 impl Sight {
@@ -156,6 +168,7 @@ mod tests {
                     turn,
                     tilt,
                     parallel,
+                    follow: None,
                 };
                 let Larger { view, left, top } = sight.view(&shot).unwrap();
                 assert!(view.width >= shot.width && view.height >= shot.height);

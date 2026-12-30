@@ -135,7 +135,8 @@ pub(super) fn find(plan: &Plan<'_>) -> Loose {
     for value in given.chain(plan.bound.values().copied()) {
         values.follow(value);
     }
-    let can_run = |comp: CompId| plan.comps.contains(&comp) || !plan.is_shown(comp);
+    let comps: HashSet<CompId> = plan.comps.iter().copied().collect();
+    let can_run = |comp: CompId| comps.contains(&comp) || !plan.is_shown(comp);
     for func in &program.funcs {
         let owner = func.owner.map(|(comp, _)| comp);
         if !owner.is_none_or(can_run) {

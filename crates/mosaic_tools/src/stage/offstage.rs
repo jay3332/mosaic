@@ -28,6 +28,8 @@ pub struct Offstage {
     pub time: Time,
     /// What was asked for and has no answer: `GET https://example.com/people`.
     pub unanswered: Vec<String>,
+    /// The same for the requests that somebody still waits for.
+    open: HashMap<OperationId, String>,
     /// Where the pictures are that come with the program, by the names that it has for them.
     pub assets: Rc<HashMap<String, PathBuf>>,
     /// For a test, the folders of the modules, where the pictures are that it compares with.
@@ -43,9 +45,21 @@ impl Offstage {
             memory,
             time: around.time,
             unanswered: Vec::new(),
+            open: HashMap::new(),
             assets: Rc::default(),
             folders: None,
         }
+    }
+
+    /// What a request is for that the program waits for.
+    pub fn request(&self, id: OperationId) -> Option<&str> {
+        self.open.get(&id).map(String::as_str)
+    }
+
+    /// Nobody will answer this request.
+    fn leave_open(&mut self, id: OperationId, what: String) {
+        self.open.insert(id, what.clone());
+        self.leave(what);
     }
 
     /// The outside for a test, which is as `mosaic test` has it: what it asks for and can't have makes it fail, and it goes by clocks of its
@@ -58,6 +72,7 @@ impl Offstage {
                 offset: 0.0,
             },
             unanswered: Vec::new(),
+            open: HashMap::new(),
             assets: Rc::default(),
             folders: Some(folders),
         }
@@ -104,11 +119,11 @@ impl Platform for Offstage {
             Request::ReadFile(path) | Request::ReadPart { path, .. } | Request::Entry(path)
                 if !files.exists(path) =>
             {
-                self.leave(format!("the file {path:?}"));
+                self.leave_open(id, format!("the file {path:?}"));
                 return Ok(());
             }
             Request::Entries(path) if files.is_empty() || files.entries(path).is_err() => {
-                self.leave(format!("the files in {path:?}"));
+                self.leave_open(id, format!("the files in {path:?}"));
                 return Ok(());
             }
             Request::Socket(SocketCall::Open { url, .. }) => format!("a connection to {url}"),
@@ -119,7 +134,7 @@ impl Platform for Offstage {
         };
         match self.memory.start(id, request) {
             Err(stop) if stop.code() == Code::TestOutside => {
-                self.leave(what);
+                self.leave_open(id, what);
                 Ok(())
             }
             result => result,
@@ -131,6 +146,7 @@ impl Platform for Offstage {
     }
 
     fn cancel(&mut self, id: OperationId) {
+        self.open.remove(&id);
         self.memory.cancel(id);
     }
 

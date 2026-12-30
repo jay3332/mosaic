@@ -336,8 +336,8 @@ fn models_are_the_same() {
             .first()
             .map(|c| Playing::new(0, c.length() * 0.4));
         let mut scene = Scene::new();
-        let playing = playing.into_iter().collect();
-        scene.add(Thing::Model(model, playing), Place::ORIGIN);
+        let playing: Vec<_> = playing.into_iter().collect();
+        scene.add(Thing::Model(model, playing.into()), Place::ORIGIN);
         scene.set_environment(Some(Environment::studio()), 0.7, 0.0);
         scene.add(Light::sun(vec3(-0.4, -1.0, -0.6), 1.0), Place::ORIGIN);
         let camera = Camera::showing(&scene.bounds(), vec3(-0.4, -0.35, -1.0), 35.0);

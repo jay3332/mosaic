@@ -8,7 +8,15 @@ use crate::dump::{NEARLY, covered_by};
 use crate::geometry::When;
 use crate::node::{Content, Flags};
 use crate::place::{Place, to_px};
+use crate::space::Meeting;
 use crate::{Button, NodeId, Point, Pointer, PointerKind, Scene, Size, Value};
+
+/// Nothing if a pointer looks for a view. If somebody asks what can be seen, it says which views count.
+type Sight<'a> = Option<&'a dyn Fn(u32) -> bool>;
+
+fn counts(sight: Sight<'_>, ix: u32) -> bool {
+    sight.is_none_or(|counts| counts(ix))
+}
 
 /// What was hit.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -16,6 +24,8 @@ pub(super) struct Hit {
     pub ix: u32,
     /// It is a modal layer, and the point is somewhere beside it.
     pub beside: bool,
+    /// Where it was hit, if it is a thing in space.
+    pub met: Option<Meeting>,
 }
 
 /// What was hit and everything around it, from the inside out.
@@ -26,6 +36,8 @@ pub(super) struct Path {
     /// How many of them are the chain: up to the first layer.
     pub chain: usize,
     beside: bool,
+    /// Where a thing in space was hit.
+    pub met: Option<Meeting>,
 }
 
 impl Path {
@@ -131,7 +143,7 @@ impl Scene {
     /// Whether nothing hides a view at a point.
     fn is_seen_at(&self, view: u32, point: Point) -> bool {
         let counts = |ix: u32| self.is_in(ix, view) || self.hides(ix, point);
-        let hit = self.find_hit_of(point, counts);
+        let hit = self.find_hit_of(point, Some(&counts));
         hit.is_some_and(|hit| self.is_in(hit.ix, view))
     }
 
@@ -179,11 +191,11 @@ impl Scene {
     }
 
     pub(super) fn find_hit(&self, point: Point) -> Option<Hit> {
-        self.find_hit_of(point, |_| true)
+        self.find_hit_of(point, None)
     }
 
-    /// The same, where only some views count.
-    fn find_hit_of(&self, point: Point, counts: impl Fn(u32) -> bool) -> Option<Hit> {
+    /// The same, or what is seen there.
+    fn find_hit_of(&self, point: Point, sight: Sight<'_>) -> Option<Hit> {
         for ix in self.layers_in_order().rev() {
             let Some(layer) = self.nodes[ix].layer().filter(|layer| layer.open) else {
                 continue;
@@ -191,15 +203,19 @@ impl Scene {
             if self.nodes[ix].has(Flags::LEAVING) || self.is_out_of_reach(ix) {
                 continue;
             }
-            if let Some(ix) = self.hit_in(ix, point, &counts) {
-                return Some(Hit { ix, beside: false });
+            let hit = self.hit_in(ix, point, sight);
+            if hit.is_some() {
+                return hit;
             }
             if layer.modal {
-                return Some(Hit { ix, beside: true });
+                return Some(Hit {
+                    ix,
+                    beside: true,
+                    met: None,
+                });
             }
         }
-        let ix = self.hit_in(self.root, point, &counts)?;
-        Some(Hit { ix, beside: false })
+        self.hit_in(self.root, point, sight)
     }
 
     pub(super) fn path(&self, hit: Option<Hit>) -> Path {
@@ -210,6 +226,7 @@ impl Scene {
             all: self.around(hit.ix).map(|ix| self.nodes.id(ix)).collect(),
             chain: self.chain(hit.ix).count(),
             beside: hit.beside,
+            met: hit.met,
         }
     }
 
@@ -232,15 +249,17 @@ impl Scene {
     }
 
     /// Looks at nodes in the order they are painted in. The last one at the point is in front.
-    fn hit_in(&self, root: u32, point: Point, counts: &impl Fn(u32) -> bool) -> Option<u32> {
+    fn hit_in(&self, root: u32, point: Point, sight: Sight<'_>) -> Option<Hit> {
+        let s = self.window.scale;
+        let point = PxPoint::new(point.x * s, point.y * s);
+        self.hit_from(root, Place::corner(self.grid), point, sight)
+    }
+
+    /// The same for a node that is placed from somewhere, and a point in the same pixels.
+    fn hit_from(&self, root: u32, from: Place, point: PxPoint, sight: Sight<'_>) -> Option<Hit> {
         let geometry = self.geometry();
-        let s = geometry.scale;
         let mut found = None;
-        let mut work = vec![(
-            root,
-            Place::corner(self.grid),
-            PxPoint::new(point.x * s, point.y * s),
-        )];
+        let mut work = vec![(root, from, point)];
         let mut inside = Vec::new();
         while let Some((ix, from, point)) = work.pop() {
             let node = &self.nodes[ix];
@@ -257,8 +276,20 @@ impl Scene {
                 None => point,
             };
             let hit = contains(&geometry.shape(&node.look, node.is_rtl(), edges), point);
-            if hit && counts(ix) {
-                found = Some(ix);
+            if hit && counts(sight, ix) {
+                found = Some((ix, None));
+            }
+            if node.kind == NodeKind::SceneView {
+                let clips = node.clips();
+                let r = to_px(geometry.inside(node, edges));
+                let is_inside =
+                    (r.left..r.right).contains(&point.x) && (r.top..r.bottom).contains(&point.y);
+                if !clips || hit && is_inside {
+                    let inner = geometry.inner(ix, place, When::Now);
+                    let in_space = self.hit_in_space(ix, inner, point, hit.then_some(edges), sight);
+                    found = in_space.or(found);
+                }
+                continue;
             }
             if node.clips() {
                 let r = to_px(geometry.inside(node, edges));
@@ -272,7 +303,8 @@ impl Scene {
             }
             if node.kind == NodeKind::Text {
                 let span = self.span_at(ix, place, point);
-                found = span.filter(|&span| counts(span)).or(found);
+                let span = span.filter(|&span| counts(sight, span));
+                found = span.map(|span| (span, None)).or(found);
                 continue;
             }
             let inner = geometry.inner(ix, place, When::Now);
@@ -291,7 +323,51 @@ impl Scene {
             }
             work.extend(inside.drain(..).rev().map(|c| (c, inner, point)));
         }
-        found
+        found.map(|(ix, met)| Hit {
+            ix,
+            beside: false,
+            met,
+        })
+    }
+
+    /// What is hit in a scene: a pin, a thing, or what lies behind them. `edges` are its own, if the point is in them.
+    fn hit_in_space(
+        &self,
+        scene: u32,
+        inner: Place,
+        point: PxPoint,
+        edges: Option<IRect>,
+        sight: Sight<'_>,
+    ) -> Option<(u32, Option<Meeting>)> {
+        // What hears nothing lets presses through, but it can be seen.
+        let is_there = |hit: &Hit| sight.is_some() || self.hears_in_pin(hit.ix);
+        let mut behind = None;
+        for pin in self.flat_in_space(scene).rev() {
+            if self.nodes[pin].kind == NodeKind::Backdrop {
+                behind = Some(pin);
+                continue;
+            }
+            let hit = self.hit_from(pin, inner, point, sight);
+            if let Some(hit) = hit.filter(is_there) {
+                return Some((hit.ix, self.meet_pin(scene, pin)));
+            }
+        }
+        if let Some((ix, met)) = self.meet(scene, edges?, point)
+            && counts(sight, ix)
+        {
+            return Some((ix, Some(met)));
+        }
+        let hit = self.hit_from(behind?, inner, point, sight)?;
+        is_there(&hit).then_some((hit.ix, None))
+    }
+
+    /// A point of the window where a pointer is on a thing in space, as near to the middle of its picture as there is one.
+    pub fn point_on_thing(&self, node: NodeId) -> Option<Point> {
+        let ix = self.there(node)?;
+        let (point, _) = self.press_point(ix)?;
+        let hit = self.view_at(point)?;
+        let is_on = self.nodes.is_in(self.nodes.find(hit)?, ix);
+        is_on.then_some(point)
     }
 
     /// The `Span` of a text whose letters are at a point in device pixels. A span has no box.
@@ -322,12 +398,16 @@ impl Scene {
         })
     }
 
-    /// The view whose box counts for a view: for a `Span`, that of its text.
+    /// The view whose box counts for a view: for a `Span`, that of its text, and for a thing in space that of its scene.
     pub(super) fn box_of(&self, ix: u32) -> u32 {
-        match self.nodes[ix].kind {
-            NodeKind::Span => self.nodes.parent(ix).unwrap_or(ix),
-            _ => ix,
+        let mut at = ix;
+        while self.nodes[at].kind == NodeKind::Span || self.nodes[at].is_boxless() {
+            let Some(around) = self.nodes.parent(at) else {
+                break;
+            };
+            at = around;
         }
+        at
     }
 
     pub(super) fn size_of(&self, ix: u32) -> Size {
@@ -389,8 +469,13 @@ impl Scene {
         })
     }
 
-    /// The middle of a view in the window.
-    pub(super) fn middle_of(&self, ix: u32) -> Point {
+    /// The middle of a view in the window. For a thing in space, the point where it would be pressed.
+    pub(crate) fn middle_of(&self, ix: u32) -> Point {
+        if self.nodes[ix].is_boxless()
+            && let Some((point, _)) = self.press_point(ix)
+        {
+            return point;
+        }
         let r = self.geometry().window_rect(self.box_of(ix), When::Now);
         Point::new(r.x + r.width / 2.0, r.y + r.height / 2.0)
     }

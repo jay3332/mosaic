@@ -5,7 +5,7 @@ use std::sync::Arc;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
     Arm, CellId, Const, Conversion, EnumId, Expr, ExprKind, FuncId, Iter, KernelId, Pattern,
-    PatternVar, RefinedId, ServiceId, StructId, TraitId, Ty, TyId, TypeTable,
+    PatternVar, RefinedId, ServiceId, StructId, TraitId, Ty, TyId, TypeTable, ViewKind,
 };
 use mosaic_syntax::ast::{self, Ident};
 use mosaic_syntax::token::TokenKind;
@@ -257,7 +257,11 @@ impl<'a> Body<'_, 'a> {
                         }
                         if let Some(fact) = fact.filter(|_| self.has_facts()) {
                             let whole = object.span.to(name.span);
-                            if let Some((of, kind)) = self.without_facts() {
+                            // The pointer and the focus reach things too.
+                            let missing = self.without_facts();
+                            let missing =
+                                missing.filter(|(_, kind)| is_size || *kind == ViewKind::Flat);
+                            if let Some((of, kind)) = missing {
                                 self.no_own_fact(of, kind, fact, whole);
                                 return Target::Error;
                             }
@@ -355,8 +359,11 @@ impl<'a> Body<'_, 'a> {
             format!("`{}` has no member `{}`", instance.name, name.name),
         );
         let mut names: Vec<&str> = instance.members.keys().map(|n| n.as_str()).collect();
-        if self.has_facts() && self.without_facts().is_none() {
-            names.extend(["width", "height", "hovered", "pressed", "focused"]);
+        match self.without_facts() {
+            _ if !self.has_facts() => {}
+            None => names.extend(["width", "height", "hovered", "pressed", "focused"]),
+            Some((_, ViewKind::Thing)) => names.extend(["hovered", "pressed", "focused"]),
+            Some((_, ViewKind::Flat)) => {}
         }
         names.sort_unstable();
         if let Some(better) = similar(name.name.as_str(), names) {

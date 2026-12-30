@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 43 // changes whenever something here changes
+#define MOS_INTERFACE 44 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -267,6 +267,11 @@ void mos_node_gesture(mos_node node, const mos_handler *handlers, uint32_t count
 // change of the other alone is no new size. Several can ask for the same node, each for something else, and are told in the order in which they did.
 // `knows` is the size of the component if it had another root before, so that the size of this one is no first size for it, and null otherwise.
 void mos_node_watch_size(mos_node node, void *cx, bool width, bool height, const mos_size *knows);
+
+// The node is the root of a component that asks for `self.hovered`, `self.pressed` or `self.focused`: `wants` has the bit `1 << MOS_IS_…` of each. When
+// one of them is different from what the component knows, mos_state_changed is called. `holds` are the bits that it takes for true: another root before
+// this one had them. After the next layout it hears whether they hold for this one. Several can ask for the same node.
+void mos_node_watch_state(mos_node node, void *cx, uint32_t wants, uint32_t holds);
 
 // `focus.to` of this instance can find the node by its `id`: the instance has made it, or it is the root view of a component that the instance uses.
 // Only needed when the node may have an `id`.
@@ -662,7 +667,12 @@ void mos_handles(void);  // before a handler of the program runs
 const char *mos_begun(void); // what a program does that never comes to an end, if that is a handler or a watch: words for a person. Otherwise null
 // After a layout, in tree order, for each root that asked and has another size; then the `resize` handlers of nodes, and then mos_settle, all in one turn.
 void mos_resized(void *cx, mos_size size);
-bool mos_mounted(void);  // after a layout without new sizes: a turn with `mount` and `appear` of what is new. True when something ran and may need another layout
+// For each that asked with mos_node_watch_state and for which something else holds now: all that it wants to know and that holds. Then mos_settle, all in
+// one turn, which comes before the events that belong to it.
+void mos_state_changed(void *cx, uint32_t holds);
+// After a layout without new sizes: a turn with `mount` and `appear` of what is new, and one for components that have lost their root view while something
+// held in it. True when something ran and may need another layout.
+bool mos_mounted(void);
 void mos_finished(mos_op *op, void *result);           // moves the result out of `result`; a whole turn
 double mos_wake_at(void);                              // when the next timer is due, by mos_time, or infinity
 void mos_wake(double now); // a turn for each timer that is due by then, but not for those that these turns start

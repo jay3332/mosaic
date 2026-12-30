@@ -1,0 +1,56 @@
+//! What asks about the pointer, a press or the focus in its root view goes away while that is so. The next view under the pointer hears of it
+//! without a move, which a page in a browser learns later.
+
+component Entry {
+  property name: string
+  event gone()
+  watch self.hovered { print("$name hovered: ${self.hovered}") }
+  watch self.focused { print("$name focused: ${self.focused}") }
+  Row(id: name, width: 100px, height: 30px) {
+    Button(id: "del $name", on click => gone(), width: 100px, height: 30px) { if self.hovered { "over $name" } else { name } }
+  }
+}
+
+component App {
+  state names = ["a", "b", "c", "d"]
+  Column {
+    for name in names key name { Entry(name: name, on gone => names = names.filter(n => n != name)) }
+    Text("rest", id: "rest", height: 30px)
+  }
+}
+
+// It goes in the turn in which it hears of the pointer.
+component Shy {
+  property name: string
+  event gone()
+  watch self.hovered {
+    print("$name: ${self.hovered}")
+    gone()
+  }
+  Box(id: name, width: 100px, height: 30px)
+}
+
+component Shies {
+  state names = ["a", "b"]
+  Column {
+    for name in names key name { Shy(name: name, on gone => names = names.filter(n => n != name)) }
+    Text("rest", id: "rest", height: 30px)
+  }
+}
+
+test "views go away under the pointer" {
+  let view = render App() at (300px, 300px)
+  view.by_id("b").hover()
+  print(view.text.replace("\n", " | "))
+  view.by_id("del b").click()
+  print(view.text.replace("\n", " | "))
+  view.by_id("del c").focus()
+  view.press(.enter)
+  print(view.text.replace("\n", " | "))
+  view.by_id("rest").hover()
+  print(view.text.replace("\n", " | "))
+  let shies = render Shies() at (300px, 300px)
+  shies.by_id("a").hover()
+  shies.settle()
+  print("${shies.has(.text, "rest")}")
+}

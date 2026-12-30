@@ -277,6 +277,15 @@ impl Surfaces {
         Ok(Some(laid))
     }
 
+    /// Those that were made and have a name.
+    pub fn named(&self, json: &Json) -> Vec<(String, Arc<Material>)> {
+        let all = list(json, "materials").iter().zip(&self.made);
+        let all = all.filter_map(|(j, made)| Some((text(j, "name"), made.as_ref()?)));
+        let all = all.filter(|(name, _)| !name.is_empty());
+        all.map(|(name, made)| (name.to_owned(), made.material.clone()))
+            .collect()
+    }
+
     /// The material with this number, or the usual one.
     pub fn material(&mut self, index: Option<usize>, data: &mut Data) -> Result<Made> {
         let json = data.json;
@@ -534,7 +543,7 @@ mod tests {
             data: vec![255; 8192 * 2 * 4],
         });
         let json = Json::parse("{}").unwrap();
-        let mut data = Data::new(&json, None, &mut |_| None, 0).unwrap();
+        let mut data = Data::new(&json, None, &mut |_| None, 0, 1 << 30).unwrap();
         data.passing = 8192 * 2 * 8 * 2;
         let mut surfaces = Surfaces::new(&json);
         surfaces.files = vec![wide.unwrap(); 3];
@@ -561,7 +570,7 @@ mod tests {
             data: [0, 0, 0, 255, 255, 255, 255, 255].repeat(4096),
         });
         let stripes = stripes.unwrap();
-        let mut data = Data::new(&json, None, &mut |_| None, 0).unwrap();
+        let mut data = Data::new(&json, None, &mut |_| None, 0, 1 << 30).unwrap();
         let mut surfaces = Surfaces::new(&json);
         let mut file = |_: &str| Some(stripes.clone());
         surfaces.fetch(&mut data, &mut file).unwrap();
@@ -586,7 +595,7 @@ mod tests {
             data: vec![255, 0, 0, 0, 0, 0, 255, 255],
         });
         let hidden = hidden.unwrap();
-        let mut data = Data::new(&json, None, &mut |_| None, 0).unwrap();
+        let mut data = Data::new(&json, None, &mut |_| None, 0, 1 << 30).unwrap();
         let mut surfaces = Surfaces::new(&json);
         let mut file = |_: &str| Some(hidden.clone());
         surfaces.fetch(&mut data, &mut file).unwrap();
@@ -617,7 +626,7 @@ mod tests {
             data: vec![255; 64 * 64 * 4],
         });
         let picture = picture.unwrap();
-        let mut data = Data::new(&json, None, &mut |_| None, 0).unwrap();
+        let mut data = Data::new(&json, None, &mut |_| None, 0, 1 << 30).unwrap();
         let mut surfaces = Surfaces::new(&json);
         surfaces
             .fetch(&mut data, &mut |_| Some(picture.clone()))

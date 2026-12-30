@@ -62,6 +62,12 @@ impl Known {
         entry.fact.get_or_insert_with(|| fact(scene, ix))
     }
 
+    /// Whether a thing in space is called what its label says, whatever is in it.
+    fn is_picture(&mut self, scene: &Scene, ix: u32) -> bool {
+        let meaning = &self.fact(scene, ix).meaning;
+        meaning.as_ref().is_some_and(|m| m.role == Role::Image)
+    }
+
     /// The texts in a node and the labels of its pictures, with spaces between them. What is in a layer that belongs to
     /// it, like a tooltip, isn't its name.
     pub fn texts(&mut self, scene: &Scene, ix: u32) -> Str {
@@ -78,7 +84,9 @@ impl Known {
             }
             let part = match node.kind {
                 NodeKind::Text | NodeKind::Span => paragraph(scene, node),
-                NodeKind::Image | NodeKind::Icon | NodeKind::SceneView => {
+                kind if matches!(kind, NodeKind::Image | NodeKind::Icon | NodeKind::SceneView)
+                    || node.is_boxless() && self.is_picture(scene, at) =>
+                {
                     let meaning = &self.fact(scene, at).meaning;
                     meaning.as_ref().map_or(Str::default(), |m| m.label.clone())
                 }
@@ -198,6 +206,7 @@ pub(super) fn tree(scene: &Scene, known: &mut Known, modal: Option<u32>) -> Acce
         if is_root || meaning.is_some() {
             let bounds = match node.kind {
                 NodeKind::Span => span_bounds(scene, ix, &around.found),
+                _ if node.is_boxless() => bounds_of_thing(scene, ix),
                 _ => bounds(&geometry, &around.found, &around.found.edges),
             };
             let place = made.items.len();
@@ -250,6 +259,16 @@ pub(super) fn tree(scene: &Scene, known: &mut Known, modal: Option<u32>) -> Acce
             work.push((child, Around { row, ..around }));
         }
         work[from..].reverse();
+    }
+    // A picture that has something in it that can be read by itself.
+    for item in &mut made.items {
+        if item.role == Role::Image
+            && !item.children.is_empty()
+            && let Some(ix) = scene.nodes.find(item.node)
+            && (scene.nodes[ix].is_thing() || scene.nodes[ix].kind == NodeKind::SceneView)
+        {
+            item.role = Role::Group;
+        }
     }
     let mut tree = AccessTree {
         focus: scene.root(),
@@ -351,6 +370,12 @@ fn bounds(geometry: &Geometry<'_>, found: &Located, edges: &IRect) -> Rect {
     let y = |v: i32| v.clamp(clip.top, clip.bottom.max(clip.top)) as f32 / geometry.scale;
     let (left, top) = (x(r.left), y(r.top));
     Rect::new(left, top, x(r.right) - left, y(r.bottom) - top)
+}
+
+/// The same for a thing in space: the box of its picture.
+fn bounds_of_thing(scene: &Scene, ix: u32) -> Rect {
+    let r = scene.geometry().window_rect(ix, When::Now);
+    Rect::new(r.x, r.y, r.width, r.height)
 }
 
 /// The same for the letters of a span. `found` is about the text around it.

@@ -352,3 +352,26 @@ fn files_that_are_read_while_compiling() {
     assert!(workspace.refresh().unwrap());
     assert_eq!(codes(&workspace), ["asset.missing"]);
 }
+
+/// Git, the packages and whoever asks each write a folder in their own way. `mosaic diff` compares them.
+#[test]
+fn one_folder_has_one_path() {
+    for (given, wanted) in [
+        (r"\\?\C:\Users\é\shop", r"C:\Users\é\shop"),
+        // Without what is in front, this one would be a folder of the program's own.
+        (r"\\?\UNC\server\shop", r"\\?\UNC\server\shop"),
+        ("/home/é/shop", "/home/é/shop"),
+    ] {
+        assert_eq!(without_prefix(given.into()), Path::new(wanted));
+    }
+    let folder = TestFolder::package("component One { Text(\"One\") }\n");
+    let opened = Workspace::open(folder.path()).expect("a package");
+    let whole = fs::canonicalize(folder.path()).expect("it is there");
+    let around = folder.join("src").join("..");
+    // As Git writes it: with `/` on every system.
+    let slashes = whole.to_string_lossy().replace(r"\\?\", "");
+    let slashes = PathBuf::from(slashes.replace('\\', "/"));
+    for spelling in [&whole, &around, &slashes] {
+        assert_eq!(one_path(spelling), opened.package().folder, "{spelling:?}");
+    }
+}

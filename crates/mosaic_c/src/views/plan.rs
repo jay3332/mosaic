@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mosaic_abi::EventId;
+use mosaic_abi::{EventId, Interaction};
 use mosaic_base::{Idx, IndexVec};
 use mosaic_ir::style::Layer;
 use mosaic_ir::{
@@ -356,6 +356,8 @@ pub(crate) struct Plan<'p> {
     pub uses_size: bool,
     /// Whether they use its width, and its height, as `mos_node_watch_size` takes them.
     pub sides: (bool, bool),
+    /// The cells for `self.hovered` and its like, and what each asks about the root view.
+    pub states: Vec<(CellId, Interaction)>,
     pub problems: Vec<Problem>,
 }
 
@@ -481,6 +483,11 @@ impl<'p> Plan<'p> {
         (self.links.iter())
             .find(|(of, _)| *of == to)
             .map(|(_, name)| name.as_str())
+    }
+
+    /// Whether it asks for the states of a root view that others make, so that it has to look for that one.
+    pub fn seeks_root(&self) -> bool {
+        !self.states.is_empty() && self.frames[0].yields == Yield::Many
     }
 
     /// Whether the value of a property can be left out by whoever makes an instance.

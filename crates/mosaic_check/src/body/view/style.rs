@@ -335,9 +335,6 @@ impl<'a> Body<'_, 'a> {
         let is_live = is_live || self.has_interaction(cond);
         let at = cond.span;
         let cond = self.style_cond(cond);
-        if of.sig.shows() == ViewKind::Thing {
-            self.no_state_of_thing(&of.sig, &cond, at);
-        }
         let outer = self.open_rule(&cond, at);
         let body = self.styles(of, styles, is_live);
         self.close_rule(outer);

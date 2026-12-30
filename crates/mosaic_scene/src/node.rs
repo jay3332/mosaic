@@ -162,7 +162,7 @@ pub(crate) enum Content {
     #[cfg_attr(not(feature = "space"), allow(dead_code))]
     Space(Box<SpaceNode>),
     #[cfg_attr(not(feature = "space"), allow(dead_code))]
-    Thing(ThingNode),
+    Thing(Box<ThingNode>),
 }
 
 /// What few nodes have.
@@ -803,6 +803,11 @@ impl Nodes {
     pub fn parent(&self, ix: u32) -> Option<u32> {
         let parent = self[ix].parent;
         (parent != NIL).then_some(parent)
+    }
+
+    /// Whether a node is another one or in it.
+    pub fn is_in(&self, ix: u32, around: u32) -> bool {
+        std::iter::successors(Some(ix), |&at| self.parent(at)).any(|at| at == around)
     }
 
     pub fn children(&self, ix: u32) -> &[u32] {

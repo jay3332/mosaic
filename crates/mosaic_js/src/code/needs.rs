@@ -20,7 +20,7 @@ use super::view::Plan;
 use crate::runtime::Part;
 
 /// Something in the program that needs a script, or a part of one.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Need {
     /// What it is, for people: "the state `count`", or "`on click` of `Button`" for something that a component of the library does.
     pub what: String,
@@ -240,13 +240,9 @@ impl<'a, 'p> Places<'a, 'p> {
             let nowhere = need.at == Span::default();
             (nowhere, *distance, need.at.file.0, need.at.start)
         });
-        let mut out: Vec<Need> = Vec::with_capacity(all.len());
-        for (_, need) in all {
-            if !out.contains(&need) {
-                out.push(need);
-            }
-        }
-        out
+        let mut seen = HashSet::new();
+        let all = all.into_iter().map(|(_, need)| need);
+        all.filter(|need| seen.insert(need.clone())).collect()
     }
 }
 
@@ -259,6 +255,8 @@ pub(super) fn live(places: &Places<'_, '_>, silent: Option<&HashSet<FuncId>>) ->
     };
     let program = places.program;
     let name_of = |comp: CompId| program.comps[comp].name;
+    let shown: HashSet<CompId> = plan.comps.iter().copied().collect();
+    let set = set_cells(program);
     let handlers = |comp: CompId, of: &'static str, handlers: &[Handler], out: &mut Vec<Found>| {
         for handler in handlers {
             if let HandlerEvent::Scene(event) = handler.event
@@ -318,13 +316,13 @@ pub(super) fn live(places: &Places<'_, '_>, silent: Option<&HashSet<FuncId>>) ->
     for (id, comp) in program.comps.iter_enumerated() {
         let is_service = matches!(comp.kind, CompKind::Service);
         // What services of the library keep is changed by something else in this list.
-        if !plan.comps.contains(&id) && !(is_service && places.is_own(comp.span)) {
+        if !shown.contains(&id) && !(is_service && places.is_own(comp.span)) {
             continue;
         }
         let at = |at: Span| Site { comp: Some(id), at };
         for (cell, of) in comp.cells.iter_enumerated() {
             let what = match &of.kind {
-                CellKind::State(_) if is_set(program, id, cell) => {
+                CellKind::State(_) if set.contains(&(id, cell)) => {
                     format!("the state `{}`", of.name)
                 }
                 CellKind::Async { .. } => format!("the `async computed` `{}`", of.name),
@@ -344,11 +342,17 @@ pub(super) fn live(places: &Places<'_, '_>, silent: Option<&HashSet<FuncId>>) ->
     out
 }
 
-/// Whether some function of a component gives a state another value.
-fn is_set(program: &Program, comp: CompId, cell: CellId) -> bool {
-    program.funcs.iter().any(|func| {
-        func.owner.is_some_and(|(owner, _)| owner == comp) && func.writes.contains(cell.index())
-    })
+/// The states that some function of their component gives another value.
+fn set_cells(program: &Program) -> HashSet<(CompId, CellId)> {
+    let owned = program.funcs.iter().filter_map(|func| {
+        let (owner, _) = func.owner?;
+        Some(
+            func.writes
+                .iter()
+                .map(move |cell| (owner, CellId::new(cell))),
+        )
+    });
+    owned.flatten().collect()
 }
 
 /// What a page that is loaded anew for another place wouldn't know or do, so that the program has to show the place itself. `router` is the service that

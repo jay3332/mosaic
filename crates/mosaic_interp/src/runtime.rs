@@ -16,10 +16,12 @@ mod locale;
 mod make;
 mod names;
 mod nodes;
+mod open;
 mod page;
 mod pixels;
 mod remove;
 mod routes;
+mod secrets;
 mod services;
 mod spent;
 mod tasks;
@@ -63,6 +65,9 @@ pub(crate) use self::convert::wants_motion;
 pub(crate) use self::drive::Usual;
 pub(crate) use self::events::FocusWish;
 pub use self::keep::{CellRole, CellState, InstanceState, Lost, Restored, Snapshot};
+pub use self::open::{Awaits, Open};
+pub(crate) use self::secrets::is_secret;
+pub use self::secrets::{HIDDEN, Secrets};
 pub(crate) use self::spent::Counter;
 pub use self::spent::{IsOwn, Spent, Took};
 pub use self::trace::{Change, Ran, Seen, Sent, Turn, Updated, Writer};
@@ -200,7 +205,7 @@ pub struct Runtime {
     /// What was there at once, and is given to those who wait in a later turn.
     known: VecDeque<(u64, Rc<Task>, Value)>,
     frame_waiters: Vec<Rc<Task>>,
-    operations: BTreeMap<u64, Rc<Task>>,
+    operations: BTreeMap<u64, open::Operation>,
 
     // Works in the background
     /// Those that haven't arrived, by the numbers that timers and operations have too: in the order in which they were started.
@@ -227,6 +232,8 @@ pub struct Runtime {
     /// How many frames there were.
     frame_count: u64,
     just_sized: Vec<Rc<Scope>>,
+    /// Instances whose root view went away while the pointer, a press or the focus was in it.
+    rootless: Vec<Weak<Scope>>,
 
     // Tests and tools
     usual: drive::Usual,
@@ -250,6 +257,9 @@ pub struct Runtime {
     keeping: Option<Box<keep::Keeping>>,
     /// Notes what happens, if somebody wants to know.
     recorder: Option<Box<trace::Recorder>>,
+    watch: trace::Watch,
+    /// What was in fields for passwords.
+    secrets: secrets::Kept,
 }
 
 /// Makes words for Vulkan of both texts for OpenGL.
@@ -462,6 +472,7 @@ impl Runtime {
             is_sizing: false,
             frame_count: 0,
             just_sized: Vec::new(),
+            rootless: Vec::new(),
             usual: drive::Usual::default(),
             is_test: false,
             is_body: false,
@@ -475,6 +486,8 @@ impl Runtime {
             keeping: None,
             recorder: None,
             http_lines: HttpLines::default(),
+            watch: Default::default(),
+            secrets: Default::default(),
             platform,
             program,
         };

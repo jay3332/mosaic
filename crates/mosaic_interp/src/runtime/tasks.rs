@@ -6,6 +6,7 @@ use mosaic_base::Span;
 use mosaic_ir::{FuncId, OUTDATED_FOR};
 
 use super::Runtime;
+use super::open::Operation;
 use super::time::{Timer, Wakes};
 use super::turns::Begun;
 use crate::code::Chunk;
@@ -245,10 +246,11 @@ impl Runtime {
             }
             Wait::Sleep(ms) => {
                 let clock = self.test_clock(scope);
-                let due =
-                    self.time_of(clock.as_ref()) + if ms.is_nan() { 0.0 } else { ms.max(0.0) };
+                let since = self.time_of(clock.as_ref());
+                let due = since + if ms.is_nan() { 0.0 } else { ms.max(0.0) };
                 self.timers.insert(Timer {
                     due,
+                    since,
                     number,
                     clock,
                     wakes: Wakes::Task(task.clone(), Value::Void),
@@ -257,8 +259,10 @@ impl Runtime {
             }
             Wait::Frame => match self.test_clock(scope) {
                 Some(clock) => {
+                    let since = self.time_of(Some(&clock));
                     self.timers.insert(Timer {
-                        due: self.time_of(Some(&clock)) + super::time::TEST_FRAME,
+                        due: since + super::time::TEST_FRAME,
+                        since,
                         number,
                         clock: Some(clock),
                         wakes: Wakes::Frame(task.clone()),
@@ -287,8 +291,13 @@ impl Runtime {
                 if let Request::FullScreen { window, on } = &request {
                     self.filling.push((id, *window, *on));
                 }
+                let listens = matches!(
+                    request,
+                    Request::FileChanged(_) | Request::FileDiffers(..) | Request::StoredChanged(_)
+                );
                 self.platform.start(id, request)?;
-                self.operations.insert(id.0, task.clone());
+                let task = task.clone();
+                self.operations.insert(id.0, Operation { task, listens });
                 Pending::Operation(id, finish, func)
             }
         })
@@ -472,8 +481,10 @@ impl Runtime {
         let clock = self.clock_around(Some(scope))?;
         let number = self.numbers;
         self.numbers += 1;
+        let since = self.time_of(clock.as_ref());
         self.timers.insert(Timer {
-            due: self.time_of(clock.as_ref()) + OUTDATED_FOR,
+            due: since + OUTDATED_FOR,
+            since,
             number,
             clock,
             wakes: Wakes::Load(Rc::downgrade(scope), at),

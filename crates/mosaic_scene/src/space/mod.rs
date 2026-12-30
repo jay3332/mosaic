@@ -7,15 +7,26 @@
 //! The rest of the crate goes through `Scene::in_space`. In a library without the feature `space` that does nothing, and
 //! there is no `Scene::use_space`, so that a program that shows no scene has neither the code nor the memory.
 
+#[cfg(feature = "space")]
+mod hits;
 #[cfg(not(feature = "space"))]
 mod nothing;
 #[cfg(feature = "space")]
+mod pins;
+#[cfg(feature = "space")]
 mod things;
 
-#[cfg(not(feature = "space"))]
-pub(crate) use nothing::{SpaceNode, Spaces, ThingNode};
 #[cfg(feature = "space")]
-pub(crate) use things::{SpaceNode, Spaces, ThingNode};
+pub(crate) use hits::{Meeting, Taken, box_of_thing};
+#[cfg(not(feature = "space"))]
+pub(crate) use nothing::{
+    Meeting, SpaceNode, Spaces, Taken, ThingNode, between, box_of_thing, flat_in, pin_at,
+    pose_of_pin, ring, room_of_pin, waits_for_picture,
+};
+#[cfg(feature = "space")]
+pub(crate) use pins::{flat_in, pin_at, pose_of_pin, ring, room_of_pin};
+#[cfg(feature = "space")]
+pub(crate) use things::{SpaceNode, Spaces, ThingNode, between, waits_for_picture};
 
 /// What there is to do for scenes. Most of it is about one node.
 #[derive(Clone, Copy)]
@@ -27,6 +38,10 @@ pub(crate) enum Step {
     Arranged(u32),
     /// Its values are new.
     Describe(u32),
+    /// The picture on it may be another one now.
+    Cover(u32),
+    /// It comes or goes, and looks different for a while.
+    Moved(u32),
     /// It may have another size.
     Resized(u32),
     /// It is about to be forgotten.
@@ -35,4 +50,10 @@ pub(crate) enum Step {
     Tell,
     /// Its picture isn't right anymore.
     Paint(u32),
+    /// Pictures that were painted beside the program may be finished.
+    Fetch,
+    /// Pins may have to be somewhere else.
+    Place,
+    /// All presses are over.
+    LetGo,
 }

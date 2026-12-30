@@ -2,6 +2,7 @@
 
 use super::{Engine, Reason};
 use crate::delta::Delta;
+use crate::formula::Scaled;
 use crate::literal::Lit;
 use crate::rational::Rational;
 use crate::simplex::{Quantity, Side};
@@ -87,7 +88,7 @@ impl Engine {
         let floor = value.floor();
         let nearest_is_below = &value.real - &floor <= Rational::new(1, 2);
         let term = Term::from_parts(self.sums[quantity.index()].parts.iter().cloned(), -floor);
-        let literal = self.compare(vars, &term, false).literal;
+        let literal = self.compare(vars, &Scaled::new(&term), false);
         self.branches += 1;
         self.branch = Some(if nearest_is_below { literal } else { !literal });
     }
@@ -127,13 +128,14 @@ impl Engine {
         if !usable {
             return false;
         }
-        let cut = self.compare(vars, &term, false);
-        if self.value(cut.literal) == Some(true) {
+        let scaled = Scaled::new(&term);
+        let cut = self.compare(vars, &scaled, false);
+        if self.value(cut) == Some(true) {
             return false;
         }
-        contradiction.push((!cut.literal, cut.shared));
+        contradiction.push((!cut, scaled.shared));
         let step = self.log.sum(&contradiction);
-        self.add_consequence(step, cut.literal);
+        self.add_consequence(step, cut);
         true
     }
 

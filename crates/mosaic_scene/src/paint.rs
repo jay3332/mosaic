@@ -137,6 +137,7 @@ impl Scene {
         let geometry = Geometry {
             nodes: &self.nodes,
             old: &self.old,
+            spaces: self.spaces.as_ref(),
             scale: self.window.scale,
             grid: self.grid,
             still: NIL,
@@ -617,6 +618,24 @@ impl Walk<'_> {
             return;
         }
         let inner = self.geometry.inner(ix, place, When::Now);
+        if node.kind == NodeKind::SceneView {
+            if let Some((thing, edges)) = crate::space::ring(node, place, self.geometry.scale) {
+                self.ring_of_thing(thing, edges);
+            }
+            let from = self.sorted.len();
+            self.sorted
+                .extend(crate::space::flat_in(self.geometry.nodes, node));
+            let to = self.sorted.len();
+            if from < to {
+                self.work.push(Step::Sorted {
+                    from: from as u32,
+                    to: to as u32,
+                    inner,
+                    more: false,
+                });
+            }
+            return;
+        }
         if node.has(Flags::HAS_Z) {
             let from = self.sorted.len();
             let (nodes, pictured) = (self.geometry.nodes, self.pictured);
@@ -712,6 +731,23 @@ impl Walk<'_> {
         }
     }
 
+    /// Paints the ring around the picture of a thing in space.
+    fn ring_of_thing(&mut self, thing: crate::NodeId, edges: IRect) {
+        let Some(ix) = self.geometry.nodes.find(thing) else {
+            return;
+        };
+        let s = self.geometry.scale;
+        let (width, gap) = (thickness(RING.0 * s), (RING.1 * s).round());
+        let border = Border {
+            widths: [width; 4],
+            style: LineStyle::Solid,
+        };
+        let color = self.geometry.nodes[ix].inherited.focus_ring;
+        let color = self.filler.color(color);
+        let shape = RRect::from(to_px(edges)).spread(width + gap);
+        self.painter.border(&shape, &border, &color.into());
+    }
+
     /// Paints the focus ring of a node, from around it, and those of the spans in it.
     fn ring(&mut self, ix: u32, edges: IRect, place: Place) {
         let node = &self.geometry.nodes[ix];
@@ -770,8 +806,11 @@ fn paints_once(node: &Node) -> bool {
         _ => 2,
     };
     // Those of texts are parts of the text, and those of scenes in space are in the picture.
-    let children = !node.children.as_slice().is_empty()
-        && !matches!(node.kind, NodeKind::Text | NodeKind::SceneView);
+    let children = match node.kind {
+        NodeKind::SceneView => node.has_more_than_picture(),
+        NodeKind::Text => false,
+        _ => !node.children.as_slice().is_empty(),
+    };
     let background = match &look.background {
         crate::Fill::Color(c) => u32::from(c & 0xff != 0),
         crate::Fill::Paint(paint) => match &**paint {

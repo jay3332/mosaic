@@ -1,11 +1,13 @@
 //! A program in windows: one for each `window` of its `app`, or one for a component.
 
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
 
 use mosaic_interp::platform::{Answer, NotAwake, OperationId, Request};
 use mosaic_interp::{Look, Str};
@@ -102,6 +104,9 @@ struct View {
     name: String,
     /// What the program says about its title and sizes. It can give it another title while it runs.
     title: String,
+    /// The title that it has now, and what stands above the window.
+    says: String,
+    written: String,
     size: Size,
     told: Told,
 }
@@ -237,7 +242,7 @@ impl Windows {
             if let Some(view) = self.views.iter_mut().find(|view| view.name == name) {
                 view.number = number;
                 if view.title != options.title {
-                    cx.set_title(view.window, &options.title);
+                    view.says.clone_from(&options.title);
                     view.title = options.title;
                 }
                 cx.set_limits(view.window, options.min_size, options.max_size);
@@ -255,6 +260,8 @@ impl Windows {
                         window,
                         number,
                         name,
+                        says: title.clone(),
+                        written: title.clone(),
                         title,
                         size,
                         told: Told::default(),
@@ -331,18 +338,37 @@ impl Windows {
         if std::mem::replace(&mut self.is_awake, wanted) != wanted {
             cx.keep_awake(wanted);
         }
+        let has_tool = shown.has_tool();
+        for view in &mut self.views {
+            let title = title_of(&view.says, has_tool);
+            if title != view.written {
+                cx.set_title(view.window, &title);
+                view.written = title.into_owned();
+            }
+        }
         let now = cx.now();
         let mut later: Option<f64> = None;
+        let mut is_due = false;
         for view in &self.views {
             shown.use_window(view.number);
             match shown.next() {
-                Some(next) if next <= now => cx.request_frame(view.window),
+                Some(next) if next <= now => {
+                    cx.request_frame(view.window);
+                    is_due = true;
+                }
                 Some(next) => later = Some(later.map_or(next, |at| at.min(next))),
                 None => {}
             }
         }
         for wish in &self.filling {
             later = Some(later.map_or(wish.until, |at| at.min(wish.until)));
+        }
+        if is_due {
+            // A window that nobody sees gets no frame, but a tool can wait for what it would show.
+            later = later
+                .into_iter()
+                .chain(shown.next_for_tools())
+                .reduce(f64::min);
         }
         cx.wake_at(later);
     }
@@ -404,9 +430,9 @@ impl Windows {
         let first = self.views.first().map(|view| view.window);
         match wish {
             Wish::Title(number, title) => {
-                let mut views = self.views.iter();
+                let mut views = self.views.iter_mut();
                 if let Some(view) = views.find(|view| view.number == number) {
-                    cx.set_title(view.window, &title);
+                    view.says = title.to_string();
                 }
             }
             Wish::Close(number) => self.ask_to_close(cx, number, true),
@@ -655,12 +681,18 @@ impl App for Windows {
         let Some(shown) = self.shown_in(window) else {
             return Damage::NONE;
         };
+        let start = Instant::now();
         let frame = shown.frame(target.time);
+        let code = start.elapsed();
         if self.shown_in(window).is_none() {
             self.after(cx);
             return Damage::NONE;
         }
         let changed = self.paint(&mut target, &frame);
+        if let Some(shown) = &mut self.shown {
+            let ms = |time: Duration| time.as_secs_f64() * 1000.0;
+            shown.took(ms(code), ms(start.elapsed() - code), cx.now());
+        }
         self.tell_changes(cx, window);
         if std::mem::take(&mut self.is_first) {
             let number = self.shown.as_ref().and_then(Shown::number);
@@ -718,6 +750,14 @@ impl App for Windows {
         }
         self.request_frames(cx);
         self.after(cx);
+    }
+}
+
+/// What stands above a window. While a tool uses the program, the person sees that there.
+fn title_of(title: &str, has_tool: bool) -> Cow<'_, str> {
+    match has_tool {
+        true => format!("{title} (used by a tool, Shift+Escape ends that)").into(),
+        false => title.into(),
     }
 }
 

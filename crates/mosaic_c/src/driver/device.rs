@@ -9,7 +9,7 @@ use super::error::Error;
 use super::hash::Hash;
 use super::{core, in_parallel, output};
 use crate::Output;
-use crate::target::Target;
+use crate::target::{System, Target};
 
 macro_rules! files {
     ($($name:literal)*) => {
@@ -149,20 +149,31 @@ fn made(
     let new = cache.temporary("program");
     let mut command = compiler.command();
     command.args(&objects).arg("-o").arg(&new);
-    // The core has more in it than a device can do. What the program doesn't use must not ask for it.
-    command.args(match cfg!(target_os = "macos") {
-        true => &["-Wl,-dead_strip"][..],
-        false => &["-Wl,--gc-sections", "-lm"],
-    });
-    if cfg!(target_os = "linux") {
-        command.arg("-lpthread");
-    }
+    command.args(linking(compiler));
     let done = output(&mut command)?;
     if !done.is_fine {
         _ = std::fs::remove_file(&new);
         return Err(Error::Link { message: done.text });
     }
     cache::take(&new, program)
+}
+
+/// What the linker is told. The core has more in it than a device can do. What the program doesn't use must not ask for it.
+fn linking(compiler: &Compiler) -> &'static [&'static str] {
+    match compiler.target.system {
+        System::MacOs => &["-Wl,-dead_strip"],
+        System::Linux { .. } => &["-Wl,--gc-sections", "-lm", "-lpthread"],
+        // Clang calls the linker of Visual Studio, unless it came with the libraries of MinGW, as gcc and zig do. It looks for everything first,
+        // and only then leaves out what nobody uses.
+        System::Windows { .. }
+            if compiler.kind == Kind::Clang && !compiler.version.contains("windows-gnu") =>
+        {
+            &["-Wl,/OPT:REF,/FORCE:UNRESOLVED"]
+        }
+        // Without `-static`, the program would need libraries that only the folder of the compiler has.
+        System::Windows { .. } => &["-Wl,--gc-sections", "-static", "-lm"],
+        _ => &["-Wl,--gc-sections", "-lm"],
+    }
 }
 
 /// The names `mos_…` that stand before a bracket in a line of C, in order.
@@ -223,6 +234,35 @@ mod tests {
         there.sort();
         let listed: Vec<_> = FILES.iter().map(|(name, _)| (*name).to_owned()).collect();
         assert_eq!(there, listed);
+    }
+
+    #[test]
+    fn each_linker_gets_its_own_words() {
+        let linked = |kind, target: &str, version: &str| {
+            let compiler = Compiler {
+                kind,
+                path: Vec::new(),
+                version: version.into(),
+                target: Target::parse(target).expect("a target"),
+                has_lld: false,
+            };
+            linking(&compiler).join(" ")
+        };
+        let windows = "x86_64-pc-windows-msvc";
+        let of_microsoft = linked(Kind::Clang, windows, "Target: x86_64-pc-windows-msvc");
+        assert_eq!(of_microsoft, "-Wl,/OPT:REF,/FORCE:UNRESOLVED");
+        for (kind, version) in [
+            (Kind::Clang, "Target: x86_64-w64-windows-gnu"),
+            (Kind::Gcc, "gcc.exe (Rev2, Built by MSYS2 project) 14.2.0"),
+            (Kind::Zig, "clang version 19.1.0"),
+        ] {
+            let linked = linked(kind, windows, version);
+            assert_eq!(linked, "-Wl,--gc-sections -static -lm", "{version}");
+        }
+        let linux = linked(Kind::Gcc, "x86_64-unknown-linux-gnu", "");
+        assert_eq!(linux, "-Wl,--gc-sections -lm -lpthread");
+        let mac = linked(Kind::Clang, "aarch64-apple-darwin", "");
+        assert_eq!(mac, "-Wl,-dead_strip");
     }
 
     #[test]

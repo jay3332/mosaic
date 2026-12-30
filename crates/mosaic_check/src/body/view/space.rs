@@ -1,14 +1,14 @@
 //! Flat views and things in space: one of them where the other belongs, and what calls of things don't take.
 
-use mosaic_abi::Interaction;
+use mosaic_abi::NodeKind;
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::visit::each_expr;
-use mosaic_ir::{CellKind, Code, Expr, ExprKind, StyleCond, Ty, ViewKind};
+use mosaic_ir::{CellKind, Code, Expr, ExprKind, Ty, ViewKind};
 use mosaic_syntax::ast::{self, ArgKind, Ident, MemberKind};
 
 use super::super::Body;
 use super::args::is_given;
-use crate::comps::ViewSig;
+use crate::comps::{ViewSig, ViewTarget};
 use crate::text::{list_of_names, similar};
 
 /// What can stand in the block of views around the code.
@@ -58,8 +58,51 @@ enum Instead {
     Says(&'static str),
 }
 
+/// The same for lights, before the others.
+const LIGHTS: [(&[&str], Instead); 5] = [
+    (
+        &[
+            "label",
+            "role",
+            "hint",
+            "hidden",
+            "focusable",
+            "disabled",
+            "inert",
+            "cursor",
+        ],
+        Instead::Says("a light isn't a thing that somebody could reach"),
+    ),
+    (&["shadow", "casts_shadow"], Instead::Name("shadows")),
+    (
+        &["target", "direction", "to", "toward"],
+        Instead::Name("look_at"),
+    ),
+    (
+        &["turn", "tilt", "roll", "rotate", "rotation"],
+        Instead::Says("a light shines from `at` to `look_at`, so it has no angles"),
+    ),
+    (
+        &["opacity", "strength", "intensity", "brightness"],
+        Instead::Says(
+            "a darker `color` shines less, and the `reach` of its kind says how far it goes",
+        ),
+    ),
+];
+
+/// What every thing takes and messages name. The rest is what flat views have too.
+const COMMON: [&str; 13] = [
+    "at", "turn", "tilt", "roll", "scale", "opacity", "animate", "enter", "exit", "label",
+    "hidden", "inert", "id",
+];
+
+/// Whether it is a `Pin`, whose views are flat.
+fn is_pin(sig: &ViewSig) -> bool {
+    matches!(sig.target, ViewTarget::Node(NodeKind::Pin))
+}
+
 /// The words for the same, and what there is instead of them.
-const INSTEAD: [(&[&str], Instead); 15] = [
+const INSTEAD: [(&[&str], Instead); 18] = [
     (
         &[
             "offset_x",
@@ -82,6 +125,7 @@ const INSTEAD: [(&[&str], Instead); 15] = [
         &["rotate", "rotation", "rotate_y", "heading"],
         Instead::Name("turn"),
     ),
+    (&["transition"], Instead::Name("animate")),
     (&["rotate_x", "pitch"], Instead::Name("tilt")),
     (&["rotate_z"], Instead::Name("roll")),
     (&["geometry", "mesh", "form"], Instead::Name("shape")),
@@ -115,9 +159,14 @@ const INSTEAD: [(&[&str], Instead); 15] = [
     ),
     (&["roughness"], Instead::Material("roughness")),
     (
-        &["opacity", "alpha", "transparency"],
-        Instead::Says("the color of its material says it: `Material(.white.faded(50%))`"),
+        &["shared"],
+        Instead::Says("`animate` moves a thing from where it was to where it is"),
     ),
+    (
+        &["texture", "map", "image", "source"],
+        Instead::Name("picture"),
+    ),
+    (&["alpha", "transparency"], Instead::Name("opacity")),
     (
         &[
             "pad",
@@ -134,23 +183,14 @@ const INSTEAD: [(&[&str], Instead); 15] = [
         Instead::Says("nothing arranges things in space. `at` says where each of them is"),
     ),
     (
-        &["animate", "enter", "exit", "loop", "transition"],
-        Instead::Says("things in space don't move by themselves yet"),
+        &["loop", "repeat", "spin"],
+        Instead::Says(
+            "an `enter` with `repeats` goes on and on: `Transition(rotate: 360deg, motion: linear(9s), repeats: .forever)`",
+        ),
     ),
     (
-        &[
-            "label",
-            "role",
-            "hint",
-            "hidden",
-            "focusable",
-            "disabled",
-            "cursor",
-            "tooltip",
-        ],
-        Instead::Says(
-            "people reach only the whole scene. The `label` of the `Scene3D` says what is in it",
-        ),
+        &["tooltip", "text", "caption"],
+        Instead::Says("a `Pin` in it shows flat views at its place, such as a `Text`"),
     ),
 ];
 
@@ -262,8 +302,9 @@ impl<'a> Body<'_, 'a> {
 
     /// Says where a flat view can go that stands among things.
     fn before_scene(&self, diagnostic: Diagnostic, holds: Holds<'a>, span: Span) -> Diagnostic {
-        let diagnostic =
-            diagnostic.note("a `Box` can hold the scene, and after it what is seen in front of it");
+        let diagnostic = diagnostic
+            .note("a `Pin` in the scene shows flat views at a place there")
+            .note("a `Box` can hold the scene, and after it what is seen in front of it");
         let Some((scene, block)) = holds.scene else {
             return diagnostic;
         };
@@ -394,7 +435,10 @@ impl<'a> Body<'_, 'a> {
             .filter(|n| !is_given(sig, args, *n))
             .map(Symbol::as_str);
         let close = similar(text, free).filter(|_| !is_flat);
-        let instead = INSTEAD.iter().find(|(words, _)| words.contains(&text));
+        // Only lights shine somewhere.
+        let of_lights = LIGHTS.iter().filter(|_| has("look_at") && has("shadows"));
+        let mut all = of_lights.chain(&INSTEAD);
+        let instead = all.find(|(words, _)| words.contains(&text));
         diagnostic = match (close, instead.map(|(_, instead)| instead)) {
             (Some(better), _) => diagnostic.fix(
                 FixStatus::Likely,
@@ -438,14 +482,63 @@ impl<'a> Body<'_, 'a> {
                 diagnostic.note("the `material` of each `Mesh` says how it looks")
             }
             (None, Some(Instead::Says(what))) => diagnostic.note(*what),
+            _ if is_flat && is_pin(sig) => diagnostic.note("the views in it can have it"),
             _ => {
                 let own = sig.sig.params.iter().map(|p| p.name);
                 let every = every.sig.params.iter().map(|p| p.name);
+                let every = every.filter(|name| COMMON.contains(&name.as_str()));
                 let names = own.chain(every).filter(|name| *name != "children");
                 diagnostic.note(format!("it has {}", list_of_names(names)))
             }
         };
         self.report(diagnostic);
+    }
+
+    /// Reports what things can't do when they come or go: they have no place in the window, and take no room there.
+    pub(super) fn way_of_thing(&mut self, value: &ast::Expr) {
+        let (object, args) = match &value.kind {
+            ast::ExprKind::Call(call) => (&call.callee, call.args.as_deref().unwrap_or(&[])),
+            _ => (value, &[][..]),
+        };
+        // `.slide_up`, `Transition.slide_up`, and the same before `.after(…)` and `.with(…)`.
+        let name = match &object.kind {
+            ast::ExprKind::Member { object, name, .. }
+                if matches!(name.name.as_str(), "after" | "with") =>
+            {
+                self.way_of_thing(object);
+                None
+            }
+            ast::ExprKind::Member { name, .. } | ast::ExprKind::Implied(name) => Some(name),
+            _ => None,
+        };
+        let no_px = "a thing isn't moved by lengths of the window when it comes or goes";
+        let no_room = "a thing takes no room that others could be given";
+        if let Some(name) = name {
+            let why = match name.name.as_str() {
+                "slide_up" | "slide_down" => no_px,
+                "expand" => no_room,
+                _ => return,
+            };
+            let diagnostic = Diagnostic::error("space.argument", name.span, why);
+            let title = "only let it appear";
+            self.report(diagnostic.fix(FixStatus::Likely, title, name.span, "fade"));
+            return;
+        }
+        for arg in args {
+            let ArgKind::Value {
+                name: Some(name), ..
+            } = &arg.kind
+            else {
+                continue;
+            };
+            let why = match name.name.as_str() {
+                "offset_x" | "offset_y" => no_px,
+                "collapse" => no_room,
+                _ => continue,
+            };
+            let note = "`opacity`, `scale` and `rotate` are for things too, and `animate` moves them when `at` changes";
+            self.report(Diagnostic::error("space.argument", arg.span, why).note(note));
+        }
     }
 
     /// Reports what `origin` can't be: ways to line views up that name no point of a shape.
@@ -495,7 +588,9 @@ impl<'a> Body<'_, 'a> {
             name.span,
             format!("`{of}` is a thing in space, which has no event `{text}`"),
         );
-        let own = sig.events.iter().map(|e| e.sig.name.as_str());
+        let every = self.c.every_of(sig);
+        let own = sig.events.iter().chain(&every.events);
+        let own = own.map(|e| e.sig.name.as_str());
         let diagnostic = if let Some(better) = similar(text.as_str(), own) {
             diagnostic.fix(
                 FixStatus::Likely,
@@ -503,6 +598,8 @@ impl<'a> Body<'_, 'a> {
                 name.span,
                 better,
             )
+        } else if is_pin(sig) && self.c.every(ViewKind::Flat).event(text).is_some() {
+            diagnostic.note(format!("the views in it can have `on {text}`"))
         } else if self.c.every(ViewKind::Flat).event(text).is_some() {
             diagnostic.note(format!(
                 "the `Scene3D` that it is in has `on {text}`, for all of the picture"
@@ -511,56 +608,5 @@ impl<'a> Body<'_, 'a> {
             diagnostic
         };
         self.report(diagnostic);
-    }
-
-    /// Reports `semantics(…)` in a component that is a thing.
-    pub(super) fn no_meaning_of_thing(&mut self, args: &'a [ast::Arg]) {
-        for arg in args {
-            if let ArgKind::Value { value, .. } = &arg.kind {
-                self.code(|b| b.quietly_expr(value));
-            }
-        }
-        let Some(first) = args.first() else {
-            return;
-        };
-        let (comp, _) = self.here();
-        let name = self.c.program.comps[comp].name;
-        self.report(
-            Diagnostic::error(
-                "space.argument",
-                first.span,
-                format!("`{name}` is a thing in space, which nobody reaches by itself"),
-            )
-            .note("the `label` of the `Scene3D` that it is in says what is in it"),
-        );
-    }
-
-    /// Reports a rule for a thing that asks for the pointer or the focus.
-    pub(super) fn no_state_of_thing(&mut self, sig: &ViewSig, cond: &StyleCond, at: Span) {
-        let Some(asked) = asked(cond) else {
-            return;
-        };
-        self.report(
-            Diagnostic::error(
-                "space.argument",
-                at,
-                format!(
-                    "`{}` is a thing in space, which is never `{}`",
-                    sig.sig.name,
-                    asked.name()
-                ),
-            )
-            .note("the `Scene3D` that it is in can be, and a `state` can keep it for its things"),
-        );
-    }
-}
-
-/// What a condition asks about the pointer or the focus.
-fn asked(cond: &StyleCond) -> Option<Interaction> {
-    match cond {
-        StyleCond::Interaction(asked) => Some(*asked),
-        StyleCond::Not(one) => asked(one),
-        StyleCond::All(all) | StyleCond::Any(all) => all.iter().find_map(asked),
-        _ => None,
     }
 }

@@ -444,6 +444,12 @@ pub(crate) fn after_layout(scene: &mut Scene, host: &mut dyn Host) {
     scene.update_drop_target(host);
 }
 
+/// Called when views have moved after the layout of a frame.
+pub(crate) fn places_changed(scene: &mut Scene) {
+    let now = scene.now;
+    scene.update_hover(now);
+}
+
 /// Called when a frame doesn't look again, although the program changed something after the last time. What it took out
 /// of the tree and put back into it still has the pointer, a press or the focus.
 pub(crate) fn keep_states(scene: &mut Scene) {

@@ -338,19 +338,13 @@ impl<'a> Body<'_, 'a> {
         at: Span,
     ) {
         if kind == ViewKind::Thing {
-            let note = match fact {
-                "self.width" | "self.height" => "a property can say how large its shapes are",
-                _ => {
-                    "the component that shows the `Scene3D` knows it, and can hand it on as a property"
-                }
-            };
             self.report(
                 Diagnostic::error(
                     "space.argument",
                     at,
                     format!("`{of}` is a thing in space, which has no `{fact}`"),
                 )
-                .note(note),
+                .note("a property can say how large its shapes are"),
             );
             return;
         }

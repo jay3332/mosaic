@@ -11,7 +11,7 @@ mod space;
 
 pub use address::Address;
 pub use day::Day;
-pub use space::{Around, Shot, Space};
+pub use space::{Around, Between, Kept, Met, Pixels, Shot, Space, Spot, Take};
 
 /// Declares a C-like enum with names, lookup by name, and lookup by number.
 macro_rules! named_enum {
@@ -78,6 +78,12 @@ named_enum! {
         Group = "Group",
         /// A shape in space, made of a material.
         Mesh = "Mesh",
+        /// A light in space.
+        Lamp = "Lamp",
+        /// Flat views at a place in space, as large as they are.
+        Pin = "Pin",
+        /// Flat views as large as a scene, behind all things in it.
+        Backdrop = "Backdrop",
     }
 }
 
@@ -85,7 +91,15 @@ impl NodeKind {
     /// Whether it is a thing in space. Those stand only in a [`NodeKind::SceneView`] and in each other, and layout
     /// doesn't know them.
     pub const fn is_thing(self) -> bool {
-        matches!(self, Self::Group | Self::Mesh)
+        matches!(
+            self,
+            Self::Group | Self::Mesh | Self::Lamp | Self::Pin | Self::Backdrop
+        )
+    }
+
+    /// Whether it isn't laid out with what is around it, but by itself: a layer, or flat views in a scene.
+    pub const fn is_laid_out_alone(self) -> bool {
+        matches!(self, Self::Layer | Self::Pin | Self::Backdrop)
     }
 }
 
@@ -482,29 +496,39 @@ props! {
     CommandKeys = "command_keys": Str, Meaning;
     /// Its command can't be done now, which also makes the view `disabled`. The keys of the command do nothing then, and nobody else gets them.
     CommandOff = "command_off": Bool, Meaning;
-    // Things in space. What they are given moves in `mosaic_space`, if it moves.
+    // Things in space. `Space::between` says which of their numbers move.
     /// Where a thing is, in what it is in.
-    At = "at": Numbers, Paint;
+    At = "at": Numbers, Paint, animatable;
     /// Turns the front of a thing to the right side, or the camera around what it looks at.
-    Turn = "turn": Numbers, Paint;
+    Turn = "turn": Numbers, Paint, animatable;
     /// Raises the front of a thing, or the camera.
-    Tilt = "tilt": Numbers, Paint;
+    Tilt = "tilt": Numbers, Paint, animatable;
     /// Turns a thing clockwise, as seen from its front.
-    Roll = "roll": Numbers, Paint;
+    Roll = "roll": Numbers, Paint, animatable;
     /// The point of a shape that lies at its place. An [`Align`], or none.
     Origin = "origin": Numbers, Paint;
     /// What shape a thing has.
-    Shape = "shape": Numbers, Paint;
+    Shape = "shape": Numbers, Paint, animatable;
     /// What it is made of.
-    Material = "material": Numbers, Paint;
-    /// The place in the middle of the picture.
-    Middle = "middle": Numbers, Paint;
+    Material = "material": Numbers, Paint, animatable;
+    /// The place in the middle of the picture, or the one that a lamp shines to.
+    Middle = "middle": Numbers, Paint, animatable;
     /// How far away the camera is from there.
-    Distance = "distance": Numbers, Paint;
+    Distance = "distance": Numbers, Paint, animatable;
     /// Whether far things are as large as near ones.
     Parallel = "parallel": Numbers, Paint;
     /// The light from all around.
-    Environment = "environment": Numbers, Paint;
+    Environment = "environment": Numbers, Paint, animatable;
+    /// Which light a lamp gives. Its color is that of its material.
+    Beam = "beam": Numbers, Paint, animatable;
+    /// What lies on a mesh, multiplied with the color of its material.
+    Picture = "picture": Image, Paint;
+    /// The `id` of the thing that the camera goes along with. Its middle counts from there.
+    Follow = "follow": Str, Paint;
+    /// A [`Tristate`]: whether the wheel comes closer without a key, only with one, or never.
+    WheelZooms = "wheel_zooms": Enum, Meaning;
+    /// Whether a pin is shown also if something hides its place.
+    InFront = "in_front": Numbers, Paint;
 }
 
 impl PropId {
@@ -516,7 +540,13 @@ impl PropId {
             | Self::OffsetXPart
             | Self::OffsetYPart
             | Self::Scale
-            | Self::Rotate => Part::Place,
+            | Self::Rotate
+            | Self::At
+            | Self::Turn
+            | Self::Tilt
+            | Self::Roll
+            | Self::Middle
+            | Self::Distance => Part::Place,
             Self::Width
             | Self::Height
             | Self::MinWidth
@@ -536,14 +566,18 @@ impl PropId {
             | Self::RadiusTopStart
             | Self::RadiusTopEnd
             | Self::RadiusBottomEnd
-            | Self::RadiusBottomStart => Part::Size,
+            | Self::RadiusBottomStart
+            | Self::Shape
+            | Self::Beam => Part::Size,
             Self::Background
             | Self::BorderTopColor
             | Self::BorderEndColor
             | Self::BorderBottomColor
             | Self::BorderStartColor
             | Self::Shadow
-            | Self::Color => Part::Color,
+            | Self::Color
+            | Self::Material
+            | Self::Environment => Part::Color,
             Self::Opacity | Self::Blur | Self::BackdropBlur => Part::Opacity,
             _ => return None,
         })
@@ -611,6 +645,8 @@ named_enum! {
         HasShortcut = "has_shortcut",
         /// A scene has another size, or what is in it takes more room or less.
         Measure = "measure",
+        /// The wheel wants to come closer to what a scene shows, or go away from it.
+        WheelZoom = "wheel_zoom",
     }
 }
 

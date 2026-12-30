@@ -7,7 +7,7 @@ use mosaic_abi::{EventId, NodeKind};
 use crate::canvas::Canvas;
 use crate::node::{Content, Flags, Watcher, dirty};
 use crate::scene::Window;
-use crate::space::Step;
+use crate::space::{Step, waits_for_picture};
 use crate::tree::View;
 use crate::{EventData, Frame, Host, Scene, Size, access, edit, input, motion};
 
@@ -21,6 +21,9 @@ const MOST_TURNS: usize = 100;
 /// How often a frame may find out what is under the pointer. A view that moves away when it is hovered would come and go
 /// forever.
 const MOST_LOOKS: usize = 3;
+
+/// While a picture of a scene in space is painted beside the program, a frame looks so many ms later whether it is finished.
+const UNTIL_FETCH: f64 = 8.0;
 
 impl Scene {
     /// Brings everything up to date for a time in ms, and says what to paint.
@@ -45,6 +48,12 @@ impl Scene {
         self.arrange(host);
         input::land(self);
         self.draw_canvases(host);
+        if self.in_space(Step::Place) {
+            // Layers go with the pins that they are attached to, and others can be under the pointer.
+            self.layers_stale |= !self.layers.is_empty();
+            self.arrange(host);
+            input::places_changed(self);
+        }
         self.want_larger(host);
         edit::finish(self);
         input::update_bars(self);
@@ -132,17 +141,10 @@ impl Scene {
 
     /// The same as [`Frame::next`], but not because something moves. For tests, whose time only passes when they say so.
     pub fn next_besides_motion(&self, host: &dyn Host) -> Option<f64> {
-        let waiting = !self.is_settled()
-            || !self.raised.is_empty()
-            || !self.changed.is_empty()
-            || self.news_of_typing().is_some()
-            || !self.unsure.is_empty()
-            || !self.resized.is_empty()
-            || !self.redraw.is_empty()
-            || !self.pictures.wanted.is_empty()
-            || self.has_scroll_news();
+        let fetches = waits_for_picture(self).then_some(self.now + UNTIL_FETCH);
         [
-            waiting.then_some(self.now),
+            fetches,
+            self.is_behind().then_some(self.now),
             host.wake_at(),
             input::next(self),
             edit::next(self),
@@ -150,6 +152,24 @@ impl Scene {
         .into_iter()
         .flatten()
         .reduce(f64::min)
+    }
+
+    /// Whether something was changed that the last frame doesn't have yet.
+    pub fn is_behind(&self) -> bool {
+        !self.is_settled()
+            || !self.raised.is_empty()
+            || !self.changed.is_empty()
+            || self.news_of_typing().is_some()
+            || !self.unsure.is_empty()
+            || !self.resized.is_empty()
+            || !self.redraw.is_empty()
+            || !self.pictures.wanted.is_empty()
+            || self.has_scroll_news()
+    }
+
+    /// When something happens only because nobody does anything: a hint appears, a press has been a long one, or scroll bars go away.
+    pub fn next_for_pointer(&self) -> Option<f64> {
+        input::next(self)
     }
 
     /// Changes the window.
@@ -291,6 +311,7 @@ impl Scene {
                 .iter()
                 .filter(|&&ix| nodes[ix].has(Flags::ATTACHED)),
         );
+        self.pins_to_lay_out(&mut roots);
         let ran = RefCell::default();
         let view = View {
             nodes: &self.nodes,
@@ -365,6 +386,9 @@ impl Scene {
         }
         if matches!(kind, NodeKind::Canvas | NodeKind::SceneView) {
             self.mark_redraw_if_resized(ix);
+        }
+        if self.nodes[ix].is_pin() {
+            self.replace_pins(ix);
         }
         let node = &self.nodes[ix];
         let is_watched = node
@@ -531,6 +555,7 @@ impl Scene {
 
     /// Lets the program draw canvases that changed, and paints scenes in space.
     fn draw_canvases(&mut self, host: &mut dyn Host) {
+        self.in_space(Step::Fetch);
         for ix in std::mem::take(&mut self.redraw) {
             if !self.nodes[ix].has(Flags::REDRAW.and(Flags::ATTACHED)) {
                 continue;

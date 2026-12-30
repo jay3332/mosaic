@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use mosaic_abi::NodeKind;
 use mosaic_base::{IndexVec, Symbol};
 use mosaic_ir::{
     BinaryOp, CellKind, Code, CompId, Component, Const, Expr, ExprKind, Local, LocalId, StyleCond,
@@ -29,8 +30,24 @@ impl Checker<'_> {
     pub(crate) fn every_of(&self, sig: &ViewSig) -> Arc<ViewSig> {
         match sig.target {
             ViewTarget::Gesture(_) => nothing(),
+            ViewTarget::Comp(comp) if self.is_light(comp) => {
+                let names = ["at", "animate", "enter", "exit", "id"];
+                only(&self.every(ViewKind::Thing), &names)
+            }
+            ViewTarget::Node(NodeKind::Pin) => {
+                let names = [
+                    "at", "opacity", "animate", "enter", "exit", "id", "hidden", "inert",
+                ];
+                only(&self.every(ViewKind::Thing), &names)
+            }
             _ => self.every(sig.shows()),
         }
+    }
+
+    /// Whether a component is `Light` of `scene3d`. It is a thing without a size and a front, so most of what things take says nothing about it.
+    fn is_light(&self, comp: CompId) -> bool {
+        let of = &self.program.comps[comp];
+        of.name == "Light" && self.project.is_std(of.span.file)
     }
 
     /// The default of a property of a built-in view, which has no component to ask.
@@ -69,6 +86,28 @@ impl Checker<'_> {
             false => StyleCond::Code(code),
         }
     }
+}
+
+/// A signature with only some of its properties.
+fn only(of: &ViewSig, names: &[&str]) -> Arc<ViewSig> {
+    let is_kept = |name: Symbol| names.contains(&name.as_str());
+    let places = of.sig.params.iter().map(|param| is_kept(param.name));
+    let places: Vec<bool> = places.collect();
+    fn kept<T: Clone>(all: &[T], places: &[bool]) -> Vec<T> {
+        let kept = all.iter().zip(places).filter(|(_, is)| **is);
+        kept.map(|(one, _)| one.clone()).collect()
+    }
+    Arc::new(ViewSig {
+        sig: Arc::new(Sig {
+            params: kept(&of.sig.params, &places),
+            ..(*of.sig).clone()
+        }),
+        prop_defs: kept(&of.prop_defs, &places),
+        cells: kept(&of.cells, &places),
+        events: Vec::new(),
+        def: of.def,
+        target: ViewTarget::Every,
+    })
 }
 
 /// A signature without anything.

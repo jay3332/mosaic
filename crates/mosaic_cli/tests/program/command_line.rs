@@ -2,6 +2,7 @@
 
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use crate::common::{Folder, Ran};
 
@@ -25,6 +26,8 @@ enum Task {
   case wait
   /// Reads a pipe, and writes a file meanwhile
   case pipe(file: string, leaves: bool = false)
+  /// Asks for a line, and rests after it
+  case rest
   /// Writes until nobody reads it
   case flood(politely: bool = false)
   /// Stops with a mistake of its own
@@ -72,6 +75,14 @@ async func main(args: List<string>) -> int needs { cli, clock, files } {
       let done = spawn files.write("beside.txt", "written")
       cli.print((await done).map(_ => "beside").or("?"))
       if !leaves { cli.print((await text).or("?")) }
+    }
+    case rest => {
+      let asked = clock.now()
+      cli.print("here")
+      let line = await cli.line()
+      let heard = clock.now()
+      await clock.sleep(400ms)
+      cli.print("${line ?? "-"} ${heard - asked >= 400ms} ${clock.now() - heard >= 400ms}")
     }
     case flood(politely) => while true {
       cli.print("more")
@@ -207,6 +218,27 @@ fn try_all(folder: &Folder, start: Start) {
     let ran = run(start, &["fail"], "");
     assert!(ran.err.contains("program.panic"), "{}", ran.err);
     assert_ne!(ran.code, Some(0));
+
+    // The time of an answer is the one at which it came, and a pause after it begins then.
+    let mut child = start(&["rest"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("it starts");
+    let mut out = child.stdout.take().expect("it is piped");
+    let mut first = [0; 5];
+    out.read_exact(&mut first).expect("the first line");
+    assert_eq!(&first, b"here\n");
+    std::thread::sleep(Duration::from_millis(500));
+    let answered = Instant::now();
+    let mut input = child.stdin.take().expect("it is piped");
+    input.write_all(b"yes\n").expect("it reads");
+    let mut rest = String::new();
+    out.read_to_string(&mut rest).expect("the rest");
+    assert_eq!(rest, "yes true true\ndone\n");
+    let took = answered.elapsed();
+    assert!(took >= Duration::from_millis(400), "{took:?}");
+    child.wait().expect("it ends");
 
     #[cfg(unix)]
     for (signal, code) in [("INT", 130), ("TERM", 143), ("HUP", 129)] {

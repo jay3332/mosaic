@@ -5,7 +5,7 @@
 
 use std::rc::Rc;
 
-use mosaic_abi::{Extent, PropId};
+use mosaic_abi::{Extent, Kept, PropId};
 
 use super::flight::Leg;
 use crate::{Paint, ShadowLayer, Stop, Value};
@@ -153,6 +153,44 @@ fn paints(a: &Paint, b: &Paint, add: &mut impl FnMut(f32, f32)) -> bool {
         (Paint::Picture(a), Paint::Picture(b)) => a == b,
         _ => false,
     }
+}
+
+/// The numbers on the way between two values of a thing in space.
+pub(crate) struct Numbers {
+    /// Where each of them stands, and how it is kept.
+    pub spots: Box<[(u32, Kept)]>,
+    pub legs: Vec<Leg>,
+    /// Where it goes, which has what doesn't move.
+    pub like: Value,
+}
+
+/// Puts numbers into their places in a value of a thing in space.
+pub(super) fn place(
+    like: &Value,
+    spots: &[(u32, Kept)],
+    numbers: impl IntoIterator<Item = f32>,
+) -> Value {
+    let Value::Numbers(like) = like else {
+        return like.clone();
+    };
+    let numbers: Vec<f32> = numbers.into_iter().collect();
+    let mut all = like.to_vec();
+    for (i, (at, kept)) in spots.iter().enumerate() {
+        all[*at as usize] = match kept {
+            Kept::Plain => numbers[i],
+            Kept::Logarithm => numbers[i].exp(),
+            Kept::Opacity => numbers[i].clamp(0.0, 1.0),
+            Kept::Tint(after) => {
+                let whole = numbers[i + usize::from(*after)].clamp(0.0, 1.0);
+                if whole > 0.0 {
+                    (numbers[i] / whole).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                }
+            }
+        };
+    }
+    Value::Numbers(all.into())
 }
 
 /// Makes a value like another one out of numbers, limited to what the property allows.

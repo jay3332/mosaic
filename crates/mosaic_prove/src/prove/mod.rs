@@ -15,6 +15,7 @@ use crate::answer::{Answer, Reason, Stats, Verdict, Why};
 use crate::boxes::Geometry;
 use crate::exec::{Issue, IssueKind, Limits, Machine, WorkedOut, all_languages};
 use crate::math::Cx;
+use crate::replay::{Example, Replay};
 use crate::scene::Names;
 use crate::scope::Scope;
 use crate::spec::{MOST_AT_ONCE, MoreFacts};
@@ -249,6 +250,16 @@ impl<'p> Prover<'p> {
         let mut machine = Machine::new(self.program, Geometry::new(Cx::new()));
         machine.worked_out = self.worked_out.clone();
         machine
+    }
+
+    /// Runs an example. Hundreds of them are tried for some answers, and each asks for the same tokens of the same themes.
+    pub(crate) fn replay(
+        &self,
+        comp: CompId,
+        example: Example,
+        more: Option<Rc<dyn MoreFacts>>,
+    ) -> Result<Replay<'p>, String> {
+        Replay::on(&|| self.machine(), comp, example, more, &self.names)
     }
 
     /// What the views of the program are called.
