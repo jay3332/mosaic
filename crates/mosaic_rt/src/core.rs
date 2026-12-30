@@ -377,6 +377,7 @@ mod stand_ins {
         mos_map_new(u32, *const Type) -> Dict;
         mos_map_append(Dict, u32, u32) -> *mut c_void;
         mos_str_hash(TextRef) -> u32;
+        mos_str_utf8(*const c_char, usize) -> TextRef;
     }
     #[unsafe(no_mangle)]
     static mut mos_turn: u32 = 1;

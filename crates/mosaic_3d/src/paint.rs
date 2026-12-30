@@ -12,12 +12,12 @@ use mosaic_paint::Pixmap;
 use crate::frame::{Draw, Frame};
 use crate::material::Cover;
 use crate::math::{Projection, Vec3, vec3};
-use crate::mesh::Vertex;
+use crate::mesh::{Mesh, Vertex};
 use crate::raster::{Area, MIDDLE, SAMPLES, Screen, Shares, TILE, Triangle, corners};
 use crate::scene::Scene;
 use crate::shadow::Shadows;
 use crate::surface::{Spot, Varying, background};
-use crate::threads::{share, threads};
+use crate::threads::{Steps, Work, threads};
 use crate::view::{Background, View};
 
 /// Paints scenes on the processor.
@@ -101,11 +101,14 @@ impl Bins {
     }
 }
 
-/// Something that casts a shadow, and on which part of the texture.
+/// Something that casts a shadow. There can be a million of these.
+#[derive(Clone, Copy)]
 struct Caster<'a> {
     draw: &'a Draw<'a>,
-    screen: Screen,
-    to_tile: Projection,
+    /// The one with as many corners as it needs there.
+    mesh: &'a Mesh,
+    /// On which shadow.
+    shadow: u32,
 }
 
 impl Draw<'_> {
@@ -142,11 +145,30 @@ impl Painter {
 
     /// The same with a number of threads. The result doesn't depend on it.
     pub fn paint_with(&mut self, scene: &mut Scene, view: &View, threads: usize) -> Pixmap {
+        self.paint_until(scene, view, threads, &|| false)
+            .expect("nothing stops it")
+    }
+
+    /// The same, but all threads ask every few milliseconds whether to stop, for example because a newer picture is wanted, or
+    /// because this one takes too long. Then there is no picture, and the next one is as if this one had never begun.
+    pub fn paint_until(
+        &mut self,
+        scene: &mut Scene,
+        view: &View,
+        threads: usize,
+        stop: &(dyn Fn() -> bool + Sync),
+    ) -> Option<Pixmap> {
+        let work = Work::new(threads, stop);
         scene.update();
         let frame = Frame::new(scene, view);
         let id = Some(frame.shadows_id());
         if self.shadows_id != id {
-            self.shadows(&frame, threads, MANY);
+            // Until they are finished, they are nobody's.
+            self.shadows_id = None;
+            self.shadows(&frame, &work, MANY);
+            if work.is_stopped() {
+                return None;
+            }
             self.shadows_id = id;
         }
         let shadows = Shadows {
@@ -158,11 +180,11 @@ impl Painter {
         // In large pictures, squares would keep more between goes than so many triangles take.
         let pixels = (view.width as usize).saturating_mul(view.height as usize);
         let most = MANY.max(pixels.saturating_mul(2));
-        picture(&frame, &shadows, threads, most)
+        picture(&frame, &shadows, &work, most)
     }
 
     /// Paints what all lights see, with so many triangles at once.
-    fn shadows(&mut self, frame: &Frame, threads: usize, most: usize) {
+    fn shadows(&mut self, frame: &Frame, work: &Work, most: usize) {
         let size = frame.shadow_size as usize;
         if frame.shadows.is_empty() {
             return;
@@ -171,10 +193,7 @@ impl Painter {
         self.depths.resize(size * size, 1.0);
         let mut bins = Bins::new(size, size, (size, TILE));
         let mut draws: Vec<Caster> = Vec::new();
-        for (shadow, casters) in frame.shadows.iter().zip(&frame.casters) {
-            if casters.is_empty() {
-                continue;
-            }
+        let tiles = frame.shadows.iter().map(|shadow| {
             let [x, y, own, _] = shadow.tile.map(|v| v as i32);
             let area = Area {
                 x0: x,
@@ -182,30 +201,30 @@ impl Painter {
                 x1: x + own,
                 y1: y + own,
             };
-            let screen = Screen::new(area);
-            let to_tile = shadow.projection();
+            (Screen::new(area), shadow.projection())
+        });
+        let tiles: Vec<(Screen, Projection)> = tiles.collect();
+        for (k, casters) in frame.casters.iter().enumerate() {
+            let (screen, to_tile) = &tiles[k];
+            let mut steps = work.steps();
             for &i in casters {
-                let draw = &frame.all[i as usize];
-                let mirrored = draw.world.determinant() < 0.0;
-                // Of something closed only the sides away from the light are needed. Then sides towards it can't get its
-                // own shadow, whatever numbers are rounded.
-                let side = if draw.mesh.is_closed() {
-                    if mirrored { 1 } else { -1 }
-                } else {
-                    0
-                };
-                let points = draw.points(&to_tile);
+                let draw = frame.caster(&frame.shadows[k], i);
+                let side = draw.casting();
+                if !steps.go_on(1 + draw.vertices().len() / 16) {
+                    return;
+                }
+                let points = draw.points(to_tile);
                 for index in (0..draw.mesh.triangles()).step_by(SOME) {
                     if bins.len() + draws.len() > most {
-                        self.cast(&bins, &draws, size, threads);
+                        self.cast(&bins, &draws, &tiles, size, work);
                         bins.clear();
                         draws.clear();
                     }
                     if index == 0 || draws.is_empty() {
                         draws.push(Caster {
-                            draw,
-                            screen,
-                            to_tile,
+                            draw: &frame.all[i as usize],
+                            mesh: draw.mesh,
+                            shadow: k as u32,
                         });
                     }
                     let origin = Origin {
@@ -213,44 +232,56 @@ impl Painter {
                         index: index as u32,
                     };
                     let from = bins.triangles.len();
-                    add(&mut bins, draw, origin, &points, &screen, side);
-                    bins.sort(from, area);
+                    if !add(&mut bins, &draw, origin, &points, screen, side, &mut steps) {
+                        return;
+                    }
+                    bins.sort(from, screen.area);
                 }
             }
         }
-        self.cast(&bins, &draws, size, threads);
+        self.cast(&bins, &draws, &tiles, size, work);
     }
 
     /// Paints some of what lights see over what is there already.
-    fn cast(&mut self, bins: &Bins, draws: &[Caster], size: usize, threads: usize) {
+    fn cast(
+        &mut self,
+        bins: &Bins,
+        draws: &[Caster],
+        tiles: &[(Screen, Projection)],
+        size: usize,
+        work: &Work,
+    ) {
         let bands: Vec<Mutex<&mut [f32]>> = self
             .depths
             .chunks_mut(size * TILE)
             .map(Mutex::new)
             .collect();
-        share(bands.len(), threads, |i| {
+        work.share(bands.len(), |i| {
             let mut band = bands[i].lock().unwrap_or_else(|e| e.into_inner());
             let y0 = (i * TILE) as i32;
+            let mut steps = work.steps();
             for &t in &bins.parts[i] {
                 let (triangle, origin) = (&bins.triangles[t as usize], bins.origins[t as usize]);
-                let Caster {
-                    draw,
-                    screen,
-                    to_tile,
-                } = &draws[origin.draw as usize];
+                let Caster { draw, mesh, shadow } = draws[origin.draw as usize];
+                let (screen, to_tile) = &tiles[shadow as usize];
                 let area = screen.area.and(Area {
                     x0: 0,
                     y0,
                     x1: size as i32,
                     y1: y0 + TILE as i32,
                 });
-                let holes = (draw.material.cover != Cover::Whole).then(|| {
+                let texels = triangle.area().and(area).pixels();
+                if !steps.go_on(1 + texels / if draw.casts_holes() { 4 } else { 64 }) {
+                    return;
+                }
+                let holes = draw.casts_holes().then(|| {
+                    let draw = Draw { mesh, ..*draw };
                     let at = draw.corners(origin.index).map(|v| draw.world.point(v.at));
-                    Shares::new(screen, corners(to_tile, at))
+                    (draw, Shares::new(screen, corners(to_tile, at)))
                 });
                 triangle.rows(&MIDDLE, area, |_, y, from, to| {
                     let is_there = |x: i32| {
-                        holes.is_none_or(|shares| {
+                        holes.as_ref().is_none_or(|(draw, shares)| {
                             let shares = shares.at(f64::from(x) + 0.5, f64::from(y) + 0.5);
                             casts(draw, origin.index, shares, x, y)
                         })
@@ -270,8 +301,8 @@ impl Painter {
     }
 }
 
-/// Adds the next triangles of a mesh, whose vertices are at these points: [`SOME`], or all that are left. `side` is the one
-/// that has to be seen, as for [`Screen::add`].
+/// Adds the next triangles of a mesh, whose vertices are at these points: [`SOME`], or all that are left. Says whether to go
+/// on. `side` is the one that has to be seen, as for [`Screen::add`].
 fn add(
     bins: &mut Bins,
     draw: &Draw,
@@ -279,9 +310,13 @@ fn add(
     points: &[[f32; 4]],
     screen: &Screen,
     side: i32,
-) {
+    steps: &mut Steps,
+) -> bool {
     let (triangles, _) = draw.mesh.indices().as_chunks::<3>();
     let triangles = &triangles[first.index as usize..];
+    if !steps.go_on(1 + triangles.len().min(SOME) / 16) {
+        return false;
+    }
     for (index, t) in (first.index..).zip(triangles.iter().take(SOME)) {
         let c = t.map(|i| points[i as usize]);
         if Screen::misses(&c) {
@@ -291,38 +326,32 @@ fn add(
         let origin = Origin { index, ..first };
         bins.origins.resize(bins.triangles.len(), origin);
     }
+    true
 }
 
-/// Whether something with holes, or that covers only partly, keeps light away at a texel.
+/// Whether something with holes, or that isn't there completely, keeps light away at a texel. `gpu/caster.frag` does the same.
 fn casts(draw: &Draw, index: u32, shares: [f32; 3], x: i32, y: i32) -> bool {
-    let v = draw.corners(index);
-    let mix = |get: &dyn Fn(&Vertex) -> f32| -> f32 { (0..3).map(|k| get(v[k]) * shares[k]).sum() };
     let m = draw.material;
-    let mut opacity =
-        m.color[3] * draw.color[3] * mix(&|v| f32::from(v.color[3])) / f32::from(Vertex::FULL);
-    if let Some(laid) = &m.textures.color
-        && !m.textures.color_has_occlusion
-    {
-        let uv = std::array::from_fn(|i| mix(&|v| v.uv[i]));
-        opacity *= laid.texture.sample(laid.place(uv), 1.0)[3];
-    }
-    match m.cover {
-        Cover::Cut(least) => opacity >= least,
-        // Leaves out as many texels as light should get through: Bayer, "An optimum method for two-level rendition of
-        // continuous-tone pictures", 1973.
-        _ => {
-            let (x, y) = (x as u32, y as u32);
-            let bit = |v: u32, i: u32| v >> i & 1;
-            let level = |i: u32| bit(x ^ y, i) << 1 | bit(y, i);
-            let step = level(0) << 2 | level(1);
-            opacity > (step as f32 + 0.5) / 16.0
-        }
-    }
+    let there = || draw.color[3] * m.opacity(draw.corners(index), shares, 1.0);
+    let opacity = match m.cover {
+        Cover::Whole => 1.0,
+        Cover::Cut(least) if there() < least => return false,
+        Cover::Cut(_) => 1.0,
+        _ => there(),
+    };
+    // Leaves out as many texels as light should get through: Bayer, "An optimum method for two-level rendition of
+    // continuous-tone pictures", 1973.
+    let (x, y) = (x as u32, y as u32);
+    let bit = |v: u32, i: u32| v >> i & 1;
+    let level = |i: u32| bit(x ^ y, i) << 1 | bit(y, i);
+    let step = level(0) << 2 | level(1);
+    opacity * draw.fade > (step as f32 + 0.5) / 16.0
 }
 
 /// One square of a picture, while it is painted.
 struct Tile<'a> {
     frame: &'a Frame<'a>,
+    steps: Steps<'a>,
     shadows: &'a Shadows<'a>,
     sheet: &'a [Vec3],
     screen: &'a Screen,
@@ -348,7 +377,7 @@ struct Last {
 }
 
 /// `most` is how many triangles, and numbers of them, are there at once.
-fn picture(frame: &Frame, shadows: &Shadows, threads: usize, most: usize) -> Pixmap {
+fn picture(frame: &Frame, shadows: &Shadows, work: &Work, most: usize) -> Option<Pixmap> {
     let (width, height) = (frame.view.width as usize, frame.view.height as usize);
     let all = Area {
         x0: 0,
@@ -365,7 +394,7 @@ fn picture(frame: &Frame, shadows: &Shadows, threads: usize, most: usize) -> Pix
     tiles.resize_with(bins.parts.len(), Mutex::default);
     // Gives the squares some triangles, the first ones of which cover what is behind them.
     let go = |bins: &Bins, solid: usize, is_last: bool| {
-        share(bins.parts.len(), threads, |i| {
+        work.share(bins.parts.len(), |i| {
             let list = &bins.parts[i];
             if list.is_empty() && !is_last {
                 return;
@@ -387,6 +416,7 @@ fn picture(frame: &Frame, shadows: &Shadows, threads: usize, most: usize) -> Pix
                 let count = TILE * TILE * samples.len();
                 Tile {
                     frame,
+                    steps: work.steps(),
                     shadows,
                     sheet,
                     screen: &screen,
@@ -404,10 +434,20 @@ fn picture(frame: &Frame, shadows: &Shadows, threads: usize, most: usize) -> Pix
                 tile.find(bins, t);
             }
             if !tile.is_shaded && (is_last || !clear.is_empty()) {
-                tile.shade(bins);
+                tile.shade(bins, tile.area, false);
             }
-            for &t in clear {
-                tile.blend(bins, t);
+            let layer = |&t: &u32| frame.draw(bins.origins[t as usize].draw).layer;
+            for list in clear.chunk_by(|a, b| layer(a) == layer(b)) {
+                if layer(&list[0]) == 0 {
+                    for &t in list {
+                        tile.blend(bins, t);
+                    }
+                } else {
+                    tile.blend_nearest(bins, list);
+                }
+            }
+            if work.is_stopped() {
+                return;
             }
             if !is_last {
                 tile.keep(bins);
@@ -424,10 +464,9 @@ fn picture(frame: &Frame, shadows: &Shadows, threads: usize, most: usize) -> Pix
             }
         });
     };
-    let mut solid = 0;
+    let (mut solid, mut last_layer, mut steps) = (0, 0, work.steps());
     for (number, draw) in frame.solid.iter().chain(&frame.clear).enumerate() {
-        let mirrored = draw.world.determinant() < 0.0;
-        let front = if mirrored { -1 } else { 1 };
+        let front = if draw.is_mirrored() { -1 } else { 1 };
         let both = draw.material.both_sides;
         // What is seen through itself needs its back first.
         let sides: &[i32] = match (both, draw.is_seen_through_itself()) {
@@ -435,29 +474,41 @@ fn picture(frame: &Frame, shadows: &Shadows, threads: usize, most: usize) -> Pix
             (true, false) => &[0],
             (true, true) => &[-front, front],
         };
+        if !steps.go_on(1 + draw.vertices().len() / 16) {
+            return None;
+        }
         let points = draw.points(&frame.to_screen);
+        // Of a layer only what is nearest is painted, so all of it has to be there at once.
+        let mut may_go = draw.layer == 0 || draw.layer != last_layer;
         for &side in sides {
             for index in (0..draw.mesh.triangles()).step_by(SOME) {
-                if bins.len() > most {
+                if may_go && bins.len() > most {
                     go(&bins, solid, false);
+                    if work.is_stopped() {
+                        return None;
+                    }
                     bins.clear();
                     solid = 0;
                 }
+                may_go = draw.layer == 0;
                 let origin = Origin {
                     draw: number as u32,
                     index: index as u32,
                 };
                 let from = bins.triangles.len();
-                add(&mut bins, draw, origin, &points, &screen, side);
+                if !add(&mut bins, draw, origin, &points, &screen, side, &mut steps) {
+                    return None;
+                }
                 bins.sort(from, all);
                 if number < frame.solid.len() {
                     solid = bins.triangles.len();
                 }
             }
         }
+        last_layer = draw.layer;
     }
     go(&bins, solid, true);
-    out
+    (!work.is_stopped()).then_some(out)
 }
 
 /// A byte for a number from 0 to 1.
@@ -465,14 +516,20 @@ fn byte(v: f32) -> u8 {
     (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
 }
 
-impl<'a> Tile<'a> {
-    fn draw(&self, number: u32) -> &'a Draw<'a> {
-        let frame = self.frame;
+impl<'a> Frame<'a> {
+    /// What is painted first has the first numbers.
+    fn draw(&self, number: u32) -> &Draw<'a> {
         let i = number as usize;
-        frame
-            .solid
+        self.solid
             .get(i)
-            .unwrap_or_else(|| &frame.clear[i - frame.solid.len()])
+            .unwrap_or_else(|| &self.clear[i - self.solid.len()])
+    }
+}
+
+impl Tile<'_> {
+    /// The part of the square in which a triangle can be.
+    fn around(&self, t: &Triangle) -> Area {
+        t.area().and(self.area)
     }
 
     /// The number that a triangle of this go has here.
@@ -527,9 +584,17 @@ impl<'a> Tile<'a> {
     /// Notes where a triangle that covers everything is the nearest one so far.
     fn find(&mut self, bins: &Bins, t: u32) {
         let (triangle, origin) = (&bins.triangles[t as usize], bins.origins[t as usize]);
-        let draw = self.draw(origin.draw);
+        let draw = self.frame.draw(origin.draw);
         let number = self.number(t);
-        if let Cover::Cut(_) = draw.material.cover {
+        let has_holes = matches!(draw.material.cover, Cover::Cut(_));
+        let pixels = self.around(triangle).pixels();
+        if !self
+            .steps
+            .go_on(1 + pixels / if has_holes { 2 } else { 16 })
+        {
+            return;
+        }
+        if has_holes {
             let mut last = None;
             self.pixels_of(triangle, |tile, x, y, mask| {
                 let spot = tile.spot(bins, number, x, y, mask, &mut last);
@@ -573,7 +638,7 @@ impl<'a> Tile<'a> {
                 }
             }
         });
-        let own = t.area().and(self.area);
+        let own = self.around(t);
         for y in own.y0..own.y1 {
             for x in own.x0..own.x1 {
                 let mask = masks[self.index(x, y) / self.samples.len()];
@@ -587,7 +652,7 @@ impl<'a> Tile<'a> {
     /// What is needed to shade a pixel of a triangle.
     fn spot(&self, bins: &Bins, t: u32, x: i32, y: i32, mask: u8, last: &mut Option<Last>) -> Spot {
         let origin = self.origin(bins, t);
-        let draw = self.draw(origin.draw);
+        let draw = self.frame.draw(origin.draw);
         if last.as_ref().is_none_or(|l| l.id != t) {
             let v = draw.corners(origin.index);
             let own = v.map(|v| Varying::of(v, draw));
@@ -630,23 +695,33 @@ impl<'a> Tile<'a> {
         }
     }
 
+    /// The color of a pixel of a triangle, and how much is left of each part of what is behind it.
     fn color(&self, bins: &Bins, t: u32, spot: &Spot) -> [[f32; 4]; 2] {
-        let draw = self.draw(self.origin(bins, t).draw);
-        spot.shade(
+        let draw = self.frame.draw(self.origin(bins, t).draw);
+        let [color, rest] = spot.shade(
             draw.material,
             draw.lamps,
             self.frame,
             self.sheet,
             self.shadows,
-        )
+        );
+        let k = draw.fade;
+        if k >= 1.0 {
+            return [color, rest];
+        }
+        [color.map(|v| v * k), rest.map(|v| 1.0 - k * (1.0 - v))]
     }
 
-    /// Gives all samples the color of what is nearest. After that, only their depths are needed.
-    fn shade(&mut self, bins: &Bins) {
+    /// Gives all samples in an area the color of what is nearest. If that goes over what is there already, nothing is done where
+    /// nothing is. After the first time, only the depths of what covers everything are needed.
+    fn shade(&mut self, bins: &Bins, within: Area, over: bool) {
         let mut last = None;
         let n = self.samples.len();
-        for y in self.area.y0..self.area.y1 {
-            for x in self.area.x0..self.area.x1 {
+        for y in within.y0..within.y1 {
+            if !self.steps.go_on((within.x1 - within.x0) as usize) {
+                return;
+            }
+            for x in within.x0..within.x1 {
                 let first = self.index(x, y);
                 let mut done = 0_u8;
                 for s in 0..n {
@@ -657,6 +732,14 @@ impl<'a> Tile<'a> {
                     let same = (s..n).filter(|&i| self.nearest[first + i] == t);
                     let mask = same.fold(0_u8, |m, i| m | 1 << i);
                     done |= mask;
+                    if over {
+                        if t != 0 {
+                            let spot = self.spot(bins, t - 1, x, y, mask, &mut last);
+                            let color = self.color(bins, t - 1, &spot);
+                            self.put(first, mask, color);
+                        }
+                        continue;
+                    }
                     let color = if t == 0 {
                         self.background(x, y)
                     } else {
@@ -687,21 +770,45 @@ impl<'a> Tile<'a> {
         }
     }
 
+    /// Puts a color over what is there already in some samples of a pixel, whose first one is given.
+    fn put(&mut self, first: usize, mask: u8, [color, rest]: [[f32; 4]; 2]) {
+        for s in 0..self.samples.len() {
+            if mask >> s & 1 != 0 {
+                let below = &mut self.colors[first + s];
+                let part = |i: usize| f32::from(below[i]) / 255.0 * rest[i];
+                *below = std::array::from_fn(|i| byte(color[i] + part(i)));
+            }
+        }
+    }
+
     /// Puts a triangle over what is there already.
     fn blend(&mut self, bins: &Bins, t: u32) {
+        let triangle = &bins.triangles[t as usize];
+        // For very small ones, most of the work is to begin.
+        if !self.steps.go_on(4 + self.around(triangle).pixels()) {
+            return;
+        }
         let mut last = None;
-        self.pixels_of(&bins.triangles[t as usize], |tile, x, y, mask| {
+        self.pixels_of(triangle, |tile, x, y, mask| {
             let spot = tile.spot(bins, t, x, y, mask, &mut last);
-            let [color, rest] = tile.color(bins, t, &spot);
-            let first = tile.index(x, y);
-            for s in 0..tile.samples.len() {
-                if mask >> s & 1 != 0 {
-                    let below = &mut tile.colors[first + s];
-                    let part = |i: usize| f32::from(below[i]) / 255.0 * rest[i];
-                    *below = std::array::from_fn(|i| byte(color[i] + part(i)));
-                }
-            }
+            let color = tile.color(bins, t, &spot);
+            tile.put(tile.index(x, y), mask, color);
         });
+    }
+
+    /// Puts the nearest one of some triangles over what is there already.
+    fn blend_nearest(&mut self, bins: &Bins, list: &[u32]) {
+        let within = list.iter().fold(Area::NONE, |all, &t| {
+            all.or(self.around(&bins.triangles[t as usize]))
+        });
+        for y in within.y0..within.y1 {
+            let row = self.index(within.x0, y)..self.index(within.x1, y);
+            self.nearest[row].fill(0);
+        }
+        for &t in list {
+            self.find(bins, t);
+        }
+        self.shade(bins, within, true);
     }
 
     /// The averages of all samples.
@@ -745,10 +852,66 @@ mod tests {
         );
         scene.add(thing(Mesh::sphere(0.6)), vec3(1.0, 0.8, 0.0));
         scene.add(thing(Mesh::torus(0.6, 0.15)), vec3(0.0, 1.6, -1.0));
+        // Flat things, which keep light away from those of their sides that can be seen.
+        let flat = || Mesh::panel(1.4, 0.9);
+        let both_sides = Material {
+            both_sides: true,
+            ..Material::new(0xff_ffff)
+        };
+        let two_sides = Thing::Mesh(Arc::new(flat()), Arc::new(both_sides));
+        for i in 0..4 {
+            let at = Place::at(i as f32 * 1.6 - 2.4, 1.0, -1.8);
+            // The second and the third one look away from the lights, and the last one is mirrored and looks away again.
+            let turn = if i == 0 { 180.0 } else { 0.0 };
+            let thing = if i == 2 {
+                two_sides.clone()
+            } else {
+                thing(flat())
+            };
+            let mut place = at.turned(Turn::y(turn) * Turn::x(60.0));
+            if i == 3 {
+                place.scale.x = -1.0;
+            }
+            scene.add(thing, place);
+        }
         scene
     }
 
-    /// Compares what the texture with shadows says with rays to the light, at everything that is seen.
+    /// A box with a hole in every side, on a floor. Light comes through the holes to its inside.
+    fn box_with_holes(both_sides: bool) -> Scene {
+        use crate::texture::{Look, Picture, Pictures, Textures};
+        let hole = Picture {
+            width: 4,
+            height: 4,
+            pixels: (0..16)
+                .map(|i| {
+                    let is_hole = [5, 6, 9, 10].contains(&i);
+                    [255, 255, 255, if is_hole { 0 } else { 255 }]
+                })
+                .collect(),
+        };
+        let pictures = Pictures {
+            color: Some(&hole),
+            ..Pictures::default()
+        };
+        let sharp = Look {
+            sharp: true,
+            ..Look::default()
+        };
+        let material = Material {
+            both_sides,
+            cover: Cover::Cut(0.5),
+            textures: Textures::pack(&pictures, false, sharp).unwrap(),
+            ..Material::new(0xff_ffff)
+        };
+        let mut scene = Scene::new();
+        scene.add(thing(Mesh::plane(9.0, 9.0)), Place::ORIGIN);
+        let holes = Thing::Mesh(Arc::new(Mesh::cuboid(4.0, 3.0, 4.0)), Arc::new(material));
+        scene.add(holes, Place::at(0.0, 1.6, 0.0).turned(Turn::y(20.0)));
+        scene
+    }
+
+    /// Compares what the texture with shadows says with rays from the light, to everything that is seen.
     #[test]
     fn shadows_are_where_rays_say() {
         let lights = [
@@ -760,8 +923,11 @@ mod tests {
                 vec3(-1.0, 4.0, 1.0),
             ),
         ];
-        for (light, at) in lights {
-            let mut scene = scene();
+        let scenes = [scene(), box_with_holes(true), box_with_holes(false)];
+        for ((light, at), mut scene) in lights
+            .into_iter()
+            .flat_map(|l| scenes.iter().map(move |s| (l, s.clone())))
+        {
             scene.add(light, at);
             let camera = Camera::looking(vec3(2.0, 4.0, 6.0), vec3(0.0, 0.5, 0.0));
             let mut view = View::new(80, 60, camera);
@@ -776,17 +942,18 @@ mod tests {
                 .map(|hit| {
                     let hit = (*hit)?;
                     let to = match light.shape {
-                        crate::light::Shape::Sun { .. } => -light.direction * 100.0,
-                        _ => at - hit.at,
+                        crate::light::Shape::Sun { .. } => light.direction * 100.0,
+                        _ => hit.at - at,
                     };
-                    if hit.normal.dot(to.normalized()) < 0.05 {
+                    if hit.normal.dot(to.normalized()) > -0.05 {
                         return None;
                     }
                     let ray = Ray {
-                        from: hit.at + hit.normal * 1e-3,
+                        from: hit.at - to,
                         to,
                     };
-                    Some(scene.hit(&ray).is_none_or(|h| h.distance > to.length()))
+                    let first = scene.hit(&ray);
+                    Some(first.is_none_or(|h| h.distance > to.length() - 2e-3))
                 })
                 .collect();
             let frame = Frame::new(&scene, &view);
@@ -848,21 +1015,25 @@ mod tests {
             let sphere = (Arc::new(Mesh::sphere(0.7)), Arc::new(material));
             scene.add(sphere, vec3(i as f32 - 0.7, 1.0, 1.0 - i as f32 * 0.6));
         }
+        // Of what isn't there completely, only the nearest surface is seen.
+        let ring = scene.add(thing(Mesh::torus(0.5, 0.2)), vec3(0.2, 0.9, 1.4));
+        scene.set_opacity(ring, 0.6);
         let camera = Camera::looking(vec3(2.0, 4.0, 6.0), vec3(0.0, 0.5, 0.0));
         let mut view = View::new(150, 100, camera);
         view.quality = Quality::MEDIUM;
         scene.update();
         let frame = Frame::new(&scene, &view);
         let paint = |threads, most| {
+            let work = Work::new(threads, &|| false);
             let mut painter = Painter::new();
-            painter.shadows(&frame, threads, most);
+            painter.shadows(&frame, &work, most);
             let shadows = Shadows {
                 shadows: &frame.shadows,
                 depths: &painter.depths,
                 size: frame.shadow_size as usize,
                 samples: view.quality.shadow_samples,
             };
-            let picture = picture(&frame, &shadows, threads, most);
+            let picture = picture(&frame, &shadows, &work, most).unwrap();
             (picture.bytes().to_vec(), painter.depths)
         };
         let right = paint(1, usize::MAX);
@@ -871,6 +1042,105 @@ mod tests {
             assert!(picture == right.0, "{most}");
             assert!(depths == right.1, "{most}");
         }
+    }
+
+    /// Wherever somebody stops it, there is no picture, and the next one is as if it had never begun.
+    #[test]
+    fn stopping_leaves_nothing_behind() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        let mut scene = scene();
+        scene.add(Light::sun(vec3(-1.0, -1.5, -0.6), 3.0), Vec3::ZERO);
+        let speck = scene.add(thing(Mesh::sphere(0.1)), vec3(0.0, 2.0, 0.0));
+        let glass = Material {
+            cover: Cover::Partly,
+            both_sides: true,
+            ..Material::new(0x80_ffff)
+        };
+        let glass = Thing::Mesh(Arc::new(Mesh::sphere(0.7)), Arc::new(glass));
+        scene.add(glass, vec3(0.5, 0.8, 1.0));
+        let camera = Camera::looking(vec3(2.0, 4.0, 6.0), vec3(0.0, 0.5, 0.0));
+        let mut view = View::new(160, 120, camera);
+        view.quality = Quality::LOW;
+        let asked = AtomicU32::new(0);
+        let mut painter = Painter::new();
+        // How often it asks at all.
+        let count = |_: &AtomicU32| {
+            asked.fetch_add(1, Ordering::Relaxed);
+            false
+        };
+        painter.paint_until(&mut scene, &view, 3, &|| count(&asked));
+        let all = asked.load(Ordering::Relaxed);
+        assert!(all > 20, "{all}");
+        let (mut stopped, mut last) = (0, 0.0);
+        for (i, after) in (0..all + 2).step_by((all as usize / 25).max(1)).enumerate() {
+            // Shadows are painted again each time.
+            let x = (i + 1) as f32 * 0.02;
+            scene.set_place(speck, vec3(x, 2.0, 0.0));
+            let asked = AtomicU32::new(0);
+            let stop = || asked.fetch_add(1, Ordering::Relaxed) >= after;
+            let picture = painter.paint_until(&mut scene, &view, 3, &stop);
+            stopped += u32::from(picture.is_none());
+            if let Some(picture) = picture {
+                let right = Painter::new().paint_with(&mut scene, &view, 1);
+                assert!(picture.bytes() == right.bytes());
+            }
+            // The next picture shows the same, or what the last one that was finished has shown.
+            if i % 2 == 0 {
+                last = x;
+            }
+            scene.set_place(speck, vec3(last, 2.0, 0.0));
+            let next = painter.paint_with(&mut scene, &view, 3);
+            let right = Painter::new().paint_with(&mut scene, &view, 1);
+            assert!(next.bytes() == right.bytes(), "after {after} of {all}");
+        }
+        assert!(stopped >= 20, "{stopped}");
+    }
+
+    /// Another thread paints a copy while the scene changes.
+    #[test]
+    fn copies_are_painted_elsewhere() {
+        fn can_go<T: Send + Sync>(_: &T) {}
+        let mut scene = scene();
+        let light = scene.add(Light::sun(vec3(-1.0, -1.5, -0.6), 3.0), Vec3::ZERO);
+        can_go(&scene);
+        let camera = Camera::looking(vec3(2.0, 4.0, 6.0), vec3(0.0, 0.5, 0.0));
+        let mut view = View::new(80, 60, camera);
+        view.quality = Quality::LOW;
+        let right = Painter::new().paint(&mut scene, &view);
+        let mut copy = scene.clone();
+        assert_eq!(copy.version(), scene.version());
+        let picture = std::thread::spawn(move || Painter::new().paint(&mut copy, &view));
+        scene.remove(light);
+        assert_eq!(picture.join().unwrap().bytes(), right.bytes());
+        assert_ne!(
+            Painter::new().paint(&mut scene, &view).bytes(),
+            right.bytes()
+        );
+    }
+
+    /// The same things in the same order give the same picture, also where two surfaces are in the same place.
+    #[test]
+    fn order_decides_between_equals() {
+        let [red, blue] = [0xff_0000, 0x00_00ff].map(|color| {
+            let material = Material {
+                plain: true,
+                ..Material::new(color)
+            };
+            Thing::Mesh(Arc::new(Mesh::panel(1.0, 1.0)), Arc::new(material))
+        });
+        let view = View::new(16, 16, Camera::looking(vec3(0.0, 0.0, 3.0), Vec3::ZERO));
+        let paint = |scene: &mut Scene| Painter::new().paint(scene, &view).bytes().to_vec();
+        let mut scene = Scene::new();
+        let first = scene.add(red.clone(), Place::ORIGIN);
+        let second = scene.add(blue.clone(), Place::ORIGIN);
+        let before = paint(&mut scene);
+        scene.set_before(second, Some(first));
+        let after = paint(&mut scene);
+        assert_ne!(before, after);
+        let mut other = Scene::new();
+        other.add(blue, Place::ORIGIN);
+        other.add(red, Place::ORIGIN);
+        assert_eq!(after, paint(&mut other));
     }
 
     #[test]

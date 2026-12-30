@@ -1,5 +1,6 @@
 //! Writing values as JSON.
 
+use std::borrow::Cow;
 use std::fmt::Write;
 
 use mosaic_ir::const_intrinsics::{
@@ -7,7 +8,7 @@ use mosaic_ir::const_intrinsics::{
     time_iso,
 };
 use mosaic_ir::json::{JsonForm, JsonForms};
-use mosaic_ir::{Program, Ty, TyId};
+use mosaic_ir::{Field, Program, Ty, TyId};
 
 use super::DEEPEST;
 use crate::value::room_for;
@@ -95,6 +96,11 @@ impl Writer<'_> {
                     this.value(*item, value)
                 })
             }
+            (of @ Ty::Struct(id, _), Value::Struct(parts))
+                if self.forms.form(of) == JsonForm::Rest =>
+            {
+                self.value(program.structs[*id].fields[0].ty, &parts[0])
+            }
             (of @ Ty::Struct(..), Value::Struct(parts))
                 if self.forms.form(of) != JsonForm::Parts =>
             {
@@ -108,6 +114,9 @@ impl Writer<'_> {
                 Ok(())
             }
             (Ty::Struct(id, _), Value::Struct(parts)) => {
+                if let Some(rest) = self.forms.rest_of(program, *id) {
+                    return self.fields_and_rest(&program.structs[*id].fields, rest, parts);
+                }
                 let fields = program.structs[*id].fields.iter().zip(parts.iter());
                 let forms = self.forms;
                 let fields = fields.filter(|(field, value)| {
@@ -153,6 +162,42 @@ impl Writer<'_> {
                 format!("{} can't be written as JSON", value.kind()),
             )),
         }
+    }
+
+    /// A struct whose field `rest` is a `Rest`. What that has under the name of another field isn't written, because the field counts.
+    fn fields_and_rest(&mut self, fields: &[Field], rest: usize, parts: &[Value]) -> Done {
+        let program = self.program;
+        let mut names: Vec<Cow<'_, str>> = Vec::with_capacity(fields.len());
+        let mut all: Vec<(Cow<'_, str>, TyId, &Value)> = Vec::with_capacity(fields.len());
+        for (i, (field, value)) in fields.iter().zip(parts).enumerate() {
+            if i == rest {
+                continue;
+            }
+            let name = json_name(field.name.as_str(), self.names);
+            if !matches!(value, Value::None) || !self.forms.leaves_out_none(program, field) {
+                all.push((name.clone(), field.ty, value));
+            }
+            names.push(name);
+        }
+        let (Ty::Struct(id, _), Value::Struct(values)) =
+            (program.types.get(fields[rest].ty), &parts[rest])
+        else {
+            unreachable!("a `Rest` is a struct")
+        };
+        let map = program.types.get(program.structs[*id].fields[0].ty);
+        let (Ty::Map(_, item), Value::Map(others)) = (map, &values[0]) else {
+            unreachable!("it holds a map")
+        };
+        for (name, value) in others.iter() {
+            let name: &str = name.as_str();
+            if !names.iter().any(|own| *own == name) {
+                all.push((name.into(), *item, value));
+            }
+        }
+        self.entries('{', '}', all.into_iter(), |this, (name, ty, value)| {
+            this.key(&name);
+            this.value(ty, value)
+        })
     }
 
     fn array<'v>(&mut self, items: impl Iterator<Item = (TyId, &'v Value)>) -> Done {

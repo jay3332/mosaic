@@ -493,7 +493,7 @@ void mos_settle(void) {
 }
 
 #if defined(MOS_TESTS)
-bool mos_test_is_settled(void) { return !(ending_count || mos_tasks_ready() || queue.count || later.count); }
+bool mos_test_is_settled(void) { return !(ending_count || mos_tasks_ready() || queue.count || later.count || mos_test_may_go()); }
 #endif
 
 bool mos_mounted(void) {
@@ -586,6 +586,15 @@ mos_str mos_title_in(const mos_frame *main) {
 }
 #endif
 
+// Whoever has called a function of a service that the library has written, until that function asks.
+static const mos_inst *caller;
+void mos_called_by(const mos_inst *user) { caller = user; }
+mos_node mos_window_asked(const mos_inst *i) {
+  if (caller) i = caller;
+  caller = NULL;
+  return mos_window_in(i);
+}
+
 static mos_around *around_of(const mos_frame *f) {
   f = main_of(f);
   for (window *w = windows; w; w = w->next)
@@ -628,6 +637,7 @@ static void around_changed(mos_around *a, mos_surroundings new) {
   if (old.visible != new.visible) cells |= 1 << MOS_AROUND_VISIBLE;
   if (old.active != new.active) cells |= 1 << MOS_AROUND_ACTIVE;
   if (old.typing != new.typing) cells |= 1 << MOS_AROUND_TYPING;
+  if (old.full_screen != new.full_screen) cells |= 1 << MOS_AROUND_FULL_SCREEN;
   mos_source_stale(&a->source, cells);
   mos_source_changed(&a->source, cells);
   for (mos_around *inner = a->first; inner; inner = inner->next) around_changed(inner, new);
@@ -644,6 +654,7 @@ static void look_everywhere(void) {
     now.typing = now.active == other->active ? now.typing || other->typing : now.active ? now.typing : other->typing;
     now.visible = now.visible || other->visible;
     now.active = now.active || other->active;
+    now.full_screen = now.full_screen || other->full_screen;
   }
   around_changed(&everywhere, now);
 }

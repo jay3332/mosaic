@@ -68,6 +68,25 @@ func saved(address: Address) -> string = json.encode(address, names: .camel)
 "#,
     ),
     error(
+        "json.two_rests",
+        "Two fields would get what a struct doesn't know",
+        "A field with the type `json.Rest` gets every name of a JSON object that no other field has. With two of them, nobody could say which one gets a name. So a struct that is read or written has one at most.",
+        r#"
+import json
+
+struct Settings { theme: string, rest: json.Rest, unknown: json.Rest }
+
+func saved(settings: Settings) -> string = json.encode(settings)
+"#,
+        r#"
+import json
+
+struct Settings { theme: string, rest: json.Rest }
+
+func saved(settings: Settings) -> string = json.encode(settings)
+"#,
+    ),
+    error(
         "number.range",
         "The number is too large for its type",
         "Every integer type has a smallest and a largest value: an `int` goes from -2147483648 to 2147483647, and a `uint8` from 0 to 255. Use a larger type, such as `int64`.",

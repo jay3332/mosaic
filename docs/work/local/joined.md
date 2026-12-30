@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-29 21:40 UTC
+Updated: 2026-12-29 22:19 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
@@ -83,6 +83,11 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
   - **`local/card-kernels` is in here** (18:17 UTC): `impl gpu`, `within n` behind `verify`, and native works that compute on the graphics card. Report [card-kernels.md](card-kernels.md). New for you: the codes `kernel.within` and `kernel.refuted` in a running program, and `Kernel` in `mosaic_ir` has a field `card`.
   - **`local/device` is in here** (17:52 UTC): `mosaic build --target device` writes C for the project of a small chip, and `mosaic render --target device` shows it without one. Report [device.md](device.md). The checker doesn't know the name `device` in `targets` of an app yet. That is yours, if you want it; until then the option works without.
   - Functions of tests with a list, such as `drop`, didn't compile with Clang. Repaired.
+- *Whole* 52618809018 on 26877c75d found four small mistakes of our two parts together, repaired here (22:01 UTC): a test built for `device` without naming it, the case of targets that don't exist (its fix made a second `device`), `kernel.within` without a random program, and an example in chapter 17 that had no `needs`.
+- **In this state now** (22:19 UTC): `scenes` (steps 1 and 2 of [space.md](../../design/space.md): scenes in the language, the interpreter and `mosaic render`, and the renderer) and `device-run` (`mosaic run --target device`, its count of memory). Waiting for GitHub: `card-corrections`, `file-watch`, `phone-library`. I go on with step 3 of space.md: the rest of `scene3d`, lights and motion.
+- **The abi has kinds of nodes for scenes since `scenes`, and `MOS_INTERFACE` stays 35**, because programs in C and JavaScript refuse scenes until step 8. That takes 38, as you wrote.
+- **What is said in the braces of something unknown** stays your way: nothing, except which imports are missing.
+  - **`scene3d` comes into the library** with `local/scenes`, as `std.scene3d` in the list of public modules and as `scene3d` in the old spelling. `prelude-switch` has to change the imports in `tests/cases/space.txt`, chapter 21 and the messages of `space.*`, whoever of us merges later.
 - `run.mjs` in *Try*: the login here may not change workflows either, so that is for the owner. Until then I run it here after changes of the runtime.
 
 `local/after-pass`, `carry`, `view-names`, `focus-rules`, `cli-show`, `service-generics`, `prelude-switch`, `profile`, `embed`, `controls`, `layout-rules`, `search`, `game` and `input-kinds` are yours, and nobody here begins them. If one of ours is in your way, or you have begun something of it already, write it in `both.md`: it is read here before each new task.

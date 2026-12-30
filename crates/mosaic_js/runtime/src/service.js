@@ -32,18 +32,28 @@ export const randomFrom = seed => {
   };
 };
 
-/** `http.send`, with cases of the std's `HttpError`: 0 offline, 1 timeout, 2 status, 3 failed */
+/** The first bytes of an answer, as many as are wanted. The rest isn't loaded. */
+const firstBytes = async (answer, most) => {
+  const reader = answer.body?.getReader(), parts = [];
+  let count = 0;
+  for (let part; count < most && (part = (await reader?.read())?.value); count += part.length) parts.push(part);
+  if (count >= most) reader?.cancel();
+  const all = new Uint8Array(Math.min(count, most));
+  let at = 0;
+  for (const part of parts) all.set(part.subarray(0, most - at), at), at += part.length;
+  return all;
+};
+/** `http.exchange`: bytes for bytes, with any status. Cases of the std's `HttpError`: 0 offline, 1 timeout, 3 failed */
 export function* send(request) {
   const abort = new AbortController, read = async () => {
-    const method = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'][request.$method];
     const answer = await fetch(request.$url, {
-      method,
+      method: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'][request.$method],
       headers: [...request.$headers],
-      body: request.$body && method !== 'GET' && method !== 'HEAD' ? request.$body : undefined,
+      body: request.$body.length ? request.$body : undefined,
       redirect: request.$redirects ? 'follow' : 'manual',
       signal: AbortSignal.any([abort.signal, AbortSignal.timeout(Math.min(Math.max(request.$timeout, 0), 4294967295))]),
     });
-    return [answer, await answer.text()];
+    return [answer, await firstBytes(answer, request.$most)];
   };
   const { _tag: failed, _0: value } = yield wait(done => {
     read().then(value => done({ _tag: 0, _0: value }), error => done({ _tag: 1, _0: error }));
@@ -52,7 +62,7 @@ export function* send(request) {
   if (failed) return { _tag: 1, _0: value.name === 'TimeoutError' ? { _tag: 1 } : navigator.onLine ? { _tag: 3, _0: value.message } : { _tag: 0 } };
   const [answer, body] = value;
   // Of an answer that leads elsewhere and isn't followed, a page is told nothing: its status is 0.
-  return answer.ok || answer.type === 'opaqueredirect' ? { _tag: 0, _0: { $status: answer.status, $headers: new Map(answer.headers), $body: body, $url: answer.url } } : { _tag: 1, _0: { _tag: 2, _0: answer.status, _1: body } };
+  return { _tag: 0, _0: { $status: answer.status, $headers: new Map(answer.headers), $body: body, $url: answer.url, $took: 0 } };
 }
 
 // `storage`. What is written goes to the browser once for many changes in a row: after the event, when something is read, or when the page is left. Nobody can
@@ -116,8 +126,21 @@ export function* keptChanged(key) {
 }
 
 // `files`: the private file system of the site. Cases of the std's `FileError`: 0 not_found, 1 denied, 2 failed, 3 already_exists
-export const fileError = e => e.name === 'NotFoundError' || e.name === 'TypeMismatchError' ? { _tag: 0 } : e.name === 'NotAllowedError' || e.name === 'NoModificationAllowedError' ? { _tag: 1 } : e.name === 'AlreadyExists' ? { _tag: 3 } : { _tag: 2, _0: e.message };
-export const stepsOf = path => path.split('/').filter(s => s && s !== '.');
+export const fileError = e => {
+  const tag = { NotFoundError: 0, NotAllowedError: 1, NoModificationAllowedError: 1, SecurityError: 1, AlreadyExists: 3 }[e.name];
+  return tag >= 0 ? { _tag: tag } : { _tag: 2, _0: { TypeMismatchError: 'a file is where a folder should be, or a folder where a file should be', NotReadableError: 'the file has changed: choose it again' }[e.name] ?? e.message };
+};
+export const stepsOf = path => {
+  const steps = [];
+  for (const step of path.split('/')) step === '..' ? steps.pop() : step && step !== '.' && steps.push(step);
+  return steps;
+};
+/** What the person has given to this page: folders with one thing in them, by the number in its path `chosen/3/cat.png`. `files.js` puts them here. */
+export const chosenHere = new Map;
+export const isGiven = path => {
+  const [first, number, name] = stepsOf(path);
+  return !!name && first === 'chosen' && chosenHere.has(number);
+};
 /** Pages of the site tell each other what they have written. `_known` has how files were when this page read or wrote them last. */
 export const changing = { _pages: undefined, _known: new Map, _waiting: new Set };
 export const otherPages = () => {
@@ -134,7 +157,7 @@ export const otherPages = () => {
 };
 /** Remembers how a file is, or that there is none. */
 export const knowFile = (path, file) => { changing._known.set(stepsOf(path).join('/'), file ? file.lastModified + ' ' + file.size : '') };
-export const wroteFile = (path, file) => (knowFile(path, file), otherPages().postMessage(stepsOf(path).join('/')));
+export const wroteFile = (path, file) => (knowFile(path, file), isGiven(path) || otherPages().postMessage(stepsOf(path).join('/')));
 export const fileNow = path => withFile(path, false, async (folder, name) => (await folder.getFileHandle(name)).getFile());
 /** Waits until another page of the site has changed a file. */
 export function* fileChanged(path) {
@@ -155,14 +178,16 @@ export function* fileChanged(path) {
     yield* look();
   }
 }
-/** Runs `f(folder, name)` with the folder that holds something, and gives a `Result`. */
-export function* withFile(path, create, f) {
+/** Runs `f(folder, name)` with the folder that holds something. */
+export const inFolder = async (path, create, f) => {
   const steps = stepsOf(path), name = steps.pop();
-  const result = yield* settled((async () => {
-    let folder = await navigator.storage.getDirectory();
-    for (const step of steps) folder = await folder.getDirectoryHandle(step, { create });
-    return f(folder, name);
-  })());
+  let folder = isGiven(path) ? chosenHere.get(steps.splice(0, 2)[1]) : await navigator.storage.getDirectory();
+  for (const step of steps) folder = await folder.getDirectoryHandle(step, { create });
+  return f(folder, name);
+};
+/** The same, and gives a `Result`. */
+export function* withFile(path, create, f) {
+  const result = yield* settled(inFolder(path, create, f));
   if (result._tag) result._0 = fileError(result._0);
   return result;
 }
@@ -201,29 +226,11 @@ export function* writeFile(path, data, overwrite) {
   });
 }
 export const removeFile = path => withFile(path, false, async (folder, name) => {
-  await folder.removeEntry(name, { recursive: true });
+  // Not a whole folder: that could be one that the person has chosen.
+  await folder.getFileHandle(name);
+  await folder.removeEntry(name);
   wroteFile(path);
 });
-/** Names in a folder, in order. */
-export const listFiles = path => withFile(path, false, async (folder, name) => {
-  const names = [];
-  for await (const entry of (name ? await folder.getDirectoryHandle(name) : folder).keys()) names.push(entry);
-  return names.sort();
-});
-/** What is in files, as the std's `DropItem`. */
-export const readFiles = files => Promise.all(Array.from(files, async file => ({ _tag: 1, _0: file.name, _1: new Uint8Array(await file.arrayBuffer()) })));
-/** Lets the user choose files. `types` are endings of names, without the dot. */
-export function* openFiles(types, many) {
-  const input = document.createElement('input');
-  Object.assign(input, { type: 'file', accept: types.map(t => '.' + t).join(), multiple: many });
-  const files = yield wait(done => {
-    input.onchange = () => done(input.files);
-    input.oncancel = () => done([]);
-    input.click();
-  });
-  const read = yield* settled(readFiles(files));
-  return read._tag ? [] : read._0;
-}
 /** Hands a file to the user, who gets it in the folder for downloads or is asked where to put it. The page isn't told. */
 export const saveFile = (name, data, type = 'application/octet-stream') => {
   const link = document.createElement('a');
@@ -256,6 +263,28 @@ export function* askToNotify() {
 export function* showNotice(title, body) {
   const shown = yield* settled((async () => await Notification.requestPermission() === 'granted' && !!new Notification(title, { body }))());
   return !shown._tag && shown._0;
+}
+/** Messages for later and those that were shown, by their names: a function for each that takes it back. */
+const notices = new Map;
+/** `notifications.withdraw` */
+export const withdrawNotice = id => { notices.get(id)?.(), notices.delete(id) };
+/** `notifications.schedule`, as long as the page is open. `at` is in ms since 1970. Cases of the std's `Scheduled`: 1 while_running, 2 refused */
+export function* planNotice(title, body, at, id) {
+  let timer, shown, isOver = false;
+  withdrawNotice(id), notices.set(id, () => { isOver = true, clearTimeout(timer), shown?.close() });
+  const may = yield* settled((async () => await Notification.requestPermission() === 'granted')());
+  // Another one may have taken its place while somebody was asked.
+  if (isOver) return 2;
+  // Chrome on phones only shows messages of a service worker, and says so when it is too late.
+  if (may._tag || !may._0 || /Android.*Chrome/.test(navigator.userAgent)) return notices.delete(id), 2;
+  const look = () => {
+    const left = at - Date.now();
+    // Browsers have no longer timers than 24 days, and a computer may sleep.
+    if (left > 0) return timer = setTimeout(look, Math.min(left, 60000));
+    try { shown = new Notification(title, { body, tag: id }) } catch { return false }
+    return true;
+  };
+  return look() ? 1 : (notices.delete(id), 2);
 }
 /** Opens the system's sheet for sharing, or copies the text where there is none. Cases of the std's `ShareResult`: 0 shared, 1 copied, 2 cancelled */
 export function* shareWith(text, title, url) {
@@ -355,5 +384,38 @@ export const closeWindow = () => {
   close();
   setTimeout(() => staying.size && addEventListener('beforeunload', askBefore), 1000);
 };
+/**
+ * `window.keep_awake`: waits as long as the screen stays on. A browser ends that when the page is hidden, so it is asked again when it is back. Cases of `NotAwake`:
+ * 0 unsupported, 1 refused
+ */
+export function* keepAwake() {
+  const { wakeLock } = navigator;
+  if (!wakeLock) return 0;
+  return yield wait(done => {
+    let lock, isOver = false;
+    const stop = () => { isOver = true, document.removeEventListener('visibilitychange', ask), lock?.release() },
+      end = () => { document.hidden || isOver || (stop(), done(1)) },
+      ask = async () => {
+        if (document.hidden) return;
+        try {
+          const got = await wakeLock.request();
+          if (isOver) return got.release();
+          lock = got;
+          got.addEventListener('release', end);
+        } catch { end() }
+      };
+    document.addEventListener('visibilitychange', ask), ask();
+    return stop;
+  });
+}
+/** `window.set_full_screen`. Browsers only do it right after a press. */
+export function* fillScreen(on) {
+  const pressed = navigator.userActivation?.isActive !== false, is = () => !!document.fullscreenElement;
+  if (is() !== on) {
+    const done = yield* settled((async () => on ? document.documentElement.requestFullscreen() : document.exitFullscreen())());
+    if (done._tag && !pressed) console.warn("window.refused: the browser didn't fill the screen. It does right after a press");
+  }
+  return is() === on;
+}
 /** `image.bytes`: an address for a picture, the same for the same bytes, which nobody has to give back. Browsers look at the bytes to find out what it is; only SVG needs its name. */
 export const imageFrom = bytes => `data:image/${bytes[0] === 60 ? 'svg+xml' : 'png'};base64,${btoa(bytes.reduce((s, b) => s + String.fromCharCode(b), ''))}`;

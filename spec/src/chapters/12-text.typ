@@ -195,7 +195,8 @@ A _part_ is a call of a component whose outermost view (#sec("components-instanc
 A property of a component can have the type `TextPart`. In the braces for it stands what can stand in the children block of a `Text`, and it is shown there by its name. It has no default: if none is given, nothing is there. `TextPart` is no type for anything else, and the name can only be shown in a `Text` or be given to another `TextPart`.
 All of them are joined to a single text, in order and with nothing in between. So a line can only break between two spans where it could in the joined text.
 
-A `Span` can set `color`, `font`, `underline`, `strikethrough`, `wrap`, `raise`, `href`, and `on click`. What it leaves out is that of the `Text`. A larger `line` of its font makes the lines higher that it is on (#sec("text-measuring")).
+A `Span` can set `color`, `font`, `background`, `radius`, `underline`, `strikethrough`, `wrap`, `raise`, `href`, and `on click`. What it leaves out is that of the `Text`. A larger `line` of its font makes the lines higher that it is on (#sec("text-measuring")).
+Its `background` is behind its glyphs, and before everything that is behind the text. On each line it goes from the first glyph of the `Span` to the last one, without spaces that hang past the end of the line, and from the "ascent" to the "descent" of its font. Each such piece is painted for itself, as the background of a box of this size with this `radius` is. It changes neither lines nor widths. In a terminal it fills the cells of the glyphs.
 Other universal arguments have no effect on a `Span` and are the error below. A `Span` has no box: it is hit where its glyphs are, from the top to the bottom of the line. A `Span` with `href` or `on click` is a control (#sec("input-controls")).
 
 #error-rule("text.children")[Something other than what is named above is in the children block of a `Text` or in the braces for a `TextPart`, or a `Text` has both `text` and children, or a `Span` is outside a `Text` and not the outermost view of a component, or it or a part has an argument that has no effect, or a component that is a part has `semantics` or asks for `self.width` or `self.height`, or a `TextPart` has a default, or `TextPart` or a property with this type is used in another way than above.]
@@ -206,6 +207,15 @@ Text(font: font.small) {
   "By going on you accept the "
   Span(text: "terms", href: "/terms", underline: true)
   "."
+}
+```]
+
+#example[A word that somebody has searched for.
+```mosaic
+Text {
+  "The "
+  Span("lighthouse", background: color.selection, radius: 2px)
+  " is open from May on."
 }
 ```]
 
@@ -224,7 +234,7 @@ A `TextInput` shows its `value`, and tells the program what the user wants it to
 The caret is then as far from the end of the text as it was in $t$, but not before the start. So a handler that writes `value = v.upper()` or puts spaces into a number leaves it where the user expects it.
 `value` can be changed at any time, also to more than `max_length`. This runs no `change`.
 
-*Composing.* An input method can show text that isn't final yet. While it does, `change` runs for every step with the text as it is on the screen, but what is on the screen stays, whatever `value` is. `max_length` and `value` are applied when composing ends.
+*Composing.* An input method can show text that isn't final yet. While it does, `change` runs for every step with the text as it is on the screen, but what is on the screen stays, whatever `value` is. `max_length` and `value` are applied when composing ends. It ends too when the focus leaves the field, and when a view with a `command` is pressed, which leaves the focus there (#sec("input-commands")).
 An input method can also compose a word again that is in the text already. The word stays until something else is composed in its place, and if nothing is, nothing has changed. Undo brings back the word as it was.
 Keys that the input method uses reach no handler.
 

@@ -355,7 +355,12 @@ test "the words can be read, and the shapes say nothing" {
 import scene3d.{Camera, Mesh, Model, ModelData, Scene3D}
 
 export component App {
+  consume files
   state file: (string, Bytes)? = none
+
+  async func open(chosen: File) {
+    if let .ok(data) = await files.read_bytes(chosen.path) { file = (chosen.name, data) }
+  }
 
   if let (name, data) = file {
     Preview(name: name, data: data, on close => file = none)
@@ -363,7 +368,7 @@ export component App {
     DropZone(
       title: "Drop a model here",
       text: "A file that ends in .glb",
-      on files(items) => if let .file(name, data) = items.first { file = (name, data) },
+      on files(items) => if let .file(chosen) = items.first { await open(chosen) },
     )
   }
 }
@@ -549,7 +554,7 @@ The [report](../work/local/space.md) has what the renderer lacks and the lines o
 
 ## Changes of the language
 
-The sentences are proposed as [a patch](../work/local/space-spec.patch): a new chapter 21 about things in space, and what the others need to say.
+The specification has the sentences for what is built: chapter 21 about things in space, and what the others need to say. Those for the rest are proposed as [a patch](../work/local/space-spec.patch).
 
 | | Change | Chapter |
 | --- | --- | --- |

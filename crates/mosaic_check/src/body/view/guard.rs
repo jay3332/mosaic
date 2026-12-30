@@ -56,6 +56,7 @@ impl<'a> Body<'_, 'a> {
             guarded,
             last,
             is_asked,
+            ..
         }: Handling<'_, 'a>,
         span: Span,
     ) -> Expr {

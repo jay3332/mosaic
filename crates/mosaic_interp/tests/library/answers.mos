@@ -21,7 +21,7 @@ component Asks {
     }) { "files" }
     Button(on click {
       match await http.get("https://example.com/") {
-        case ok(r) => say("${r.status} ${r.body}")
+        case ok(r) => say("${r.status} ${r.text}")
         case error(e) => say(e.message)
       }
     }) { "http" }
@@ -31,7 +31,7 @@ component Asks {
 
 service Answers for http {
   async func send(request: Request) -> Result<Response, HttpError> =
-    if request.url.contains("example") { .ok(Response(200, [:], "hello")) } else { .error(.offline) }
+    if request.url.contains("example") { .ok(Response(200, [:], .text("hello"))) } else { .error(.offline) }
 }
 
 test "files and answers" {
@@ -50,7 +50,7 @@ test "async work on lists" {
 service Echo for http {
   async func send(request: Request) -> Result<Response, HttpError> {
     let headers = request.headers.entries.map(entry => " ${entry.0}=${entry.1}").join("")
-    return .ok(Response(200, request.headers, "${request.method.name}$headers ${request.body}", url: request.url))
+    return .ok(Response(200, request.headers, .text("${request.method.name}$headers ${request.text}"), url: request.url))
   }
 }
 
@@ -63,7 +63,7 @@ test "values in the address of a request" {
   expect await address("http://a.example/?", ["b": "2"]) == "http://a.example/?b=2"
   expect await address("http://a.example/?a&", ["b": "2"]) == "http://a.example/?a&b=2"
   expect await address("http://a.example/#top", ["b": ""]) == "http://a.example/?b=#top"
-  let answer = (await http.post("http://a.example/a", "text", ["x": "y"], ["b": "2"])).value
+  let answer = (await http.post("http://a.example/a", .text("text"), ["x": "y"], ["b": "2"])).value
   expect answer?.url == "http://a.example/a?b=2"
-  expect answer?.body == "post x=y text"
+  expect answer?.text == "post x=y text"
 }

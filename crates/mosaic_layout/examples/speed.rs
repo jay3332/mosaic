@@ -7,7 +7,7 @@ use std::{cell::RefCell, hint::black_box, mem::size_of, time::Instant};
 
 use mosaic_abi::{Align, Extent, Justify, NodeKind};
 use mosaic_layout::{
-    Children, Edges, Layout, LayoutStyle, Lines, NodeCache, Size, Tracks, Tree, Widths,
+    Children, Edges, Layout, LayoutStyle, Limit, Lines, NodeCache, Size, Tracks, Tree, Widths,
 };
 
 #[derive(Default)]
@@ -124,7 +124,7 @@ fn program(count: usize) -> (Nodes, [u32; 2]) {
         let subtitle = nodes.text(titles, 90.0);
         nodes.add(Some(header), NodeKind::Icon, auto(), 16.0);
         let body = nodes.text(card, 300.0 + (card_number % 7) as f32 * 250.0);
-        nodes.styles[body as usize].max_width = 640.0;
+        nodes.styles[body as usize].max_width = Limit::px(640.0);
         if card_number % 3 == 0 {
             let grid = LayoutStyle {
                 columns: Tracks::Count(3),

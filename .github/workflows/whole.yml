@@ -39,7 +39,8 @@ jobs:
           - { name: Editor server, crates: -p mosaic_lsp -p mosaic_mcp }
           - { name: Tools, crates: -p mosaic_tools }
           - { name: Command, packages: zsh fish, crates: -p mosaic_cli }
-          - { name: Random programs, crates: -p mosaic_fuzz }
+          # Without these features, they are compared with nothing but the interpreter, and nobody hears of that.
+          - { name: Random programs, crates: -p mosaic_fuzz --features mosaic_fuzz/js --features mosaic_fuzz/c }
           - { name: Terminal, crates: -p mosaic_tui --features mosaic_tui/pictures }
           # Mesa emulates a card. `Test on ubuntu-latest` in CI has the same with OpenGL.
           - { name: Vulkan, packages: mesa-vulkan-drivers libvulkan1 libegl1 libgl1-mesa-dri, crates: -p mosaic_vulkan -p mosaic_spirv -p mosaic_compute -p mosaic_gpu -p mosaic_3d }

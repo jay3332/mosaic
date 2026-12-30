@@ -338,7 +338,7 @@ bool ok = mos_json_start(&r, text) && List_Todo_read(&r, &todos); // the whole t
 mos_json_stop(&r);                                                // without ok, r.error is the caller's
 ```
 
-The error to give is the first one in the order of the text, so a struct is read by a loop over the fields as they stand there: `mos_json_fields`, and a `switch` on what `mos_json_field` gives. Then the ones that are missing get their default or `mos_json_no_field`. `T_read` that gives false leaves nothing to release. Collections have `MOS_JSON_LIST`, `MOS_JSON_SET` and `MOS_JSON_MAP`. Writing stops the program when more than 1000 brackets are inside each other, and reading refuses such a text.
+The error to give is the first one in the order of the text, so a struct is read by a loop over the fields as they stand there: `mos_json_fields`, and a `switch` on what `mos_json_field` gives. Then the ones that are missing get their default or `mos_json_no_field`. `T_read` that gives false leaves nothing to release. Collections have `MOS_JSON_LIST`, `MOS_JSON_SET` and `MOS_JSON_MAP`. A struct with a `Rest` has a loop over all entries, with `mos_json_fields_and_rest` and `mos_json_entry`, and the map of the rest has `MOS_JSON_REST`. Writing stops the program when more than 1000 brackets are inside each other, and reading refuses such a text.
 
 ## 11. Styles and nodes
 

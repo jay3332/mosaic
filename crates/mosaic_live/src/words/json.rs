@@ -407,6 +407,7 @@ impl Word for Spot {
             Self::Away => out.push_str("\"away\""),
             Self::Closed => out.push_str("\"closed\""),
             Self::None => out.push_str("\"none\""),
+            Self::Space => out.push_str("\"space\""),
         }
     }
 
@@ -417,6 +418,7 @@ impl Word for Spot {
             Some("away") => Self::Away,
             Some("closed") => Self::Closed,
             Some("none") => Self::None,
+            Some("space") => Self::Space,
             Some(_) => return None,
         })
     }

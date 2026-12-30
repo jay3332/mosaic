@@ -207,7 +207,7 @@ pub const COMMANDS: &[Command] = &[
                 name: "lib",
                 letter: None,
                 about: "Make a library of what the package exports, for programs that can call C: one that is loaded, one that becomes a part of \
-                        a program, and the header for both",
+                        a program, and the header for both. With `--target android` or `ios`, an `.aar` or an `.xcframework` with a view for apps",
                 value: None,
             },
             Opt {
@@ -414,6 +414,10 @@ pub const COMMANDS: &[Command] = &[
                   Only programs of the same user can. With `--hidden`, nobody else sees it.\n\n\
                   A program for the command line, whose `app` has `run`, runs once and right here: `mosaic run lines.mos -- --most 20`. What \
                   stands after `--` is for the program, and the command ends with its code. Paths of files begin in the current folder then.\n\n\
+                  With `--target device`, the C of `mosaic build --target device` runs on this computer, and a window has what the display \
+                  of a board would show. The mouse is a finger. Tab, Shift+Tab, Enter, Escape, the arrows and letters are the keys of a \
+                  board that has some. Each change begins the program anew, and what is wrong is told in the terminal, while the program \
+                  before it goes on. It needs GCC or Clang.\n\n\
                   It keeps its files and what it has stored apart from those of the finished program, and from those of the same program \
                   in another folder: in `mosaic/run` where the system keeps the data of programs, or in the folder that `MOSAIC_DATA` names.",
         arguments: &[seeing::WHAT],

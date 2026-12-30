@@ -6,7 +6,9 @@ use std::rc::Rc;
 
 use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
-use mosaic_interp::platform::{Answer, OperationId, Platform, Request, SocketCall, StorageProblem};
+use mosaic_interp::platform::{
+    Alteration, Answer, OperationId, Platform, Request, SocketCall, StorageProblem,
+};
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap, Value};
 use mosaic_live::Happened;
@@ -19,16 +21,37 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
     match request {
         Request::Http { method, url, .. } => (asked, format!("{method} {url}")),
         Request::ReadFile(path) => ("read", format!("the file {path:?}")),
+        Request::ReadPart { path, from, to, .. } => {
+            ("read", format!("the file {path:?} from {from} to {to}"))
+        }
         Request::WriteFile { path, data, .. } => {
             ("wrote", format!("the file {path:?}, {} bytes", data.len()))
         }
-        Request::FileChanged(path) => ("waits for", format!("changes of the file {path:?}")),
+        Request::AppendFile { path, data, .. } => (
+            "wrote",
+            format!("{} bytes at the end of the file {path:?}", data.len()),
+        ),
+        Request::AlterFiles { how, from, to, .. } => match how {
+            Alteration::MakeFolder => ("made", format!("the folder {from:?}")),
+            Alteration::Move => ("moved", format!("{from:?} to {to:?}")),
+            Alteration::Copy => ("copied", format!("{from:?} to {to:?}")),
+        },
+        Request::FileChanged(path) | Request::FileDiffers(path, ..) => {
+            ("waits for", format!("changes of the file {path:?}"))
+        }
         Request::StoredChanged(key) => ("waits for", format!("changes of {key:?}")),
         Request::RemoveFile(path) => ("removed", format!("the file {path:?}")),
-        Request::ListFolder(path) => (asked, format!("the files in {path:?}")),
+        Request::Entry(path) => (asked, format!("what is at {path:?}")),
+        Request::Entries(path) => (asked, format!("the files in {path:?}")),
         Request::ChooseFiles { .. } => (asked, "files to open".to_owned()),
+        Request::ChooseFolder => (asked, "a folder to open".to_owned()),
+        Request::ChoosePlace(name) => (asked, format!("a place for {name:?}")),
         Request::SaveAs(..) => (asked, "a place to save a file".to_owned()),
         Request::AskToNotify => (asked, "the permission to show messages".to_owned()),
+        Request::KeepAwake { .. } => ("keeps", "the screen on".to_owned()),
+        Request::FullScreen { on: true, .. } => (asked, "the full screen".to_owned()),
+        Request::FullScreen { on: false, .. } => (asked, "the end of the full screen".to_owned()),
+        Request::Schedule { title, .. } => ("planned", format!("the message {title:?}")),
         Request::Notify { title, .. } => ("showed", format!("the message {title:?} of the system")),
         Request::Share { text, .. } => ("shared", format!("{text:?}")),
         Request::Socket(call) => match call {
@@ -129,7 +152,10 @@ impl<P: Platform> Platform for Watched<P> {
         if let Some(noted) = &mut *self.trace.0.borrow_mut() {
             let (kind, what) = request_of(&request);
             // Whoever waits for a change waits for ever, and nobody has to wait for that.
-            if !matches!(request, Request::FileChanged(_) | Request::StoredChanged(_)) {
+            if !matches!(
+                request,
+                Request::FileChanged(_) | Request::FileDiffers(..) | Request::StoredChanged(_)
+            ) {
                 noted.waiting.push((id, what.clone()));
             }
             noted.news.push(Happened {
@@ -191,6 +217,12 @@ impl<P: Platform> Platform for Watched<P> {
     fn open_url(&mut self, url: &str) {
         self.trace.note("opened", || url.to_owned());
         self.inner.open_url(url);
+    }
+
+    fn withdraw(&mut self, id: &str) {
+        self.trace
+            .note("took back", || format!("the message {id:?}"));
+        self.inner.withdraw(id);
     }
 
     fn name(&self) -> &str {

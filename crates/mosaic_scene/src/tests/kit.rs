@@ -1,7 +1,7 @@
 //! What AccessKit makes of the accessibility tree.
 
 use accesskit::{
-    Action, ActionData, ActionRequest, NodeId as KitId, Role as KitRole, TextPosition,
+    Action, ActionData, ActionRequest, Live, NodeId as KitId, Role as KitRole, TextPosition,
     TextSelection, Toggled, TreeId, TreeUpdate,
 };
 use accesskit_consumer::{FilterResult, NodeRef, Tree};
@@ -366,4 +366,94 @@ fn updates_lead_to_the_same_tree() {
         }
         assert!(changes > 10, "{name} {changes}");
     }
+}
+
+/// Remembers what systems read out: elements that are new or say something else, and how urgent that is.
+#[derive(Default)]
+struct Listener(Vec<(Live, String)>);
+
+impl accesskit_consumer::TreeChangeHandler for Listener {
+    fn node_added(&mut self, node: &NodeRef) {
+        if node.live() != Live::Off {
+            self.0.push((node.live(), node.value().unwrap_or_default()));
+        }
+    }
+    fn node_updated(&mut self, old: &NodeRef, new: &NodeRef) {
+        if old.value() != new.value() {
+            self.node_added(new);
+        }
+    }
+    fn focus_moved(&mut self, _: Option<&NodeRef>, _: Option<&NodeRef>) {}
+    fn node_removed(&mut self, _: &NodeRef) {}
+}
+
+#[test]
+fn what_is_only_said() {
+    const LATER: Live = Live::Polite;
+    const NOW: Live = Live::Assertive;
+    let mut world = shown(&row().with([LIGHT.button("Send")]));
+    world.scene.say("Nobody is there yet".into(), false);
+    let mut tree = Tree::new(world.scene.accesskit_tree(), true);
+    let mut heard = |world: &mut World, is_whole: bool| {
+        world.frame();
+        let update = match is_whole {
+            true => Some(world.scene.accesskit_tree()),
+            false => world.scene.accesskit_update(),
+        };
+        let mut listener = Listener::default();
+        if let Some(update) = update {
+            tree.update_and_process_changes(update, &mut listener);
+        }
+        listener.0.sort_by_key(|(live, _)| *live == NOW);
+        listener.0
+    };
+    let said = |live: Live, words: &str| (live, words.to_owned());
+    assert_eq!(heard(&mut world, false), []);
+
+    world.scene.say("3 results".into(), false);
+    assert_eq!(heard(&mut world, false), [said(LATER, "3 results")]);
+    assert_eq!(heard(&mut world, false), []);
+    // The same again is said again, as often as it comes.
+    for end in ["\u{a0}", "", "\u{a0}"] {
+        world.scene.say("3 results".into(), false);
+        let words = format!("3 results{end}");
+        assert_eq!(heard(&mut world, false), [(LATER, words)]);
+    }
+
+    // Several at once. What is urgent takes the place of what was.
+    for words in ["Saved", "2 left"] {
+        world.scene.say(words.into(), false);
+    }
+    for words in ["Offline", "Online"] {
+        world.scene.say(words.into(), true);
+    }
+    let both = [said(LATER, "Saved\n2 left"), said(NOW, "Online")];
+    assert_eq!(heard(&mut world, false), both);
+
+    // Together with a view that goes away, and one that comes.
+    let tree = world.scene.access_tree();
+    let send = tree.items.iter().find(|item| &*item.label == "Send");
+    let send = send.expect("the button").node;
+    world.scene.remove(send);
+    world.scene.say("Sent".into(), false);
+    assert_eq!(heard(&mut world, false), [said(LATER, "Sent")]);
+    let new = LIGHT.button("Undo").build(&mut world.scene);
+    let root = world.scene.root();
+    world.scene.insert(root, new, None);
+    world.scene.say("Sent".into(), true);
+    assert_eq!(heard(&mut world, false), [said(NOW, "Sent")]);
+
+    // Together with another title of the window, for which the whole tree is given again. What was said before isn't said again.
+    world.scene.say("Page 2".into(), false);
+    assert_eq!(heard(&mut world, true), [said(LATER, "Page 2")]);
+    assert_eq!(heard(&mut world, true), []);
+
+    let all: Vec<&str> = world
+        .scene
+        .announced()
+        .iter()
+        .map(|words| &**words)
+        .collect();
+    assert_eq!(all.len(), 12);
+    assert_eq!((all[0], all[11]), ("Nobody is there yet", "Page 2"));
 }

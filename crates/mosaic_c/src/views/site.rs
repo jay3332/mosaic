@@ -3,7 +3,7 @@
 use std::fmt::Write;
 use std::sync::Mutex;
 
-use mosaic_ir::{CellId, CellKind, CompId, Expr, ExprKind, FuncId, ServiceId, TyId};
+use mosaic_ir::{CellId, CellKind, CompId, CompKind, Expr, ExprKind, FuncId, ServiceId, TyId};
 
 use super::Views;
 use super::plan::{FrameKind, How, LinkTo, Plan, Source};
@@ -253,7 +253,9 @@ impl<'c, 'p> Views<'c, 'p> {
         }
     }
 
-    /// Calls a function of a service, or starts it when it is async: the text, what it does and the type of its result.
+    /// Calls a function of a service, or starts it when it is async: the text, what it does and the type of its result. `user` is the instance that
+    /// calls it, if there is one.
+    #[expect(clippy::too_many_arguments)]
     pub(crate) fn service_call<'q>(
         &self,
         fun: &mut Fun<'_, 'q>,
@@ -262,12 +264,22 @@ impl<'c, 'p> Views<'c, 'p> {
         args: &'q [Expr],
         out: Option<&str>,
         pointer: &str,
+        user: Option<&str>,
     ) -> Option<(String, Fx)> {
+        let services = &self.cx.services;
+        let asks = services.asks_window(self.cx.program, service, method);
+        let of = |instance: String| {
+            if asks {
+                format!("(mos_called_by({}), {instance})", user.unwrap_or("NULL"))
+            } else {
+                instance
+            }
+        };
         let implements = |comp: CompId| self.cx.program.comps[comp].implements.as_ref();
         if let Some(plan) = self.only(service) {
             fun.need(Item::Inst(plan.id));
             let func = implements(plan.id)?.methods[method as usize];
-            let instance = self.cx.has_instance(func).then(|| pointer.to_owned());
+            let instance = self.cx.has_instance(func).then(|| of(pointer.to_owned()));
             return fun.call_on(func, instance, args, out);
         }
         fun.need(Item::Calls(service));
@@ -282,7 +294,7 @@ impl<'c, 'p> Views<'c, 'p> {
         };
         fun.call_text(
             &format!("{pointer}->calls->{name}"),
-            Some(format!("&{pointer}->inst")),
+            Some(of(format!("&{pointer}->inst"))),
             args,
             out,
             fx,
@@ -304,8 +316,9 @@ impl Host for Site<'_, '_, '_> {
             }
             ExprKind::CallService(service, method, args) => {
                 let pointer = self.service(*service);
-                let (text, fx) =
-                    (self.views).service_call(fun, *service, *method, args, None, &pointer)?;
+                let user = Some(self.user());
+                let (text, fx) = (self.views)
+                    .service_call(fun, *service, *method, args, None, &pointer, user)?;
                 fun.called(text, e.ty, fx)
             }
             ExprKind::Emit(event, args) => self.emit(fun, *event, args),
@@ -433,6 +446,7 @@ impl Host for Site<'_, '_, '_> {
             args,
             Some(out.unwrap_or("")),
             &pointer,
+            Some(self.user()),
         )
     }
 
@@ -456,6 +470,14 @@ impl Host for Site<'_, '_, '_> {
 }
 
 impl Site<'_, '_, '_> {
+    /// The instance whose views and window are meant by the code. A gesture has none itself.
+    pub(super) fn user(&self) -> &'static str {
+        match self.plan.comp.kind {
+            CompKind::Gesture { .. } => "mos_user(&self->inst)",
+            _ => "&self->inst",
+        }
+    }
+
     /// Sends an event of the component.
     fn emit<'q>(&self, fun: &mut Fun<'_, 'q>, event: u32, args: &'q [Expr]) -> Val {
         use crate::code::args::Want;

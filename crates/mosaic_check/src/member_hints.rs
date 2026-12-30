@@ -22,6 +22,26 @@ impl Checker<'_> {
         self.meant_function(diagnostic, ty, name, object, env)
             .or_else(|| self.meant_whole(diagnostic, ty, name, env))
             .or_else(|| self.meant_number(diagnostic, ty, name, object, env))
+            .or_else(|| self.meant_text(diagnostic, ty, name, object, env))
+    }
+
+    /// `answer.text.lines()` for `answer.body.lines()`: what a server has sent is a `Body`, and a text has the member.
+    fn meant_text(
+        &mut self,
+        diagnostic: &Diagnostic,
+        ty: TyId,
+        name: Ident,
+        object: Span,
+        env: &Env,
+    ) -> Option<Diagnostic> {
+        if !self.is_sent(ty) {
+            return None;
+        }
+        let word = self.sent_word(object)?;
+        self.value_members(TypeTable::STR, name.name, env).first()?;
+        let title = format!("`{}` is a member of its text", name.name);
+        let diagnostic = diagnostic.clone();
+        Some(diagnostic.fix(FixStatus::Certain, title, word, "text"))
     }
 
     /// A function of the module or the library takes the value first.

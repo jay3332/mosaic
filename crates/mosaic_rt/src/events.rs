@@ -7,7 +7,7 @@ use mosaic_abi::{EventId, ScrollAlign, ScrollGoal};
 use mosaic_scene::{DropItem, EventData, Modifiers, Point, PointerKind, Size, Str};
 
 use crate::abi::{self, List, TextRef};
-use crate::core::{give, give_bytes, give_list, left, mos_free, mos_handles, take};
+use crate::core::{give, give_list, give_new, left, mos_free, mos_handles, take};
 use crate::nodes::{Cx, Listener, Number, Press};
 use crate::runtime::with;
 
@@ -34,18 +34,46 @@ fn modifiers(m: Modifiers) -> abi::Modifiers {
     }
 }
 
-/// Things that were dropped or chosen, as a list for the program.
+/// A `File` for the program.
+pub(crate) fn give_file(
+    path: &str,
+    name: &str,
+    size: u64,
+    changed: Option<f64>,
+    is_folder: bool,
+) -> abi::File {
+    abi::File {
+        path: give_new(path),
+        name: give_new(name),
+        size: size.try_into().unwrap_or(i64::MAX),
+        changed: abi::OptF64 {
+            value: changed.unwrap_or_default(),
+            has: changed.is_some(),
+        },
+        is_folder,
+    }
+}
+
+/// Things that were dropped, as a list for the program.
 pub(crate) fn drop_items(items: &[DropItem]) -> *mut List<abi::DropItem> {
     give_list(items.iter().map(|item| match item {
         DropItem::Text(text) => abi::DropItem {
             tag: 0,
-            text: give(text.clone()),
-            data: ptr::null_mut(),
+            value: abi::DropValue {
+                text: give(text.clone()),
+            },
         },
-        DropItem::File { name, data } => abi::DropItem {
+        DropItem::File(file) => abi::DropItem {
             tag: 1,
-            text: give(name.clone()),
-            data: give_bytes(data),
+            value: abi::DropValue {
+                file: give_file(
+                    &file.path,
+                    &file.name,
+                    file.size,
+                    file.changed,
+                    file.is_folder,
+                ),
+            },
         },
     }))
 }
@@ -61,10 +89,11 @@ pub(crate) unsafe fn free_drop_items(list: *mut List<abi::DropItem>) {
             return;
         }
         for item in List::items(list) {
-            drop(take(item.text));
-            if !item.data.is_null() && left(item.data) {
-                let size = size_of::<List<u8>>() + (*item.data).room as usize;
-                mos_free(item.data.cast(), size);
+            if item.tag == 0 {
+                drop(take(item.value.text));
+            } else {
+                drop(take(item.value.file.path));
+                drop(take(item.value.file.name));
             }
         }
         let size = size_of::<List<u8>>() + (*list).room as usize * size_of::<abi::DropItem>();
@@ -78,8 +107,8 @@ fn with_data<R>(data: &EventData, f: impl FnOnce(*const c_void) -> R) -> R {
         ptr::from_ref(value).cast()
     }
     match data {
-        // `carry` knows which handler that is for.
-        EventData::None | EventData::Carried(_) => f(ptr::null()),
+        // `carry` knows which handler that is for. A program with a scene in space isn't built with this yet.
+        EventData::None | EventData::Carried(_) | EventData::Seen(_) => f(ptr::null()),
         EventData::Pointer(p) => f(at(&abi::Pointer {
             position: point(p.position),
             window_position: point(p.window_position),
@@ -185,7 +214,7 @@ pub(crate) fn offer(node: Number, event: EventId, data: &EventData) -> bool {
             for listener in &listeners {
                 used = used || call(listener, event, data);
             }
-            used && event == EventId::Key
+            used && event.is_answered()
         });
     };
     let plan = with(|rt| {
@@ -229,7 +258,7 @@ fn call(listener: &Listener, event: EventId, data: *const c_void) -> bool {
         // SAFETY: it only remembers that a handler comes.
         unsafe { mos_handles() };
         // SAFETY: the program gave these together, and `data` is what this event has.
-        used = used || unsafe { (handler.call)(listener.cx, data) } && event == EventId::Key;
+        used = used || unsafe { (handler.call)(listener.cx, data) } && event.is_answered();
     }
     used
 }

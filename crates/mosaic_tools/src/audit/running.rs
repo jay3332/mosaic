@@ -112,7 +112,13 @@ pub(super) fn run(workspace: &Workspace) -> Result<Ran, Refusal> {
                 Err(refusal) => return Err(refusal),
             };
             if let Some(stop) = stage.stop() {
-                let why = format!("{} stops: {}", name(&subject), stop.message);
+                // The other lines list what is on the screen.
+                let message = stop.message.lines().next().unwrap_or_default();
+                let message = [" On the screen are:", " In it are:"]
+                    .iter()
+                    .find_map(|list| message.strip_suffix(list))
+                    .unwrap_or(message);
+                let why = format!("{} stops: {message}", name(&subject));
                 ran.not_tried.push(why);
                 break;
             }
@@ -245,7 +251,7 @@ fn criterion_of(kind: ProblemKind, around: &Around) -> Option<&'static str> {
             (_, true) => "1.4.4",
             _ => return None,
         },
-        ProblemKind::Empty | ProblemKind::Link => return None,
+        ProblemKind::Empty | ProblemKind::Link | ProblemKind::Shortcut => return None,
     })
 }
 

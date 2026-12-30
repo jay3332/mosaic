@@ -98,6 +98,7 @@ pub(super) fn input(input: &Input) -> Json {
         Input::WindowFocus(has) => list(["window_focus".into(), (*has).into()]),
         Input::LeaveFocus => list(["leave_focus".into()]),
         Input::WindowShown(is) => list(["window_shown".into(), (*is).into()]),
+        Input::WindowFull(is) => list(["window_full".into(), (*is).into()]),
         Input::Resize {
             size,
             scale,
@@ -114,7 +115,7 @@ pub(super) fn input(input: &Input) -> Json {
             point(*position),
             list(items.iter().map(|item| match item {
                 DropItem::Text(text) => (&**text).into(),
-                DropItem::File { name, data } => list([(&**name).into(), hex(data).into()]),
+                DropItem::File(file) => file_entry(file),
             })),
         ]),
         Input::Paste(text) => texts("paste", text),
@@ -198,6 +199,7 @@ pub(super) fn read_input(json: &Json) -> Option<Input> {
         ("window_focus", [has]) => Input::WindowFocus(has.as_bool()?),
         ("leave_focus", []) => Input::LeaveFocus,
         ("window_shown", [is]) => Input::WindowShown(is.as_bool()?),
+        ("window_full", [is]) => Input::WindowFull(is.as_bool()?),
         ("resize", [size, scale, insets]) => Input::Resize {
             size: read_size(size)?,
             scale: read_small(scale)?,
@@ -209,11 +211,7 @@ pub(super) fn read_input(json: &Json) -> Option<Input> {
             position: read_point(position)?,
             items: all(items, |item| match item.as_arr() {
                 None => Some(DropItem::Text(text(item)?)),
-                Some([name, data]) => Some(DropItem::File {
-                    name: text(name)?,
-                    data: Rc::from(from_hex(data.as_str()?)?),
-                }),
-                _ => None,
+                Some(_) => read_file_entry(item).map(DropItem::File),
             })?,
         },
         ("paste", [typed]) => Input::Paste(text(typed)?),

@@ -14,6 +14,14 @@ export theme Chalk {
     /// The shape that an arrow would hold on to.
     target: Color = if look.dark { #68b6f0 } else { #6abdfc }
   }
+  font {
+    /// Words on the empty board, as if somebody had written them there.
+    hand: Font = Font(family: "system_rounded", size: 17px, line: 24px)
+    /// The key in the corner of a tool.
+    corner_key: Font = Font(look.font, size: 9px, line: 10px)
+    /// The key on a field of one color.
+    color_key: Font = Font(look.font, size: 10px, line: 10px)
+  }
 }
 
 /// For when the person wants it dark, and the system is light.

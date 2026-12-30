@@ -23,6 +23,8 @@ enum Task {
   case about
   /// Waits until somebody ends it
   case wait
+  /// Reads a pipe, and writes a file meanwhile
+  case pipe(file: string, leaves: bool = false)
   /// Writes until nobody reads it
   case flood(politely: bool = false)
   /// Stops with a mistake of its own
@@ -64,6 +66,12 @@ async func main(args: List<string>) -> int needs { cli, clock, files } {
     case wait => {
       cli.print("here")
       await clock.sleep(100s)
+    }
+    case pipe(file, leaves) => {
+      let text = spawn files.read(file)
+      let done = spawn files.write("beside.txt", "written")
+      cli.print((await done).map(_ => "beside").or("?"))
+      if !leaves { cli.print((await text).or("?")) }
     }
     case flood(politely) => while true {
       cli.print("more")
@@ -218,6 +226,30 @@ fn try_all(folder: &Folder, start: Start) {
         out.read_to_string(&mut rest).expect("the rest");
         assert_eq!(rest, "done\n", "what `defer` does");
         assert_eq!(child.wait().expect("it ends").code(), Some(code));
+    }
+
+    // A pipe that somebody still writes into holds up neither another file nor the end.
+    #[cfg(unix)]
+    for leaves in [false, true] {
+        let words = ["pipe", "/dev/stdin", "--leaves"];
+        let mut child = start(&words[..if leaves { 3 } else { 2 }])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("it starts");
+        let (input, mut out) = (child.stdin.take(), child.stdout.take().expect("a pipe"));
+        let mut input = input.expect("it is piped");
+        let mut first = [0; 7];
+        out.read_exact(&mut first).expect("the first line");
+        assert_eq!(&first, b"beside\n");
+        if !leaves {
+            input.write_all(b"from a pipe").expect("it is read");
+            drop(input);
+            let mut rest = String::new();
+            out.read_to_string(&mut rest).expect("the rest");
+            assert_eq!(rest, "from a pipe\ndone\n");
+        }
+        assert_eq!(child.wait().expect("it ends").code(), Some(0));
     }
 
     // Nobody reads on after the first line, as with `head`.

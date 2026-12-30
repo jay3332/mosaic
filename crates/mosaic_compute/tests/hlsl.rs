@@ -25,8 +25,8 @@ use mosaic_shader::{Language, translate};
 /// For numbers with a point that follow their standard. Without `-Gis`, products and sums are joined, and comparisons with NaN turned around. The
 /// compiler warns where a type isn't clear, and then often takes another one than C does.
 const ALWAYS: [&str; 6] = ["-Gis", "-WX", "-T", "cs_6_2", "-E", "mo_main"];
-/// Otherwise numbers near zero count as 0.
-const FOR_DIRECT3D: [&str; 2] = ["-denorm", "preserve"];
+/// Otherwise numbers near zero count as 0. Direct3D promises it, and a driver of Vulkan says whether it can.
+const KEEP_THE_SMALLEST: [&str; 2] = ["-denorm", "preserve"];
 /// The bindings of `mosaic_compute`: `b0`, then `u0` and `u1`, and then `t0` and so on. Vulkan 1.1 can't be asked for NaN without an extension, which
 /// this compiler forgets.
 const FOR_VULKAN: [&str; 8] = [
@@ -44,8 +44,8 @@ const FOR_VULKAN: [&str; 8] = [
 struct Compiler {
     name: OsString,
     folder: PathBuf,
-    /// What it has made of each text.
-    made: RefCell<HashMap<String, Rc<[u32]>>>,
+    /// What it has made of each text, also with [`KEEP_THE_SMALLEST`] for Vulkan.
+    made: RefCell<HashMap<(bool, String), Rc<[u32]>>>,
 }
 
 impl Compiler {
@@ -66,8 +66,9 @@ impl Compiler {
     }
 
     /// Makes DXIL, which is only looked at by the compiler itself, and SPIR-V.
-    fn compile(&self, name: &str, text: &str) -> Rc<[u32]> {
-        if let Some(words) = self.made.borrow().get(text) {
+    fn compile(&self, name: &str, text: &str, keeps_the_smallest: bool) -> Rc<[u32]> {
+        let key = (keeps_the_smallest, text.to_owned());
+        if let Some(words) = self.made.borrow().get(&key) {
             return words.clone();
         }
         let from = self.folder.join("kernel.hlsl");
@@ -85,18 +86,22 @@ impl Compiler {
             assert!(done.status.success(), "{name}: {problems}\n{text}");
             std::fs::read(&to).expect("it was written")
         };
-        make("kernel.dxil", &FOR_DIRECT3D);
-        let spirv = make("kernel.spv", &FOR_VULKAN);
+        make("kernel.dxil", &KEEP_THE_SMALLEST);
+        let mut options = FOR_VULKAN.to_vec();
+        if keeps_the_smallest {
+            options.extend(KEEP_THE_SMALLEST);
+        }
+        let spirv = make("kernel.spv", &options);
         let words = spirv.as_chunks().0.iter();
         let words: Rc<[u32]> = words.map(|word| u32::from_le_bytes(*word)).collect();
-        self.made.borrow_mut().insert(text.into(), words.clone());
+        self.made.borrow_mut().insert(key, words.clone());
         words
     }
 
     /// The same kernel, but as the compiler makes it.
-    fn shader(&self, name: &str, kernel: &mosaic_shader::Kernel) -> Shader {
+    fn shader(&self, name: &str, kernel: &mosaic_shader::Kernel, keeps: bool) -> Shader {
         Shader {
-            spirv: self.compile(name, &kernel.hlsl).to_vec().into(),
+            spirv: self.compile(name, &kernel.hlsl, keeps).to_vec().into(),
             ..shader_of(kernel)
         }
     }
@@ -114,31 +119,31 @@ fn compare(compiler: &Compiler, ways: &mut [Way], program: &Program, cases: &[Ca
         let module = translate(program, &[case.func], Language::Hlsl).expect("it could be");
         // An item without any words is none.
         let columns = case.kinds.len().max(1);
-        let results = results(&module, 0);
-        let mut words = case.inputs.concat();
-        words.resize(columns * case.inputs.len(), 0);
-        let spirv = compiler.compile(&case.name, &hlsl(&module, columns));
-        let shader = Shader {
-            spirv: spirv.to_vec().into(),
-            lists: vec![columns].into(),
-            ..Shader::none(results)
-        };
-        let order = Order {
-            shader,
-            args: vec![(Some(columns), words)],
-            stops: None,
-        };
-        (case, module, order)
+        let text = hlsl(&module, columns);
+        (case, module, columns, text)
     });
     let made: Vec<_> = made.collect();
     for way in ways {
         let mut judge = judge(way);
-        for (case, module, order) in &made {
+        for (case, module, columns, text) in &made {
             if !way.can_run(case) {
                 continue;
             }
+            let mut words = case.inputs.concat();
+            words.resize(columns * case.inputs.len(), 0);
+            let spirv = compiler.compile(&case.name, text, way.keeps_the_smallest);
+            let shader = Shader {
+                spirv: spirv.to_vec().into(),
+                lists: vec![*columns].into(),
+                ..Shader::none(results(module, 0))
+            };
+            let order = Order {
+                shader,
+                args: vec![(Some(*columns), words)],
+                stops: None,
+            };
             block_on(async {
-                match run(&mut way.compute, order).await {
+                match run(&mut way.compute, &order).await {
                     Outcome::Words(words) => judge.compare(case, module, 0, &words),
                     other => judge.problems.push(format!("{}: {other:?}", case.name)),
                 }
@@ -153,7 +158,7 @@ fn compare_kernels(compiler: &Compiler, ways: &mut [Way], program: &Program, cas
     for way in ways {
         let mut judge = judge(way);
         let mut tasks = Tasks::new(program, cases.iter().filter(|case| way.can_run(case)));
-        tasks.change(|name, kernel| compiler.shader(name, kernel));
+        tasks.change(|name, kernel| compiler.shader(name, kernel, way.keeps_the_smallest));
         tasks.run(&mut way.compute, &mut judge);
         judge.finish();
     }
@@ -238,7 +243,7 @@ fn short_branches_do_the_same() {
 fn whole_lists_do_the_same() {
     if let Some(compiler) = Compiler::new("whole") {
         whole::every_item_reads_what_it_likes(with_vulkan(), &|name, kernel| {
-            compiler.shader(name, kernel)
+            compiler.shader(name, kernel, false)
         });
     }
 }
@@ -249,7 +254,7 @@ fn long_lists_do_the_same() {
         let names = lists::KERNELS.iter().map(|(name, _)| name);
         let shaders = names
             .zip(kernels())
-            .map(|(name, k)| compiler.shader(name, &k));
+            .map(|(name, k)| compiler.shader(name, &k, false));
         let shaders: Vec<_> = shaders.collect();
         for mut way in with_vulkan() {
             let (name, is_card, compute) = (way.name, way.is_card, &mut way.compute);

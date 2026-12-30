@@ -342,6 +342,8 @@ export const typedNumber = (text, l) => {
     else if (/[.,٫]/.test(c)) plain += '.';
     else return undefined;
   }
+  // `1.234,5` and `1.234.567` in English: the marks of others, who use them the other way round.
+  if (/^[^,]*\.[^,]*[.,][^,]*$/.test(plain)) plain = plain.replace(/[.,]/g, c => c === '.' ? ',' : '.');
   // A mark that has other than three digits behind it can't be one between thousands.
   if (/^[^.,]*,[^.,]*$/.test(plain) && !/,.{3}$/.test(plain)) plain = plain.replace(',', '.');
   const [whole, ...parts] = plain.split('.'), part = parts.join('.');

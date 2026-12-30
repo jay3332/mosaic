@@ -157,6 +157,7 @@ impl Runtime {
         match input {
             Input::WindowFocus(on) => self.window_focused(window, on),
             Input::WindowShown(on) => self.window_shown(window, on),
+            Input::WindowFull(on) => self.window_full(window, on),
             _ => {}
         }
         self.with_host(window, |scene, host| scene.input(input, host))

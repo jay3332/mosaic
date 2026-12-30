@@ -106,7 +106,7 @@ export component Main {
         options: Format.cases,
         name: f => if narrow { f.sign } else { f.title },
         value: cell?.format ?? .plain,
-        width: if narrow { 150px } else { 300px },
+        width: if narrow { 150px } else { font.label.size * 150 / 7 },
         on change(f) => sheet.restyle(area, c => c.with(format: f)),
       )
       Spacer()

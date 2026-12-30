@@ -154,6 +154,33 @@ uint32_t mos_json_field(mos_reader *r, mos_spot *at, uint32_t count); // the nex
 MOS_INLINE bool mos_json_has(mos_spot at) { return at.box >= MOS_JSON_READ; } // whether it was read
 bool mos_json_in_field(mos_reader *r, const char *const *names, mos_spot *at, uint32_t i); // this one couldn't be read
 
+// Struct with a `Rest`: a map from texts to `Json`, which gets every name that no field has. MOS_JSON_REST makes its functions. `names` and `at` are those of
+// the other fields. The loop goes through all entries that count, and mos_json_entry gives `count` for one of the rest, and more than that at the end:
+//
+//   mos_json_rest rest;
+//   if (!mos_json_fields_and_rest(r, names, 4, at, &rest)) return false;
+//   out->rest.values = Map_new(0);
+//   for (uint32_t i; (i = mos_json_entry(r, names, at, 4, &rest)) <= 4;) {
+//     bool ok = false;
+//     switch (i) {
+//       …
+//       case 4:
+//         if (!Map_read_rest(r, &rest, &out->rest.values)) goto fail;
+//         continue;
+//     }
+//     …
+//   }
+//   mos_json_entries_drop(rest.entries);                                       // here, and behind `fail`
+typedef struct mos_json_entries mos_json_entries;
+typedef struct mos_json_rest {
+  mos_spot entry, next; // the one that is read, and the one after it
+  uint32_t left;        // how many come after it
+  mos_json_entries *entries;
+} mos_json_rest;
+bool mos_json_fields_and_rest(mos_reader *r, const char *const *names, uint32_t count, mos_spot *at, mos_json_rest *rest);
+uint32_t mos_json_entry(mos_reader *r, const char *const *names, mos_spot *at, uint32_t count, mos_json_rest *rest); // the reader is at the value, or the key for the rest
+bool mos_json_is_field(const mos_writer *w, const char *const *names, uint32_t count, mos_str key); // then the rest doesn't write it
+
 // Enum without payloads, as a value or as a key.
 bool mos_json_read_case(mos_reader *r, const char *const *names, uint32_t count, uint8_t *out);
 // Enum with payloads: the number of the case. When it has one, the reader is where that is: a value, or an object with the names of the parts, or with
@@ -169,7 +196,6 @@ bool mos_json_tuple(mos_reader *r, uint32_t count, mos_spot *at);
 // key only the last one counts, so a value that can't be read may be excused, and then the reader has to look at the one that counts.
 bool mos_json_dict(mos_reader *r, uint32_t *count);
 void mos_json_value(mos_reader *r, mos_spot entry);
-typedef struct mos_json_entries mos_json_entries;
 bool mos_json_counts(mos_reader *r, mos_json_entries *entries, mos_spot entry); // goes to the value to read, if any
 bool mos_json_excused(mos_reader *r, mos_json_entries **entries, mos_spot entry, uint32_t left, bool numbers);
 void mos_json_entries_drop(mos_json_entries *entries);
@@ -244,6 +270,32 @@ void mos_json_entries_drop(mos_json_entries *entries);
     if (ok) *out = m; \
     else Name##_drop(m); \
     return ok; \
+  }
+
+// The entries of a `Rest`, between or behind those of a struct. Name is the map.
+#define MOS_JSON_REST(Name, V, WRITE_V, READ_V) \
+  MOS_LOCAL void Name##_write_rest(mos_writer *w, const Name *value, const char *const *names, uint32_t count) { \
+    MOS_ENTRIES(Name, e, *value) { \
+      if (mos_json_is_field(w, names, count, e->key)) continue; \
+      mos_json_key(w, e->key); \
+      WRITE_V(w, &e->value); \
+    } \
+  } \
+  MOS_LOCAL bool Name##_read_rest(mos_reader *r, mos_json_rest *rest, Name *out) { \
+    mos_str key = NULL; \
+    bool ok = mos_json_read_str(r, &key); \
+    if (ok) { \
+      while (ok && mos_json_counts(r, rest->entries, rest->entry)) { \
+        V value = {0}; \
+        if ((ok = READ_V(r, &value))) { \
+          Name##_put(out, key, value); \
+          break; \
+        } \
+        ok = mos_json_excused(r, &rest->entries, rest->entry, rest->left, false); \
+      } \
+      mos_str_drop(key); \
+    } \
+    return ok || mos_json_in_entry(r, rest->entry); \
   }
 
 #define MOS_JSON_SET(Name, K, WRITE, READ, DROP) \

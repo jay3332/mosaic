@@ -141,6 +141,8 @@ impl Length {
     pub fn text(&self) -> String {
         match self {
             Px(v) => px(*v),
+            // `0` is a length, which also counts where a percentage has nothing to be a part of.
+            Part(0.0) => "0%".into(),
             Part(v) => percent(*v),
             Lines(v) => lines(*v),
             Text(text) => text.clone(),
@@ -228,6 +230,7 @@ mod tests {
         );
         assert_eq!(sum.over(Px(1.0)).text(), "calc(var(--a) + 2px)");
         assert_eq!(Part(0.5).times(Px(0.5)).text(), "25%");
+        assert_eq!(Part(0.0).text(), "0%");
         assert_eq!(
             a().over(Text("var(--r)".into())).text(),
             "calc(var(--a)/var(--r))"

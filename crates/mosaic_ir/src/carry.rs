@@ -212,9 +212,8 @@ impl Search<'_> {
     fn shows_views(&self, ty: TyId) -> bool {
         let types = &self.program.types;
         match types.get(types.without_optional(ty)) {
-            Ty::View => true,
-            Ty::Func { ret, .. } => matches!(types.get(*ret), Ty::View),
-            _ => false,
+            Ty::Func { ret, .. } => types.get(*ret).is_view(),
+            other => other.is_view(),
         }
     }
 }

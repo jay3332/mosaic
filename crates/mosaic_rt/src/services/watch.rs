@@ -48,9 +48,11 @@ pub(crate) fn stamp(about: &std::fs::Metadata) -> Stamp {
 }
 
 /// What is waited for.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum What {
     File(PathBuf),
+    /// That a file has another size or time than these, whoever changes it.
+    Since(PathBuf, (u64, Option<f64>)),
     /// A text of the storage.
     Text(String),
 }
@@ -64,7 +66,7 @@ struct Waiting {
 struct Watch {
     /// How files were when the program read or wrote them.
     known: BTreeMap<PathBuf, State>,
-    /// Files that the program writes at this moment.
+    /// Files and folders that the program changes at this moment.
     own: Vec<PathBuf>,
     waiting: Vec<Waiting>,
     is_looking: bool,
@@ -104,6 +106,22 @@ impl Watch {
         }
         self.known.insert(path.to_owned(), state);
     }
+
+    /// Whether the program itself changes this at the moment, or a folder around it.
+    fn is_own(&self, path: &Path) -> bool {
+        self.own.iter().any(|own| path.starts_with(own))
+    }
+
+    fn end_own(&mut self, path: &Path) {
+        if let Some(at) = self.own.iter().position(|own| own == path) {
+            self.own.swap_remove(at);
+        }
+    }
+}
+
+/// Whether a file isn't any more as somebody has seen it.
+fn differs(path: &Path, seen: (u64, Option<f64>)) -> bool {
+    !std::fs::metadata(path).is_ok_and(|about| super::disk::size_and_time(&about) == seen)
 }
 
 /// How many changes are waited for, which perhaps never come.
@@ -128,11 +146,33 @@ pub(crate) fn write<E>(path: &Path, write: impl FnOnce() -> Result<State, E>) ->
     watch().own.push(path.to_owned());
     let state = write();
     let mut watch = watch();
-    if let Some(at) = watch.own.iter().position(|own| own == path) {
-        watch.own.swap_remove(at);
-    }
+    watch.end_own(path);
     watch.know(path, state?);
     Ok(())
+}
+
+/// Changes all that is at these paths as the program itself, such as a folder that gets another place.
+pub(crate) fn change<E>(
+    paths: &[PathBuf],
+    change: impl FnOnce() -> Result<(), E>,
+) -> Result<(), E> {
+    watch().own.extend_from_slice(paths);
+    let changed = change();
+    let mut watch = watch();
+    for path in paths {
+        watch.end_own(path);
+    }
+    if changed.is_ok() {
+        for (path, known) in &mut watch.known {
+            if paths.iter().any(|changed| path.starts_with(changed)) {
+                *known = state(path);
+            }
+        }
+        for path in paths {
+            watch.know(path, state(path));
+        }
+    }
+    changed
 }
 
 /// Answers the operation when somebody else has changed this.
@@ -153,7 +193,10 @@ fn wait_with(ticket: Ticket, dropped: Dropped, what: What) {
     // Before the lock: a slow disk only holds up who asks for it.
     let now = match &what {
         What::File(path) => state(path),
-        What::Text(_) => None,
+        What::Since(path, seen) if differs(path, *seen) => {
+            return arrive(Arrival::Answer(ticket, Answer::Changed));
+        }
+        What::Since(..) | What::Text(_) => None,
     };
     let mut watch = watch();
     if let What::File(path) = &what
@@ -182,25 +225,31 @@ pub(crate) fn wait(op: *mut Op, _: What) {
 fn look() {
     let mut storage = None;
     loop {
-        let (files, keys) = {
+        let (files, seen, keys) = {
             let mut watch = watch();
             watch.waiting.retain(|waiting| !waiting.dropped.is());
             if watch.waiting.is_empty() {
                 watch.is_looking = false;
                 return;
             }
-            let (mut files, mut keys) = (Vec::new(), Vec::new());
+            let (mut files, mut seen, mut keys) = (Vec::new(), Vec::new(), Vec::new());
             for waiting in &watch.waiting {
                 match &waiting.what {
                     What::File(path) => files.push(path.clone()),
+                    What::Since(path, before) => seen.push((path.clone(), *before)),
                     What::Text(key) => keys.push(key.clone()),
                 }
             }
-            (files, keys)
+            (files, seen, keys)
         };
+        for (path, before) in seen {
+            if differs(&path, before) {
+                watch().tell(&What::Since(path, before));
+            }
+        }
         for path in files {
             let is_known = |watch: &Watch, state| {
-                watch.known.get(&path) == Some(&state) || watch.own.contains(&path)
+                watch.known.get(&path) == Some(&state) || watch.is_own(&path)
             };
             let now = state(&path);
             if is_known(&watch(), now) {

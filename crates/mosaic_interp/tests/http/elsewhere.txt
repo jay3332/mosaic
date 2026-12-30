@@ -1,0 +1,15 @@
+seen: 200, to nowhere, secrets: authorization cookie x-key
+lead/302: 200, to nowhere, secrets: authorization cookie x-key
+far: 200, to nowhere, secrets: x-key
+far-and-back: 200, to nowhere, secrets: x-key
+round: the server leads from one address to the next without an end
+file: the server leads to an address that isn't one of the web
+slowly-round: The server took too long to answer
+lead/302: 302, to /seen, secrets: 
+lead/304: The server answered with an error (304)
+nowhere: The server answered with an error (302)
+missing: The server answered with an error (404)
+seen: 200, to nowhere, secrets: authorization cookie x-key
+lead/304: The server answered with an error (304)
+nowhere: The server answered with an error (302)
+end

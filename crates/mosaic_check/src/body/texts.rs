@@ -247,9 +247,13 @@ impl<'a> Body<'_, 'a> {
             Ty::Optional(inner) => self.has_field(*inner, name),
             Ty::Refined(id) => self.has_field(self.c.program.refined[*id].base, name),
             Ty::Struct(id, _) => {
-                let form = JsonForms::of(&self.c.program).form(self.c.kind(ty));
+                let forms = JsonForms::of(&self.c.program);
+                let form = forms.form(self.c.kind(ty));
                 let mut fields = self.c.program.structs[*id].fields.iter();
-                form != JsonForm::Parts || fields.any(|field| field.name.as_str() == name)
+                let has_rest = forms.rest_of(&self.c.program, *id).is_some();
+                form != JsonForm::Parts
+                    || has_rest
+                    || fields.any(|field| field.name.as_str() == name)
             }
             _ => true,
         }

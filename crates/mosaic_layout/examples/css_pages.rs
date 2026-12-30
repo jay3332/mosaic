@@ -325,7 +325,10 @@ fn height(node: &Node, inside: Facts, look: &mut Look) {
         }
         Extent::Auto if inside.fills_y => look.add("fy"),
         Extent::Auto => {
-            if inside.holds_scroll && style.align_self.is_none() && style.max_height.is_nan() {
+            if inside.holds_scroll
+                && style.align_self.is_none()
+                && style.max_height.length().is_nan()
+            {
                 look.add("st");
             }
         }
@@ -382,13 +385,16 @@ fn outside(node: &Node, parent: Option<NodeKind>, others: [bool; 2], inside: Fac
                 if kind != NodeKind::Scroll {
                     frame += style.pad.top + style.pad.bottom;
                 }
-                let h = h.min(style.max_height).max(style.min_height).max(frame);
+                let h = h
+                    .min(style.max_height.length())
+                    .max(style.min_height.length())
+                    .max(frame);
                 if drawing {
                     look.set("width", format_args!("{}px", h - frame_y + frame_x));
                 } else {
                     look.set("width", format_args!("calc({h}px * {aspect})"));
                 }
-            } else if !style.min_width.is_nan() && in_cell {
+            } else if !style.min_width.length().is_nan() && in_cell {
                 look.set("width", "max-content");
             }
         }
@@ -423,7 +429,10 @@ fn outside(node: &Node, parent: Option<NodeKind>, others: [bool; 2], inside: Fac
     match (style.height, icon_width) {
         (Extent::Auto | Extent::Hug, Some(width)) if icon && style.fill <= 0.0 => {
             look.add("h");
-            let width = width.min(style.max_width).max(style.min_width).max(frame_x);
+            let width = width
+                .min(style.max_width.length())
+                .max(style.min_width.length())
+                .max(frame_x);
             if drawing {
                 look.set("height", format_args!("{}px", width - frame_x + frame_y));
             } else {
@@ -436,11 +445,11 @@ fn outside(node: &Node, parent: Option<NodeKind>, others: [bool; 2], inside: Fac
         look.add("s");
     }
     let is_given = look.has_class("w") && style.fill <= 0.0;
-    if kind == NodeKind::Text && !is_given && style.max_width.is_nan() {
+    if kind == NodeKind::Text && !is_given && style.max_width.length().is_nan() {
         look.add("tx");
     }
     if let Some(line) = node.one_line {
-        let least = (line + frame_y).min(style.max_height).max(frame_y);
+        let least = (line + frame_y).min(style.max_height.length()).max(frame_y);
         look.set("--line", format_args!("{least}px"));
     }
     if style.fill > 0.0 {
@@ -460,10 +469,10 @@ fn outside(node: &Node, parent: Option<NodeKind>, others: [bool; 2], inside: Fac
         look.set("--icon", format_args!("{}px", node.picture.width));
     }
     for (name, limit) in [
-        ("min-width", style.min_width),
-        ("min-height", style.min_height),
-        ("max-width", style.max_width),
-        ("max-height", style.max_height),
+        ("min-width", style.min_width.length()),
+        ("min-height", style.min_height.length()),
+        ("max-width", style.max_width.length()),
+        ("max-height", style.max_height.length()),
     ] {
         if !limit.is_nan() {
             look.set(name, format_args!("{limit}px"));
@@ -475,22 +484,22 @@ fn outside(node: &Node, parent: Option<NodeKind>, others: [bool; 2], inside: Fac
             (
                 others[0] && (filled || look.has_class("fx")),
                 "--nx",
-                style.min_width,
+                style.min_width.length(),
             ),
             (
                 others[0] && (filled || look.has_class("fx")),
                 "--xx",
-                style.max_width,
+                style.max_width.length(),
             ),
             (
                 others[1] && (filled || look.has_class("fy")),
                 "--ny",
-                style.min_height,
+                style.min_height.length(),
             ),
             (
                 others[1] && (filled || look.has_class("fy")),
                 "--xy",
-                style.max_height,
+                style.max_height.length(),
             ),
         ] {
             if is_set && !limit.is_nan() {
@@ -501,7 +510,7 @@ fn outside(node: &Node, parent: Option<NodeKind>, others: [bool; 2], inside: Fac
 
     if let (true, Extent::Px(h)) = (image && style.aspect <= 0.0, style.height) {
         let frame = style.pad.top + style.pad.bottom + style.border.top + style.border.bottom;
-        if h.max(style.min_height) <= frame {
+        if h.max(style.min_height.length()) <= frame {
             look.set("min-height", format_args!("{frame}px"));
         }
     }
@@ -601,7 +610,10 @@ fn layer(node: &Node, inside: Facts, gaps: Size) -> Look {
         (width, Extent::Px(h)) if own(width) && style.aspect > 0.0 && !node.uses_width => {
             look.add("w");
             let frame = style.border.top + style.border.bottom + style.pad.top + style.pad.bottom;
-            let h = h.min(style.max_height).max(style.min_height).max(frame);
+            let h = h
+                .min(style.max_height.length())
+                .max(style.min_height.length())
+                .max(frame);
             look.set("width", format_args!("calc({h}px * {})", style.aspect));
         }
         (Extent::Px(v), _) => {
@@ -638,16 +650,16 @@ fn layer(node: &Node, inside: Facts, gaps: Size) -> Look {
         look.add("ly");
     }
     for (name, limit) in [
-        ("min-width", style.min_width),
-        ("min-height", style.min_height),
+        ("min-width", style.min_width.length()),
+        ("min-height", style.min_height.length()),
     ] {
         if !limit.is_nan() {
             look.set(name, format_args!("{limit}px"));
         }
     }
     for (name, gap, limit) in [
-        ("max-width", "--gx", style.max_width),
-        ("max-height", "--gy", style.max_height),
+        ("max-width", "--gx", style.max_width.length()),
+        ("max-height", "--gy", style.max_height.length()),
     ] {
         if !limit.is_nan() {
             look.set(name, format_args!("min(100% - var({gap}),{limit}px)"));
@@ -787,8 +799,9 @@ fn asks_cell(arena: &Arena, node: &Node) -> bool {
     let filled = style.fill > 0.0 || matches!(style.height, Extent::Fill(_));
     // Only a row that is written out can be lower than what stands in it.
     let least = style.pad.top + style.pad.bottom + style.border.top + style.border.bottom;
-    let can_be_higher = grid.style.rows.is_some() && (least > 0.0 || !style.min_height.is_nan());
-    (filled && (!style.max_height.is_nan() || can_be_higher))
+    let can_be_higher =
+        grid.style.rows.is_some() && (least > 0.0 || !style.min_height.length().is_nan());
+    (filled && (!style.max_height.length().is_nan() || can_be_higher))
         || (style.fill <= 0.0 && matches!(style.height, Extent::Ratio(_)))
 }
 
@@ -801,9 +814,10 @@ fn has_plain_height(style: &LayoutStyle) -> bool {
 /// Browsers derive the number of columns that fit from such limits while they measure, whatever the width becomes.
 fn has_width_limits(style: &LayoutStyle) -> bool {
     let set = |limit: f32| !limit.is_nan();
-    set(style.min_width)
-        || set(style.max_width)
-        || (style.aspect > 0.0 && (set(style.min_height) || set(style.max_height)))
+    set(style.min_width.length())
+        || set(style.max_width.length())
+        || (style.aspect > 0.0
+            && (set(style.min_height.length()) || set(style.max_height.length())))
 }
 
 /// Whether a view in a scroll, or in a row, column or flow in it, has a height that a browser only finds when the height of the scroll is
@@ -818,8 +832,9 @@ fn asks_height(arena: &Arena, id: u32, main: char, direct: bool) -> bool {
     let children = || node.children.iter().copied();
     if direct && child_facts(node, facts(arena, id), main).fills_y {
         // Its least height isn't that of its content.
-        let is_loose =
-            |node: &Node| !node.style.min_height.is_nan() || node.kind == Some(NodeKind::Icon);
+        let is_loose = |node: &Node| {
+            !node.style.min_height.length().is_nan() || node.kind == Some(NodeKind::Icon)
+        };
         let is_box = node.kind == Some(NodeKind::Box);
         if is_loose(node) || (is_box && children().any(|c| is_loose(&arena.nodes[c as usize]))) {
             return true;
@@ -867,7 +882,7 @@ fn asks_width(arena: &Arena, id: u32, main: char) -> bool {
     let node = &arena.nodes[id as usize];
     let style = &node.style;
     (matches!(style.width, Extent::Ratio(_)) && !(style.fill > 0.0 && main == 'x'))
-        || (child_facts(node, facts(arena, id), main).fills_x && !style.min_width.is_nan())
+        || (child_facts(node, facts(arena, id), main).fills_x && !style.min_width.length().is_nan())
 }
 
 /// A scroll is up to three elements: the view, what scrolls, and the container of the children.
@@ -896,7 +911,7 @@ fn scroll(arena: &Arena, id: u32, mut look: Look, html: &mut String, gaps: Size)
                 || by_width()
                 || children.iter().any(|&c| {
                     let child = &arena.nodes[c as usize].style;
-                    child.align_self.is_some() || !child.min_width.is_nan()
+                    child.align_self.is_some() || !child.min_width.length().is_nan()
                 }),
         ),
     };
@@ -911,10 +926,10 @@ fn scroll(arena: &Arena, id: u32, mut look: Look, html: &mut String, gaps: Size)
         && style.axis == Axis::Vertical
         && !children.is_empty()
         && style.sticky == Sticky::Off
-        && (style.min_height.is_nan() || !fills_y)
+        && (style.min_height.length().is_nan() || !fills_y)
         && match parent {
             None | Some(NodeKind::Column | NodeKind::Layer) => true,
-            Some(NodeKind::Row | NodeKind::Flow) => style.max_width.is_nan(),
+            Some(NodeKind::Row | NodeKind::Flow) => style.max_width.length().is_nan(),
             _ => false,
         };
     if one {
@@ -990,7 +1005,7 @@ fn follows_wide(node: &Node) -> bool {
         && style.fill <= 0.0
         && matches!(style.width, Extent::Auto | Extent::Hug | Extent::Fill(_))
         && style.align_self.is_none()
-        && style.min_width.is_nan()
+        && style.min_width.length().is_nan()
         && style.sticky == Sticky::Off
 }
 
@@ -1002,10 +1017,10 @@ fn is_plain_column(arena: &Arena, children: &[u32]) -> bool {
     let node = &arena.nodes[*child as usize];
     let style = &node.style;
     let limits = [
-        style.min_width,
-        style.max_width,
-        style.min_height,
-        style.max_height,
+        style.min_width.length(),
+        style.max_width.length(),
+        style.min_height.length(),
+        style.max_height.length(),
     ];
     let filled = style.fill > 0.0;
     node.kind == Some(NodeKind::Column)
@@ -1084,7 +1099,11 @@ fn element(arena: &Arena, id: u32, gaps: Size, html: &mut String) {
                 let x = pad.start + pad.end + border.start + border.end;
                 let y = pad.top + pad.bottom + border.top + border.bottom;
                 // Limits of the height count for the natural width too.
-                let limited = |h: f32| h.min(style.max_height).max(style.min_height).max(y);
+                let limited = |h: f32| {
+                    h.min(style.max_height.length())
+                        .max(style.min_height.length())
+                        .max(y)
+                };
                 if style.aspect > 0.0 {
                     look.set(
                         "--by",
@@ -1105,7 +1124,7 @@ fn element(arena: &Arena, id: u32, gaps: Size, html: &mut String) {
             // An icon that fills a row gives way, unless a limit in px takes the place of the one in percent.
             let fills_row =
                 main == 'x' && (style.fill > 0.0 || matches!(style.width, Extent::Fill(_)));
-            if fills_row && !style.max_width.is_nan() {
+            if fills_row && !style.max_width.length().is_nan() {
                 look.set("--least", "var(--icon)");
             }
             *html += &look.open("div", "");
@@ -1392,7 +1411,7 @@ fn word_sticks_out(arena: &Arena) -> bool {
         let style = &node.style;
         let frame = style.pad.start + style.pad.end + style.border.start + style.border.end;
         node.kind == Some(NodeKind::Text)
-            && !style.max_width.is_nan()
+            && !style.max_width.length().is_nan()
             && own(style.width)
             && node.parent.is_some_and(|parent| {
                 let parent = &arena.nodes[parent as usize];

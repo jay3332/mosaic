@@ -1,0 +1,106 @@
+// What a screen reader is told that isn't on the screen: `window.announce`.
+
+import std.ui.{Button}
+
+service mail {
+  consume window
+  state sent = 0
+  // It is said in the window of the component that calls.
+  func send() {
+    sent += 1
+    window.announce("Sent $sent")
+  }
+}
+
+component Mail {
+  consume mail, window
+  state found = 3
+  state has_note = false
+  state told = ""
+  watch found { window.announce("$found results") }
+  Column {
+    Button(on click => found += 1) { "More" }
+    Button(on click => told = "${window.announce("Saved")}") { "Save" }
+    Button(on click => mail.send()) { "Send" }
+    Button(on click => has_note = !has_note) { "Note" }
+    Button(
+      on click {
+        window.announce("Offline", urgent: true)
+        window.announce("Draft kept")
+      },
+    ) { "Break" }
+    if has_note { Note() }
+    Text(told)
+  }
+}
+
+component Note {
+  consume window
+  mount { window.announce("A note is there") }
+  Button(on click => window.announce("Note read")) { "Read" }
+}
+
+test "what isn't on the screen is said" {
+  let view = render Mail()
+  expect view.announced.is_empty
+  view.find(.button, "More").click()
+  expect view.announced == ["4 results"]
+  expect !view.text.contains("4 results")
+}
+
+test "the same text is said each time" {
+  let view = render Mail()
+  view.find(.button, "Save").click()
+  view.find(.button, "Save").click()
+  expect view.announced == ["Saved", "Saved"]
+  // In a test somebody could hear it.
+  expect view.text.contains("true")
+}
+
+test "a service, a view that has just come, and several at once" {
+  let view = render Mail()
+  view.find(.button, "Send").click()
+  view.find(.button, "Note").click()
+  view.find(.button, "Read").click()
+  expect view.announced == ["Sent 1", "A note is there", "Note read"]
+  view.find(.button, "Break").click()
+  expect view.announced.last == "Draft kept"
+  expect view.announced.count == 5
+}
+
+component Kettle {
+  consume clock, window
+  state minutes = 0
+  mount {
+    await clock.sleep(3min)
+    minutes = 3
+  }
+  watch minutes { window.announce("Tea is ready") }
+  Text("$minutes")
+}
+
+test "nobody has pressed anything" {
+  let clock = TestClock()
+  let view = render Kettle() with { clock }
+  clock.advance(2min)
+  expect view.announced.is_empty
+  clock.advance(1min)
+  expect view.announced == ["Tea is ready"]
+}
+
+test "only the last hundred stay" {
+  let view = render Mail()
+  for _ in 1..120 { view.find(.button, "More").click() }
+  expect view.announced.count == 100
+  expect view.announced.last == "123 results"
+}
+
+// It belongs to its window.
+test "two windows" {
+  let one = render Mail()
+  let other = render Mail()
+  other.find(.button, "Save").click()
+  one.find(.button, "More").click()
+  expect one.announced == ["4 results"]
+  expect other.announced == ["Saved"]
+}

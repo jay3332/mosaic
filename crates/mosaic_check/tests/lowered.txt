@@ -1136,6 +1136,7 @@ component main.Page {
       text = "Pay"
     }
   }
+  block 2 in 0() {}
 }
 
 ## a rule for a property whose default depends on others

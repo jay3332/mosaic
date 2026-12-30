@@ -17,6 +17,8 @@ pub struct Exports {
     pub funcs: Vec<FuncId>,
     /// The library can open windows.
     pub has_windows: bool,
+    /// The package of the classes in Java that a library for Android has around everything: `mosaic.music`.
+    pub java: Option<String>,
 }
 
 /// Words of C++ that a name in a header can't be. Those of C have a `_` already.

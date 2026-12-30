@@ -134,7 +134,7 @@ fn word_sticks_out(arena: &Arena) -> bool {
             matches!(parent, Some(NodeKind::Row | NodeKind::Flow))
         });
         node.kind == Some(NodeKind::Text)
-            && !style.max_width.is_nan()
+            && style.max_width.is_set()
             && matches!(style.width, Extent::Auto | Extent::Hug)
             && !in_row
             && node.words.widths().least + frame > arena.rect(id as u32).width + 0.5

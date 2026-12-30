@@ -69,10 +69,11 @@ final class Services implements Application.ActivityLifecycleCallbacks {
      * Sends a request and waits for the answer.
      *
      * @param headers a name, its value, and so on
-     * @param redirects whether an answer that leads elsewhere is followed
+     * @param redirects whether an answer that leads elsewhere is followed, which is only for what is asked without a body and without secrets
+     * @param most how many bytes of the answer are wanted
      * @return the status, the headers as names and values, the body, and the address that answered
      */
-    static Object[] send(String address, String method, String[] headers, byte[] body, int timeout, boolean redirects) throws IOException {
+    static Object[] send(String address, String method, String[] headers, byte[] body, int timeout, boolean redirects, int most) throws IOException {
         long end = System.nanoTime() + timeout * 1_000_000L;
         // The class follows redirects, but not from http to https, which are the most common ones.
         for (int followed = 0; ; followed++) {
@@ -105,15 +106,7 @@ final class Services implements Application.ActivityLifecycleCallbacks {
                     if (!next.getProtocol().equals("http") && !next.getProtocol().equals("https")) {
                         throw new IOException("The server sent the program to an address that isn't a web address");
                     }
-                    if (!sameServer(new URL(address), next)) {
-                        headers = withoutSecrets(headers);
-                    }
                     address = next.toString();
-                    // As browsers do it.
-                    if (status == 303 && !method.equals("HEAD") || (status == 301 || status == 302) && method.equals("POST")) {
-                        method = "GET";
-                        body = new byte[0];
-                    }
                     continue;
                 }
                 List<String> got = new ArrayList<>();
@@ -125,7 +118,7 @@ final class Services implements Application.ActivityLifecycleCallbacks {
                         }
                     }
                 }
-                return new Object[] {new int[] {status}, got.toArray(new String[0]), read(connection, status, end), address};
+                return new Object[] {new int[] {status}, got.toArray(new String[0]), read(connection, status, end, most), address};
             } finally {
                 connection.disconnect();
             }
@@ -140,24 +133,6 @@ final class Services implements Application.ActivityLifecycleCallbacks {
         return (int) Math.min(ms, Integer.MAX_VALUE);
     }
 
-    private static boolean sameServer(URL a, URL b) {
-        int portA = a.getPort() < 0 ? a.getDefaultPort() : a.getPort();
-        int portB = b.getPort() < 0 ? b.getDefaultPort() : b.getPort();
-        return a.getHost().equalsIgnoreCase(b.getHost()) && a.getProtocol().equals(b.getProtocol()) && portA == portB;
-    }
-
-    /** Another server must not get what is meant for the first one. */
-    private static String[] withoutSecrets(String[] headers) {
-        List<String> rest = new ArrayList<>();
-        for (int i = 0; i < headers.length; i += 2) {
-            if (!headers[i].equalsIgnoreCase("Authorization") && !headers[i].equalsIgnoreCase("Cookie")) {
-                rest.add(headers[i]);
-                rest.add(headers[i + 1]);
-            }
-        }
-        return rest.toArray(new String[0]);
-    }
-
     private static void setMethod(HttpURLConnection connection, String method) throws IOException {
         try {
             connection.setRequestMethod(method);
@@ -168,13 +143,13 @@ final class Services implements Application.ActivityLifecycleCallbacks {
         }
     }
 
-    private static byte[] read(HttpURLConnection connection, int status, long end) throws IOException {
+    private static byte[] read(HttpURLConnection connection, int status, long end, int most) throws IOException {
         InputStream in = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
         ByteArrayOutputStream all = new ByteArrayOutputStream();
         if (in != null) {
             byte[] part = new byte[1 << 16];
-            for (int count; (count = in.read(part)) >= 0; ) {
-                all.write(part, 0, count);
+            for (int count; all.size() < most && (count = in.read(part)) >= 0; ) {
+                all.write(part, 0, Math.min(count, most - all.size()));
                 connection.setReadTimeout(left(end));
             }
         }

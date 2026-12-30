@@ -1,14 +1,48 @@
 //! Values of properties, and the style that layout sees.
 
+use std::rc::Rc;
+
 use mosaic_abi::{Align, Anchor, Axis, Justify, NodeKind, PropId, Sticky};
-use mosaic_ir::{Ty, TyId};
+use mosaic_ir::{Attr, Ty, TyId};
 use mosaic_solver::{Formula, Term};
 
 use crate::boxes::{Cases, Ext, Limit, Sides, Style, Tracks, gaps_around};
 use crate::exec::Machine;
 use crate::math::{Range, is_false, is_true};
 use crate::text::Text;
-use crate::value::{List, Value};
+use crate::value::{Case, List, Value};
+
+/// The limits, with the property that has the whole value of one that isn't a length.
+const LIMITS: [(PropId, PropId); 4] = [
+    (PropId::MinWidth, PropId::MinWidthSize),
+    (PropId::MaxWidth, PropId::MaxWidthSize),
+    (PropId::MinHeight, PropId::MinHeightSize),
+    (PropId::MaxHeight, PropId::MaxHeightSize),
+];
+
+fn is_limit(prop: PropId) -> bool {
+    LIMITS.iter().any(|(number, _)| *number == prop)
+}
+
+/// The property with the whole value of a limit. Any other property itself.
+pub(super) fn size_of(limit: PropId) -> PropId {
+    let found = LIMITS.iter().find(|(number, _)| *number == limit);
+    found.map_or(limit, |(_, size)| *size)
+}
+
+/// Whether another of the properties says the same and more: the number of a limit that isn't a length is only there to say that it is none.
+pub(super) fn is_said_by_another(prop: PropId, attrs: &[Attr]) -> bool {
+    is_limit(prop) && attrs.iter().any(|attr| attr.prop == size_of(prop))
+}
+
+/// A length as a case of `Extent`.
+fn length(value: Value) -> Case {
+    Case {
+        when: Formula::TRUE,
+        tag: 3,
+        parts: vec![value],
+    }
+}
 
 /// The value of a property, where it is set.
 #[derive(Clone, Debug)]
@@ -72,6 +106,23 @@ impl Machine<'_> {
         if is_false(&when) {
             return;
         }
+        if is_limit(prop) && settings.get(size_of(prop)).is_some() {
+            let length = Value::Cases(Rc::new(vec![length(value.clone())]));
+            self.put(settings, size_of(prop), length, when.clone());
+        }
+        // What was a length before is one where the new limit doesn't count.
+        let number = LIMITS.iter().find(|(_, size)| *size == prop);
+        if let (Some((number, _)), None) = (number, settings.get(prop))
+            && let Some(old) = settings.get(*number).cloned()
+        {
+            let value = Value::Cases(Rc::new(vec![length(old.value)]));
+            let set = old.set;
+            settings.0.push((prop, Setting { set, value }));
+        }
+        self.put(settings, prop, value, when);
+    }
+
+    fn put(&mut self, settings: &mut Settings, prop: PropId, value: Value, when: Formula) {
         let new = match settings.0.iter().position(|(p, _)| *p == prop) {
             Some(index) => {
                 let old = settings.0.remove(index).1;
@@ -143,30 +194,44 @@ impl Machine<'_> {
         self.g.cx.positive(length)
     }
 
-    fn limit_of(&mut self, settings: &Settings, prop: PropId) -> Limit {
+    /// A limit of a view of this kind. Where it can be something else than a length, `apply` has put all of it into the second property.
+    fn limit_of(&mut self, kind: NodeKind, settings: &Settings, prop: PropId) -> Limit {
+        if let Some(setting) = settings.get(size_of(prop)) {
+            let sizes = self.extent(&setting.value);
+            let part = sizes.is(|size| matches!(size, Ext::Part(_)));
+            let hug = sizes.is(|size| *size == Ext::Hug);
+            let is_width = matches!(prop, PropId::MinWidth | PropId::MaxWidth);
+            // Whether a height has a part depends on whether the one around is given, and the room of a layer isn't what its content goes by.
+            if !is_width && !is_false(&(part.clone() | &hug))
+                || kind == NodeKind::Layer && !is_false(&hug)
+            {
+                // There may be any limit, or none.
+                let why = self.g.cx.note("a limit that isn't a length");
+                let value = self.g.cx.loose_real(why, Range::from(0));
+                return Limit::length(self.g.cx.loose_truth(why), value);
+            }
+            let none = sizes.is(|size| matches!(size, Ext::Auto | Ext::Fill(_)));
+            let value = self.g.pick(&sizes, |_, size| match size {
+                Ext::Px(value) | Ext::Part(value) => value.clone(),
+                Ext::Auto | Ext::Hug | Ext::Fill(_) => Term::zero(),
+            });
+            return Limit {
+                set: setting.set.clone() & !none,
+                value,
+                part,
+                hug,
+            };
+        }
+        self.optional_length(settings, prop)
+    }
+
+    /// A length that can be missing.
+    fn optional_length(&mut self, settings: &Settings, prop: PropId) -> Limit {
         let Some(setting) = settings.get(prop) else {
             return Limit::unset();
         };
-        let size = match prop {
-            PropId::MinWidth => PropId::MinWidthSize,
-            PropId::MaxWidth => PropId::MaxWidthSize,
-            PropId::MinHeight => PropId::MinHeightSize,
-            _ => PropId::MaxHeightSize,
-        };
-        if settings.get(size).is_some() {
-            // A percentage, or as large as the content: there may be any limit, or none.
-            let why = self.g.cx.note("a limit that isn't a length");
-            let value = self.g.cx.loose_real(why, Range::ANY);
-            return Limit {
-                set: self.g.cx.loose_truth(why),
-                value: self.g.cx.positive(value),
-            };
-        }
         let value = self.num(&setting.value);
-        Limit {
-            set: setting.set.clone(),
-            value: self.g.cx.positive(value),
-        }
+        Limit::length(setting.set.clone(), self.g.cx.positive(value))
     }
 
     fn extent(&mut self, value: &Value) -> Cases<Ext> {
@@ -364,10 +429,10 @@ impl Machine<'_> {
         let mut style = Style {
             width: self.extent_of(s, P::Width),
             height: self.extent_of(s, P::Height),
-            min_width: self.limit_of(s, P::MinWidth),
-            max_width: self.limit_of(s, P::MaxWidth),
-            min_height: self.limit_of(s, P::MinHeight),
-            max_height: self.limit_of(s, P::MaxHeight),
+            min_width: self.limit_of(kind, s, P::MinWidth),
+            max_width: self.limit_of(kind, s, P::MaxWidth),
+            min_height: self.limit_of(kind, s, P::MinHeight),
+            max_height: self.limit_of(kind, s, P::MaxHeight),
             fill: self.length_of(s, P::Fill),
             aspect: self.length_of(s, P::Aspect),
             pad: sides(self, [P::PadTop, P::PadEnd, P::PadBottom, P::PadStart]),
@@ -389,7 +454,7 @@ impl Machine<'_> {
             ..Style::default()
         };
         if !matches!(kind, NodeKind::Text | NodeKind::Image | NodeKind::Icon) {
-            style.line_gap = self.limit_of(s, P::LineGap);
+            style.line_gap = self.optional_length(s, P::LineGap);
             style.align = self.align(s, P::Align, some(Align::from_u8));
             style.justify = self.choice_of(s, P::Justify, Justify::from_u8, Justify::Start);
             style.axis = self.choice_of(s, P::Axis, Axis::from_u8, Axis::Vertical);

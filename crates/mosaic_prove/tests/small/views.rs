@@ -593,6 +593,29 @@ impl Small {
                 &[prop.unwrap_or_else(|| panic!("no property {name}"))]
             }
         };
+        // A limit that isn't a length is written down twice, as the checker does it: the number is none, and another property has the value.
+        let is_length = !matches!(
+            value.kind,
+            E::Implied(_)
+                | E::Number(ast::Number {
+                    unit: Some(ast::Unit::Percent),
+                    ..
+                })
+        );
+        let size = match props {
+            [P::MinWidth] => Some(P::MinWidthSize),
+            [P::MaxWidth] => Some(P::MaxWidthSize),
+            [P::MinHeight] => Some(P::MinHeightSize),
+            [P::MaxHeight] => Some(P::MaxHeightSize),
+            _ => None,
+        };
+        if let (Some(size), false) = (size, is_length) {
+            let none = ExprKind::Const(Const::Float(f64::NAN));
+            out.push(Attr::constant(props[0], at(none, T::PX, value.span)));
+            let value = self.value_for(size, value, comp, block);
+            out.push(Attr { prop: size, value });
+            return;
+        }
         for prop in props {
             let value = self.value_for(*prop, value, comp, block);
             out.push(Attr { prop: *prop, value });
@@ -642,7 +665,7 @@ impl Small {
             }),
             ValueKind::Bool => Some(T::BOOL),
             ValueKind::I32 => Some(T::INT),
-            ValueKind::F32 | ValueKind::Image => None,
+            ValueKind::F32 | ValueKind::Image | ValueKind::Numbers => None,
         };
         let mut env = Env::in_block(comp, block);
         // An optional leaves the property out if it is `none`.

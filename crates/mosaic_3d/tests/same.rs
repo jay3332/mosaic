@@ -1,73 +1,23 @@
 //! Both ways to paint a scene give the same picture.
 #![cfg(feature = "gpu")]
 
-#[path = "../../../ci/left_out.rs"]
-mod left_out;
 mod random;
 mod scenes;
+mod ways;
 
-use left_out::left_out;
 use std::sync::Arc;
 
 use mosaic_3d::{
-    Camera, Cover, Environment, GpuPainter, Lens, Light, Look, Many, Material, Mesh, Painter,
-    Parts, Picture, Pictures, Place, Quality, Scene, Textures, Thing, Turn, Vec3, View, vec3,
+    Camera, Cover, Environment, Lens, Light, Look, Many, Material, Mesh, Painter, Parts, Picture,
+    Pictures, Place, Quality, Scene, Textures, Thing, Turn, Vec3, View, vec3,
 };
 use mosaic_gpu::Gpu;
-use mosaic_gpu::device::{Format, TextureInfo};
-use mosaic_gpu::{Device, Target};
-use mosaic_paint::{IRect, Pixmap};
-
-/// Paints with the device, reads the picture, and gives everything back: a painter that is dropped leaves it on the device,
-/// and many scenes would fill that.
-fn paint(d: &mut dyn Device, scene: &mut Scene, view: &View) -> Pixmap {
-    let mut painter = GpuPainter::new();
-    let target = d.texture(&TextureInfo::new(view.width, view.height, Format::Rgba8));
-    painter.begin_frame(d);
-    painter.paint(d, scene, view, target).unwrap();
-    let area = IRect {
-        left: 0,
-        top: 0,
-        right: view.width as i32,
-        bottom: view.height as i32,
-    };
-    let pixels = d.read(Target::Texture(target), area);
-    d.free_texture(target);
-    painter.trim(d);
-    assert_eq!(d.check(), None);
-    Pixmap::from_pixels(view.width, view.height, pixels).unwrap()
-}
-
-fn save(name: &str, picture: &Pixmap) {
-    let Ok(folder) = std::env::var("PICTURES") else {
-        return;
-    };
-    let file = mosaic_image::encode_png(&mosaic_image::Pixels {
-        width: picture.width(),
-        height: picture.height(),
-        data: picture.bytes().to_vec(),
-    });
-    std::fs::write(format!("{folder}/{name}.png"), file.unwrap()).unwrap();
-}
-
-/// The mean difference of all numbers, and the share of pixels that differ by more than 8.
-fn compare(a: &Pixmap, b: &Pixmap) -> (f64, f64) {
-    let (mut sum, mut far) = (0_u64, 0_u64);
-    for (a, b) in a.bytes().chunks(4).zip(b.bytes().chunks(4)) {
-        let off = a.iter().zip(b).map(|(a, b)| u64::from(a.abs_diff(*b)));
-        sum += off.clone().sum::<u64>();
-        far += u64::from(off.max().unwrap_or(0) > 8);
-    }
-    let pixels = f64::from(a.width() * a.height());
-    (sum as f64 / pixels / 4.0, far as f64 / pixels)
-}
+use ways::{compare, gpu, save};
 
 /// Paints a scene in both ways. Gives the name if the pictures differ too much, or in more than this part of the pixels.
 fn check(gpu: &Gpu, name: &str, scene: &mut Scene, view: &View, most: f64) -> Option<String> {
     let right = Painter::new().paint(scene, view);
-    let is = gpu
-        .with_renderer(|r| paint(r.device(), scene, view))
-        .unwrap();
+    let is = ways::on_card(gpu, scene, view);
     let (mean, far) = compare(&right, &is);
     println!(
         "{name}: {mean:.3} of 255 on average, {:.2} % differ",
@@ -76,19 +26,6 @@ fn check(gpu: &Gpu, name: &str, scene: &mut Scene, view: &View, most: f64) -> Op
     save(name, &right);
     save(&format!("{name}-gpu"), &is);
     (mean > 0.6 || far > most).then(|| name.to_owned())
-}
-
-/// The driver to test. `tests/vulkan.rs` has all of this in it, with another one.
-fn gpu() -> Option<Gpu> {
-    #[cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))]
-    let made = if env!("CARGO_CRATE_NAME") == "vulkan" {
-        Gpu::vulkan_through(|device| device)
-    } else {
-        Gpu::offscreen()
-    };
-    #[cfg(any(target_arch = "wasm32", target_vendor = "apple"))]
-    let made = Gpu::offscreen();
-    made.map_err(|reason| left_out(reason)).ok()
 }
 
 #[test]
@@ -149,9 +86,7 @@ fn flat_things_have_no_shadow() {
                         camera.lens = Lens::Parallel(size * 1.2);
                     }
                     let view = View::new(100, 80, camera);
-                    let on_card = gpu
-                        .with_renderer(|r| paint(r.device(), &mut scene, &view))
-                        .unwrap();
+                    let on_card = ways::on_card(&gpu, &mut scene, &view);
                     [Painter::new().paint(&mut scene, &view), on_card]
                 });
                 for (i, painter) in ["processor", "card"].iter().enumerate() {
@@ -345,20 +280,15 @@ fn clear_things_in_a_row() {
     assert!(wrong.is_empty(), "{wrong:?}");
 }
 
-/// Scenes from numbers: as many as `SCENES` says, beginning with `SEED`. Without these, there are two more, of very large and very small things, whose
-/// normals need `direction` in `scene.vert` and `unit` in `shade.glsl`.
+/// Scenes from numbers: as many as `SCENES` says, beginning with `SEED`. Without these there is one more, of things so small that
+/// their normals need `unit` in `shade.glsl`.
 #[test]
 fn random_scenes_are_the_same() {
-    let number = |name| std::env::var(name).ok().map(|v| v.parse().unwrap());
-    let (seed, scenes): (Option<u64>, Option<u64>) = (number("SEED"), number("SCENES"));
-    let more: &[u64] = match (seed, scenes) {
-        (None, None) => &[148, 645],
-        _ => &[],
-    };
-    let first = seed.unwrap_or(0);
     let Some(gpu) = gpu() else { return };
+    let seeds = random::numbers(40);
+    let more = (seeds == (0..40)).then_some(645);
     let mut wrong = Vec::new();
-    for seed in (first..first + scenes.unwrap_or(40)).chain(more.iter().copied()) {
+    for seed in seeds.chain(more) {
         let (mut scene, view) = random::scene(seed);
         wrong.extend(check(
             &gpu,

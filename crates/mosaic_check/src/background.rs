@@ -8,7 +8,7 @@ use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
     CellId, CellKind, CompId, CompUse, Expr, ExprKind, FuncBody, FuncId, LocalId, Program, Ty,
-    TyId, TypeTable,
+    TyId, TypeTable, ViewKind,
 };
 
 use crate::checker::Checker;
@@ -53,7 +53,7 @@ struct Stays {
 #[derive(Clone, Copy)]
 enum Why {
     Function,
-    View,
+    View(ViewKind),
     Task,
     Canvas,
     Service,
@@ -400,7 +400,9 @@ impl Checker<'_> {
         let itself = |why| Some(Stays { part: None, why });
         let names: Vec<String> = match self.kind(ty).clone() {
             Ty::Func { .. } => return itself(Why::Function),
-            Ty::View | Ty::Rendered(_) => return itself(Why::View),
+            Ty::View | Ty::ScenePart | Ty::Rendered(_) => {
+                return itself(Why::View(ViewKind::of(ty).unwrap_or_default()));
+            }
             Ty::Task(_) => return itself(Why::Task),
             Ty::Service(..) => return itself(Why::Service),
             Ty::Param(i, _) => {
@@ -456,7 +458,7 @@ impl Checker<'_> {
     fn says(&self, why: Why) -> String {
         match why {
             Why::Function => "it is a function, and a function may read what changes".into(),
-            Why::View => "a `View` is made in a turn".into(),
+            Why::View(kind) => format!("a `{}` is made in a turn", kind.name()),
             Why::Task => "a task belongs to the code that has started it".into(),
             Why::Canvas => "a `Canvas` is painted on in a turn".into(),
             Why::Service => "a service lives with the window".into(),
@@ -606,7 +608,8 @@ impl Visitor for Walk<'_> {
                 self.take(*name, *ty, e.span);
             }
             ExprKind::ViewBlock(_) | ExprKind::MakeView(_) | ExprKind::Render(_) => {
-                self.found.made.push((at, Why::View));
+                let kind = ViewKind::of(e.ty).unwrap_or_default();
+                self.found.made.push((at, Why::View(kind)));
                 return;
             }
             ExprKind::MakeService(..) => self.found.made.push((at, Why::Service)),

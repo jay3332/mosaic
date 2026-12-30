@@ -200,7 +200,7 @@ component Entries<T: Equatable> {
       } else if k.is(.space) || k.is(.enter) && start != none {
         // In a list that is always open, Enter is a press. A space isn't, because it can be a part of a name that somebody types.
         if let item = items.get(at) { choose(item) }
-      } else if k.is(.character) {
+      } else if k.is(.character) && k.types(k.text) {
         let now = clock.now()
         typed = if now - typed_at < 1s { "$typed${k.text.lower()}" } else { k.text.lower() }
         typed_at = now
@@ -362,7 +362,7 @@ export component Select<T: Equatable> {
       if start != none { return false }
       if k.is(.down) || k.is(.up) {
         start = chosen_at ?? 0
-      } else if k.is(.character) {
+      } else if k.is(.character) && k.types(k.text) {
         start = jump(options.map(name), k.text.lower(), chosen_at ?? -1) ?? chosen_at ?? 0
       } else {
         return false
@@ -674,10 +674,13 @@ export component ChipField<T: Equatable> {
   property limit: int = 50
   /// One was added or taken away. `value: bind labels` stores them.
   event change(value: List<T>)
+  consume clock
   consume focus
   state typed = ""
   state open = false
   state at = 0
+  /// The text has just heard `blur`, and may keep the keyboard.
+  state stays = false
   state scrolled = 0px
   state list_height = 0px
   state field_width = 0px
@@ -799,6 +802,10 @@ export component ChipField<T: Equatable> {
           typed = ""
         }
         open = false
+        // Before a command runs, `focus` comes right after this, before any time passes: then the text has kept the keyboard.
+        stays = true
+        await clock.sleep(0s)
+        stays = false
       },
     ) {
       for (i, option) in value.enumerated() key i {
@@ -831,7 +838,10 @@ export component ChipField<T: Equatable> {
         // Without chips, the words begin where they do in other fields.
         pad_x: if value.is_empty { space.sm } else { space.xs },
         expanded: open && (!offers.is_empty || is_unknown),
-        on focus => open = true,
+        on focus {
+          if !stays { open = true }
+          stays = false
+        },
         on change(text) => type_text(text),
       )
       if open && (!offers.is_empty || is_unknown) {
@@ -932,7 +942,7 @@ component PickedChip {
     },
   ) {
     Text(text, overflow: .ellipsis)
-    Icon(.x, size: 14px, color: color.text_muted)
+    Icon(.x, size: control.icon * 7 / 8, color: color.text_muted)
   }
 }
 
@@ -1047,7 +1057,7 @@ export component ColorField {
                     if only_swatches { open = false }
                   },
                 ) {
-                  if value == tint { Icon(.check, size: 14px) }
+                  if value == tint { Icon(.check, size: control.icon * 7 / 8) }
                 }
               }
             }

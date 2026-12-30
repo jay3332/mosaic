@@ -32,7 +32,8 @@ use mosaic_base::progress::{self, Progress};
 use mosaic_base::{Diagnostic, SourceMap, obj};
 use mosaic_check::Checked;
 use mosaic_check::package::Loader;
-use mosaic_ir::Optimize;
+use mosaic_ir::mono::{MonoOptions, mono_with};
+use mosaic_ir::{Optimize, Program, first_scene};
 pub use parts::Part;
 pub use script::{About, Reason, TooLarge, Used};
 
@@ -116,6 +117,7 @@ struct Content {
     notes: Vec<String>,
     parts: Vec<Part>,
     script: Option<About>,
+    memory: Option<device::Memory>,
 }
 
 /// What came out.
@@ -159,6 +161,8 @@ pub struct Made {
     pub parts: Vec<Part>,
     /// The same for the script of a page: why there is one, and what the runtime does in it.
     pub script: Option<About>,
+    /// How much memory a device needs for it, if that could be measured.
+    pub memory: Option<device::Memory>,
 }
 
 /// Why nothing was built.
@@ -265,6 +269,7 @@ fn build_here(path: &Path, options: &Options) -> Result<Ended, Failure> {
                 notes: content.notes,
                 parts: content.parts,
                 script: content.script,
+                memory: content.memory,
             }),
             Err(found) => return Ok(wrong(workspace, found)),
         }
@@ -278,7 +283,7 @@ fn build_here(path: &Path, options: &Options) -> Result<Ended, Failure> {
     }))
 }
 
-/// The library of a package for this system.
+/// The library of a package, for this system or for phones.
 fn as_library(workspace: &Workspace, options: &Options, begun: Instant) -> Result<Ended, Failure> {
     match options.target.as_deref() {
         Some("web") => {
@@ -300,20 +305,13 @@ fn as_library(workspace: &Workspace, options: &Options, begun: Instant) -> Resul
             return Err(Failure::usage("a library can't be made for a terminal")
                 .hint("Without `--target`, `--lib` makes one for this system."));
         }
-        Some(other) if other != env::consts::OS => {
-            let hint = match other {
-                "android" => {
-                    "A page in a `WebView` does it on phones: the guide has \"Into a program for Android\"."
-                }
-                "ios" => {
-                    "A page in a `WKWebView` does it on phones: the guide has \"Into a program with SwiftUI\"."
-                }
-                _ => "Run the same command there, without `--target`.",
-            };
+        Some(other) if ![env::consts::OS, "android", "ios"].contains(&other) => {
             let message = format!(
-                "a library can only be made for the system that this runs on, and not for `{other}`"
+                "a library can only be made for the system that this runs on and for phones, and not for `{other}`"
             );
-            return Err(Failure::usage(message).hint(hint));
+            return Err(
+                Failure::usage(message).hint("Run the same command there, without `--target`.")
+            );
         }
         _ => {}
     }
@@ -331,19 +329,27 @@ fn as_library(workspace: &Workspace, options: &Options, begun: Instant) -> Resul
         Ok(checked) => checked,
         Err(found) => return Ok(wrong(workspace, found)),
     };
-    let usual = || usual_folder(workspace).join("lib");
-    let _part = progress::part("lib");
+    let system = options.target.as_deref().unwrap_or(env::consts::OS);
+    // They are for different programs, so one build leaves the others.
+    let target = match system {
+        "android" => "lib-android",
+        "ios" => "lib-ios",
+        _ => "lib",
+    };
+    let usual = || usual_folder(workspace).join(target);
+    let _part = progress::part(target);
     let place = options.out.clone().unwrap_or_else(usual);
-    match library::build(workspace, &checked, options, &place)? {
+    match library::build(workspace, &checked, options, system, &place)? {
         Ok(content) => Ok(Ended::Built(Built {
             name: workspace.name(),
             made: vec![Made {
-                target: "lib",
+                target,
                 folder: place,
                 files: content.files,
                 notes: content.notes,
                 parts: content.parts,
                 script: None,
+                memory: None,
             }],
             left_out: Vec::new(),
             time: begun.elapsed(),
@@ -351,6 +357,27 @@ fn as_library(workspace: &Workspace, options: &Options, begun: Instant) -> Resul
         })),
         Err(found) => Ok(wrong(workspace, found)),
     }
+}
+
+/// What is wrong with a program that shows things in space, if what these options leave of it does so.
+fn scene_in(program: &Program, only: &MonoOptions, what: &str) -> Option<Diagnostic> {
+    // Most programs have none anywhere, which is seen at once.
+    first_scene(program)?;
+    // What is wrong with the rest is said when it is built.
+    let program = mono_with(program.clone(), only).ok()?;
+    no_scene(&program, what)
+}
+
+/// That these programs can't paint what this one shows in space, if it does.
+pub fn no_scene(program: &Program, what: &str) -> Option<Diagnostic> {
+    let at = first_scene(program)?;
+    let message = format!("{what} can't show things in space yet");
+    let found = Diagnostic::error("program.unsupported", at, message);
+    Some(
+        found.note(
+            "`mosaic run` shows them in a window, and `mosaic render` makes pictures of them",
+        ),
+    )
 }
 
 /// The mistakes in a package.
@@ -553,6 +580,9 @@ impl Built {
             if let Some(script) = &made.script {
                 out.push_str(&script.text(style));
             }
+            if let Some(memory) = made.memory {
+                out.push_str(&memory.text(style));
+            }
             for note in &made.notes {
                 let _ = writeln!(out, "  {}", style.wrap(&printable(note), 2, 2));
             }
@@ -590,6 +620,7 @@ impl Built {
                 "files" => Json::Arr(files.collect()),
                 "parts" => made.parts.iter().map(part).collect::<Vec<_>>(),
                 "script" => made.script.as_ref().map_or(Json::Null, About::json),
+                "memory" => made.memory.map_or(Json::Null, device::Memory::json),
                 "notes" => made.notes.iter().map(String::as_str).collect::<Vec<_>>(),
             }
         });

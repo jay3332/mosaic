@@ -88,7 +88,7 @@ test "Get booking with id 0" {
 
 test "Store a booking" {
   let request = api.create_booking(trip, token: token).request
-  expect request.body
+  expect request.text
     == "{\"name\":\"DESTINATION, CONTINENT\",\"startDate\":\"2024-01-01T00:00:00.000\",\"endDate\":\"2024-02-02T00:00:00.000\",\"destinationRef\":\"REF\",\"activitiesRef\":[\"ACT1\",\"ACT2\"]}"
   var server = DemoServer.sample()
   expect status(server.answer(request)) == 201
@@ -138,8 +138,8 @@ test "Unauthorized request" {
 test "a booking with a number can't be stored again" {
   let entry =
     "{\"id\":7,\"name\":\"\",\"startDate\":\"\",\"endDate\":\"\",\"destinationRef\":\"\",\"activitiesRef\":[]}"
-  expect first(api.create_booking(trip, token: token).request.with(body: entry)) == 400
-  expect first(api.create_booking(trip, token: token).request.with(body: "soon")) == 400
+  expect first(api.create_booking(trip, token: token).request.with(body: .text(entry))) == 400
+  expect first(api.create_booking(trip, token: token).request.with(body: .text("soon"))) == 400
 }
 
 test "the parts of a booking are put together again" {
@@ -159,7 +159,7 @@ test "the parts of a booking are put together again" {
 
 test "an answer that can't be understood is an error" {
   let question = api.bookings(token)
-  let said = (text: string) => question.understand(.ok(Response(200, headers: [:], body: text)))
+  let said = (text: string) => question.understand(.ok(Response(200, body: .text(text))))
   expect said("[]").value == []
   let entry =
     "{\"id\":1,\"name\":\"\",\"startDate\":\"2024-01-01\",\"endDate\":\"soon\",\"destinationRef\":\"\",\"activitiesRef\":[]}"
@@ -176,8 +176,7 @@ test "the log gets the reason and the address" {
   expect why(.error(.status(401, body: "")))
     == "The server answered with an error (401): http://localhost:8080/login"
   expect why(.error(.offline)) == "No internet connection: http://localhost:8080/login"
-  expect why(.ok(Response(200, headers: [:], body: "hello")))
-    == "Invalid response to http://localhost:8080/login"
+  expect why(.ok(Response(200, body: .text("hello")))) == "Invalid response to http://localhost:8080/login"
 }
 
 test "words in a text are never taken for names" {

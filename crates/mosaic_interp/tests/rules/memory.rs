@@ -94,6 +94,31 @@ component Leaf {
 }
 
 #[test]
+fn what_a_provided_value_keeps_goes() {
+    comes_and_goes(
+        "functions of consumers in the one that provides",
+        &with(
+            r#"
+context enter: (() -> string) -> void = _ => {}
+component Inner {
+  property count: int
+  property children: View
+  state entries: List<() -> string> = []
+  provide enter = entry => entries.push(entry) {
+    Slot { Entry(act: () => count + 1); children }
+  }
+}
+component Entry {
+  property act: () -> int
+  consume enter
+  Text("${act()}", on appear => enter(() => "${act()}"))
+}
+"#,
+        ),
+    );
+}
+
+#[test]
 fn functions_in_the_cells_of_their_own_component_go() {
     comes_and_goes(
         "functions",

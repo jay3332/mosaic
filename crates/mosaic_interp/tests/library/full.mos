@@ -1,0 +1,79 @@
+// A window that fills the screen: `window.set_full_screen` and `window.full_screen`.
+
+import std.ui.{Button}
+
+service player {
+  consume window
+  state changes = 0
+  // For a service, it is so if any window does it.
+  computed is_large = window.full_screen
+  watch window.full_screen { changes += 1 }
+  async func enlarge() { await window.set_full_screen(true) }
+}
+
+component Video {
+  consume player, window
+  state said = "nothing"
+  watch window.full_screen { print("full screen: ${window.full_screen}") }
+  Column {
+    Button(
+      on click {
+        let is_so = await window.set_full_screen(!window.full_screen)
+        // The value is there before this goes on.
+        print("answer: $is_so, full screen: ${window.full_screen}")
+        said = "$is_so"
+      },
+    ) {
+      if window.full_screen { "Leave" } else { "Fill" }
+    }
+    Button(on click => await player.enlarge()) { "Enlarge" }
+    Text("said $said")
+    Text("large: ${player.is_large}, ${player.changes}")
+  }
+}
+
+test "a window fills the screen, and then no more" {
+  let view = render Video()
+  expect !view.text.contains("Leave")
+  view.find(.button, "Fill").click()
+  expect view.text.contains("Leave")
+  expect view.text.contains("said true")
+  expect view.text.contains("large: true, 1")
+  view.find(.button, "Leave").click()
+  expect view.text.contains("Fill")
+  expect view.text.contains("large: false, 2")
+}
+
+test "a service does it for the window that is there" {
+  let view = render Video()
+  view.find(.button, "Enlarge").click()
+  expect view.text.contains("Leave")
+}
+
+test "each window for itself" {
+  let one = render Video()
+  let other = render Video()
+  other.find(.button, "Fill").click()
+  expect other.text.contains("Leave")
+  expect one.text.contains("Fill")
+  expect one.text.contains("large: true")
+}
+
+// A program that starts again has a window as at first.
+test "a new start" {
+  let view = render Video()
+  view.find(.button, "Fill").click()
+  view.restart()
+  expect view.text.contains("Fill")
+}
+
+service Small for window {
+  async func set_full_screen(on: bool) -> bool { return false }
+}
+
+test "a system that doesn't do it" {
+  let view = render Video() with { window: Small() }
+  view.find(.button, "Fill").click()
+  expect view.text.contains("said false")
+  expect view.text.contains("Fill")
+}
