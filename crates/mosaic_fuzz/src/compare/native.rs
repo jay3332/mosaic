@@ -240,7 +240,12 @@ fn ending(ran: &process::Ran) -> Ending {
         return Ending::TooLong;
     };
     // A picture that nothing shows is still a value. Only native programs say already then that nothing can show it.
-    let is_wrong = |line: &&str| !line.starts_with("image.broken: ");
+    // And in development, a list can have the same key twice, which is told but wrong only for whoever wrote it.
+    let is_wrong = |line: &&str| {
+        !["image.broken: ", "view.duplicate_key: "]
+            .iter()
+            .any(|told| line.starts_with(told))
+    };
     let errors: Vec<&str> = ran.errors.lines().filter(is_wrong).collect();
     let broken = |why: &str| {
         let first: Vec<&str> = errors.iter().take(40).copied().collect();

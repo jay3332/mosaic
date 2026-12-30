@@ -126,7 +126,13 @@ impl Gen {
         for title in [&a, &b] {
             all.push(format!("if view.has(.column_header, \"{title}\") {{ view.find(.column_header, \"{title}\").click() }}"));
         }
-        for role in ["table_row", "checkbox"] {
+        // Without sizes nobody knows what is in the middle of a row, so what a click there hits.
+        let clicked = if self.set.measures {
+            "table_row"
+        } else {
+            "checkbox"
+        };
+        for role in [clicked, "checkbox"] {
             let at = self.rng.below(4);
             all.push(format!(
                 "if view.find_all(.{role}).count > {at} {{ view.find_all(.{role})[{at}].click() }}"
@@ -189,7 +195,11 @@ impl Gen {
              Button(on click => {list} = {list}.concat([{list}.count + 10]).reversed()) {{ \"{more}\" }}\n  }}\n}}"
         )];
         let mut all = self.some_keys(9);
-        for role in ["checkbox", "checkbox", "list_item", "table_row"] {
+        let clicked = match self.set.measures {
+            true => ["checkbox", "checkbox", "list_item", "table_row"],
+            false => ["checkbox"; 4],
+        };
+        for role in clicked {
             let at = self.rng.below(3);
             all.push(format!(
                 "if view.find_all(.{role}).count > {at} {{ view.find_all(.{role})[{at}].click() }}"
