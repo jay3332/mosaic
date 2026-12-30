@@ -469,4 +469,23 @@ mod tests {
         all.news(1, 51);
         assert_eq!(told.recv(), Ok((51, Captured::Cancelled)));
     }
+
+    /// Never with the microphone of a computer: `tools/pretend.py` gives it a server of its own, or one of the kind of ALSA, in which a tone goes on.
+    #[test]
+    #[ignore = "needs a system that pretends to have a microphone"]
+    fn a_tone_of_a_system() {
+        assert!(std::env::var_os("MOSAIC_PRETENDS").is_some());
+        let (_recording, told) = begin(Microphone::System, Duration::from_millis(600));
+        let last = told.iter().last();
+        let Some(Captured::Done(file, length)) = last else {
+            panic!("{last:?}");
+        };
+        assert_eq!(length.as_millis(), 600);
+        let samples = file[44..].as_chunks::<2>().0;
+        let samples: Vec<i16> = samples.iter().map(|x| i16::from_le_bytes(*x)).collect();
+        // A tone of 440 Hz goes up through the middle as often. The first tenth of a second can be the beginning.
+        let half = &samples[samples.len() / 2..];
+        let ups = half.windows(2).filter(|x| x[0] < 0 && x[1] >= 0).count();
+        assert!((130..=134).contains(&ups), "{ups} waves in 300 ms");
+    }
 }
