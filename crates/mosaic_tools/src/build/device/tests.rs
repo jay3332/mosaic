@@ -688,7 +688,6 @@ component Amount {
     Text(\"A long sentence beside it\")
   }
 }
-import std.ui.{RadioGroup}
 import std.ui.{Checkbox}
 ",
     );
