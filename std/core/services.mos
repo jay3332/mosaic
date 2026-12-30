@@ -18,7 +18,7 @@ export service clock {
   computed today: Date = time_zone.today
   /// The current moment.
   intrinsic func now() -> Instant
-  /// Continues after `time` has passed.
+  /// Waits until `time` has passed.
   async intrinsic func sleep(time: Duration)
   /// Continues at the moment `moment`, or at once when it has passed. For a beat that doesn't come later each time:
   /// `next += 1s`, then `await clock.until(next)`.
@@ -1828,7 +1828,7 @@ export service arrivals {
   ///
   /// It waits as long as the component that calls. If several wait for the same path, the one that has waited longest gets the next address, and only
   /// that one. While nobody waits, the address goes to its route: so it does when a phone has ended the program meanwhile. With `once = false` in the
-  /// `app`, the address may start a second program, and nobody waits there.
+  /// `app`, the address may start another program, and nobody waits there.
   async func place(at: string) -> string {
     count += 1
     let number = count
