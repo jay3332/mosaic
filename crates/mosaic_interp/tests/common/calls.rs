@@ -110,6 +110,11 @@ impl Lower {
                         let args = self.arguments(env, &args, &[("".into(), T::STR)]);
                         return make(ExprKind::Call(print, vec![], args), T::VOID);
                     }
+                    "panic" => {
+                        let panic = self.library("panic", &[T::STR], T::NEVER);
+                        let args = self.arguments(env, &args, &[("".into(), T::STR)]);
+                        return make(ExprKind::Call(panic, vec![], args), T::NEVER);
+                    }
                     "claim" => {
                         let claim = self.library("claim", &[], T::VOID);
                         return make(ExprKind::Call(claim, vec![], vec![]), T::VOID);
