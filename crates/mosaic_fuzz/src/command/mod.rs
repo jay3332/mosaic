@@ -52,7 +52,7 @@ Kinds: pure      a function that uses all of the language without interfaces
   --parts a,b            what they are compared with, instead of the first five: syntax check interp opt window;
                          opt-dev, opt-speed, opt-size, window-opt-size and so on for one level of the optimizer;
                          js js-dev js-apart and c c-gcc c-dev c-apart, if they are built in, for programs without an interface;
-                         page page-dev, built in with js, for programs with one;
+                         page page-dev, built in with js, for programs with one, and page-chromium with Playwright;
                          native native-dev native-gcc native-speed native-size native-memory native-arm, built in with c, for all, with the
                          real windows, texts and pictures. Give interp too: what is on the screen is compared with it
   --backend name=command  also runs programs with a command: it gets the path of a file, runs the test in it, and writes
@@ -102,6 +102,10 @@ impl Options {
         #[cfg(feature = "js")]
         if self.parts.iter().any(|p| p == JavaScript::APART) {
             parts = parts.with(JavaScript::apart()?);
+        }
+        #[cfg(feature = "js")]
+        if self.parts.iter().any(|p| p == Page::CHROMIUM) {
+            parts = parts.with(Page::in_chromium()?);
         }
         #[cfg(feature = "js")]
         for is_dev in [false, true] {
@@ -236,8 +240,8 @@ fn options(args: Vec<String>) -> Result<Options, String> {
     }
     #[cfg(feature = "js")]
     {
-        // The stand-in for a browser doesn't lay out.
-        let is_page = |part: &String| [false, true].map(Page::name).contains(&part.as_str());
+        // The stand-in for a browser doesn't lay out, and Chromium gets the same programs.
+        let is_page = |part: &String| part.starts_with("page");
         o.set.measures = !o.parts.iter().any(is_page);
     }
     let is_native = |part: &String| part.starts_with("native");

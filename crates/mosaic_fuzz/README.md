@@ -67,6 +67,7 @@ These need the features `js` and `c` of the crate, and run only when they are na
 | `js`, `js-dev` | JavaScript of a release and for development, in Node |
 | `js-apart` | A release in which every program runs as a work in the background, in a thread that stands in for a web worker. Those that need the page are left out |
 | `page`, `page-dev` | The same for programs with an interface: a page of a release and for development, whose test clicks and types in a small stand-in for a browser |
+| `page-chromium` | The same release in Chromium. Node has to find Playwright: `NODE_PATH=…/node_modules` |
 | `c` | C of a release, built by clang with checks of memory and of what C leaves undefined; blocks that nobody frees are found too |
 | `c-gcc`, `c-dev`, `c-apart` | C of a release by GCC, C for development by clang, and a release in which the program runs as a work in the background, on a thread of its own |
 
