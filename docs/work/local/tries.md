@@ -1,7 +1,7 @@
 # Branches of the ninth machine, tried
 
 Status: working
-Updated: 2026-12-30 15:13 UTC
+Updated: 2026-12-30 15:28 UTC
 Paths: docs/work/local/tries.md
 
 What was written without a compiler, compiled and tested on the computer of the tenth machine: Linux, x86-64, 16 threads, Chromium. Several other builds ran at the same time. Baseline: `local/six-together` fa5c6beb5, which `local/gate` tests as a whole. Repairs for the joint state are on `local/tries-repairs`.
@@ -103,3 +103,14 @@ The two merge with one conflict, the list of parts in `mosaic_js/src/runtime.rs`
 | `mosaic_c --test golden` | Passes with `views.c` written anew |
 
 The rest of `mosaic_c` was stopped, to go on with 73240b9f4.
+
+## `local/web-parts-1` c4fb18d2e
+
+| What | Result |
+| --- | --- |
+| `cargo fmt --check` | Passes |
+| `node crates/mosaic_js/runtime/tests/run.mjs` | Passes |
+| `mosaic_js --test parts`, in Chromium | 3 passed, `works_in_a_page_of_somebody_else` among them. 2 failed, see below |
+
+- **`what_is_in_the_package`:** `books.js` differs only in the numbers of its derived tokens (`--derived-122` is `--derived-125` now, and so on), so it is to be written anew. That will happen again with each token that the library gets.
+- **`what_parts_cant_have_yet`, for you:** `notifications.ask` is refused, but at no line of the program, and line 4 is expected. `ask` is a function of the library around the intrinsic `question` now. `Places::own` (`mosaic_js/src/code/needs.rs`) goes back only through components, and not through functions, so whoever writes a part is shown a place in `std/`. The test stops at the first case that is wrong. So in the run before it stopped at `gamepad`, and the two cases behind this one, `lazy` and `router`, weren't looked at in either run.
