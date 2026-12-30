@@ -1169,7 +1169,7 @@ component Page {
     Text("a", background: "var(--accent)", color: "rgb(1, 2, 3)", opacity: "0.5")
     Text("a", background: "url(a.png)", color: "#fff", width: "calc(100% - 10px)")
     Text("a", background: "linear-gradient(90deg, red, blue)", color: "#ff0000", width: "10rem")
-    Text("a", font: "14px Inter", align: "center", cursor: "pointer")
+    Text("a", font: "14px Inter", text_align: "center", cursor: "pointer")
     Text("a", color: "transparent", background: "none", border: "none", radius: "0")
     Row(gap: "8px", justify: "space-between", align: "center") { Text("a") }
     Row(gap: 8, pad: 8, width: 100) { Text("a") }
@@ -1220,10 +1220,10 @@ component Page {
 >>   fix (likely): write `160px`: 8:89 `"10rem"` -> `160px`
 >> type.mismatch 9:21 `"14px Inter"`: this is a `string`, and a `Font` is expected
 >>   fix (likely): write `font.body.with(size: 14px, family: "Inter")`: 9:21 `"14px Inter"` -> `font.body.with(size: 14px, family: "Inter")`
->> component.unknown_argument 9:35 `align`: `Text` has no property `align`
->>   note: it has `text`, `children`, `overflow`, `max_lines`, `wrap`, `text_direction`, `underline`, `strikethrough`, `selectable`, and the arguments that every view takes, such as `width` and `pad`
->> type.mismatch 9:60 `"pointer"`: this is a `string`, and a `Cursor` is expected
->>   fix (certain): use `.pointer`: 9:60 `"pointer"` -> `.pointer`
+>> type.mismatch 9:47 `"center"`: this is a `string`, and a `TextAlign` is expected
+>>   fix (certain): use `.center`: 9:47 `"center"` -> `.center`
+>> type.mismatch 9:65 `"pointer"`: this is a `string`, and a `Cursor` is expected
+>>   fix (certain): use `.pointer`: 9:65 `"pointer"` -> `.pointer`
 >> type.mismatch 10:22 `"transparent"`: this is a `string`, and a `Color` is expected
 >>   fix (certain): use `.clear`: 10:22 `"transparent"` -> `.clear`
 >> type.mismatch 10:49 `"none"`: this is a `string`, and a `Paint` is expected

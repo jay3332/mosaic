@@ -853,6 +853,7 @@ dependencies = [
  "mosaic_interp",
  "mosaic_ir",
  "mosaic_js",
+ "mosaic_lsp",
  "mosaic_paint",
  "mosaic_scene",
  "mosaic_syntax",
@@ -1020,6 +1021,7 @@ dependencies = [
 name = "mosaic_package"
 version = "0.1.0"
 dependencies = [
+ "miniz_oxide",
  "mosaic_base",
  "mosaic_syntax",
 ]
