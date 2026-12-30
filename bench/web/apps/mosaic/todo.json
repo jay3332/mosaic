@@ -1,6 +1,6 @@
 {
   "selectors": {
     "draft": "input", "add": "button", "all": "[role=radio]", "open": "[role=radio]:nth-child(2)", "done": "[role=radio]:nth-child(3)", "left": "[aria-live]", "empty": "[aria-live] + p",
-    "clear": "[aria-live] ~ div > button", "item": "[role=list] > li", "toggle": "[role=checkbox]", "text": "p", "edit": ":scope > button", "remove": ":scope > button + button", "editor": "input"
+    "clear": "[aria-live] ~ div > button", "item": "[role=list] > li", "toggle": "[role=checkbox]", "text": "p", "edit": ":scope > button", "remove": ":scope > button + button", "editor": "li input"
   }
 }

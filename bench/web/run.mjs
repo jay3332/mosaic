@@ -315,6 +315,9 @@ function shuffle(list) {
   return result;
 }
 
+// Compilers have worked just before, and the load average remembers them for minutes. Where others work too, waiting longer doesn't help.
+const isTimed = ['start', 'speed', 'memory'].some(part => parts.includes(part));
+for (let i = 0; isTimed && i < 30 && loadavg()[0] > cpus().length / 4; i++) await new Promise(done => setTimeout(done, 10000));
 const loads = [loadavg()[0]];
 
 /** Calls `measure` for each variant and round, in another order each time, so that disturbances hit all of them alike. */
