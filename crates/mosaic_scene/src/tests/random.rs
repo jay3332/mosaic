@@ -835,8 +835,9 @@ fn run(seed: u64, edits: usize, gentle: bool) {
             };
             // Those of large blurs lie on a grid that is fixed to the window, and what is moved comes from another place on it.
             let is_soft = |ix| world.scene.nodes[ix].look.blur * model.scale >= 6.0;
-            let about = |ix| turned(ix) || is_soft(ix);
-            if !frame.moves.is_empty() && world.scene.nodes.alive().any(about) {
+            // An edge that is turned can cover so little of a pixel next to it that nobody sees it, but it may change by one.
+            let about = |ix| turned(ix) || !frame.moves.is_empty() && is_soft(ix);
+            if world.scene.nodes.alive().any(about) {
                 world.allowed = 1;
             }
             whole = world.whole();
@@ -865,8 +866,10 @@ fn run(seed: u64, edits: usize, gentle: bool) {
         if step == edits - 1 && seed % 10 < 3 {
             save(&format!("random-{seed}"), &whole);
         }
-        // Until a picture is there, the one before it stays, which a new scene doesn't know.
-        if step % 5 == 4 && !world.scene.pictures.some_stay() {
+        // A new scene doesn't know what was there before: a picture that stays until the next one is there, or a hint that the pointer is
+        // on by now.
+        let knows_more = world.scene.pictures.some_stay() || world.scene.hint_stays();
+        if step % 5 == 4 && !knows_more {
             let (mut fresh, made) = match model.fresh(&world.scene) {
                 Ok(fresh) => fresh,
                 Err(what) => panic!(
