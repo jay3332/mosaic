@@ -12,9 +12,9 @@ Paths: crates/mosaic_{prove,fuzz,tools}, examples/apps/orders, site/shots, site/
 
 | What was wrong | How it is now |
 | --- | --- |
-| `given action == "Play"` was a fact about an unknown text, whose width stayed open. So the prover showed an example with a text that is thousands of px wide | A property that a `given` fixes is that constant from the beginning, also in a part of a struct, an optional, an enum with values, a list and a `computed`. `crates/mosaic_prove/src/exec/given.rs`. Texts that the program compares itself, as in `if a == "Play" { a }`, are as wide as what they are equal to |
+| `given action == "Play"` was a fact about an unknown text, whose width stayed open. So the prover showed an example in which "Play" is wider than it can be | A property that a `given` fixes is that constant from the beginning, also in a part of a struct, an optional, an enum with values, a list and a `computed`. `crates/mosaic_prove/src/exec/given.rs`. Texts that the program compares itself, as in `if a == "Play" { a }`, are as wide as what they are equal to |
 | Texts that a `given` fixes in other words, such as `"Hi $a" == "Hi Ada"` or `["Li"].contains(a)`: "unknown", where the constant has an answer | If the conditions prove that a text or the length of a list is a constant, the component is made again with it. **Not compiled** |
-| A search for an example went on for minutes after it was clear that there is no proof | It has a limit of its own, for ordinary statements in later states and for examples after a proof that is too hard. The limits of proofs are as they were |
+| A search for an example went on for more than a minute after it was clear that there is no proof | It has a limit of its own, for ordinary statements in later states and for examples after a proof that is too hard. The limits of proofs are as they were |
 | `mosaic prove` decided everything twice that wasn't proved | Once |
 | "It takes too long to decide", without a place | It names up to two views, and what only limits are known of. For statements about states, it names the turn (**not compiled**) |
 | No example had a large table with fields | `examples/apps/orders`: 2000 orders, with a sum, a search, a choice of several, undo and redo. The header of the price stands above its field. It is in the tests for pages and in `site/shots/shots.json`. The site and the test of the prover find it by its folder. The README names no single example, so nothing is new there |
@@ -29,7 +29,7 @@ On this machine, which was busy, with the commands of `six-5` and of the build a
 
 | | Before | After |
 | --- | --- | --- |
-| 57 pairs of a `given` and the same literal | 21 `refuted` and 7 unknown where the literal is proved. 15 said nothing, because the program I wrote for them contradicted itself | 55 proved on both sides. `a.text(digits: 2)` is unknown on both. `a.count == 1` with `a[0] == "Ada"` is unknown and its literal proved; the commit after the build is meant to repair that |
+| 57 pairs of a `given` and the same literal | 21 `refuted` and 7 unknown where the literal is proved, and 13 the same. 16 said nothing, because the program I wrote for them contradicted itself | 55 proved on both sides. `a.text(digits: 2)` is unknown on both. `a.count == 1` with `a[0] == "Ada"` is unknown and its literal proved; the commit after the build is meant to repair that |
 | `run givens`, ended after 200 s, before seed 1000 | | 7 seeds with a difference, the last one 237. All are "unknown" instead of an answer, and none is a wrong answer. They are why `148fb8b41` was written |
 | The page with one field | 14.5 s, unknown | 1.8 s, unknown, with four reasons |
 | The dialog `Preferences` | 93.4 s, unknown | 7.3 s, unknown, with four reasons |
