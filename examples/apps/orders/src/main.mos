@@ -1,7 +1,12 @@
 //! Two thousand orders in a table that people edit in place, also with the keyboard alone. The sum follows, and every change can be taken
 //! back.
 
-import std.ui.{BarMenu, MenuBar}
+import std.input.{Command, History, Shortcut}
+import std.test.{accessible}
+import std.ui.{
+  AmountField, BarMenu, Button, EmptyState, IconButton, ListRow, MenuBar, NumberField, SearchField, Select,
+  SelectionBar, Table, TableColumn, TextField, Toasts,
+}
 
 app Orders {
   id = "com.example.orders"

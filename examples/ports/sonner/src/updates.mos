@@ -1,6 +1,8 @@
 //! The tests of `test/tests/updates.spec.ts`: what happens to a toast whose id is used again.
 
 import state.{toast}
+import std.test.{TestClock}
+import std.ui.{Button}
 import toast.{Action}
 import toaster.{Toaster}
 

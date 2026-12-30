@@ -5,6 +5,9 @@ import desk.{desk}
 import editor.{editor}
 import popup.{PointMenu}
 import scales.{KeySignature}
+import std.drawing.{Point}
+import std.input.{Shortcut}
+import std.ui.{MenuItem, MenuLine}
 
 export component NotesMenu {
   property at: Point

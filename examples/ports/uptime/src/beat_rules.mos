@@ -3,6 +3,7 @@
 import checks.{Answer}
 import monitor.{Monitor}
 import status.{Beat, Status}
+import std.time.{Instant}
 import words.{under_maintenance}
 
 /// A beat, and what follows from it.

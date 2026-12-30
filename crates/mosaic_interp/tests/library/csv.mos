@@ -1,6 +1,7 @@
 //! Tables as text: `std.csv`.
 
 import std.csv
+import std.num.{Random}
 
 test "rows and values" {
   expect csv.decode("name,age\nAda,36") == .ok([["name", "age"], ["Ada", "36"]])

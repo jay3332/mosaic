@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 /// Values that would stop the program, and that nobody reads any more: the average of no marks, what is made from it, and a mark that is gone.
 /// To find out whether they have changed isn't to read them, so the program goes on. It stops where a handler reads the average.
 component App {

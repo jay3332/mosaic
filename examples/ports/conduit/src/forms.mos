@@ -1,6 +1,7 @@
 //! What people fill in, and what is wrong with it. Nothing is said or cut off while somebody is typing: a form is checked when it is sent.
 
 import replies.{Account, read_errors}
+import std.http.{HttpError}
 
 /// Passwords must have at least this many characters.
 const least_password = 6

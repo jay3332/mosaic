@@ -119,6 +119,8 @@ But it is shown where the slot is: from that place, its views take the theme and
 
 #example[The button changes `open` of `Page`, though `Card` shows it.
 ```mosaic
+import std.ui.{Button, Divider}
+
 component Card {
   property header: View? = none
   property children: View
@@ -182,6 +184,8 @@ The name of an event without a call is a function value, as in `run: retry`. Cal
 
 #example[A click on "Add" shows 1 and then calls `change(1)`. The call has returned before `count` is read again.
 ```mosaic
+import std.ui.{Button}
+
 component Adder {
   event change(count: int)
   state count = 0
@@ -222,6 +226,8 @@ With `bind` and a handler for the same event in one call, the value is stored fi
 
 #example[The item of a `for` is a copy, so it can't be bound. The path into the state can.
 ```mosaic
+import std.ui.{TextField}
+
 component Names {
   state people: List<string> = ["Ana", "Ben"]
   Column {
@@ -252,6 +258,8 @@ The type of a state can't contain `View`, because a view belongs to the place th
 
 #example[`draft` keeps what was typed when `name` changes. The parent makes a new `Editor`, with a new `draft`, by giving it another key.
 ```mosaic
+import std.ui.{TextField}
+
 component Editor {
   property name: string
   state draft = name
@@ -321,6 +329,8 @@ A provided value changes only when the views of its provider are updated (#sec("
 
 #example[A click prints "outside 1" and then "inside 0". After it, `level` is 1.
 ```mosaic
+import std.ui.{Button}
+
 context level: int = 0
 
 component Steps {
@@ -343,7 +353,7 @@ component App {
 }
 ```]
 
-#error-rule("context.not_consumed")[A context or a service is used in a component without `consume`, or in a function without `needs`.]
+#error-rule("context.not_consumed")[A member of a context or service is used in a component without `consume`, or in a function without `needs`.]
 #error-rule("context.type")[The value of a `provide` doesn't fit the type of the context.]
 #error-rule("context.missing")[A place where a required context is used can be reached from the app or a `render` of a test, and nothing on the way provides it. Or the code of a test or of `on stop` uses it by itself, and `with` or the `app` gives it no value.]
 #error-rule("provide.outer", severity: "warning")[In the block of `provide name = …`, the component that writes the block uses `name` itself, in a value, a handler or a lambda. It has the value from around it.]
@@ -447,6 +457,8 @@ At the end of each turn, a window whose title is another one now gets it. The ot
 
 #example[The window is called "Mail", "(2) Mail" while there are two unread letters, and "Rice that never sticks" while that letter is open.
 ```mosaic
+import std.ui.{Heading}
+
 component Mail {
   state unread = 2
   state open: string? = none

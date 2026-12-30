@@ -26,6 +26,8 @@ const MAIN = `component App {
     Buton(on click => reset()) { "Reset" }
   }
 }
+
+import std.ui.{Base}
 `;
 
 /** Makes the package in a new folder. */

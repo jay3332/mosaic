@@ -1,5 +1,7 @@
 //! paint 280 fit
 
+import std.ui.{Keys}
+
 const shortcuts = [("Search", "⌘K"), ("New note", "⌘N"), ("Move line up", "⌥↑"), ("Close", "Esc")]
 
 export component Preview {

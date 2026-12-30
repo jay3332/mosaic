@@ -145,6 +145,8 @@ The click then happens as usual. A press with the secondary button, or one that 
 
 #example[The inner button is clicked alone.
 ```mosaic
+import std.ui.{Button}
+
 component Mail {
   property subject: string
   event open()
@@ -180,6 +182,8 @@ A mouse, a wheel and keys never pull.
 
 #example[A list that people pull down to get what is new. The button is for everybody without a touchscreen:
 ```mosaic
+import std.ui.{Button}
+
 component News {
   state pulled = 0px
   event refresh()
@@ -207,6 +211,8 @@ A view with `carry: value` can be taken to another place, and brings the value t
 
 #example[A list whose rows people put in another order:
 ```mosaic
+import std.ui.{Base}
+
 struct Song {
   id: int
   title: string
@@ -283,6 +289,9 @@ Nothing runs either when it is cancelled: by Escape, by the system that takes th
 
 #example[A folder takes notes that aren't in it yet, and files from other programs:
 ```mosaic
+import std.input.{DropItem}
+import std.ui.{Base}
+
 struct Note {
   id: int
   folder: string
@@ -357,6 +366,8 @@ Handlers for `wheel` (#sec("input-wheel")) and `drop` (#sec("input-carry")) can 
 
 #example[
 ```mosaic
+import std.input.{Key}
+
 component Game {
   state at = 0
   state open = true
@@ -462,6 +473,9 @@ If no command has the key any more, nothing happens, and neither the field nor t
 #note[So "Save" by Ctrl+S saves the time that somebody has just typed, as it does when they leave the field first. Only in this case does `blur` come while `self.focused` is `true`. A handler that must know whether the focus is really gone can ask that.]
 
 ```mosaic
+import std.input.{Command, Shortcut}
+import std.ui.{IconButton}
+
 struct Mail { id: int; subject: string }
 component Inbox {
   property mails: List<Mail>
@@ -627,6 +641,9 @@ If `claim()` is called while an event is being offered, the event goes no furthe
 
 #example[A press that moves far enough sideways. If a finger scrolls the list around it instead, the list claims the press, and the gesture is `idle` again.
 ```mosaic
+import std.drawing.{Point}
+import std.input.{Direction, claim}
+
 gesture Swipe(threshold: px = 48px) {
   event end(direction: Direction)
   state origin: Point = .zero

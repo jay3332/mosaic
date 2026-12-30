@@ -1,5 +1,7 @@
 //! Files whose path is computed. `files.txt` has all of them, and each has its own path in it.
 
+import std.json
+
 struct Photo {
   file: string
   title: string

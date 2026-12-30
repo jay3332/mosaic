@@ -6,6 +6,7 @@ import floor.{desk, tablet}
 import go.{Go}
 import pictures.{narrow, picture, wide}
 import sizes.{sizes}
+import std.drawing.{Canvas, Rect, Size}
 
 export component Targets {
   /// How many lines the program has that the pictures show.

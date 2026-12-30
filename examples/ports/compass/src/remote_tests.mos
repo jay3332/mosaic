@@ -13,6 +13,8 @@ import search.{Search}
 import server.{Online}
 import server_trips.{ServerTrips}
 import session.{ServerSession, session}
+import std.drawing.{Point}
+import std.test.{TestClock}
 import trips.{trips}
 
 /// What the demo server wants to see.

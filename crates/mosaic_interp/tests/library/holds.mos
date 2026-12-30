@@ -1,5 +1,7 @@
 //! What is seen in a scroll stays where it is when something above it comes, goes or gets another size.
 
+import std.drawing.{Point}
+
 component News {
   state first = 0
   state is_open = false

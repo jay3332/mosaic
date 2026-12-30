@@ -2,6 +2,7 @@
 
 import markdown.{read_markdown}
 import pieces.{Block, Piece, Style}
+import std.ui.{Code, Divider}
 
 /// Shows Markdown that anybody may have written. It becomes views of this file and nothing else: there is no HTML to be careful with.
 export component Reader {

@@ -1,6 +1,7 @@
 //! One track of a song: its notes, and all other messages at their ticks.
 
 import midi.{Message, TimeSignature}
+import std.binary.{Bytes}
 
 export struct Note {
   id: int = -1

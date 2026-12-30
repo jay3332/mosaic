@@ -1,6 +1,8 @@
 // Chapter 20, "Routes": all that wait with `router.leaving()` hear of the last wish of a turn, and what lets go in the turn of a wish
 // doesn't hold it back.
 
+import std.ui.{Button}
+
 component App {
   consume router
   state holds = true

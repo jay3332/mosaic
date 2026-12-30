@@ -3,6 +3,8 @@
 import flatjson.{FlatJson, Range}
 import parser.{parse}
 import pieces.{Found}
+import std.binary.{Bytes}
+import std.regex.{Regex}
 
 export enum Direction {
   case forward

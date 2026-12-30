@@ -1,5 +1,7 @@
 //! paint 300 fit
 
+import std.ui.{Tree, TreeItem}
+
 const papers = [
   TreeItem(
     "roof",

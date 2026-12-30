@@ -6,6 +6,7 @@
 import controls.{Round}
 import filter_bar.{FilterChip, filters_name}
 import filters.{FilterGroup, Sorting, category, lifestyle, price}
+import std.ui.{Button, Heading, IconButton, Slider}
 
 /// The order and the calories begin anew whenever it opens, and the filters stay.
 export component FilterScreen {

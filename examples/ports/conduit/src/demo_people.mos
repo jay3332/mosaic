@@ -1,6 +1,7 @@
 //! The people of the demo, and what they say below its articles. Nobody here exists.
 
 import demo_server.{Person, Remark}
+import std.time.{Instant}
 
 export func demo_people() -> List<Person> = [
   Person(

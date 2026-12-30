@@ -1,5 +1,7 @@
 //! paint 354 fit
 
+import std.ui.{Heading}
+
 export component Preview {
   Column(gap: space.xl) {
     Column(gap: space.sm) {

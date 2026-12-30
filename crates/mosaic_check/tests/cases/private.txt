@@ -89,7 +89,7 @@ export struct Box<T> {
 }
 >> export.private_member 3:21 `Token`: only the module `a` can make a `Token`, because the field `secret` is private and has no default
 >>   a.mos:3:11 `secret`: declared here
->>   note: a function of `a` can make it for others
+>>   note: a function of the module `a` can make it for others
 >> type.mismatch 5:30 `3`: this is an `int`, and a `bool` is expected
 >> export.private_member 6:30 `seen`: `seen` of `Page` is private, so only the module `a` knows it
 >>   a.mos:7:11 `seen`: declared here
@@ -156,6 +156,7 @@ func g(open: Open) -> string = json.encode(open)
 func h(box: Box<int>) -> string = json.encode([box])
 func i(box: Box<() -> int>) -> string = json.encode(box)
 extend Token: Codable { }
+import std.json
 // file: a.mos
 export struct Token {
   private secret: string
@@ -175,6 +176,7 @@ struct Button {
 }
 extend Button: Codable { }
 func j(token: Token) -> string = json.encode(token)
+import std.json
 >> generic.bound 3:39 `encode`: `encode` needs a type with the trait `Codable` for `T`, and `Token` doesn't have it
 >>   note: `Token` has the private field `secret`, which JSON would show; `extend Token: Codable { }` in its module allows it
 >> generic.bound 6:46 `encode`: `encode` needs a type with the trait `Codable` for `T`, and `Box<() -> int>` doesn't have it
@@ -188,7 +190,7 @@ func j(token: Token) -> string = json.encode(token)
 >>   note: `Token` has the private field `secret`, which JSON would show; `extend Token: Codable { }` in its module allows it
 
 ## a private map in JSON
-import json
+import std.json
 struct Store<K: Hashable, V> {
   private entries: Map<K, V> = [:]
 }
@@ -238,6 +240,7 @@ test "it" {
   expect made.token == none
   let _ = session(prefix: "x")
 }
+import std.ui.{Button}
 // file: a.mos
 export service session {
   private property prefix: string = ""
@@ -314,4 +317,4 @@ export service door {
 >>   a.mos:2:16 `fetch`: declared here
 >> export.private_member 8:11 `Red`: only the module `a` can make a `Red`, because the property `key` is private and has no default
 >>   a.mos:9:20 `key`: declared here
->>   note: a function of `a` can make it for others
+>>   note: a function of the module `a` can make it for others

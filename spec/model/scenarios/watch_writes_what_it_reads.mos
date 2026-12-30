@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 /// A watch that writes what it reads starts again, until it writes the same value.
 component App {
   state n = 0

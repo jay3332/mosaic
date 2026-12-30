@@ -1,5 +1,7 @@
 //! Bytes as text.
 
+import std.binary.{Bytes}
+
 /// The test values of RFC 4648, in section 10.
 const examples: Map<string, (string, string)> = [
   "": ("", ""),

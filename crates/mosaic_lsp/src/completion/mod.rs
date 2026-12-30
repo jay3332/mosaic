@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use mosaic_base::json::Json;
 use mosaic_base::{Span, Symbol, obj};
-use mosaic_check::{Choice, DefinitionId, Here, Origin, Project};
+use mosaic_check::{DefinitionId, Here, Origin, Project, add_import};
 use mosaic_syntax::ast::{ArgKind, ItemKind};
 use mosaic_syntax::token::TokenKind;
 
@@ -341,6 +341,16 @@ impl List<'_> {
             let mut entry = Entry::new(word.text, Kind::Keyword, rank);
             entry.insert = word.insert.to_owned();
             entry.detail = word.about.to_owned();
+            let document = self.question.parsed();
+            let lacking = words::types_of(word).iter().copied();
+            let lacking =
+                lacking.filter(|name| !imports::has_imported(document, Symbol::new(name)));
+            let lacking = lacking.collect::<Vec<_>>().join(", ");
+            if !lacking.is_empty() {
+                let (text, file) = (self.question.text(), self.question.file());
+                let edit = add_import(text, document, file, "std.drawing", &lacking);
+                entry.import = Some((edit.span, edit.text, "std.drawing".to_owned()));
+            }
             self.entries.push(entry);
         }
     }
@@ -573,24 +583,12 @@ impl List<'_> {
         }
         let choices = self.here.choices.iter();
         let choices = choices.filter(|choice| !matches!(choice.origin, Origin::Importable(_)));
-        let (library, others): (Vec<&Choice>, Vec<&Choice>) =
-            choices.partition(|choice| choice.origin == Origin::Library);
-        let mut known: HashSet<Symbol> = others.iter().map(|choice| choice.name).collect();
-        // What only the library says can be something else in a module: `File`, and that of `markdown`.
-        let mut everywhere: HashSet<Symbol> = library.iter().map(|choice| choice.name).collect();
-        everywhere.retain(|name| !known.contains(name));
-        known.extend(&everywhere);
+        let mut known: HashSet<Symbol> = choices.map(|choice| choice.name).collect();
         let project = self.probe.project.clone();
         let own = self.question.file();
         let here = self.entries.iter().filter(|entry| entry.import.is_none());
         known.extend(here.map(|entry| Symbol::new(&entry.label)));
-        let found = imports::elsewhere(
-            &project,
-            own,
-            &self.probe.typed,
-            wanted,
-            (&known, &everywhere),
-        );
+        let found = imports::elsewhere(&project, own, &self.probe.typed, wanted, &known);
         let (document, text) = (self.question.parsed(), self.question.text());
         for one in &found {
             let mut entry = imports::with_import(document, text, one, own);
@@ -611,14 +609,15 @@ impl List<'_> {
             let Some(score) = fuzzy::score(typed, entry.searched()) else {
                 continue;
             };
-            // What begins with the typed letters comes before what begins with their other case, and that before what only
-            // has them. Types and components have an upper-case letter, so this says a lot.
+            // The typed word itself comes first. What begins with it comes before what begins with its other case, and that before
+            // what only has its letters. Types and components have an upper-case letter, so this says a lot.
             let far = match entry.searched() {
-                name if name.starts_with(typed) => 0,
-                _ if score >= 500 => 1,
-                _ => 2,
+                name if name == typed => 0,
+                name if name.starts_with(typed) => 1,
+                _ if score >= 500 => 2,
+                _ => 3,
             };
-            let far = far + u8::from(entry.is_unlikely) * 3;
+            let far = far + u8::from(entry.is_unlikely) * 4;
             let quality = if typed.is_empty() { 0 } else { -score };
             found.push(((far, entry.rank, quality), entry));
         }

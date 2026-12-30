@@ -1,5 +1,8 @@
 //! Pictures from numbers, fonts and paths.
 
+import std.binary.{Bytes}
+import std.drawing.{Path, Point}
+
 test "pictures of the same pixels are equal" {
   let colors: Bytes = [255, 0, 0, 255, 0, 0, 255, 51]
   let row = image.pixels(colors, width: 2)

@@ -277,6 +277,7 @@ component Wrong {
   computed all = 10 / (list.count - 1)
   Text(\"$all\")
 }
+import std.ui.{Button}
 ",
     )]);
     let mut wrong = open_one(&small, "Wrong", &[("props", "{\"list\": [1]}")]);
@@ -331,7 +332,7 @@ component Twice {
     Button(\"Save\", on click => n = 2)
     Text(\"$n\")
   }
-}
+}\nimport std.ui.{Button}
 ",
     )]);
     let text = refused(&small, "Twice", &[("after", "click button \"Save\"")]);
@@ -457,6 +458,7 @@ service Fine for http {
   async func send(request: Request) -> Result<Response, HttpError> =
     .ok(Response(status: 200, body: .text(\"[]\")))
 }
+import std.http.{HttpError, Request, Response}
 ";
 
 #[test]
@@ -528,6 +530,7 @@ component Around {
     on click => {},
   )
 }
+import std.ui.{Button}
 ";
     let small = workspace(&[("main.mos", source)]);
     for what in ["main.mos", "Shown"] {
@@ -559,6 +562,7 @@ component Shown {
     ListRow(title: \"Ada\", on click => {})
   }
 }
+import std.ui.{ListRow, TextField}
 ";
     let small = workspace(&[("main.mos", source)]);
     let mut stage = open_one(&small, "Shown", &[]);
@@ -630,7 +634,7 @@ export component A {
 component Around {
   property children: View
   Column { children }
-}
+}\nimport std.ui.{TextField}
 ";
     let small = workspace(&[("main.mos", source)]);
     let mut stage = open_one(&small, "A", &[]);
@@ -652,7 +656,7 @@ export component A {
     TextField(label: \"Name\", value: bind name)
     Checkbox(label: \"Agreed\", value: true, on change(_) {})
   }
-}
+}\nimport std.time.{Date}\nimport std.ui.{Checkbox, DateField, TextField}
 ";
     let small = workspace(&[("main.mos", source)]);
     let mut stage = open_one(&small, "A", &[]);
@@ -751,7 +755,7 @@ fn one_check_is_enough_for_many() {
 fn state_stays_after_an_edit() {
     let source = |word: &str| {
         format!(
-            "component Count {{ state n = 0\n  Button(\"{word} $n\", on click {{ n += 1 }})\n}}\n"
+            "component Count {{ state n = 0\n  Button(\"{word} $n\", on click {{ n += 1 }})\n}}\nimport std.ui.{{Button}}\n"
         )
     };
     let mut small = workspace(&[("main.mos", &source("Clicked"))]);
@@ -870,6 +874,7 @@ component Home {
   consume window
   Button(\"Open\", on click => window.open(.side))
 }
+import std.ui.{Button}
 ";
     let small = workspace(&[("app.mos", app)]);
     let subject = Subject::of_package(&small).unwrap();
@@ -954,7 +959,7 @@ fn a_thousand_values_that_need_each_other() {
 /// The optimizer works out what is made of tokens before anybody asks for larger text.
 #[test]
 fn what_is_made_of_sizes_grows_with_the_text() {
-    let source = "component A { Text(\"${control.height} ${control.height + 1px}\") }\n";
+    let source = "component A { Text(\"${control.height} ${control.height + 1px}\") }\nimport std.ui.{Base}\n";
     let small = workspace(&[("main.mos", source)]);
     let mut large = open_one(&small, "A", &[("text-scale", "2")]);
     assert!(
@@ -989,7 +994,7 @@ export component A {
     Rating(value: 3, on change {})
     Timeline(label: \"Parcel\", items: [TimelineItem(\"Sent\", icon: .check)])
   }
-}
+}\nimport std.ui.{Avatar, Badge, Breadcrumbs, Button, Callout, Checkbox, IconButton, MenuButton, MenuItem, Rating, Spinner, Steps, TextField, Timeline, TimelineItem}
 ";
     let small = workspace(&[("main.mos", source)]);
     let icons = |stage: &mut Stage| {

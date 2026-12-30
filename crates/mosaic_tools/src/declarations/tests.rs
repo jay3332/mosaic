@@ -38,6 +38,8 @@ export component Row<T: Equatable> {
   Text(person.name)
 }
 export draw Line(values: List<float>, tint: Color = color.accent) { func paint(c: Canvas, size: Size) {} }
+import std.drawing.{Canvas, Size}
+import std.ui.{Base}
 "#;
     assert_eq!(
         text(source),
@@ -89,6 +91,8 @@ app Demo {
 }
 import a.{b}
 test "x" { expect true }
+import std.time.{Instant}
+import std.ui.{Base, Button}
 "#;
     assert_eq!(
         text(source),

@@ -1,5 +1,11 @@
 //! Views that once were generated wrong.
 
+import std.drawing.{Children, Limits, Point, Size}
+import std.input.{Modifiers}
+import std.style.{Motion, linear}
+import std.test.{TestClock}
+import std.ui.{Base, Button, Checkbox, Switch}
+
 /// Functions that give views. Release builds write them into each place that calls them, one into the other.
 component Twice {
   state is_narrow = true

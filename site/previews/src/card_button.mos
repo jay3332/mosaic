@@ -1,6 +1,8 @@
 //! paint 354 fit
 //! wide 612 fit
 
+import std.ui.{CardButton, Heading}
+
 struct Trip { id: string, place: string, plan: string }
 
 const trips = [

@@ -44,6 +44,7 @@ func example() -> int {
   let heights = all.map(p => p.height)
   return heights.count
 }
+import std.ui.{Button}
 "#;
 
 fn hover(session: &mut Session, part: &str) -> String {
@@ -88,7 +89,7 @@ fn hovers_have_signature_and_documentation() {
 }
 
 const LOOKS: &str = r#"
-theme Night {
+theme Night: Base {
   look { accent_hue = 40 }
   color { accent = #ff8000 }
 }
@@ -106,6 +107,7 @@ app Shop {
   theme = Night
   route "/" => Main()
 }
+import std.ui.{Base, Button}
 "#;
 
 #[test]
@@ -171,6 +173,7 @@ component Page {
 }
 
 async func wait(event: int) -> int = event
+import std.ui.{Button}
 "#,
     );
     for (part, wanted) in [
@@ -194,7 +197,7 @@ async func wait(event: int) -> int = event
         assert!(found.starts_with(wanted), "{part}: {found}");
     }
     // The examples can be read as programs.
-    assert!(hover(&mut session, "st‸ate count").contains("```mosaic\ncomponent"));
+    assert!(hover(&mut session, "st‸ate count").contains("\ncomponent"));
     // Here it is a name like any other.
     let found = hover(&mut session, "int = ev‸ent");
     assert!(found.contains("event: int"), "{found}");

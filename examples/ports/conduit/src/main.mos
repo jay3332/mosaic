@@ -9,9 +9,10 @@ import models.{Slug, Username}
 import page.{Fresh, NotFound, SignOut, TopBar}
 import profile.{ProfileScreen}
 import settings.{SettingsScreen}
+import std.ui.{Base, Toasts}
 
 /// Warm paper, ink, and a quiet green. Titles and articles have the letters of a book, and everything else those of the system.
-export theme Paper {
+export theme Paper: Base {
   look {
     hue = 88.0
     accent_hue = 160.0

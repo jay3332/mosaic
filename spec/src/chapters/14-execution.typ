@@ -94,6 +94,8 @@ The result of an operation that was dropped does nothing either.
 
 #example[One click is one turn. `total` is 2 when `print` reads it, and the screen changes once.
 ```mosaic
+import std.ui.{Button}
+
 component Twice {
   state count = 0
   computed total = count * 2
@@ -145,6 +147,8 @@ A `let` that isn't steady is read only by view code.
 
 #example[The handler assigns 100 to `left`, but `few` is still 5: the button was there because `left` was less than 10. When the views are updated, the button goes.
 ```mosaic
+import std.ui.{Button}
+
 type Small = int where self < 10
 
 component Refill {
@@ -169,6 +173,8 @@ component Refill {
 
 #example[The click takes the last name away. To find out whether the text is out of date, `people[1]` is evaluated and would stop the program. But the text is removed in the same update, so nothing reads `person` any more, and the program goes on.
 ```mosaic
+import std.ui.{Button}
+
 component Names {
   state people = ["Ana", "Ben"]
   Column {
@@ -311,6 +317,8 @@ Nothing that runs in a pass can write a cell of a state. What handlers of `disap
 
 #example[A click on `close` removes `old` and makes `second` in one pass. After it, the handler of `old` sets `n`, and `second` starts to load. The next round makes `first`. All are there before anything is painted, and the program prints `load second` and then `load first`.
 ```mosaic
+import std.ui.{Button}
+
 component Later {
   state open = true
   state n = 0
@@ -388,6 +396,8 @@ Too many active calls and full memory are stops like the others (#sec("statement
 An `app` can have a block `on stop(p) { … }`. It isn't a way back: the program has stopped, and stays so. It can save what would be lost, and note what has happened.
 
 ```mosaic
+import std.ui.{TextArea}
+
 service drafts {
   state text = ""
   func write(new: string) { text = new }

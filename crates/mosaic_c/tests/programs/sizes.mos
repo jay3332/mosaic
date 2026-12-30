@@ -1,5 +1,8 @@
 //! What a component does with the size that it is given, in all ways at once, while the window, the program and the order of its views change.
 
+import std.num.{clamp}
+import std.ui.{Button}
+
 /// What a card has to know. Several of them read it deep inside of a `for`.
 context unit: string = "px"
 

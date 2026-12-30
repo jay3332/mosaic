@@ -59,6 +59,7 @@ A limit (ran):
 
 ```mosaic
 import std.tasks.{within}
+import std.ui.{Button}
 
 component Reader {
   consume api, clock
@@ -81,6 +82,8 @@ component Reader {
 Several steps under one limit (ran):
 
 ```mosaic
+import std.tasks.{within}
+
 let all = await within(3s, async () => {
   let a = await answer(1s, "a")
   let b = await answer(1s, "b")
@@ -91,6 +94,8 @@ let all = await within(3s, async () => {
 Works of different types. Each work gives a case of an enum, and `match` checks that none is forgotten (ran):
 
 ```mosaic
+import std.tasks.{first}
+
 enum Next { case message(string), case over, case late }
 
 async func listen() {
@@ -111,6 +116,8 @@ async func listen() {
 A question that code waits for, such as "Delete this?" (ran):
 
 ```mosaic
+import std.tasks.{until}
+
 service questions {
   state asked: string? = none
   state said: bool? = none
@@ -148,6 +155,8 @@ Then a handler says `if await questions.ask("Delete $name?") { … }`.
 There is no new rule in this table. Today, what is awaited by its call is a part of the task that waits, and what is awaited by its name isn't. This also answers "what if others wait for it too": such a task has a name, so it goes on (ran):
 
 ```mosaic
+import std.tasks.{within}
+
 let slow = spawn answer(10s, "slow")
 let early = await within(1s, async () => await slow)   // none after 1 s, and `slow` goes on
 let late = await slow
@@ -198,6 +207,8 @@ In none of the ten does the code that cancels stand in the function that started
 **One thing at a time: a state and a `watch`.** This works today (ran):
 
 ```mosaic
+import std.ui.{Button}
+
 component Chat {
   consume assistant
   state asked: string? = none

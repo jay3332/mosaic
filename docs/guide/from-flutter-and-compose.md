@@ -63,6 +63,8 @@ fun BookList(books: List<Book>, onOpen: (String) -> Unit) {
 ```
 
 ```mosaic
+import std.ui.{Button, TextField}
+
 export struct Book { id: string, title: string }
 
 export component BookList {
@@ -80,6 +82,8 @@ export component BookList {
   }
 }
 ```
+
+Components with a design are imported from `std.ui`; `mosaic fix` writes the line.
 
 ## What is what
 
@@ -123,6 +127,8 @@ export component BookList {
 **Containers have other habits.** Rows and columns are as large as what is in them, unless something in them fills or the container around them stretches them. Those of Flutter take all the space along their axis. A `Column` stretches its children. In Flutter it centers them, and in Compose they stand at the start: that is `align: .start`. A `Row` centers its children, as in Flutter but not in Compose.
 
 ```mosaic
+import std.ui.{IconButton}
+
 export component App {
   Column(width: .fill, height: .fill) {
     Row(pad: space.md, border_bottom: color.line) {

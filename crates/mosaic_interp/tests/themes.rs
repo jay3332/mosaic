@@ -208,6 +208,7 @@ component App {
     }
   }
 }
+import std.ui.{BaseDark, Button}
 "#;
     let program = program(&Project::single("app.mos", SOURCE)).expect("there is an `App`");
     let seen = run(&program);
@@ -227,7 +228,7 @@ component App {
 #[test]
 fn without_an_app() {
     let source = "component App { Column { Row(theme: Base.dark) { Inner() }; Other() } }\n\
-                  component Inner { Text(\"a\") }\ncomponent Other { Text(\"b\") }";
+                  component Inner { Text(\"a\") }\ncomponent Other { Text(\"b\") }\nimport std.ui.{Base}";
     let program = program(&Project::single("app.mos", source)).expect("there is an `App`");
     let stacks = Stacks::of(&program);
     let shown = |is_dark| {
@@ -237,10 +238,10 @@ fn without_an_app() {
         let all: Vec<_> = all.map(|(comp, pile)| format!("{comp}: {pile}")).collect();
         all.join(", ")
     };
-    assert_eq!(shown(false), "App: Base, Inner: BaseDark, Other: Base");
+    assert_eq!(shown(false), "App: Plain, Inner: BaseDark, Other: Plain");
     assert_eq!(
         shown(true),
-        "App: BaseDark, Inner: BaseDark, Other: BaseDark"
+        "App: PlainDark, Inner: BaseDark, Other: PlainDark"
     );
 }
 
@@ -252,7 +253,8 @@ fn one_theme_for_both() {
             "theme Paper: Base {{ color {{ accent = #0a5f7a }} }}\n\
              theme Night: Base {{ look {{ dark = true }} }}\n\
              app Main {{ theme = {theme}\n dark_theme = {theme}\n window Main {{ App() }} }}\n\
-             component App {{ Text(if look.dark {{ \"dark\" }} else {{ \"light\" }}) }}"
+             component App {{ Text(if look.dark {{ \"dark\" }} else {{ \"light\" }}) }}\n\
+             import std.ui.{{Base}}"
         );
         let program = program(&Project::single("app.mos", source.as_str())).expect("it is right");
         let optimized = Rc::new(opt((*program).clone(), &OptOptions::default()));

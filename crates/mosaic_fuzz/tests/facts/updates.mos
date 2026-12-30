@@ -1,6 +1,8 @@
 // Right programs in which something would like to change a cell while the views are updated: it runs after they are finished, so what a
 // condition says holds for all of its block.
 
+import std.ui.{Button}
+
 type Small = int where self < 10
 
 component Few {

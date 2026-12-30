@@ -2,6 +2,8 @@
 //! wide 612 360 --click "button:Cancel trip"
 //! window
 
+import std.ui.{Button, Dialog, Heading}
+
 export component Preview {
   state is_booked = true
   state is_asking = false

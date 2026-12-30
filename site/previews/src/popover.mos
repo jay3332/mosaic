@@ -1,5 +1,7 @@
 //! paint 304 250 --click button
 
+import std.ui.{Button, NumberField, Popover, Switch}
+
 export component Preview {
   state copies = 2
   state both_sides = true

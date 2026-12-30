@@ -1,5 +1,7 @@
 // Works in the background on real threads, for `threads.rs`: a component `Run0` and so on shows a function `case0` and so on.
 
+import std.threads.{in_background}
+
 struct Row { name: string, tags: List<string>, more: Map<string, List<int>>, note: string? }
 enum Shape {
   case dot

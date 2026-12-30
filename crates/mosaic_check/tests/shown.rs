@@ -13,6 +13,8 @@ fn only(mut program: Program, root: mosaic_base::Symbol) -> String {
         app.windows.clear();
         app.routes.clear();
     }
+    // Only the whole program has tests, and they are shown in `Plain`.
+    program.tests.clear();
     let options = MonoOptions {
         roots: vec![root],
         ..MonoOptions::app()

@@ -669,7 +669,7 @@ impl<'a> Body<'_, 'a> {
             return Expr { span, ..value };
         }
         if ty == TypeTable::ERROR || value.ty == TypeTable::ERROR || !is_complete {
-            let is_never = ty == TypeTable::NEVER && self.c.is_strict();
+            let is_never = ty == TypeTable::NEVER;
             let ty = if value.ty == TypeTable::ERROR && !is_never {
                 TypeTable::ERROR
             } else {

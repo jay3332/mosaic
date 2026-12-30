@@ -16,6 +16,7 @@ fn module(i: usize) -> String {
         r#"//! Module {i}.
 import part_{other}.{{Item{other}, make_{other}}}
 import part_{far}.{{make_{far}, size_{far}}}
+import std.ui.{{Button}}
 
 /// What module {i} is about.
 export struct Item{i} {{

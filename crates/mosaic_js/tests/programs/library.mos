@@ -1,5 +1,9 @@
 //! Functions that use the library and the language with many types. The test calls each of them with many values.
 
+import std.binary.{Bytes}
+import std.json
+import std.num.{NumberBase}
+
 enum Suit { case hearts, case spades, case clubs }
 enum Shape {
   case dot

@@ -20,6 +20,8 @@ The component is in `mosaic/src/review.mos`. It knows nothing of React:
 ```mosaic src/review.mos
 //! What people think of a book.
 
+import std.ui.{Rating}
+
 /// The title of a book, and stars to give.
 export component Review {
   property title: string

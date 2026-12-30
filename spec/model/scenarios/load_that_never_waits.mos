@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 /// The function is done before the next frame, so nobody sees `loading`, and the watch sees only the last value. It sees the first one too, because
 /// the function starts when the instance is made.
 component App {

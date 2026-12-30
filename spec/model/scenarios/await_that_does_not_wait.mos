@@ -1,3 +1,6 @@
+import std.test.{TestClock}
+import std.ui.{Button}
+
 /// `await` of a call that has ended already goes straight on. A sleep of no time does wait.
 component App {
   consume clock

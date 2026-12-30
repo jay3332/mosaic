@@ -1,5 +1,8 @@
 //! Who is told that a size has changed, and whom a task belongs to, in turns that somebody can see.
 
+import std.test.{TestClock}
+import std.ui.{Button}
+
 /// Uses only its width. Its root is a box, which is also the root of `Tall` and `Both`.
 component Flat {
   property tall: px

@@ -1,4 +1,8 @@
 // Loops that change items of lists in states: natively they work on the list where it is, and tell of the change once, after the loop.
+
+import std.json
+import std.ui.{Button}
+
 struct Grid { cells: List<int>, w: int }
 
 component App {

@@ -1,5 +1,8 @@
 //! All notes, as files in a folder. Whatever is typed is saved a moment later.
 
+import std.json
+import std.time.{Instant}
+
 export struct Note {
   id: string
   text: string

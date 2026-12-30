@@ -1,6 +1,12 @@
 //! One conversation. Older messages are loaded when somebody scrolls up to them.
 
 import api.{ChatError, DemoChats, HttpChats, Message, MessagePage, Room, chats, me}
+import std.drawing.{Point}
+import std.http.{HttpError, Request, Response}
+import std.style.{Corners}
+import std.test.{TestClock}
+import std.time.{Date, Time}
+import std.ui.{Avatar, Button, Divider, ErrorNote, Heading, IconButton, Skeleton, TextArea, toasts}
 
 /// How many messages come at once.
 const page_size = 40

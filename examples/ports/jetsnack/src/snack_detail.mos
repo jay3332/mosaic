@@ -10,6 +10,8 @@ import pictures.{SnackPicture}
 import places.{address_of}
 import snack_collection.{SnackCollectionRow, shared_name}
 import snacks.{Snack, format_price, related}
+import std.style.{ease_out, linear}
+import std.ui.{Button, Divider, IconButton}
 
 /// What isn't on the card of the snack appears together with the page.
 const with_page = Transition(opacity: 0%, motion: ease_out(200ms), with_parent: true)

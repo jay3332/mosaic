@@ -1,5 +1,8 @@
 //! paint 354 560 --click 'button:Period'
 
+import std.time.{Date, DateRange}
+import std.ui.{DateRangeField}
+
 export component Preview {
   consume clock
   state period: DateRange? = DateRange(Date(2026, 5, 4), Date(2026, 5, 8))

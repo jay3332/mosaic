@@ -1,6 +1,7 @@
 //! Fields that the library doesn't have.
 
 import monitor_rules.{is_code}
+import std.ui.{Field, IconButton, TextField}
 import tags.{tag_colors}
 import texts
 import wording.{short}

@@ -1,5 +1,9 @@
 //! Views with a direction of their own.
 
+import std.drawing.{Children, Limits, Point, Size}
+import std.style.{TextDirection}
+import std.ui.{Button, Code}
+
 func short(way: TextDirection) -> string = match way {
   case .left_to_right => "ltr"
   case .right_to_left => "rtl"

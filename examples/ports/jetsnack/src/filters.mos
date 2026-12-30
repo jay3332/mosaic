@@ -3,6 +3,8 @@
 
 //! What people can filter by. Nothing in the shop follows the filters yet, as in the original.
 
+import std.style.{IconData}
+
 export struct FilterGroup {
   name: string
   choices: List<string>

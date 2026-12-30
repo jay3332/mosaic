@@ -1,5 +1,9 @@
 //! Boxes: what follows from sizes, gaps and padding.
 
+import std.style.{Offset}
+import std.test.{fits}
+import std.ui.{Avatar, Button}
+
 struct Person { name: string, photo: image? = none }
 
 /// The example of the design.

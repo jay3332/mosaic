@@ -1,5 +1,10 @@
 //! What the interpreter and both generators have to do in the same way, with the services and components of the library.
 
+import std.drawing.{Point}
+import std.test.{TestClock}
+import std.time.{Instant}
+import std.ui.{Button, Dialog, NavItem, TextField, Toasts, toasts}
+
 component Links {
   consume router
   // As if somebody had written it into a field.

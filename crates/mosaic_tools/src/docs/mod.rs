@@ -11,8 +11,8 @@ mod words;
 
 use mosaic_base::diagnostic::closest;
 use mosaic_base::{FileId, SourceMap};
-use mosaic_check::library::{is_inside, name_in};
-use mosaic_check::{Project, Reach, reach};
+use mosaic_check::Project;
+use mosaic_check::library::{MODULES, Public, is_apart, is_inside, is_part};
 
 use crate::answer::Failure;
 use crate::declarations::{Declaration, Kind, Part, PartKind, declarations, first_sentence};
@@ -53,8 +53,8 @@ pub struct Page {
     pub name: String,
     /// The package that it is from. `None` is the standard library.
     pub package: Option<String>,
-    /// The module of the library that has to be imported for it: `scene3d`.
-    pub import: Option<&'static str>,
+    /// The module of the library that it is from, if other files of the library have to import it too: `std.scene3d`.
+    pub import: Option<String>,
     /// Whether each target implements it: `Row`, `Text`, `Layer`, and `View` for what all views take.
     pub is_built_in: bool,
     /// What has this name.
@@ -170,12 +170,14 @@ impl<'a> Library<'a> {
                 Some(_) => "",
             };
             let name_in_std = name_in_std.replace('/', ".");
-            let import = match reach(&name_in_std) {
-                Reach::Everywhere => None,
-                Reach::Import(name) => Some(name),
-                // The members of `asset` have pages, though they are in a module that nobody can import.
-                Reach::Inside if prefix(path).is_some() => None,
-                Reach::Inside => continue,
+            // The members of `asset` have pages, though they are in a module that nobody can import.
+            if is_part(&name_in_std) && prefix(path).is_none() {
+                continue;
+            }
+            let of = |module: &&Public| path.strip_prefix("std/") == Some(&*module.main_file());
+            let import = match is_apart(&name_in_std) {
+                true => MODULES.iter().find(of).map(Public::path),
+                false => None,
             };
             let is_open = package.as_ref().is_some_and(|(is_open, _)| *is_open);
             let module = &project.parsed(file).module;
@@ -209,10 +211,6 @@ impl<'a> Library<'a> {
                         continue;
                     }
                 }
-                // Only themes of files with the small prelude extend it.
-                if package.is_none() && found.name == "Plain" && !project.has_small_prelude() {
-                    continue;
-                }
                 if package.is_none() && path == "std/core/binary.mos" {
                     // Nobody else calls the functions of `Binary`, or can write them for a type.
                     match found.kind {
@@ -230,9 +228,11 @@ impl<'a> Library<'a> {
                     {
                         found.docs = docs.trim_end().to_owned();
                     }
-                    if let Some(before) = import.or(prefix(path))
+                    // As they are written after an import of the module: `json.encode`, `paths.name`.
+                    if let Some(before) = import.as_deref().or(prefix(path))
                         && found.kind == Kind::Func
                     {
+                        let before = before.trim_start_matches("std.");
                         let name = format!("{before}.{}", found.name);
                         found.head = found.head.replacen(&found.name, &name, 1);
                         found.name = name;
@@ -240,7 +240,7 @@ impl<'a> Library<'a> {
                 }
                 let is_built_in = package.is_none() && path == "std/ui/views.mos";
                 let package = package.as_ref().map(|(_, name)| name.as_str());
-                library.add(found, package, import, is_built_in);
+                library.add(found, package, import.as_deref(), is_built_in);
             }
         }
         library.describe();
@@ -276,18 +276,20 @@ impl<'a> Library<'a> {
         &mut self,
         found: Declaration,
         package: Option<&str>,
-        import: Option<&'static str>,
+        import: Option<&str>,
         is_built_in: bool,
     ) {
         let same = self.pages.iter_mut().find(|page| {
-            page.name == found.name && page.package.as_deref() == package && page.import == import
+            page.name == found.name
+                && page.package.as_deref() == package
+                && page.import.as_deref() == import
         });
         match same {
             Some(page) => page.declarations.push(found),
             None => self.pages.push(Page {
                 name: found.name.clone(),
                 package: package.map(str::to_owned),
-                import,
+                import: import.map(str::to_owned),
                 is_built_in,
                 declarations: vec![found],
             }),
@@ -376,11 +378,15 @@ impl<'a> Library<'a> {
         self.project.sources()
     }
 
-    /// Finds things by their name: `Button`, `text field`, `List.sorted`, `sorted`, `color.accent`, `draw`, `markdown.File`.
+    /// Finds things by their name: `Button`, `text field`, `List.sorted`, `sorted`, `color.accent`, `draw`, `files.File`.
     pub fn named(&self, name: &str) -> Vec<Topic> {
         let placed = self.named_in_place(name);
         if !placed.is_empty() {
             return placed;
+        }
+        // What is known without an import has no place: `std.prelude.Row`.
+        if let Some((_, item)) = (name.strip_prefix("std.")).and_then(|rest| rest.split_once('.')) {
+            return self.named(item);
         }
         let language = self.language.iter().enumerate();
         let language = language
@@ -455,7 +461,7 @@ impl<'a> Library<'a> {
         found
     }
 
-    /// What has a name in the module or package that stands in front of it: `markdown.File`, `std.time.Date`.
+    /// What has a name in the module or package that stands in front of it: `markdown.Document`, `std.time.Date`.
     fn named_in_place(&self, question: &str) -> Vec<Topic> {
         let Some((place, name)) = bare(question).rsplit_once('.') else {
             return Vec::new();
@@ -480,18 +486,14 @@ impl<'a> Library<'a> {
         }
         let declared = page.declarations.iter().find(|d| d.kind != Kind::Extend);
         let path = declared.and_then(|d| self.project.import_path(&page.name, d.file, d.file));
-        let module = match page.import {
+        let module = match &page.import {
             Some(import) => bare(import).to_owned(),
             None => bare(&path?).to_owned(),
         };
-        let name = match self.project.has_small_prelude() {
-            true => name_in(&module, &page.name),
-            false => &page.name,
-        };
-        Some((module, name))
+        Some((module, &page.name))
     }
 
-    /// What to ask for to get this page alone: its name, or `markdown.File` if something else has the same one.
+    /// What to ask for to get this page alone: its name, or `ui.Button` if something else has the same one.
     pub fn question(&self, page: &Page) -> String {
         let mut same = self.pages.iter().filter(|other| other.name == page.name);
         match self.place(page) {
@@ -721,7 +723,7 @@ fn prefix(path: &str) -> Option<&'static str> {
 impl Page {
     /// What has to be imported for it.
     fn origin(&self) -> Option<&str> {
-        self.package.as_deref().or(self.import)
+        self.package.as_deref().or(self.import.as_deref())
     }
 
     /// Whether it has the arguments and events of every view.

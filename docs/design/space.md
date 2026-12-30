@@ -9,7 +9,10 @@ In the first, `bind` lets people move the camera. In the second, the handler set
 ```mosaic
 //! A chair to turn around, in three fabrics, with notes on its parts.
 
-import scene3d.{Camera, Mesh, Model, Pin, Scene3D}
+import std.scene3d.{Camera, Mesh, Model, Pin, Scene3D}
+import std.drawing.{Point}
+import std.num.{float3}
+import std.ui.{Button, Callout, IconButton, Page, Segments}
 
 struct Fabric { name: string, dye: Color }
 struct Note { name: string, at: float3, text: string }
@@ -72,7 +75,9 @@ test "goes near to a part, and turns" {
 ```mosaic
 //! Rain in three cities, as bars that can be turned.
 
-import scene3d.{Camera, Group, Material, Mesh, Pin, Scene3D}
+import std.scene3d.{Camera, Group, Material, Mesh, Pin, Scene3D}
+import std.num.{float3}
+import std.ui.{Badge}
 
 /// `rain` is in mm, for each month.
 struct City { name: string, rain: List<float> }
@@ -147,7 +152,10 @@ test "tells the number of a bar" {
 ```mosaic
 //! An island with hills. A slider lifts the sea, and a marker tells how high a place is.
 
-import scene3d.{Camera, Material, Mesh, Pin, Scene3D, Shape, Surface}
+import std.scene3d.{Camera, Material, Mesh, Pin, Scene3D, Shape, Surface}
+import std.drawing.{Point}
+import std.num.{float2, float3}
+import std.ui.{Badge, Slider}
 
 struct Hill { x: float, z: float, height: float, width: float }
 struct Town { name: string, x: float, z: float }
@@ -216,7 +224,10 @@ test "the sea takes the low towns first" {
 ```mosaic
 //! Slabs slide over a tower. A press lets one go, and what sticks out is cut off.
 
-import scene3d.{Camera, Material, Mesh, Pin, Scene3D}
+import std.scene3d.{Camera, Material, Mesh, Pin, Scene3D}
+import std.num.{float3}
+import std.style.{gradient, oklch}
+import std.test.{TestClock}
 
 /// Its edges, seen from above. Each is 1 high.
 struct Slab {
@@ -298,7 +309,10 @@ test "a press at the right moment lands, and a miss ends it" {
 ```mosaic
 //! The first page of a product. Behind its words, shapes turn slowly, and lean toward the pointer.
 
-import scene3d.{Camera, Material, Mesh, Scene3D, Shape}
+import std.scene3d.{Camera, Material, Mesh, Scene3D, Shape}
+import std.num.{float3}
+import std.style.{linear}
+import std.ui.{Button}
 
 export component Landing {
   event start()
@@ -352,7 +366,10 @@ test "the words can be read, and the shapes say nothing" {
 ```mosaic
 //! Shows what is in a glTF file: drop it here, turn it around, and play its clips.
 
-import scene3d.{Camera, Mesh, Model, ModelData, Scene3D}
+import std.scene3d.{Camera, Mesh, Model, ModelData, Scene3D}
+import std.binary.{Bytes}
+import std.ui.{Button, DropZone, EmptyState, Select, Spinner}
+import std.files.{File}
 
 export component App {
   consume files
@@ -408,7 +425,7 @@ test "says why a file can't be shown" {
 
 ## Views
 
-The names come from the standard module `scene3d`. A type that isn't named, such as that of `asset("chair.glb")`, needs no import.
+The names come from the standard module `std.scene3d`. A type that isn't named, such as that of `asset("chair.glb")`, needs no import.
 
 A `Scene3D` is a flat view that holds **things**, and a `Pin` is a thing that holds flat views. **A component is what its outermost view is**, so `Bar` takes `at` without declaring it. A slot for things has the type `ScenePart`.
 

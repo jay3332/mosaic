@@ -1,5 +1,7 @@
 //! paint 354 fit
 
+import std.ui.{Pagination}
+
 export component Preview {
   state page = 5
   computed last = page * 12

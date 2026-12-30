@@ -1,3 +1,6 @@
+import std.test.{TestClock}
+import std.ui.{Button}
+
 /// A service keeps a function of a component that is gone by the time it is called.
 component App {
   consume notes

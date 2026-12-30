@@ -1,5 +1,11 @@
 //! `on paste`, and pictures on the clipboard.
 
+import std.binary.{Bytes}
+import std.files.{File}
+import std.input.{DropItem, TextRange}
+import std.test.{TestClipboard}
+import std.ui.{Button}
+
 const png: Bytes = [137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]
 
 func shown(item: DropItem) -> string = match item {

@@ -105,6 +105,7 @@ component Page {
     TextField(value: bind chosen, label: "Name", on change(new) { print(text(new)) })
   }
 }
+import std.ui.{TextField}
 // file: photos/cat.png
 >> asset.missing 1:47 `"photos/$name"`: the package has no file `photos/dog.png`
 >>   9:11 `in_folder("dog.png")`: the path comes from here
@@ -242,6 +243,8 @@ const b = asset.text("texts/${day.text(.long)}.md")
 const c = asset.text("texts/$label.md")
 func gap() -> string = "${space.sm}"
 component Page { Column { Text(asset.text("texts/${gap()}.md")); Text(asset.text("texts/${space.md}.md")) } }
+import std.time.{Date}
+import std.ui.{Base}
 >> asset.constant 3:11 `asset.text("texts/${1000.text()}.md")`: this path is only known when the program runs: it depends on the language
 >>   note: a text for people, such as `n.text()`, is in the language of whoever reads it; in a path, `"$n"` is the same everywhere
 >> asset.constant 4:11 `asset.text("texts/${day.text(.long)}.md")`: this path is only known when the program runs: it depends on the language

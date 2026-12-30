@@ -1,5 +1,9 @@
 //! Glass that bends what is behind it: an effect, over a picture that is a function too. The round one can be dragged.
 
+import std.drawing.{Point, Size}
+import std.style.{IconData, oklch}
+import std.ui.{Base}
+
 /// A pane with round ends. It is flat in the middle and curved at the edge, where it shows what is further inside once more, the other way
 /// around.
 draw Glass(curve: px = 24px, zoom: float = 1.0, tint: Color = #ffffff24) {

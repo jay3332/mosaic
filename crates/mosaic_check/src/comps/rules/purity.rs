@@ -102,7 +102,7 @@ impl Checker<'_> {
     /// Whether a function names a service that isn't known, so that its effects aren't either.
     fn needs_unknown(&self, func: FuncId) -> bool {
         let mut needs = self.funcs[func].needs.iter().flatten();
-        self.is_strict() && needs.any(|need| need.what == Needed::Error)
+        needs.any(|need| need.what == Needed::Error)
     }
 
     /// A function that implements one of a service may only have effects if that one has.

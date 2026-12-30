@@ -155,7 +155,9 @@ fn nothing_is_written_over() {
     let failure = new(&folder.join("x"), "shop").unwrap_err();
     assert_eq!(
         failure.hints,
-        ["There are `app`, `phone`, `dashboard`, `site`, `terminal`, `tool`, `game`, `library`."]
+        [
+            "There are `app`, `bare`, `phone`, `dashboard`, `site`, `terminal`, `tool`, `game`, `library`."
+        ]
     );
     assert!(!folder.join("x").exists());
 }

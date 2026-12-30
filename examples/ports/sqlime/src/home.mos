@@ -5,6 +5,9 @@ import editor.editor.{CodeEditor}
 import playground.{is_home, playground}
 import result.{Result, StatusLine}
 import sqlite.{sqlite}
+import std.drawing.{Canvas, Point, Size, Stroke}
+import std.input.{Drag, Key}
+import std.ui.{Button, Dialog, TextField}
 
 /// What is around all screens. Keys that nobody else gets come here. In a screen of the `Router` they would be lost.
 export component Frame {

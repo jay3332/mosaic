@@ -2,6 +2,10 @@
 
 import dates.{Choice, DateRange, Part, days_of}
 import languages.{texts}
+import std.num.{clamp}
+import std.style.{Corners}
+import std.time.{Date}
+import std.ui.{Button, Dialog, IconButton}
 
 export component DateRangePicker {
   property value: DateRange?

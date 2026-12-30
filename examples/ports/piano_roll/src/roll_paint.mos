@@ -3,6 +3,7 @@
 
 import roll_space.{BeatLine, RollSpace}
 import scales.{is_black, note_name}
+import std.drawing.{Canvas, Point, Rect, Size, Stroke}
 import track.{Note}
 
 /// Lanes for the keys, and a line for each beat.

@@ -120,6 +120,7 @@ async func load(url: string) -> string needs { http } {
   let answer = await http.get(url)
   return (sent.value?.text ?? \"\") + (answer.value?.text ?? \"\")
 }
+import std.http.{Request}
 ";
     let made = made("requests.mos", source, true);
     assert!(made.contains(" *f_load(mos_str url, "));
@@ -134,6 +135,7 @@ async func send_large(url: string) -> int needs { http, clock } {
   let result = await http.upload(Request(url, method: .post, body: .text(\"a\")), sent: _ => { })
   return result.value?.status ?? 0
 }
+import std.http.{Request}
 ";
     let made = made("large.mos", source, true);
     assert!(made.contains("(void)mos_http_left("));

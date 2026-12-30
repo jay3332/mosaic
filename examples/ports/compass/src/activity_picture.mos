@@ -1,5 +1,7 @@
 //! A small picture for each kind of activity. The original has a photograph for each one.
 
+import std.style.{IconData, gradient, oklch}
+
 struct Look { icon: IconData, hue: float }
 
 /// Words that stand in the names of activities, with the picture for them. The first line that fits is taken, so what is special stands

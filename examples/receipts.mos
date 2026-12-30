@@ -2,6 +2,7 @@
 
 import std.media.{CameraView, Snapshot, camera}
 import std.test.{TestCamera}
+import std.ui.{Button, EmptyState, Heading}
 
 export component App {
   state receipts: List<Snapshot> = []

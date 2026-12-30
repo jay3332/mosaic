@@ -1,5 +1,7 @@
 //! Which views `focus.to` finds: those of the component that calls, and the root views of the components that it uses.
 
+import std.ui.{Button}
+
 component Cell {
   property name: string
   property typing: bool

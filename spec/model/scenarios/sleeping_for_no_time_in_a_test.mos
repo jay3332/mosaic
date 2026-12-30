@@ -1,3 +1,5 @@
+import std.test.{TestClock}
+
 /// The clock of the test never gets past the first moment.
 component App {
   consume clock

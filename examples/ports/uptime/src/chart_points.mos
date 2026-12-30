@@ -1,6 +1,8 @@
 //! What the chart of answer times shows: a point for a beat, or for some minutes or hours together, and gaps where nobody asked.
 
 import status.{Beat, Status}
+import std.time.{Instant}
+import std.ui.{nice_step}
 import uptime_calculator.{Bucket, Unit, UptimeCalculator}
 
 /// How much of the past the chart shows.

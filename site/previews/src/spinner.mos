@@ -1,5 +1,7 @@
 //! paint 354 fit
 
+import std.ui.{ListRow, RowList, Spinner}
+
 struct Speaker { room: string, ready: bool }
 
 const speakers = [Speaker("Kitchen", ready: true), Speaker("Bedroom", ready: false)]

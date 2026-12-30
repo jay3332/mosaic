@@ -1,6 +1,9 @@
 // Right programs in which somebody else calls a function value, gives views, owns the state or knows nothing about the items of a list. What
 // was tested holds as long as nothing has changed a state, and what a parameter says doesn't depend on one.
 
+import std.test.{TestClock}
+import std.ui.{Button}
+
 type Digit = int where self < 10
 
 type Few = List<Tab> where self.count < 4

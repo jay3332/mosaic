@@ -11,6 +11,7 @@ import search.{Search}
 import snack_detail.{SnackDetail}
 import snackbar.{Snackbar}
 import snacks.{Snack, snack_with}
+import std.drawing.{Children, Limits, Size}
 
 /// A snack on its own page.
 struct Opened {
