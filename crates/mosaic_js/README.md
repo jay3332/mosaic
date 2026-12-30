@@ -152,6 +152,7 @@ So nothing is written down twice, and there can be no node that the script doesn
 | `library.rs`, `text.rs`, `regex.rs` | What JavaScript has for lists, maps, numbers, texts and regular expressions |
 | `dom.rs`, `html.rs`, `page.rs` | Nodes, reading and writing them, and what programs see of the browser |
 | `visitor.rs` | What depends on the visitor |
+| `stops.rs` | Lets the keyboard get to what scrolls sideways, on pages without a script |
 
 Not there yet:
 

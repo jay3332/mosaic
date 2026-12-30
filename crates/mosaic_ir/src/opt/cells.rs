@@ -2,6 +2,7 @@
 
 use mosaic_base::{BitSet, Idx, IndexVec};
 
+use super::eval::Eval;
 use super::facts::Facts;
 use super::value::{Value, from_expr, is_constant};
 use crate::{
@@ -27,7 +28,7 @@ pub(super) fn open_comps(program: &Program) -> BitSet {
 
 /// What a property is given in all uses of a component, or a context by its declaration and everybody who provides it.
 #[derive(Clone)]
-enum Given {
+pub(super) enum Given {
     /// There was no use yet.
     Nothing,
     /// Always this.
@@ -37,7 +38,7 @@ enum Given {
 }
 
 impl Given {
-    fn add(&mut self, value: Option<Value>) {
+    pub fn add(&mut self, value: Option<Value>) {
         *self = match (&*self, value) {
             (Self::Nothing, Some(value)) => Self::Always(value),
             (Self::Always(old), Some(value)) if old.same(&value) => return,
@@ -45,7 +46,7 @@ impl Given {
         };
     }
 
-    fn always(&self) -> Option<Value> {
+    pub fn always(&self) -> Option<Value> {
         match self {
             Self::Always(value) => Some(value.clone()),
             _ => None,
@@ -56,29 +57,47 @@ impl Given {
 /// Goes through all uses of components, and all places that provide a context.
 struct Uses<'a> {
     program: &'a Program,
+    globals: &'a [Option<Value>],
+    /// Values of cells that are known so far.
+    known: &'a Known,
     given: IndexVec<CompId, Vec<Given>>,
     contexts: IndexVec<ContextId, Given>,
+    /// The component whose code this is.
+    inside: Option<CompId>,
+    next: u32,
 }
 
 impl Uses<'_> {
-    fn constant(&self, e: &Expr) -> Option<Value> {
-        let value = is_constant(e).then(|| from_expr(self.program, e))??;
-        value.is_data().then_some(value)
+    /// The value of an expression in this component, or in none.
+    fn constant(&self, inside: Option<CompId>, e: &Expr) -> Option<Value> {
+        if is_constant(e) {
+            return from_expr(self.program, e).filter(Value::is_data);
+        }
+        let known = &self.known[inside?];
+        if known.iter().all(Option::is_none) {
+            return None;
+        }
+        let mut eval = Eval::new(self.program, self.globals, LITTLE_WORK);
+        eval.cells = known;
+        let value = eval.run(e, &mut Vec::new()).ok()?;
+        (value.is_data() && value.size(SMALL).is_some()).then_some(value)
     }
 
     fn usage<'e>(&mut self, comp: CompId, values: impl Iterator<Item = (CellId, &'e Expr)>) {
         let values: Vec<_> = values.collect();
         for prop in &self.program.comps[comp].props {
             let given = values.iter().find(|(cell, _)| *cell == prop.cell);
-            let given = given.map(|(_, e)| *e);
-            let e = given.or(prop.default.as_ref().map(|d| &d.expr));
-            let value = e.and_then(|e| self.constant(e));
+            let value = match (given, &prop.default) {
+                (Some((_, e)), _) => self.constant(self.inside, e),
+                (None, Some(default)) => self.constant(Some(comp), &default.expr),
+                (None, None) => None,
+            };
             self.given[comp][prop.cell.index()].add(value);
         }
     }
 
     fn provides(&mut self, context: ContextId, value: &Expr) {
-        let value = self.constant(value);
+        let value = self.constant(self.inside, value);
         self.contexts[context].add(value);
     }
 }
@@ -123,6 +142,17 @@ impl Visitor for Uses<'_> {
         }
         read::walk_expr(self, e);
     }
+    fn component(&mut self, comp: &Component) {
+        self.inside = Some(CompId(self.next));
+        self.next += 1;
+        read::walk_component(self, comp);
+        self.inside = None;
+    }
+    fn func(&mut self, func: &Func) {
+        self.inside = func.owner.map(|(comp, _)| comp);
+        read::walk_func(self, func);
+        self.inside = None;
+    }
 }
 
 /// `.left_to_right`
@@ -130,12 +160,22 @@ fn left_to_right() -> Value {
     Value::Variant(0, Vec::new().into())
 }
 
+/// Values of cells, by component and [`CellId`].
+type Known = IndexVec<CompId, Vec<Option<Value>>>;
+
+/// How much work it may be to find out whether a value that is made of cells is a constant, and how large it can be then.
+const LITTLE_WORK: u64 = 1_000;
+const SMALL: usize = 16;
+
+/// Most times that cells are looked at again, because others that they are made of have turned out to be constants.
+const DEEPEST: usize = 6;
+
 /// Values of the cells that never change, for every component. Needs up-to-date effects.
 ///
 /// A context is one of them if nothing in the program provides another value than the one that it is declared with. Where a `provide` stands
 /// doesn't matter: behind an `if` or on another route it can still be around an instance some day. Nobody outside of the program can provide
 /// one. Who shows an exported component, in a library or a page, gives it properties and hears its events, and there are no others.
-pub(super) fn constant_cells(program: &Program) -> IndexVec<CompId, Vec<Option<Value>>> {
+pub(super) fn constant_cells(program: &Program, globals: &[Option<Value>]) -> Known {
     let mut written: IndexVec<CompId, BitSet> =
         program.comps.iter().map(|_| BitSet::new()).collect();
     for func in &program.funcs {
@@ -143,14 +183,40 @@ pub(super) fn constant_cells(program: &Program) -> IndexVec<CompId, Vec<Option<V
             written[comp].union_with(&func.writes);
         }
     }
+    let mut known: Known = (program.comps.iter())
+        .map(|comp| vec![None; comp.cells.len()])
+        .collect();
+    let count = |known: &Known| known.iter().flatten().flatten().count();
+    for _ in 0..DEEPEST {
+        let more = constant_with(program, globals, &written, &known);
+        let is_more = count(&more) > count(&known);
+        known = more;
+        if !is_more {
+            break;
+        }
+    }
+    known
+}
+
+/// Cells that never change, if those that are `known` don't.
+fn constant_with(
+    program: &Program,
+    globals: &[Option<Value>],
+    written: &IndexVec<CompId, BitSet>,
+    known: &Known,
+) -> Known {
     let mut uses = Uses {
         program,
+        globals,
+        known,
         given: program
             .comps
             .iter()
             .map(|c| vec![Given::Nothing; c.cells.len()])
             .collect(),
         contexts: program.contexts.iter().map(|_| Given::Nothing).collect(),
+        inside: None,
+        next: 0,
     };
     // Where nothing provides a context, it has the value of its declaration.
     let declared = program.contexts.iter_enumerated();
@@ -174,12 +240,12 @@ pub(super) fn constant_cells(program: &Program) -> IndexVec<CompId, Vec<Option<V
         uses.usage(comp, std::iter::empty());
     }
     let open = open_comps(program);
-    let constant = |code: &Code| uses.constant(&code.expr);
     let is_left_to_right = program.is_left_to_right();
     program
         .comps
         .iter_enumerated()
         .map(|(id, comp)| {
+            let constant = |code: &Code| uses.constant(Some(id), &code.expr);
             let value = |(cell, decl): (CellId, &Cell)| match &decl.kind {
                 CellKind::State(code) if !written[id].contains(cell.index()) => constant(code),
                 CellKind::Computed(code) | CellKind::Let(code) => constant(code),

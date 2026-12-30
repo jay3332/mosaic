@@ -156,7 +156,12 @@ export extend<T> List<T> {
     return low
   }
   /// True when `test` accepts at least one item.
-  func any(test: (T) -> bool) -> bool = find_index(test) != none
+  func any(test: (T) -> bool) -> bool {
+    for x in self {
+      if test(x) { return true }
+    }
+    return false
+  }
   /// True when `test` accepts every item.
   func all(test: (T) -> bool) -> bool = find_index(x => !test(x)) == none
   /// How many items `test` accepts.

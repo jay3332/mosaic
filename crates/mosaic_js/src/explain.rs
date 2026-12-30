@@ -214,9 +214,17 @@ const USES: &[Use] = {
                 "onPull",
                 "stickToEnd",
                 "placeScroll",
+                "inStep",
                 "onPressed",
                 "onScrollKey",
             ],
+            ..NO_USE
+        },
+        Use {
+            name: "Tab to what scrolls sideways",
+            word: "`Scroll(axis: .horizontal)`",
+            parts: &[SIDEWAYS],
+            functions: &["stopSideways"],
             ..NO_USE
         },
         Use {

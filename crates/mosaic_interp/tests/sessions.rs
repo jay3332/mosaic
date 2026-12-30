@@ -610,6 +610,37 @@ fn properties_can_be_given_and_changed() {
     assert!(with(|s| s.services.push(("x".into(), "Y".into()))).contains("no service `x`"));
 }
 
+/// A table that makes all of its rows, because somebody said that there are few, and then there are many.
+#[test]
+fn a_table_with_too_many_rows_is_told() {
+    let source = r#"
+component App {
+  state count = 200
+  Column {
+    Button(on click => count += 1) { "More" }
+    Table(
+      label: "Numbers",
+      rows: (0..<count).map(i => i),
+      key: i => "$i",
+      columns: [TableColumn("Number", text: i => "$i")],
+      lazy: false,
+    )
+  }
+}
+"#;
+    let mut session = start(source, setup("App"));
+    assert!(session.runtime().warnings().is_empty());
+    act(&mut session, "click \"More\"; click \"More\"");
+    let warnings = session.runtime().warnings();
+    let messages: Vec<_> = warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        [
+            "the `Table` \"Numbers\" makes all of its 201 rows at once, because of `lazy: false`. Leave that out, and only those near the visible part are made"
+        ]
+    );
+}
+
 /// The checker can't know an `id` that is computed. The program goes on, and is told once.
 #[test]
 fn a_focus_that_finds_nothing_is_told() {

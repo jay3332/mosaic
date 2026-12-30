@@ -18,6 +18,7 @@ use mosaic_js::Entry;
 use super::folder::Folder;
 use super::imports::Imports;
 use super::script::{About, Most, TooLarge, compressed};
+use super::spare::{Spare, without_lazy};
 use super::{Content, NoPage, Options, fonts, level, no_scene, parts};
 use crate::answer::Failure;
 use crate::bind::failure;
@@ -82,6 +83,7 @@ pub fn page(
     let only = MonoOptions {
         target: Some(Symbol::new("web")),
         defaults: options.keeps_state,
+        advice: options.develop,
         ..MonoOptions::app()
     };
     let program = match mono_with(checked.program.clone(), &only) {
@@ -100,6 +102,7 @@ pub fn page(
             OptOptions::release(optimize)
         }
     };
+    let written = (options.explain && !options.develop).then(|| program.clone());
     let mut program = opt(program, &how);
     drop(step);
     let step = progress::begin(What::Generating);
@@ -183,7 +186,12 @@ pub fn page(
         if let Some(script) = &script {
             let shares = mosaic_js::explain(&program, sources, &wanted, &output, &compressed);
             let shares = shares.unwrap_or_default();
-            about = Some(About::new(script, &output.needs, &shares, &parts, sources));
+            let mut found = About::new(script, &output.needs, &shares, &parts, sources);
+            found.spare = written.and_then(|written| {
+                // Before the addresses of packages were written into it.
+                spare(written, &how, workspace, &wanted, output.text("app.js")?)
+            });
+            about = Some(found);
         }
     }
     if let Some(most) = too_much {
@@ -259,6 +267,31 @@ pub fn page(
         parts,
         script: about,
     }))
+}
+
+/// What `lazy: false` for all tables would save, if anything. `script` is the one without that.
+fn spare(
+    mut program: Program,
+    how: &OptOptions,
+    workspace: &Workspace,
+    wanted: &mosaic_js::Options,
+    script: &str,
+) -> Option<Spare> {
+    let sources = workspace.sources();
+    let by = without_lazy(&mut program, sources);
+    if by.is_empty() {
+        return None;
+    }
+    let mut program = opt(program, how);
+    Imports::of(&mut program, workspace);
+    let output = mosaic_js::generate(&program, Some(sources), wanted).ok()?;
+    let other = output.text("app.js").unwrap_or_default();
+    let compressed = compressed(script).checked_sub(compressed(other))?;
+    (compressed > 0).then(|| Spare {
+        size: script.len().saturating_sub(other.len()) as u64,
+        compressed: compressed as u64,
+        by,
+    })
 }
 
 /// Where the pages of a site are on its server: `/docs/` for `https://ana.example/docs`.

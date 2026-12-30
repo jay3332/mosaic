@@ -578,7 +578,7 @@ impl<'a> Browser<'a> {
             }
             ("document" | "window", "addEventListener") => {
                 let event = self.text(&first)?;
-                if !self.is_for_clicks(&event, args.get(1))? {
+                if !self.is_for_some_views(&event, args.get(1))? {
                     self.waits_for(&format!("`{event}`"));
                 }
                 V::Undefined
@@ -613,17 +613,36 @@ impl<'a> Browser<'a> {
         })
     }
 
-    /// Whether a listener is one of the two that only click views. They wait for nothing if there is no view to click: see [`Self::hears_clicks`].
-    fn is_for_clicks(&self, event: &str, listener: Option<&V<'a>>) -> Result<'a, bool> {
-        let usual = match event {
-            "click" => "onClick",
-            "keydown" => "onRepeat",
-            _ => return Ok(false),
+    /// Whether a listener is one of those that only click or scroll views. They wait for nothing if there is no such view: see
+    /// [`Self::hears_clicks`] and [`Self::scrolls_with_keys`].
+    fn is_for_some_views(&self, event: &str, listener: Option<&V<'a>>) -> Result<'a, bool> {
+        let usual: &[&str] = match event {
+            "click" => &["onClick"],
+            "keydown" => &["onRepeat", "onScrollKey", "stopSideways"],
+            "readystatechange" => &["stopSideways"],
+            "mousedown" => &["onPressed"],
+            _ => &[],
         };
-        let (Some(var), Some(listener)) = (self.runtime(usual), listener) else {
+        let Some(listener) = listener else {
             return Ok(false);
         };
-        Ok(self.item(var)?.is(listener))
+        for var in usual.iter().filter_map(|name| self.runtime(name)) {
+            if self.item(var)?.is(listener) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether the page has a view that keys scroll although nobody has used it. In one that only goes sideways, such as the one around a wide
+    /// table, that is left to the browser: it can have the focus there, see [`super::stops`].
+    pub fn scrolls_with_keys(&self) -> bool {
+        let dom = self.dom.borrow();
+        let mut inside = dom.inside(self.body).into_iter();
+        inside.any(|id| {
+            let classes = dom.attribute(id, "class");
+            classes.is_some_and(|classes| classes.split(' ').any(|class| class == "Sy"))
+        })
     }
 
     /// Whether the script has a say when something in the page is clicked: a view listens to it, or a link isn't followed as the browser would do it.
