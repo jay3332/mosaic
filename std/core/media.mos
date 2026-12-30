@@ -226,19 +226,18 @@ export service player {
   computed has_next: bool = after != none
   /// The picture of what plays: `Image(player.picture, label: "The band on the stage", aspect: 16.0 / 9.0)`. It moves without any work of the program. For a
   /// recording without one it is the `cover`, and until something is there, it is clear.
-  computed picture: image =
-    if pictured == number && line != 0 {
-      if is_silent {
-        let size = size ?? Size(640px, 360px)
-        still_picture(size.width, size.height)
-      } else {
-        tape.picture(line)
-      }
-    } else if let cover = media?.cover {
-      cover
+  computed picture: image = if pictured == number && line != 0 {
+    if is_silent {
+      let size = size ?? Size(640px, 360px)
+      still_picture(size.width, size.height)
     } else {
-      still_picture(0px, 0px)
+      tape.picture(line)
     }
+  } else if let cover = media?.cover {
+    cover
+  } else {
+    still_picture(0px, 0px)
+  }
 
   /// Plays this one, and nothing after it.
   func play(media: Media) { play_all([media]) }

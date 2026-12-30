@@ -9,9 +9,9 @@
 //! }
 //! ```
 
+import core.media.{still_picture}
 import core.services.{system}
 import core.tasks.{until}
-import core.media.{still_picture}
 
 /// Why there is no picture of a camera.
 export enum CameraError {
@@ -117,7 +117,9 @@ export service camera {
     if !is_open { return .error(problem ?? .closed) }
     if is_silent { return .ok(Snapshot(view(), size ?? usual)) }
     let shot = await shoot(number)
-    if shot.data.is_empty { return .error(if shot.text == "" { .closed } else { .failed(shot.text) }) }
+    if shot.data.is_empty {
+      return .error(if shot.text == "" { .closed } else { .failed(shot.text) })
+    }
     return .ok(Snapshot(shot.data, Size(shot.width, shot.height)))
   }
 
@@ -129,7 +131,8 @@ export service camera {
   /// Whether nothing can be seen here, as in a test.
   private state is_silent = false
   /// Which camera should be open.
-  private computed wanted: CameraSide? = if window.visible && problem == none { wishes.last?.side } else { none }
+  private computed wanted: CameraSide? =
+    if window.visible && problem == none { wishes.last?.side } else { none }
 
   /// What is there in a test: for `TestCamera`.
   private func fault() -> CameraError? = none
@@ -220,9 +223,7 @@ export service TestCamera for camera {
 }
 
 const usual = Size(640px, 480px)
-func gray_file(size: Size) -> Bytes =
-  "<svg xmlns='http://www.w3.org/2000/svg' width='${size.width / 1px}' height='${size.height / 1px}'><rect width='100%' height='100%' fill='#808080'/></svg>"
-    .to_bytes()
+func gray_file(size: Size) -> Bytes = "<svg xmlns='http://www.w3.org/2000/svg' width='${size.width / 1px}' height='${size.height / 1px}'><rect width='100%' height='100%' fill='#808080'/></svg>".to_bytes()
 
 struct Wish {
   number: int
