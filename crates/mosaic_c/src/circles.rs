@@ -67,6 +67,12 @@ impl Circles {
             find.cells(id, comp);
             find.component(comp);
         }
+        if services.looks_around() {
+            // What was removed keeps what it was in, which can be any other component.
+            let any = find.edges.len();
+            find.edges[..comps].iter_mut().for_each(|to| to.push(any));
+            find.edges.push((0..comps).collect());
+        }
         let Find {
             edges,
             late,
