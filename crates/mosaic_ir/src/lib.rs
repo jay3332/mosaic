@@ -653,7 +653,7 @@ pub struct App {
     /// [`mosaic_abi::TEXT_SIZES`] come behind them, in the same order. Otherwise 0.
     pub size_themes: u32,
     /// Where the themes for more contrast begin, if the optimizer has made them: behind all others, once more in the same order. 0 if it hasn't. `None`
-    /// if the target has no such setting.
+    /// if the target has no such setting, or if nothing reads `look.high_contrast`.
     pub contrast_themes: Option<u32>,
     /// How alike targets must be.
     pub fidelity: Fidelity,

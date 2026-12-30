@@ -574,3 +574,70 @@ fn without_an_app_every_theme_counts() {
     let text = print::program(&optimized(b.finish()));
     assert!(text.contains(OPEN), "{text}");
 }
+
+/// How many themes a program for Linux has, and where those for more contrast begin. It has two, and only the first one is the theme of the app.
+/// `color.line` is made from `look.high_contrast` in both, through a function, and `color.text` only in the second one, or in both if `in_text` says so.
+fn contrast_of(in_text: bool, shown: impl Fn(&[TokenId; 3]) -> Expr) -> (usize, Option<u32>) {
+    let mut b = Builder::new();
+    let names = [
+        ("look.high_contrast", T::BOOL),
+        ("color.text", T::COLOR),
+        ("color.line", T::COLOR),
+    ];
+    let tokens = names.map(|(name, ty)| {
+        b.program.tokens.push(Token {
+            name: name.into(),
+            ty,
+            derived: None,
+        })
+    });
+    let strong = b.func("strong", &[], T::COLOR, |_| {
+        let more = make(ExprKind::Token(tokens[0]), T::BOOL);
+        if_else(more, color(0x0000_00ff), color(0x7777_77ff))
+    });
+    for (name, is_strong) in [("Plain", in_text), ("Other", true)] {
+        let mut made = || b.code(|f| f.call(strong, vec![])).expr;
+        let line = made();
+        let text = if is_strong {
+            made()
+        } else {
+            color(0x1111_11ff)
+        };
+        b.program.themes.push(Theme {
+            name: name.into(),
+            values: IndexVec::from_iter([boolean(false), text, line]),
+            spans: IndexVec::from_iter([Span::default(); 3]),
+            span: Span::default(),
+        });
+    }
+    let page = b.component("Page");
+    b.view(page, ROOT, show(shown(&tokens)));
+    b.program.app = Some(App {
+        contrast_themes: Some(0),
+        ..app(page, vec![])
+    });
+    let wanted = MonoOptions {
+        target: Some(Symbol::new("linux")),
+        ..MonoOptions::app()
+    };
+    let program = optimized_for(b.finish(), &wanted);
+    (program.themes.len(), program.contrast_themes())
+}
+
+#[test]
+fn themes_for_more_contrast_are_only_there_if_something_reads_it() {
+    let nothing = |_: &[TokenId; 3]| string("Hi");
+    assert_eq!(contrast_of(false, nothing), (2, None));
+    // Texts have the color of the theme, whether the program names it or not.
+    assert_eq!(contrast_of(true, nothing), (4, Some(2)));
+    let line = |tokens: &[TokenId; 3]| {
+        let line = make(ExprKind::Token(tokens[2]), T::COLOR);
+        if_else(eq(line, color(0x0000_00ff)), string("a"), string("b"))
+    };
+    assert_eq!(contrast_of(false, line), (4, Some(2)));
+    let itself = |tokens: &[TokenId; 3]| {
+        let more = make(ExprKind::Token(tokens[0]), T::BOOL);
+        if_else(more, string("a"), string("b"))
+    };
+    assert_eq!(contrast_of(false, itself), (4, Some(2)));
+}

@@ -13,8 +13,8 @@ use super::shape::binds_cells;
 use super::value::{Value, from_expr, is_constant, size_of_text, to_expr};
 use super::{Budget, OptLevel, OptOptions, Sizes};
 use crate::{
-    Attr, Code, Component, Const, Conversion, Expr, ExprKind, FuncBody, FuncId, GlobalId, Pattern,
-    Program, Rule, Spec, Theme, Token, TokenId, TyId, guards, mono, print, stacks,
+    Attr, Code, Component, Const, Conversion, Expr, ExprKind, Func, FuncBody, FuncId, GlobalId,
+    Pattern, Program, Rule, Spec, Theme, Token, TokenId, TyId, guards, mono, print, stacks,
     visit::{Visitor, VisitorMut, read, write},
 };
 
@@ -438,21 +438,26 @@ fn fold_themes(
     themes
 }
 
+/// The tokens and functions that code names.
+#[derive(Default)]
+struct Used {
+    tokens: Vec<TokenId>,
+    funcs: Vec<FuncId>,
+}
+
+impl Visitor for Used {
+    fn token_id(&mut self, id: &TokenId) {
+        self.tokens.push(*id);
+    }
+    fn func_id(&mut self, id: &FuncId, _: Option<&Vec<TyId>>) {
+        self.funcs.push(*id);
+    }
+    /// Only what something calls counts.
+    fn func(&mut self, _: &Func) {}
+}
+
 /// The tokens that follow the size of text, and those that are made from them in some theme.
 pub fn growing(program: &Program) -> BitSet {
-    #[derive(Default)]
-    struct Used {
-        tokens: Vec<TokenId>,
-        funcs: Vec<FuncId>,
-    }
-    impl Visitor for Used {
-        fn token_id(&mut self, id: &TokenId) {
-            self.tokens.push(*id);
-        }
-        fn func_id(&mut self, id: &FuncId, _: Option<&Vec<TyId>>) {
-            self.funcs.push(*id);
-        }
-    }
     // What each token is made from, also through functions.
     let made_from = |id: TokenId| {
         let mut used = Used::default();
@@ -503,11 +508,13 @@ fn has_sizes(program: &mut Program) -> bool {
 }
 
 /// The token `look.high_contrast`, if the program gets its themes for more contrast, and a note in the program where these begin. `sizes` says whether it has
-/// themes for each size of text.
+/// themes for each size of text. If nothing reads the token, the themes would be the same once more.
 fn contrast(program: &mut Program, sizes: bool) -> Option<TokenId> {
-    let mut tokens = program.tokens.iter_enumerated();
-    let (token, _) = tokens.find(|(_, token)| token.name == "look.high_contrast")?;
+    let token = (program.tokens.iter_enumerated())
+        .find(|(_, token)| token.name == "look.high_contrast")?
+        .0;
     let begin = program.themes.len() * if sizes { TEXT_SIZES.len() } else { 1 };
+    let is_read = is_read(program, token);
     let is_wanted = program.usual.contrast_themes.is_some();
     let (note, is_shown) = match &mut program.app {
         Some(app) => (
@@ -520,12 +527,56 @@ fn contrast(program: &mut Program, sizes: bool) -> Option<TokenId> {
         return None;
     }
     // As in `has_sizes`.
-    if begin * 2 >= usize::from(u8::MAX) || !is_shown {
+    if begin * 2 >= usize::from(u8::MAX) || !is_shown || !is_read {
         *note = None;
         return None;
     }
     *note = Some(begin as u32);
     Some(token)
+}
+
+/// The tokens that whoever runs a program reads by themselves, also if its code names none.
+const READ_BY_ITSELF: [&str; 7] = [
+    "color.surface",
+    "color.text",
+    "color.focus",
+    "font.body",
+    "motion.enter",
+    "motion.exit",
+    "motion.settle",
+];
+
+/// Whether a token can make a difference: the code of the program reads it, or a token that is made from it in a theme that can be in force. A theme has
+/// values for tokens that only other themes declare too, so what nobody reads doesn't count.
+fn is_read(program: &mut Program, token: TokenId) -> bool {
+    if program.app.is_none() {
+        // Who shows its parts can ask for every theme.
+        return true;
+    }
+    let in_force = themes_in_use(program);
+    let themes = std::mem::take(&mut program.themes);
+    let mut used = Used::default();
+    read::walk_program(&mut used, program);
+    let names = program.tokens.iter_enumerated();
+    let by_itself = names.filter(|(_, token)| READ_BY_ITSELF.contains(&token.name.as_str()));
+    used.tokens.extend(by_itself.map(|(id, _)| id));
+    let (mut tokens, mut funcs) = (BitSet::new(), BitSet::new());
+    loop {
+        if let Some(id) = used.funcs.pop() {
+            if funcs.insert(id.index()) {
+                read::walk_func(&mut used, &program.funcs[id]);
+            }
+        } else if let Some(id) = used.tokens.pop() {
+            if tokens.insert(id.index()) {
+                let values = in_force.iter().filter_map(|i| themes.raw[i].values.get(id));
+                values.for_each(|e| used.expr(e));
+            }
+        } else {
+            break;
+        }
+    }
+    program.themes = themes;
+    tokens.contains(token.index())
 }
 
 /// Themes as they are where the person wants more contrast.
