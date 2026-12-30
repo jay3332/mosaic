@@ -291,11 +291,9 @@ test('layout: natural sizes', () => {
 });
 
 /** Runs an async function to its end. */
-/** What a task gives. Those that run at the same time are of one program, because its end is theirs too. */
-const result = make => new Promise(done => {
-  if (!result.from || m.top._root !== result.from || result.from._path < 0) program(up => result.from = Object.assign(child(up), { _n: document.createElement('div') }));
-  turn(() => start(result.from, function* () { done(yield* make()) }()));
-});
+const result = make => { program(up => Object.assign(child(up), { _n: document.createElement('div') })); return beside(make) };
+/** The same in the program that is there. A new one ends all tasks of the old one, so nothing would come of them. */
+const beside = make => new Promise(done => turn(() => start(m.top._root, function* () { done(yield* make()) }())));
 const request = (path, more) => ({ $url: location.origin + '/echo/' + path, $method: 0, $headers: new Map([['x-test', 'h']]), $body: m.noBytes, $timeout: 3000, $redirects: true, $most: 1000, ...more });
 const bytes = (text, ...more) => Uint8Array.of(...new TextEncoder().encode(text), ...more);
 test('http', async () => {
@@ -336,8 +334,8 @@ const heard = (path, timeout = 3000) => result(function* () {
   const id = m.newAnswer(), all = [], head = yield* m.openAnswer(id, request('', { $url: `${location.origin}/parts/${path}`, $timeout: 3000 }));
   if (head._tag) return head._0._tag;
   for (;;) {
-    const { _tag: failed, _0: part } = yield* m.hearAnswer(id, timeout);
-    if (failed || !part.length) return m.closeAnswer(id), [head._0.$status, head._0.$body.length, all.join(' '), failed ? part._tag : 'end'];
+    const { _tag: isOver, _0: part } = yield* m.hearAnswer(id, timeout);
+    if (isOver || !part.length) return m.closeAnswer(id), [head._0.$status, head._0.$body.length, all.join(' '), isOver ? part._tag : 'end'];
     all.push(new TextDecoder().decode(part));
   }
 });
@@ -451,8 +449,8 @@ test('folders, moving and copying', async () => {
   same([await alter(3, 'f/three', 'f/two'), await alter(3, 'f/two', 'f/new/two'), await text('f/new/two')], ['ok', 'ok', '3']);
   same(await names('f'), ['b', 'moved', 'new']), await clean('f');
   // What is still written to a file comes before it is removed.
-  const last = append('f/end', '1');
-  await result(() => m.removeFile('f/end')), await last, same(await tagOf(() => m.fileEntry('f/end')), 0);
+  const last = beside(() => m.appendFile('f/end', bytes('1')));
+  await beside(() => m.removeFile('f/end')), await last, same(await tagOf(() => m.fileEntry('f/end')), 0);
 });
 test('a file that is different', async () => {
   let o;
@@ -593,17 +591,17 @@ test('where the device is', async () => {
     return [one, yield* m.locateDevice(false, one.$at)];
   });
   same(log.splice(0), ['rough']), found(1, 10), found(2, 20), await pause(5), same(log, []), found(2, 20), found(3, 30);
-  same((await two).map(p => [p.$what, p.$latitude, p.$longitude, p.$accuracy, p.$at]), [[0, 2, -2, 30, 20], [0, 3, -2, 30, 30]]);
+  same((await two).map(at => [at.$what, at.$latitude, at.$longitude, at.$accuracy, at.$at]), [[0, 2, -2, 30, 20], [0, 3, -2, 30, 30]]);
   await pause(5), same(log.splice(0), ['off']);
   // A browser is silent about a device that lies still.
   const long = result(function* () { return yield* m.locateDevice(false, (yield* m.locateDevice(false, 0)).$at) });
-  found(4, 40), await pause(5), same((await result(() => m.locateDevice(false, 1000))).$latitude, 4);
+  found(4, 40), await pause(5), same((await beside(() => m.locateDevice(false, 1000))).$latitude, 4);
   found(5, 50), same((await long).$latitude, 5), await pause(5), same(log.splice(0), ['rough', 'off']);
   // Out of sight nothing is measured, and neither for a view that is gone.
   const none = result(() => m.locateDevice(true, 0));
   same(log.splice(0), ['exact']), see(true), same(log.splice(0), ['off']), see(false), same(log.splice(0), ['exact']);
   failed(2), same((await none).$what, 3), await pause(5), same(log.splice(0), ['off']);
-  result(() => m.locateDevice(false, 0)), same(log.splice(0), ['rough']), turn(() => m.kill(result.from)), await pause(5), same(log.splice(0), ['off']);
+  result(() => m.locateDevice(false, 0)), same(log.splice(0), ['rough']), turn(() => m.kill(m.top._root)), await pause(5), same(log.splice(0), ['off']);
   Object.defineProperty(navigator, 'geolocation', { configurable: true, value: undefined }), same(await result(m.mayLocate), 2);
   delete navigator.geolocation, delete document.hidden, same(navigator.geolocation, real);
 });
@@ -924,7 +922,7 @@ test('notifications that somebody clicks', async () => {
   // One for later.
   same(await result(() => m.planNotice('b', '', 0, 'b', '/later', go)), 1), all[6].onclick(), same(taken(), ['/later']);
   all.length = 0;
-  const ask = (id = '', to = '/tea') => { const answer = result(() => m.askNotice('c', 'text', to, id, go)); answer.then(number => log.push(number)); return answer };
+  const ask = (id = '', to = '/tea') => { const answer = beside(() => m.askNotice('c', 'text', to, id, go)); answer.then(number => log.push(number)); return answer };
   // The place comes before the answer.
   let answer = ask('c');
   (await shown(1)).onclick(), same([await answer, all[0].tag, all[0].isGone], [-1, 'c', true]), same(taken(), ['/tea', -1]);

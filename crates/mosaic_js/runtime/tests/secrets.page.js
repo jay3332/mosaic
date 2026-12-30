@@ -1,4 +1,4 @@
-// `vault` of std/core/secrets.mos: a page has none, and a test has one in memory.
+// `vault` of std/core/secrets.mos: a page has none, and a test has one in memory. Built with DEV, which says so.
 import * as m from 'mosaic';
 import { same, test } from './check.js';
 import { program, until } from './page.js';
@@ -13,8 +13,14 @@ const result = async steps => {
   return [value.$what, value.$text];
 };
 
-test('a page keeps no secrets', async () => {
-  same([await result(() => m.noVault('a')), await result(() => m.noVault('a', 'tok_4f9a81'))], [[3, ''], [3, '']]);
+test('a page keeps no secrets, and says so', async () => {
+  const lines = [], real = console.warn;
+  console.warn = line => lines.push(line);
+  const told = [await result(() => m.noVault('a')), await result(() => m.noVault('a', 'tok_4f9a81'))];
+  console.warn = real;
+  same(told, [[3, ''], [3, '']]);
+  same(lines.every(line => line.startsWith('secrets.unsupported: ') && !line.includes('tok_')), true, lines);
+  same(lines.length, 2);
 });
 
 test('a state with what is in a field for passwords is known', () => {
