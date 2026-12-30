@@ -1,7 +1,7 @@
 # Random programs on the common state
 
 Status: working
-Updated: 2026-12-30 18:49 UTC
+Updated: 2026-12-30 20:05 UTC
 Paths: crates/mosaic_fuzz, crates/mosaic_scene, crates/mosaic_js, crates/mosaic_c, and what a mistake that was found needs
 
 ## Done
@@ -34,10 +34,12 @@ Paths: crates/mosaic_fuzz, crates/mosaic_scene, crates/mosaic_js, crates/mosaic_
 - **A `computed` of a service that nobody needs, on pages** (`ui` 86857). `let other = service.part` left out the code of `part` in a release, also if that stops the program.
 - **An `if` with several tests in a task, in native programs** (`ui` 86042). C keeps a variable that says whether all tests have held. When the task waited in the branch or in a later test, that variable was lost, so the `else` could run too. Now it is kept with the task.
 - **A `watch` that is the first to need a service, on pages** (`ui` 87537). In a window of a test that provides something, the page looked at the component again in the same round, so the second run came before what else had to start.
+- **`when hovered` and `when pressed` in tests in a real browser** (`ui` 88849). The events of a test move no mouse, so Chromium never took a view for one that the mouse is on, and the styles didn't come. Now the test marks the views, and the rules of the page look for that mark. Only pages of tests have the code.
+- **Behind a modal layer, in the pages of Node** (`ui` 89287). A test could still click there. Now it stops with `test.gone`, as everywhere else. What else covers something isn't known in Node.
 - **The selection of a field** (`ui` 84426). A place in the middle of a character, what a range takes, the dots of a password and Shift with an arrow gave other places in the scene, in C and on pages. Now a place inside of a character stands in front of it, a range takes all of it, a password counts its dots, and Shift moves the end with the caret.
 - **`provide` in native programs** (`ui` 84765). `consume` gave the new value in the middle of a handler, though the interpreter and pages set it when the views are updated, so a proof that holds there didn't hold in C. Now it is set with the views everywhere, and the C got shorter. This settles the question in `joined.md` about a `watch` on a context.
 - **The check of the optimizer** told of mistakes that were none, after an input was folded away (`ui` 84157) and for a computed value that a call writes.
-- **Random programs:** a trait's type got `int` where the trait asks for another trait (`nested` 978351), a constant became too large for those that are worked out from it (978760), and `float(match …)` got a branch with a division, which is an error (978063). The subject of a `match` got the wrong type where it isn't an optional any more (`nested` 975305), and layouts and grids had become rare because of the new parts.
+- **Random programs:** a trait's type got `int` where the trait asks for another trait (`nested` 978351), a constant became too large for those that are worked out from it (978760), and `float(match …)` got a branch with a division, which is an error (978063). What a value held that was tried when a native program stops isn't told of any more (`ui` 86379): the notes on the runtime say that it stays until the end. The subject of a `match` got the wrong type where it isn't an optional any more (`nested` 975305), and layouts and grids had become rare because of the new parts.
 
 Mistakes in the scene, found with random scenes (`anything_at_any_time`). The numbers are those of `MOSAIC_FROM`:
 
@@ -56,9 +58,10 @@ Found with the other random tests of the scene, tried 20 to 40 times as long as 
 - What is carried, or the target, lost `when carried` or `when targeted` if the program put something around it into another place in the tree.
 - A `Layer` that is carried was painted twice and stayed where it was. Now it follows the pointer, as on a page.
 - When what is around a carried view was removed, the view stayed on the screen.
+- When a view that is carried without a button went away, nobody looked for what the pointer is on by then (story 26397).
 - The picture of a view in its old place kept an old caret or scroll bar while the view itself was outside of the window.
 
-False alarms of these tests are gone too (1e300 as a time, motions slower than anyone waits for, opacity -0, scrolls from right to left, states while pictures are asked for, a picture that stays until the next one is there, a hint that the pointer is on by now, the mouse in the frame in which something begins to move, 1 of 255 at an edge that is turned, corners that are rounder than their box, a line in a terminal that scrolls along itself, a mouse whose press nobody hears any more, and what changes while a drawing asks for a picture).
+False alarms of these tests are gone too (1e300 as a time, motions slower than anyone waits for, opacity -0, scrolls from right to left, states while pictures are asked for, a picture that stays until the next one is there, a hint that the pointer is on by now, the mouse in the frame in which something begins to move, 1 of 255 at an edge that is turned, corners that are rounder than their box, a line in a terminal that scrolls along itself, a mouse whose press nobody hears any more, what changes while a drawing asks for a picture, a mouse that stays where a press ended because something was disabled, and views that are enormous only by their scale or are gone before anybody looks).
 
 ## How it was tested
 
@@ -93,7 +96,7 @@ False alarms of these tests are gone too (1e300 as a time, motions slower than a
   component App {
     B()
   ```
-- **Checker, `refine.unproved` for a right program** (`ui` 87206, `nested` 978144). The number of items is known, but isn't seen if one item reads what another one can change, as a call that gets a lambda and a call of a function with `needs { }` do. `value_term` in `body/proof.rs` forgets the whole list then. It could forget only the items, because a list that is written down has as many as it has.
+- **Checker, `refine.unproved` for a right program** (`ui` 87206, `nested` 978144, 979108, 979433 and `ui` 89502). The number of items is known, but isn't seen if one item reads what another one can change, as a call that gets a lambda and a call of a function with `needs { }` do. `value_term` in `body/proof.rs` forgets the whole list then. It could forget only the items, because a list that is written down has as many as it has.
 
   ```mosaic
   func run<T>(f: () -> T) -> T = f()
