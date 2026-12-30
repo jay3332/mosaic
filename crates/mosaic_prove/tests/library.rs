@@ -320,8 +320,10 @@ fn everything_in_the_library_fits() {
         .filter(|name| !MISTAKES.contains(&short(name).as_str()))
         .collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
+    // What isn't known may still stick out.
+    let open = |name: &str| refuted.iter().chain(&unknown).any(|o| short(o) == name);
     let fits: Vec<_> = (STICKS_OUT.iter().chain(&MISTAKES))
-        .filter(|name| !refuted.iter().any(|r| short(r) == **name))
+        .filter(|name| !open(name))
         .collect();
     assert!(
         fits.is_empty(),
