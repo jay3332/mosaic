@@ -16,6 +16,7 @@ A package works without being in the list: `mosaic add github.com/ana/charts` ta
 about = "Line, bar and pie charts"
 git = "https://github.com/ana/charts"
 words = ["graph", "plot"]
+license = "MIT"
 ```
 
 | | |
@@ -24,6 +25,7 @@ words = ["graph", "plot"]
 | `about` | What it is for, in one sentence of at most 200 letters |
 | `git` | The address of the repository, with `https://` |
 | `words` | Other words that somebody may look for. Can be left out |
+| `license` | The [short name](https://spdx.org/licenses/) of its license, such as `MIT` or `MIT OR Apache-2.0`. Can be left out |
 | `[withdrawn]` | Versions that nobody should choose any more, each with the reason: `"2.0.1" = "loses data"`. Can be left out |
 
 One pull request for each package, please. To change or remove your entry, open another one.

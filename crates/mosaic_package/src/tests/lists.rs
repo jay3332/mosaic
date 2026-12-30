@@ -2,8 +2,10 @@
 
 use std::fs;
 
+use mosaic_base::json::Json;
+
 use super::stores::Folder;
-use crate::{List, Problem, Store};
+use crate::{List, Listed, Problem, Store};
 
 const CHARTS: &str = "about = \"Line, bar and pie charts\"\ngit = \"https://github.com/ana/charts\"\nwords = [\"graph\", \"plot\"]\n";
 const MAPS: &str =
@@ -41,7 +43,49 @@ fn packages_are_found_by_what_they_say() {
         assert_eq!(found(&list, words), names, "{words}");
     }
     assert_eq!(list.closest("chrats"), Some("charts"));
-    assert_eq!(list.get("maps").unwrap().git, "https://github.com/ana/maps");
+    let maps = list.get("maps").unwrap();
+    assert_eq!(maps.git, "https://github.com/ana/maps");
+    assert_eq!(maps.license, None);
+    let license = "MIT OR Apache-2.0";
+    folder.write(
+        "list/packages/maps.toml",
+        &format!("{MAPS}license = \"{license}\"\n"),
+    );
+    let list = List::read(&folder.at("list")).unwrap();
+    assert_eq!(list.get("maps").unwrap().license.as_deref(), Some(license));
+}
+
+/// `site/test/packages.test.mjs` reads the same file, so that the page and the command agree.
+#[test]
+fn the_order_of_what_is_found() {
+    let cases = Json::parse(include_str!("search.json")).unwrap();
+    let all = |of: &Json, name: &str| of.at(name).and_then(Json::as_arr).unwrap().to_vec();
+    let text = |of: &Json, name: &str| of.at(name).and_then(Json::as_str).unwrap().to_owned();
+    let texts = |of: &Json, name: &str| -> Vec<String> {
+        let texts = all(of, name);
+        texts
+            .iter()
+            .map(|one| one.as_str().unwrap().to_owned())
+            .collect()
+    };
+    let packages = all(&cases, "packages");
+    let packages = packages.iter().map(|one| Listed {
+        name: text(one, "name"),
+        about: text(one, "about"),
+        git: String::new(),
+        words: texts(one, "words"),
+        license: None,
+        version: None,
+        withdrawn: Vec::new(),
+    });
+    let list = List {
+        packages: packages.collect(),
+        mistakes: Vec::new(),
+    };
+    for case in all(&cases, "searches") {
+        let words = text(&case, "words");
+        assert_eq!(found(&list, &words), texts(&case, "found"), "{words:?}");
+    }
 }
 
 #[test]
@@ -51,6 +95,7 @@ fn mistakes_in_a_list() {
         ("Big", CHARTS),
         ("empty", ""),
         ("folder", "about = \"x\"\ngit = \"../charts\"\n"),
+        ("license", &format!("{CHARTS}license = \"<b>MIT</b>\"\n")),
         ("more", &format!("{CHARTS}version = \"1.0.0\"\n")),
         (
             "password",
@@ -75,6 +120,7 @@ fn mistakes_in_a_list() {
         "Big",
         "empty",
         "folder",
+        "license",
         "more",
         "password",
         "syntax",

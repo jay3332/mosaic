@@ -1,7 +1,7 @@
 # Links to what somebody wrote in the playground
 
-Status: ready
-Updated: 2026-12-30 16:06 UTC
+Status: working
+Updated: 2026-12-30 16:15 UTC
 Paths: `crates/mosaic_tools/src/{share.rs,lib.rs}`, `crates/mosaic_cli/src/commands.rs`, `crates/mosaic_cli/src/commands/about.rs`, `crates/mosaic_cli/tests/program/{check,find,usage}.rs`, `playground/README.md`, `playground/test/{address,module}.test.mjs`, `docs/design/{reach,tools}.md`, `docs/guide/01-first-program.md`
 
 ## Done
@@ -45,7 +45,8 @@ So **a program can't send anything by itself**. What it knows could only leave w
 
 ## How it was tested
 
-- Tool 52786662785 passed for eea3a0395, the newest commit with code. It has tests for the form of the link, a folder, a missing file, a file that imports others, and one that is too long.
+- Tool 52786662785 built the command from eea3a0395, the newest commit with code. **It runs no tests**, which I first wrote here wrongly. The Rust tests in `share.rs` and `find.rs` have never been compiled or run. They need a Try with `mosaic_tools mosaic_cli`.
+- By hand, with that command: a file that imports others, one that is too long, a folder and a missing file each get their error and their exit code.
 - By hand, with the command of that run and `unpack` of the page in Node: the links of all 16 examples, an empty file, one with emoji, `é`, `ß` and Japanese, one with 100,000 characters and one with 300 lines give the same program again. Only the ends of lines from Windows become plain ones. A link that is cut off, and one with version 7, get their sentences.
 - `node --test playground/test/address.test.mjs`: 6 tests pass, among them the new one with 100 kB and letters outside of ASCII.
 - **Not run yet**: the page in a browser, and the new test in `module.test.mjs`, which needs `show.wasm`. Both are for the next run of Site.

@@ -10,7 +10,7 @@ use std::time::Duration;
 use super::Problem;
 use super::files;
 use super::manifest::{has_password, is_address};
-use super::process::{self, Limits};
+use super::process::{self, Ended, Limits};
 use super::tree::{brief, show};
 
 type Get<T> = Result<T, Problem>;
@@ -62,7 +62,9 @@ impl Host {
                 let place = folder.join(path);
                 files::read(&place, most).map_err(|why| Problem::Cache(place, why))
             }
-            Self::Server(address) => fetch(&format!("{address}/{path}"), most),
+            Self::Server(address) => {
+                fetch(&|| Command::new("curl"), &format!("{address}/{path}"), most)
+            }
         }
     }
 }
@@ -76,9 +78,21 @@ fn is_here(host: &str) -> bool {
     ["127.0.0.1", "[::1]", "localhost"].contains(&name)
 }
 
-fn fetch(address: &str, most: u64) -> Get<Option<Vec<u8>>> {
+/// `curl` begins a call of the program, and tests have others.
+pub(crate) fn fetch(curl: &dyn Fn() -> Command, address: &str, most: u64) -> Get<Option<Vec<u8>>> {
+    // An archive is packed already. Some servers say so of it, and `curl` would unpack it.
+    let is_text = address.ends_with(".json");
+    let mut ended = ask(curl(), address, most, is_text)?;
+    // Some that come with Windows can't unpack anything, and stop before they ask.
+    if is_text && String::from_utf8_lossy(&ended.errors).starts_with("curl: option --compressed") {
+        ended = ask(curl(), address, most, false)?;
+    }
+    read(address, most, ended)
+}
+
+/// `is_packed`: the server may pack the answer. It is unpacked again here, and what comes out is what the limit counts.
+fn ask(mut command: Command, address: &str, most: u64, is_packed: bool) -> Get<Ended> {
     let is_own = address.starts_with("http://");
-    let mut command = Command::new("curl");
     // Not what the person has set for typing it: this has to come first.
     command.args([
         "--disable",
@@ -90,6 +104,9 @@ fn fetch(address: &str, most: u64) -> Get<Option<Vec<u8>>> {
     command.args(["--proto", if is_own { "=http" } else { "=https" }]);
     if is_own {
         command.args(["--noproxy", "*"]);
+    }
+    if is_packed {
+        command.arg("--compressed");
     }
     command.args(["--connect-timeout", "20"]);
     // A server that says nothing more is given up long before the end.
@@ -107,7 +124,7 @@ fn fetch(address: &str, most: u64) -> Get<Option<Vec<u8>>> {
         folder: None,
     };
     let ended = process::run(command.stdin(Stdio::null()), &limits, most);
-    let ended = ended.map_err(|why| match why {
+    ended.map_err(|why| match why {
         Problem::NoGit => {
             let why = "needs the program `curl`, which isn't installed";
             problem(address, why, "Install it")
@@ -115,7 +132,11 @@ fn fetch(address: &str, most: u64) -> Get<Option<Vec<u8>>> {
         Problem::Git(why) => problem(address, &format!("can't be asked: {why}"), LATER),
         Problem::Refused(why) => problem(address, &format!("can't be used: {why}"), LATER),
         other => other,
-    })?;
+    })
+}
+
+/// The file in an answer, or what is wrong with it.
+fn read(address: &str, most: u64, ended: Ended) -> Get<Option<Vec<u8>>> {
     let told = String::from_utf8_lossy(&ended.errors);
     let status = told.lines().find_map(|line| line.strip_prefix(MARK));
     let status = status.unwrap_or_default().split_once(' ');

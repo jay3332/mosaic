@@ -141,7 +141,10 @@ def proposed(name):
     try:
         entry = tomllib.loads((PACKAGES / f"{name}.toml").read_text(encoding="utf-8"))
         withdrawn = {number(version): why.strip() for version, why in entry.get("withdrawn", {}).items()}
-        return {"about": entry["about"].strip(), "git": entry["git"], "words": entry.get("words", []), "withdrawn": withdrawn}
+        return {
+            "about": entry["about"].strip(), "git": entry["git"], "words": entry.get("words", []),
+            "license": entry.get("license"), "withdrawn": withdrawn,
+        }
     except (OSError, ValueError, KeyError, AttributeError, TypeError):
         return {"withdrawn": {}}
 
@@ -226,8 +229,8 @@ def take(made, files):
         need(item["git"] == releases["git"], f"list.json has another repository for {name}")
         offered = [one["version"] for one in releases["versions"] if "withdrawn" not in one]
         need(item.get("version") == max(offered, key=number, default=None), f"list.json has another version of {name}")
-        about = [(one.get("about"), one.get("words")) for one in (old_items.get(name, {}), proposed(name))]
-        need((item["about"], item["words"]) in about, f"list.json says something else about {name}")
+        said = [tuple(one.get(key) for key in ("about", "words", "license")) for one in (item, old_items.get(name, {}), proposed(name))]
+        need(said[0] in said[1:], f"list.json says something else about {name}")
     need(made.keys() <= used, f"nobody has asked for {', '.join(sorted(made.keys() - used))}")
     for path in made:
         need(path.endswith(".json") or not (files / path).exists(), f"{path} is there already")

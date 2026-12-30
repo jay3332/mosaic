@@ -14,9 +14,11 @@ import tomllib
 from pathlib import Path
 
 PACKAGES = Path(__file__).resolve().parent / "packages"
-KEYS = {"about", "git", "words", "withdrawn"}
+KEYS = {"about", "git", "words", "license", "withdrawn"}
 NAME = re.compile(r"[a-z][a-z0-9_]*")
 ADDRESS = re.compile(r"https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?(/[A-Za-z0-9._~-]+)+/?")
+# A short name of SPDX, such as `MIT` or `MIT OR Apache-2.0`.
+LICENSE = re.compile(r"(?! )[A-Za-z0-9 .+()-]{1,60}(?<! )")
 # Names of devices on Windows, which can't be folders there.
 DEVICE = re.compile(r"con|prn|aux|nul|com[1-9]|lpt[1-9]")
 # `v2.1.0`, and also `2.1` and `v2`, as Mosaic reads them.
@@ -58,6 +60,8 @@ def read(place):
     words = entry.get("words", [])
     if not isinstance(words, list) or not all(isinstance(word, str) for word in words):
         raise Wrong("`words` is a list of texts")
+    if "license" in entry and not (isinstance(entry["license"], str) and LICENSE.fullmatch(entry["license"])):
+        raise Wrong("`license` is a short name such as `MIT` or `MIT OR Apache-2.0`")
     withdrawn = entry.get("withdrawn", {})
     if not isinstance(withdrawn, dict) or not all(
         VERSION.fullmatch(version) and isinstance(why, str) and 1 <= len(why.strip()) <= LONGEST_ABOUT and why.isprintable()

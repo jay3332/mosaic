@@ -247,7 +247,7 @@ mosaic update
 mosaic remove covers
 ```
 
-`mosaic search` looks in a list of packages. What it finds can be added by its name alone, as in `mosaic add covers`. The address is what gets into `mosaic.toml`, so your program doesn't need the list. Somebody has looked at a package before it got into the list, but nobody has read all of its code: look at the repository before you use it.
+`mosaic search` looks in a list of packages, which is also on [a page of its own](https://jay3332.github.io/mosaic/packages). What it finds can be added by its name alone, as in `mosaic add covers`. The address is what gets into `mosaic.toml`, so your program doesn't need the list. Somebody has looked at a package before it got into the list, but nobody has read all of its code: look at the repository before you use it.
 
 `mosaic update` takes the newest versions that still fit. It also says when there is one that doesn't, and `--newest` takes that one.
 
@@ -270,6 +270,7 @@ So that `mosaic search` finds your package, propose a file for the [list](https:
 about = "Covers for books, drawn from their title"
 git = "https://github.com/ana/covers"
 words = ["library", "reading"]
+license = "MIT"
 ```
 
 Two things are looked at there that nobody asks for elsewhere. The `version` in `mosaic.toml` has to be the one of the tag, so change it before you write `git tag`. And a name must not look like one that is taken: `c0vers` and `cov_ers` count as `covers`.

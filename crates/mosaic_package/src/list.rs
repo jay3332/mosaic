@@ -6,6 +6,7 @@
 //! about = "Line, bar and pie charts"
 //! git = "https://github.com/ana/charts"
 //! words = ["graph", "plot"]
+//! license = "MIT"
 //! ```
 //!
 //! The list is only asked when somebody searches or adds a package by its name. What is in `mosaic.toml` afterwards is the address, so a
@@ -48,6 +49,8 @@ const LONGEST_WAIT: Duration = Duration::from_secs(60);
 const MOST_BYTES: u64 = 16 << 10;
 /// The most letters in what a package says about itself.
 const LONGEST_ABOUT: usize = 200;
+/// The same for its license.
+const LONGEST_LICENSE: usize = 60;
 
 /// A package that can be found.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -60,6 +63,8 @@ pub struct Listed {
     pub git: String,
     /// Other words that somebody may look for.
     pub words: Vec<String>,
+    /// Its license, by the short name that SPDX has for it, such as `MIT OR Apache-2.0`. Nothing if the list doesn't say it.
+    pub license: Option<String>,
     /// The newest version that can be chosen, if the list knows it.
     pub version: Option<Version>,
     /// Versions that nobody should choose any more, and why.
@@ -217,6 +222,12 @@ pub(crate) fn is_listed(about: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether this can be the short name of a license.
+pub(crate) fn is_license(text: &str) -> bool {
+    let is_known = |byte: u8| byte.is_ascii_alphanumeric() || b" .-+()".contains(&byte);
+    (1..=LONGEST_LICENSE).contains(&text.len()) && text.trim() == text && text.bytes().all(is_known)
+}
+
 /// Reads the file of a package, or says what is wrong with it.
 fn read(name: &str, place: &Path) -> Result<Listed, String> {
     if !is_package_name(name) {
@@ -254,6 +265,14 @@ fn read(name: &str, place: &Path) -> Result<Listed, String> {
             words.push(word.as_str().ok_or_else(wrong)?.to_owned());
         }
     }
+    let license = match table.get("license").map(Value::as_str) {
+        None => None,
+        Some(Some(license)) if is_license(license) => Some(license.to_owned()),
+        Some(_) => {
+            let example = "`license` is a short name such as `MIT` or `MIT OR Apache-2.0`";
+            return Err(example.to_owned());
+        }
+    };
     let mut withdrawn = Vec::new();
     if let Some(all) = table.get("withdrawn") {
         let wrong = || {
@@ -267,7 +286,7 @@ fn read(name: &str, place: &Path) -> Result<Listed, String> {
             withdrawn.push((version, why.to_owned()));
         }
     }
-    let known = ["about", "git", "words", "withdrawn"];
+    let known = ["about", "git", "words", "license", "withdrawn"];
     let mut entries = table.entries.iter();
     if let Some(entry) = entries.find(|entry| !known.contains(&&*entry.key)) {
         return Err(format!("`{}` has no meaning here", entry.key));
@@ -277,6 +296,7 @@ fn read(name: &str, place: &Path) -> Result<Listed, String> {
         about: about.to_owned(),
         git: git.to_owned(),
         words,
+        license,
         version: None,
         withdrawn,
     })
