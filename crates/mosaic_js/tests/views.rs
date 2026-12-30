@@ -18,7 +18,7 @@ use mosaic_abi::{Role, Tristate};
 use mosaic_base::json::Json;
 use mosaic_interp::platform::Memory;
 use mosaic_interp::tools::{Action, Session, Setup};
-use mosaic_interp::{Runtime, Trap};
+use mosaic_interp::{Runtime, Trap, Warning};
 use mosaic_js::Entry;
 use mosaic_scene::{AccessNode, NodeId, Size};
 
@@ -238,6 +238,28 @@ const TESTED_TOO: &[&str] = &[
     "std",
 ];
 
+/// Tests that print something else on a page because of what pages can't do: the file, the name, what is printed there, and why.
+const OTHERWISE: &[(&str, &str, &str, &str)] = &[
+    (
+        "library/measure.mos",
+        "the same as in a drawing",
+        "",
+        "a browser paints with its next frame, and a test doesn't wait for that",
+    ),
+    (
+        "library/rest.mos",
+        "a scroll that a key moves",
+        "scroll: 80px 80px 80px",
+        "a browser moves a scroll by itself, so in a test it is at its end at once",
+    ),
+    (
+        "library/views.mos",
+        "a drawing",
+        "",
+        "a browser paints with its next frame, and a test doesn't wait for that",
+    ),
+];
+
 /// Tests about motion on its way, which only a browser has.
 const MOVING: &[&str] = &["motion for all of a test, unless a view has none"];
 
@@ -407,21 +429,49 @@ fn differences(
         let platform = Box::new(Memory::default());
         let mut runtime = Runtime::new(Rc::clone(&program), platform, Default::default());
         let end = runtime.run_test(i);
+        let warnings = runtime.warnings().to_vec();
         let platform: &mut dyn std::any::Any = runtime.platform();
         let memory: &mut Memory = platform.downcast_mut().expect("the one that was given");
+        let mut printed = memory.printed.join("\n");
+        let mut why = "";
+        for (file, name, on_pages, reason) in OTHERWISE {
+            if path.ends_with(file) && found.name == *name {
+                (printed, why) = ((*on_pages).to_owned(), *reason);
+            }
+        }
         let wanted = end.as_ref().map_or_else(|trap| trap.code().name(), |()| "");
-        if found.code() != wanted && !is_rounded(&end) || found.printed != memory.printed.join("\n")
-        {
+        let code = if only_warns(found, &warnings) {
+            ""
+        } else {
+            found.code()
+        };
+        if code != wanted && !is_rounded(&end) || found.printed != printed {
             let error = found.error.as_deref().unwrap_or("it is right");
-            let printed = found.printed.lines().chain(std::iter::repeat("nothing"));
-            let other = (printed.zip(&memory.printed)).find(|(found, wanted)| found != wanted);
+            let lines = |text: &str| -> Vec<String> { text.lines().map(str::to_owned).collect() };
+            let (left, right) = (lines(&found.printed), lines(&printed));
+            let mut both = (0..left.len().max(right.len())).map(|i| (left.get(i), right.get(i)));
+            let other = both.find(|(found, wanted)| found != wanted);
             wrong.push(format!(
-                "{path}, dev: {is_dev}, {:?}: {error}\nwanted: {end:?}\nprinted and wanted: {other:?}\n",
+                "{path}, dev: {is_dev}, {:?}: {error}\nwanted: {end:?}\nprinted and wanted: {other:?} {why}\n",
                 found.name
             ));
         }
     }
     wrong
+}
+
+/// Whether a page says nothing but what the interpreter warns of too, which a page writes with the code before it.
+fn only_warns(found: &Outcome, warnings: &[Warning]) -> bool {
+    let is_known = |line: &str| {
+        let said = line
+            .strip_prefix("warning: ")
+            .and_then(|line| line.split_once(": "));
+        said.is_some_and(|(_, said)| warnings.iter().any(|warning| warning.message == said))
+    };
+    found
+        .error
+        .as_deref()
+        .is_some_and(|error| error.lines().all(is_known))
 }
 
 /// A place that the interpreter gives as 1239.00006 px is 1239 px in Chromium, which counts in 64ths.
