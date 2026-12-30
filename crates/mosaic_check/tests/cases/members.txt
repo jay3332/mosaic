@@ -254,6 +254,7 @@ func b() -> int = Counter.next()
 func c(c: Counter) -> int = c.next
 func d(c: Counter) -> int = c.double()
 func e() -> int = Counter.double
+func f(d: Date) -> Instant = d.at(9h)
 >> type.unknown_member 7:35 `zero`: `zero` is a static function of the type, and is written `Counter.zero`
 >>   fix (likely): use `Counter.zero`: 7:33 `c` -> `Counter`
 >> type.unknown_member 8:27 `next`: `next` is a function of values, and `Counter` is the type
@@ -262,6 +263,8 @@ func e() -> int = Counter.double
 >> call.not_callable 10:31 `double`: `double` is an `int`, not a function
 >>   fix (certain): remove the parentheses: 10:37 `()` -> ``
 >> type.unknown_member 11:27 `double`: `double` is a computed value of values, and `Counter` is the type
+>> type.unknown_member 12:32 `at`: `at` is a static function of the type, and is written `Date.at`
+>>   note: it gives the day of a moment; a moment of this day is `d.start() + 9h`
 
 ## assigning to a part
 struct Point2 { x: int, y: int }

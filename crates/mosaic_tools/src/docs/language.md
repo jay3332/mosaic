@@ -593,7 +593,7 @@ gesture Swipe {
 
 ## app, route, window, targets
 
-The program: its settings, its places and its windows. The first `route` that fits an address is shown where `Router()` stands, with `route.id` for `:id`. A file without an `app` shows its only exported component.
+The program: its settings, such as `title`, `icon = "icon.png"` and `id`, its places and its windows. The first `route` that fits an address is shown where `Router()` stands, with `route.id` for `:id`. A file without an `app` shows its only exported component.
 
 ```mosaic
 app Shop {
@@ -610,7 +610,7 @@ app Shop {
 
 ## test, render, expect, with, at
 
-`render C() with { clock } at (390px, 844px)` shows a component without a window, with other services and in a size. Views are found as people find them, by role and name. Time stands still until `clock.advance(1s)`. `mosaic docs TestView` lists what a test can do.
+`render C() with { clock } at (390px, 844px)` shows a component without a window, with other services and in a size. Views are found as people find them, by role and name. Time stands still until `clock.advance(1s)`. `test "…" with { clock: TestClock() } { … }` gives it to the functions that the test calls itself. In the test, `clock` is then the service, which has no `advance`. `mosaic docs TestView` lists what a test can do.
 
 ```mosaic
 component Hello {

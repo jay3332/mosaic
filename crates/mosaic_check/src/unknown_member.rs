@@ -117,7 +117,10 @@ impl<'a> Checker<'a> {
             if !values && ty == TypeTable::COLOR && is_color_name(name.name.as_str()) {
                 diagnostic = diagnostic.note(COLORS);
             }
-            if of_type {
+            if values && shown == "Date" && name.name == "at" {
+                diagnostic = diagnostic
+                    .note("it gives the day of a moment; a moment of this day is `d.start() + 9h`");
+            } else if of_type {
                 let title = format!("use `{shown}.{}`", name.name);
                 diagnostic = diagnostic.fix(FixStatus::Likely, title, object, shown);
             }

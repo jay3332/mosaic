@@ -92,6 +92,8 @@ fn questions_find_what_they_mean() {
         ("SplitView", "SplitPane"),
         ("two panes", "SplitPane"),
         ("write money", "int.money"),
+        ("midnight", "Date.start"),
+        ("favicon", "app"),
         ("stay at the end", "Scroll.stick_to_end"),
         ("scroll to the bottom", "Scroll.stick_to_end"),
         ("cancel a request", "async"),

@@ -74,6 +74,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Countdown", "timer clock deadline time left"),
     ("Date.at", "today current now"),
     ("Date.days_since", "difference between"),
+    (
+        "Date.start",
+        "midnight moment instant timestamp from day time",
+    ),
     ("Date.text", "format"),
     ("DateField", "datepicker date picker input"),
     ("DateRange", "period span days between"),
@@ -325,7 +329,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("ago", "relative time date"),
     (
         "app",
-        "materialapp navhost navigationstack routerview gorouter param params parameters",
+        "materialapp navhost navigationstack routerview gorouter param params parameters icon favicon manifest",
     ),
     ("asset.bytes", "read file binary include embed pdf download"),
     ("asset.names", "list folder directory files readdir glob"),
