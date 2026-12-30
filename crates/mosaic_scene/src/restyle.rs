@@ -475,7 +475,7 @@ impl Scene {
         }
         let mut style = adjusted(&base, pads, layer);
         if let Some((kind, room)) = room {
-            (style.max_width, style.max_height) = (room.width, room.height);
+            (style.max_width, style.max_height) = (room.width.into(), room.height.into());
             if kind == mosaic_abi::NodeKind::Backdrop {
                 style.width = Extent::Px(room.width);
                 style.height = Extent::Px(room.height);
