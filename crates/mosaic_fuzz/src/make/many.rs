@@ -213,7 +213,7 @@ impl Gen {
         all.push("view.shortcut(\"a\")".into());
         let mut steps = vec!["view.press(.tab)".to_owned()];
         steps.extend(self.steps(5, 12, &all, FOCUSED));
-        steps.push("print(view.text)".into());
+        steps.push(self.text_step());
         Scene {
             items,
             steps,
@@ -279,7 +279,7 @@ impl Gen {
         all.push("view.type(\"b\")".into());
         let mut steps = vec!["view.press(.tab)".to_owned()];
         steps.extend(self.steps(5, 12, &all, FOCUSED));
-        steps.push("print(view.text)".into());
+        steps.push(self.text_step());
         Scene {
             items,
             steps,
@@ -325,7 +325,8 @@ impl Gen {
             ]
             .map(str::to_owned),
         );
-        let mut steps = self.steps(5, 14, &all, "print(view.text.lines().join(\" | \"))");
+        let after = self.text_step();
+        let mut steps = self.steps(5, 14, &all, &after);
         steps.push("print(view.spoken.join(\" | \"))".into());
         Scene {
             items,
@@ -388,7 +389,8 @@ impl Gen {
         ];
         let all = [&less, &less, &more, &list]
             .map(|label| format!("view.find(.button, \"{label}\").click()"));
-        let steps = self.steps(3, 9, &all, "print(view.text.lines().join(\" | \"))");
+        let after = self.text_step();
+        let steps = self.steps(3, 9, &all, &after);
         Scene {
             items,
             steps,

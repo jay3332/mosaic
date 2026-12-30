@@ -19,6 +19,14 @@ pub(super) const KINDS: &[Kind] = &[
 ];
 
 impl Gen {
+    /// Prints all of the text, in lines only where it is known what fits beside each other.
+    pub(super) fn text_step(&self) -> String {
+        match self.set.measures {
+            true => "print(view.text.lines().join(\" | \"))".into(),
+            false => "print(view.text.words().join(\" \"))".into(),
+        }
+    }
+
     /// Some of these steps, in any order.
     pub(super) fn steps(
         &mut self,
@@ -102,7 +110,7 @@ impl Gen {
             "clock.advance(350ms)".into(),
             "view.hide()".into(),
             "view.show()".into(),
-            "print(view.text)".into(),
+            self.text_step(),
         ]);
         let after =
             format!("if view.has(.button, \"{off}\") {{ print(view.by_id(\"{heard}\").text) }}");
@@ -271,7 +279,7 @@ impl Gen {
             "print(\"${{location.is_wanted}} ${{if view.has(.button, \"{on}\") {{ view.text.contains(\"{moves}\") }} else {{ false }}}}\")"
         );
         let mut steps = self.steps(4, 12, &all, &after);
-        steps.push("print(view.text)".into());
+        steps.push(self.text_step());
         // The place says when it was measured, so both have the same clock.
         Scene {
             given: vec![("location", "TestLocation()".into())],
@@ -384,7 +392,7 @@ impl Gen {
         all.push("clock.advance(300ms)".into());
         let after = "print(\"${view.find_all(.menu_item).map(m => \"${m.label}${if m.focused { \"*\" } else { \"\" }}\").join(\" | \")}\")";
         let mut steps = self.steps(5, 14, &all, after);
-        steps.push("print(view.text)".into());
+        steps.push(self.text_step());
         Scene {
             items,
             steps,

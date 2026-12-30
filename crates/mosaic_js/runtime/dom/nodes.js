@@ -289,7 +289,7 @@ export class Element extends Node {
     return copy;
   }
   click() { if (!this.matches(':disabled')) this.dispatchEvent(new PointerEvent('click', { bubbles: true, cancelable: true, composed: true })) }
-  focus() {
+  focus(options) {
     const old = state.window.document.activeElement;
     if (old === this || !this.isConnected || !matches(this, FOCUSABLE) || this.closest(':disabled,[inert]') || !this.checkVisibility()) return;
     leave(old, this);
@@ -297,6 +297,7 @@ export class Element extends Node {
     changed();
     this.dispatchEvent(new events.FocusEvent('focus', { relatedTarget: old, composed: true }));
     this.dispatchEvent(new events.FocusEvent('focusin', { bubbles: true, relatedTarget: old, composed: true }));
+    if (state.focus === this && !options?.preventScroll) this.scrollIntoView();
   }
   blur() { if (state.focus === this) leave(this, null) }
   getAnimations() { return [] }
