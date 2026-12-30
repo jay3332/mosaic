@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use mosaic_base::json::Json;
 use mosaic_base::{Span, Symbol, obj};
-use mosaic_check::{DefinitionId, Here, Origin, Project};
+use mosaic_check::{Choice, DefinitionId, Here, Origin, Project};
 use mosaic_syntax::ast::{ArgKind, ItemKind};
 use mosaic_syntax::token::TokenKind;
 
@@ -573,7 +573,7 @@ impl List<'_> {
         }
         let choices = self.here.choices.iter();
         let choices = choices.filter(|choice| !matches!(choice.origin, Origin::Importable(_)));
-        let (library, others): (Vec<_>, Vec<_>) =
+        let (library, others): (Vec<&Choice>, Vec<&Choice>) =
             choices.partition(|choice| choice.origin == Origin::Library);
         let mut known: HashSet<Symbol> = others.iter().map(|choice| choice.name).collect();
         // What only the library says can be something else in a module: `File`, and that of `markdown`.
