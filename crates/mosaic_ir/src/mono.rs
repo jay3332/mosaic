@@ -136,6 +136,7 @@ pub fn mono_with(mut program: Program, options: &MonoOptions) -> Result<Program,
     background::lift(&mut new);
     // The program had them for something in the library that it doesn't use.
     offsets::drop_idle(&mut new);
+    plain::leave_out_hidden(&mut new);
     effects::compute(&mut new);
     if guards::add(&mut new, &first) {
         effects::compute(&mut new);
@@ -325,6 +326,7 @@ impl<'a> Mono<'a> {
         });
         (self.new.tokens, self.new.themes) = (tokens, themes);
         self.new.usual = self.old.usual;
+        self.new.hidden_themes = self.old.hidden_themes.clone();
 
         for (_, id) in self.old.lang.structs.clone() {
             if self.old.structs[id].generics.is_empty() {

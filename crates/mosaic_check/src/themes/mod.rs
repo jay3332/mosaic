@@ -100,6 +100,9 @@ impl<'a> Checker<'a> {
             spans: IndexVec::new(),
             span: theme.name.span,
         });
+        if self.modules[module].is_std && !self.others[id].item.exported {
+            self.program.hidden_themes.push(number);
+        }
         self.themes.infos.push(ThemeInfo {
             item: Some(id),
             module,
