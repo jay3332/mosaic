@@ -1,17 +1,21 @@
 //! What is typed into a field for a password stays in the program: tools hear `•••`, wherever it has gone from there. See
-//! [`Secrets`](mosaic_interp::tools::Secrets).
+//! [`Secrets`](mosaic_interp::tools::Secrets). So does what says in a request who somebody is: see [`without_secrets`].
 
-use mosaic_interp::tools::{Action, Given, HIDDEN, Handed, Session};
+use std::collections::HashSet;
+
+use mosaic_interp::tools::{
+    Action, Given, HIDDEN, Handed, Session, hide_secrets, is_credential, without_secrets,
+};
 use mosaic_live::{Changed, Difference, Moment, Sent};
 use mosaic_scene::{NamedKey, NodeId};
 
 /// The word of [`STATES`](mosaic_live::STATES) for a field with a password.
 pub(crate) const SECRET: &str = "secret";
 
-/// Takes passwords out of everything that is said about a program.
+/// Takes passwords and credentials out of everything that is said about a program.
 pub fn hide(session: &Session, moment: &mut Moment) {
     let secrets = session.secrets();
-    let hide = |text: &mut String| secrets.hide_in(text);
+    let hide = |text: &mut String| hide_secrets(&secrets, text);
     hide(&mut moment.name);
     for window in &mut moment.windows {
         hide(&mut window.name);
@@ -56,7 +60,7 @@ pub fn hide(session: &Session, moment: &mut Moment) {
         .changed
         .iter_mut()
         .for_each(|one| changed(one, &hide));
-    moment.sent.iter_mut().for_each(|one| sent(one, &hide));
+    sent(&mut moment.sent, &hide);
     let happened = moment.happened.iter_mut();
     happened.for_each(|happened| hide(&mut happened.what));
     for line in &mut moment.log {
@@ -68,7 +72,7 @@ pub fn hide(session: &Session, moment: &mut Moment) {
         }
         line.why.iter_mut().for_each(hide);
         line.changed.iter_mut().for_each(|one| changed(one, &hide));
-        line.sent.iter_mut().for_each(|one| sent(one, &hide));
+        sent(&mut line.sent, &hide);
     }
     if let Some(stop) = &mut moment.stop {
         hide(&mut stop.message);
@@ -81,6 +85,11 @@ fn changed(changed: &mut Changed, hide: &dyn Fn(&mut String)) {
     hide(&mut changed.path);
     for part in &mut changed.parts {
         hide(&mut part.at);
+        let is_hidden = is_credential(&part.at);
+        let hide = |text: &mut String| match is_hidden {
+            true => HIDDEN.clone_into(text),
+            false => hide(text),
+        };
         match &mut part.kind {
             Difference::Other { from, to } => {
                 hide(from);
@@ -93,14 +102,21 @@ fn changed(changed: &mut Changed, hide: &dyn Fn(&mut String)) {
     }
 }
 
-fn sent(sent: &mut Sent, hide: &dyn Fn(&mut String)) {
-    hide(&mut sent.name);
-    hide(&mut sent.path);
-    hide(&mut sent.event);
-    if sent.event.contains(HIDDEN) {
-        // One for each key, so this would say how long it is.
-        sent.before = 0;
+fn sent(all: &mut Vec<Sent>, hide: &dyn Fn(&mut String)) {
+    for sent in &mut *all {
+        hide(&mut sent.name);
+        hide(&mut sent.path);
+        hide(&mut sent.event);
     }
+    // One for each key, so their number would say how long it is. A field with a `selection` sends two in turn.
+    let mut known = HashSet::new();
+    all.retain_mut(|sent| {
+        if !sent.event.contains(HIDDEN) {
+            return true;
+        }
+        sent.before = 0;
+        known.insert((sent.path.clone(), sent.event.clone()))
+    });
 }
 
 /// How an action is written without what is typed or set by it. Nothing for one that does neither.
@@ -153,7 +169,7 @@ pub(super) fn has_secret(session: &Session, action: &Action) -> bool {
         Action::Set(_, Given::Json(value)) => value.to_string(),
         _ => return false,
     };
-    session.secrets().hide(&text) != text.as_str()
+    without_secrets(&session.secrets(), &text) != text.as_str()
 }
 
 /// Does something with a session as [`Session::act`] does it, and says also how the action is written for others.

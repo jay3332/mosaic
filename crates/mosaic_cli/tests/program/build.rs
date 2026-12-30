@@ -106,6 +106,37 @@ fn takes_files_along() {
     );
 }
 
+/// With an icon, browsers can install a page as an app.
+#[test]
+fn can_be_installed_with_an_icon() {
+    let main = |icon: &str| {
+        format!("app Tea {{\n  title = \"Tea time\"\n{icon}  window Main {{ \"Tea\" }}\n}}\n")
+    };
+    let with = main("  icon = \"icon.svg\"\n");
+    let picture = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'/>";
+    let folder = Folder::new(&[
+        ("mosaic.toml", MANIFEST),
+        ("src/main.mos", &with),
+        ("icon.svg", picture),
+    ]);
+    folder.run(&["build", "-t", "web"]).ended(0);
+    let page = folder.read("dist/web/index.html");
+    assert!(
+        page.contains("<link rel=manifest href=manifest.json>"),
+        "{page}"
+    );
+    let manifest = folder.read("dist/web/manifest.json");
+    assert!(manifest.contains("\"name\":\"Tea time\""), "{manifest}");
+    assert!(
+        manifest.contains("\"src\":\"assets/icon.svg\""),
+        "{manifest}"
+    );
+    // Without one there is nothing to install, and no file that is loaded for nothing.
+    let folder = Folder::new(&[("mosaic.toml", MANIFEST), ("src/main.mos", &main(""))]);
+    folder.run(&["build", "-t", "web"]).ended(0);
+    assert!(!folder.read("dist/web/index.html").contains("manifest"));
+}
+
 /// A feed is worked out while building, with the days of its entries.
 #[test]
 fn writes_a_feed() {

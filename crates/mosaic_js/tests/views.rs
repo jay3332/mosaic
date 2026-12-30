@@ -111,6 +111,7 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/fixed_lists.mos",
     "crates/mosaic_interp/tests/library/keys.mos",
     "crates/mosaic_interp/tests/library/self_hovered.mos",
+    "crates/mosaic_interp/tests/library/hover_moved.mos",
     "crates/mosaic_interp/tests/library/selfs.mos",
     "crates/mosaic_interp/tests/library/case_numbers.mos",
     "crates/mosaic_interp/tests/library/compression.mos",
@@ -159,8 +160,10 @@ const PLACED: &[&str] = &[
     "crates/mosaic_interp/tests/library/pressed_at.mos",
     "crates/mosaic_interp/tests/library/page_scroll.mos",
     "crates/mosaic_interp/tests/library/carrying.mos",
+    "crates/mosaic_interp/tests/library/waits_for_views.mos",
     // The browser reads the pictures.
     "crates/mosaic_interp/tests/library/pictures.mos",
+    "crates/mosaic_interp/tests/library/pasting.mos",
 ];
 const TESTED_TOO: &[&str] = &[
     "examples/checkout.mos",

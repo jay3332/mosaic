@@ -4,7 +4,7 @@ import { same, test } from './check.js';
 import { program, testClock } from './page.js';
 import cases from './order.json';
 
-const { child, start, watch, mount, gone, mark, turn, spot, choose, each, eachKeyed, view, show, refresh, follow, provide, setContext, load, startLoads } = m;
+const { child, start, watch, mount, gone, mark, turn, spot, choose, each, eachKeyed, view, show, refresh, follow, provide, setContext, load, startLoads, service, memo, tried, withArgs, item: itemOf, div } = m;
 
 /**
  * Does with a program what the generator does, but with closures: see README.md for each step. Any cell can be written in the middle of an update here, so
@@ -13,22 +13,46 @@ const { child, start, watch, mount, gone, mark, turn, spot, choose, each, eachKe
 const compile = (comps, log) => {
   const made = comps.map(() => undefined), none = { _v: 0, _subs: undefined };
   const value = (e, env) => {
-    let sum = e[1];
+    const [kind, a, b, c] = e;
+    if (kind === 'at') return itemOf(items(b, env), value(a, env));
+    if (kind === 'has') return +(value(a, env) < items(b, env).length);
+    if (kind === '/') return div(value(a, env), value(b, env));
+    if (kind === 'if') return value(value(a, env) ? b : c, env);
+    let sum = a;
     for (let i = 2; i < e.length; i += 2) sum += env(e[i]) * e[i + 1];
     return sum % e[0];
   };
-  const items = ([n, by, most], env) => { const k = value(n, env); return Array.from({ length: k }, (_, i) => (k + i * by) % most) };
+  const items = ([n, by, most], env) => { const k = value(n, env); return Array.from({ length: k }, (_, i) => most ? (k + i * by) % most : i) };
   const waits = action => action.some(op => ['wait', 'defer', 'call', 'both', 'join'].includes(op[0]));
+
+  // What all components see: the number from which the shared list is made.
+  const makeStore = up => {
+    const o = child(up);
+    let g = 2;
+    o.$g = () => g, o.$put = v => { if (v !== g) g = v, mark(o, 1) };
+    return o;
+  };
 
   comps.forEach((c, index) => {
     // Cells and their bits. A name that a `for` binds has a bit too: `names` has these.
-    const cells = ['p0', 'p1', ...c.own, 'l0', 'c'], bound = names => 256 << Object.keys(names).length, bit = name => 1 << cells.indexOf(name);
+    const cells = ['p0', 'p1', ...c.own, 'l0', 'c', 'g'], bound = names => 256 << Object.keys(names).length;
+    // A computed value has the bits of what it reads.
+    const bit = name => name === 'd0' ? bits(c.computed, {}) : 1 << cells.indexOf(name);
+    const bits = (e, names) => {
+      const [kind, a, b, c] = e;
+      if (kind === 'at' || kind === 'has') return bits(a, names) | bits(b[0], names);
+      if (kind === '/') return bits(a, names) | bits(b, names);
+      if (kind === 'if') return bits(a, names) | bits(b, names) | bits(c, names);
+      let all = 0;
+      for (let i = 2; i < e.length; i += 2) all |= names[e[i]] ?? bit(e[i]);
+      return all;
+    };
     made[index] = (up, p0, p1, on, children) => {
       const o = child(up), cell = { p0, p1, l0: 0 }, named = [];
       c.own.forEach((name, i) => cell[name] = c.state[i]);
-      let context, l0;
-      const root = name => name === 'l0' ? l0._v._tag ? l0._v._0 + 1 : 0 : name === 'c' ? context._v : cell[name];
-      const set = (name, v) => { if (cell[name] !== v) cell[name] = v, mark(o, bit(name)) };
+      let context, l0, store, d0;
+      const root = name => name === 'l0' ? l0._v._tag ? l0._v._0 + 1 : 0 : name === 'c' ? context._v : name === 'g' ? store.$g() : name === 'd0' ? d0() : cell[name];
+      const set = (name, v) => { if (name === 'g') store.$put(v); else if (cell[name] !== v) cell[name] = v, mark(o, bit(name)) };
       const step = (op, env) => {
         if (op[0] === 'log') log.push(`${op[1]}=${value(op[2], env)}`);
         else if (op[0] === 'set') set(op[1], value(op[2], env));
@@ -57,20 +81,24 @@ const compile = (comps, log) => {
       const run = (action, env) => waits(action) ? start(o, steps(action, env)) : void action.forEach(op => step(op, env));
 
       if (c.context) context = follow(o, o._scope.c || none, 1, bit('c'));
+      if (c.shared) store = follow(o, service(o, 'store', makeStore), 1, bit('g'));
+      if (c.computed) d0 = memo(o, bit('d0'), () => value(c.computed, root));
       if (c.load) {
-        const [inputs, ms, e] = c.load, call = function* () {
+        const [inputs, ms, e, isArgument] = c.load, read = () => value(e, root), reads = inputs.map(name => name === 'd0' ? tried(d0) : () => root(name));
+        const call = function* () {
+          const given = isArgument && read();
           log.push('load' + index);
-          const v = value(e, root);
+          const v = isArgument ? given : read();
           if (ms === null) return v;
           try { yield* m.sleep(ms); return v } finally { log.push('loaded' + index) }
         };
-        l0 = load(o, bit('l0'), false, () => inputs.map(root), call, (a, b) => a.every((x, i) => x === b[i]));
+        l0 = load(o, bit('l0'), false, () => reads.map(f => f()), call, (a, b) => a.every((x, i) => x === b[i]));
+        if (isArgument) withArgs(l0, read);
         startLoads(o);
       }
       c.mounts.forEach(action => mount(o, () => waits(action) ? start(o, steps(action, root, true)) : run(action, root)));
 
       // Each of these puts views into `parent`, and gives a function that updates them.
-      const bits = (e, names) => { let all = 0; for (let i = 2; i < e.length; i += 2) all |= names[e[i]] ?? bit(e[i]); return all };
       const deps = (views, names) => views.reduce((all, v) => all | depsOf(v, names), 0);
       const depsOf = (v, names) => {
         const [kind, a, b, c2, d2] = v;
@@ -153,8 +181,9 @@ test('random programs', () => {
     const go = (i, f) => {
       let end = [];
       try { f() } catch (e) {
-        if (!e.message.startsWith('turn.endless')) throw e;
-        stopped = true, end = ['stops: turn.endless'];
+        const [code] = /^(turn\.endless|list\.index|int\.divide_by_zero)(?=:)/.exec(e.message) || [];
+        if (!code) throw e;
+        stopped = true, end = ['stops: ' + code];
       }
       const [effects, shown] = expected[i], where = `program ${seed}, step ${i}${i ? ' ' + script[i - 1].join(' ') : ''}`;
       same([...log.splice(0), ...end], effects, where);

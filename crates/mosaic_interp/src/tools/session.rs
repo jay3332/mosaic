@@ -454,13 +454,16 @@ impl Session {
     pub fn restore(&mut self, snapshot: &Snapshot) -> Result<Restored, Wrong> {
         self.note(|| Step::Restore(Box::new(snapshot.clone())));
         let steps = self.steps.take();
-        let restored = self.go_on_with(self.program.clone(), self.setup.clone(), snapshot, true);
+        let restored = self.go_on_with(self.program.clone(), self.setup.clone(), Some(snapshot));
         self.steps = steps;
         restored
     }
 
     /// Goes on with a changed program. State stays where a component with the same path has a state with the same name and type; what is
     /// lost is in the result. Everything else is made anew: what loads loads again, and `mount`s run again. A recording ends here.
+    ///
+    /// Before that, what the old program has under way ends as if everything was removed: tasks are cancelled, `disappear` is told, and `defer`s run. So
+    /// a state that a `defer` sets back is set back. What stops there is in the result, too.
     ///
     /// # Errors
     /// When the changed program doesn't have what the setup names. The session goes on with the old one then.
@@ -473,16 +476,15 @@ impl Session {
     /// # Errors
     /// As for [`reload`](Self::reload).
     pub fn reload_with(&mut self, program: Rc<Program>, setup: Setup) -> Result<Restored, Wrong> {
-        let snapshot = self.snapshot();
-        self.go_on_with(program, setup, &snapshot, false)
+        self.go_on_with(program, setup, None)
     }
 
+    /// Without a snapshot, it goes on with the state that there is now.
     fn go_on_with(
         &mut self,
         program: Rc<Program>,
         setup: Setup,
-        snapshot: &Snapshot,
-        with_loads: bool,
+        given: Option<&Snapshot>,
     ) -> Result<Restored, Wrong> {
         // Finds out whether it can start at all, while there is still a way back.
         let mut trial = Runtime::new(
@@ -495,6 +497,15 @@ impl Session {
             properties(&mut trial, component(&program, name)?, &setup)?;
         }
         drop(trial);
+        let with_loads = given.is_some();
+        let (mut stops, mut own) = (Vec::new(), None);
+        let snapshot: &Snapshot = match given {
+            Some(given) => given,
+            None => {
+                stops = self.runtime.end_all_code();
+                own.insert(self.snapshot())
+            }
+        };
         let (window, now) = (self.window, self.runtime.time_now());
         let is_traced = self.runtime.is_recorded();
         let turns = self.runtime.take_turns();
@@ -517,7 +528,10 @@ impl Session {
             self.options.clone(),
             Some(&from),
         )?;
-        let restored = next.runtime.stop_keeping();
+        let restored = Restored {
+            stops,
+            ..next.runtime.stop_keeping()
+        };
         next.runtime.keep_places(snapshot);
         next.runtime.go_on_hiding(&self.runtime);
         let _ = next.runtime.settle_now();

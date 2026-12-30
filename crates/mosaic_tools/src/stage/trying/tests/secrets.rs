@@ -136,7 +136,8 @@ fn with_selections() -> String {
         ),
         (
             "  state copy = \"\"\n",
-            "  state copy = \"\"\n  state chosen: TextRange? = none\n  state marked: TextRange? = none\n",
+            "  state copy = \"\"\n  state chosen: TextRange? = TextRange()\n  \
+             state marked: TextRange? = TextRange()\n",
         ),
         (
             "value: bind form.name)",
@@ -167,7 +168,15 @@ fn a_selection_in_a_password() {
     let steps = Steps::read(actions).unwrap();
     let answer = tried(&program, actions);
     let text = answer.text(Default::default());
-    assert!(text.contains("App.chosen: none -> •••"), "{text}");
+    // One line, and not one for each key.
+    let sent = "Secret sent selection_change(•••)\n";
+    let first = text.split("> press").next().unwrap();
+    assert_eq!(first.matches(sent).count(), 1, "{text}");
+    assert_eq!(
+        first.matches("Secret sent change(•••)\n").count(),
+        1,
+        "{text}"
+    );
     tells_nothing("the answer", &text);
     tells_nothing("JSON", &answer.json().to_string());
 
@@ -178,13 +187,21 @@ fn a_selection_in_a_password() {
     }
     let all = everything(&mut stage);
     assert!(all.contains("•••"), "{all}");
-    tells_nothing("the program", &all);
+    // In the other field, nothing is selected.
+    let other = "TextRange(start: 0, end: 0, caret_first: false)";
+    assert!(all.contains(other), "{all}");
+    tells_nothing("the program", &all.replace(other, ""));
 
     let mut workspace = Workspace::in_memory("app");
     workspace.set_modules(&[("a.mos", &program)]);
     let subject = Subject::find(&workspace, "App").unwrap();
     let updates = Updates::of(&workspace, &subject, &Surroundings::default(), &steps).unwrap();
-    tells_nothing("why --updates", &updates.text(Default::default()));
+    let text = updates.text(Default::default());
+    tells_nothing("why --updates", &text);
+    assert!(text.contains("App.chosen"), "{text}");
+    // Code runs once for each key.
+    assert!(!text.contains("7 views"), "{text}");
+    assert_eq!(text.matches("App.on_change").count(), 1, "{text}");
     let profile = Profile::of(&workspace, &subject, &Surroundings::default(), &steps).unwrap();
     tells_nothing("profile", &profile.text(Default::default()));
     let around = Surroundings {
@@ -200,7 +217,7 @@ fn a_selection_in_a_password() {
 
     // In any other field it is told.
     let text = tried(&program, "type \"Name\" \"Ada\"").text(Default::default());
-    assert!(text.contains("App.marked: none -> TextRange("), "{text}");
+    assert!(text.contains("App.marked.end: 0 -> 3"), "{text}");
 }
 
 /// Why something stops can have a password in it, also where that is all that is said.
@@ -337,4 +354,50 @@ fn a_password_outlives_an_edit() {
     let all = everything(&mut stage);
     assert!(all.contains("Welcome, •••!"), "{all}");
     is_clean("the program", &all);
+}
+
+const ASKS: &str = r#"import std.http.{Request}
+
+component App {
+  consume http
+  state asks = Request(
+    "https://ana:pw-1234@example.com/rows?page=2",
+    headers: ["Authorization": "Bearer tok-5678", "Accept": "text/csv"],
+  )
+  Column {
+    Button("Change", on click => asks.headers["Authorization"] = "Bearer tok-9999")
+    Button("Add", on click => asks.headers["cookie"] = "a=tok-1111")
+    Button("Send", on click => send())
+  }
+  async func send() { let _ = await http.send(asks) }
+}
+"#;
+
+/// Nobody has typed these, but they are as good as a password.
+#[test]
+fn what_a_request_says_about_somebody() {
+    let actions = "click \"Change\"; click \"Add\"; click \"Send\"; wait idle 1s";
+    let answer = tried(ASKS, actions);
+    let mut stage = stage(ASKS);
+    stage.session().trace();
+    for told in &Steps::read(actions).unwrap().all {
+        let _ = stage.session().act(&told.action);
+    }
+    let all = everything(&mut stage);
+    let text = answer.text(Default::default());
+    for told in [&text, &answer.json().to_string(), &all] {
+        for part in ["tok-", "pw-1234"] {
+            assert!(!told.contains(part), "{part} is in {told}");
+        }
+    }
+    assert!(
+        all.contains("Authorization") && all.contains("text/csv"),
+        "{all}"
+    );
+    for part in [
+        "asks.headers[\"Authorization\"]: ••• -> •••",
+        "GET https://ana:•••@example.com/rows?page=2",
+    ] {
+        assert!(text.contains(part), "no {part} in {text}");
+    }
 }

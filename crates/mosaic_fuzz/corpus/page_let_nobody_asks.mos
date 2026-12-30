@@ -1,0 +1,18 @@
+// Chapter 8, "Computed values", which a `let` in a body is too: what nothing reads can't stop the program. The `let` of `page-dev` was computed all the same.
+func same<T>(value: T) -> T = value
+
+component App {
+  computed none_at_all = same<uint32>(0)
+  Column {
+    let rest = none_at_all % none_at_all
+    Text("shown")
+  }
+}
+
+test "script" {
+  let view = render App()
+  print(view.text)
+}
+
+// prints "shown"
+// ends

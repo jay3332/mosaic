@@ -147,7 +147,14 @@ const USES: &[Use] = {
         Use {
             name: "hovering",
             word: "`hover`",
-            functions: &["onPointerOver", "onPointerOut"],
+            functions: &[
+                "onPointerOver",
+                "onPointerOut",
+                "noteMouse",
+                "isNews",
+                "lookUnder",
+                "changeTo",
+            ],
             ..NO_USE
         },
         Use {

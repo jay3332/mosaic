@@ -341,6 +341,13 @@ impl Runtime {
         for id in std::mem::take(&mut self.operations).into_keys() {
             self.platform.cancel(crate::platform::OperationId(id));
         }
+        // When the program goes back, no `defer` of the tasks from before comes to this, and the other runtime begins with the same numbers.
+        for line in std::mem::take(&mut self.http_lines.open) {
+            self.platform.close_http(line);
+        }
+        for line in std::mem::take(&mut self.sockets) {
+            self.platform.close_socket(line);
+        }
         std::mem::replace(
             &mut self.platform,
             Box::new(crate::platform::Nowhere::default()),

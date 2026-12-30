@@ -84,6 +84,36 @@ test('pointer events: all listening views from the inside out, and the pressed o
   same(taken(), [['b', 'down', 10], ['a', 'down', 10], 'b move', 'b up', 'a up'].flatMap(x => x === 'b move' ? ['b move'] : [x]));
   await input('move', 400, 400), await frames(), same(taken(), []);
 });
+test('hover: views that move under a mouse that stays', async () => {
+  listen();
+  let a, b, top;
+  page(`<div><div id=top style="width:100px;height:60px"></div><div id=a ${size}></div><div id=b ${size}></div></div>`, (o, find) => {
+    a = find('#a'), b = find('#b'), top = find('#top');
+    for (const n of [top, a, b]) n._hover = inside => { log.push(n.id + ' ' + inside) }, n._move = say('move');
+  });
+  const until = async words => { for (let i = 0; i < 100 && log.length < words.length; i++) await pause(20); same(taken(), words) };
+  await input('move', ...middle(a)), await frames(2), same(taken(), ['a true', 'move']);
+  // Browsers look again after a frame, and nothing says that the mouse has moved.
+  top.style.height = '10px', await until(['a false', 'b true']);
+  b.remove(), await until([]), top.style.height = '60px', await until(['a true']);
+  // What is gone hears nothing.
+  a.style.transform = 'translateX(300px)', await until(['a false']);
+});
+test('hover: a view that moves away from the mouse comes to rest', async () => {
+  listen();
+  let top, next;
+  await input('move', 700, 500);
+  page(`<div><div id=top style="width:100px;height:32px"></div><div id=next ${size}></div></div>`, (o, find) => {
+    top = find('#top'), next = find('#next');
+    top._hover = inside => { log.push('top ' + inside), top.style.height = inside ? '10px' : '32px' };
+  });
+  await input('move', 20, 24), await pause(400);
+  const { length } = taken();
+  same(length > 1 && length < 8, true), await pause(300), same(taken(), []);
+  // As soon as the mouse moves, it is looked for again.
+  await input('move', 20, 4), await pause(300), same([top.style.height, taken().at(-1)], ['10px', 'top true']);
+  await input('move', 700, 500), await pause(100), taken();
+});
 test('hover: each view that is entered or left', async () => {
   listen();
   let a, b;

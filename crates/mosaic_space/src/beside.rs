@@ -2,14 +2,17 @@
 //!
 //! Each picture that is asked for comes first with few pixels, and with all of them as soon as nothing newer was asked for in a
 //! while. So a scene that moves is painted as often as the processor can, and one that rests looks as good as in a test.
+//!
+//! Opening a graphics card takes up to a second and much memory. So the processor begins, and only when it has painted for some time does a second thread
+//! open one. As soon as it has, it takes over all work, and then every picture has all pixels at once.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use mosaic_3d::{Background, Painter, Quality, Scene};
+use mosaic_3d::{Background, Painter, Quality, Scene, View};
 use mosaic_abi::Shot;
 
 use crate::camera::Sight;
@@ -24,10 +27,24 @@ const REST: Duration = Duration::from_millis(120);
 /// The time from one picture to the next of what moves without end, and so isn't what somebody waits for.
 const CALM: Duration = Duration::from_millis(100);
 
-/// The thread that paints, and what it shares with the program.
+/// The same for a card.
+const CALM_CARD: Duration = Duration::from_millis(33);
+
+/// The processor has to have painted for so long until a card is opened.
+const WORTH_IT: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 300 });
+
+/// Something else than the processor that paints. It stays on the thread that has opened it.
+pub(crate) trait Other {
+    /// Paints a scene as it is seen in a view. Nothing if it can't anymore.
+    fn paint(&mut self, scene: &mut Scene, view: &View) -> Option<Vec<u32>>;
+}
+
+/// Opens it, or says why there is none.
+pub(crate) type Open = fn() -> Result<Box<dyn Other>, String>;
+
+/// What the thread that paints shares with the program.
 pub(crate) struct Beside {
     board: Arc<Board>,
-    thread: thread::JoinHandle<()>,
 }
 
 #[derive(Default)]
@@ -36,6 +53,24 @@ struct Board {
     news: Condvar,
     /// The good picture that is being painted has to wait for something more urgent.
     stop: AtomicBool,
+    /// How many threads there are.
+    threads: AtomicUsize,
+}
+
+/// A thread that paints. It doesn't count any more when it ends, however it does.
+struct Counted(Arc<Board>);
+
+impl Counted {
+    fn new(board: &Arc<Board>) -> Self {
+        board.threads.fetch_add(1, Ordering::Relaxed);
+        Self(board.clone())
+    }
+}
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        self.0.threads.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 #[derive(Default)]
@@ -47,6 +82,8 @@ struct List {
     painting: Option<u32>,
     /// When the last quick picture of each scene was begun.
     begun: HashMap<u32, Instant>,
+    /// Something else than the processor is open, and paints from now on.
+    has_other: bool,
     is_closed: bool,
 }
 
@@ -102,20 +139,20 @@ impl Board {
 
 impl Beside {
     /// Nothing if there can't be another thread.
-    pub fn new() -> Option<Self> {
+    pub fn new(open: Option<Open>) -> Option<Self> {
         if cfg!(target_family = "wasm") {
             return None;
         }
         let board = Arc::<Board>::default();
-        let shared = board.clone();
+        let counted = Counted::new(&board);
         let thread = thread::Builder::new().name("scenes".into());
-        let thread = thread.spawn(move || work(&shared)).ok()?;
-        Some(Self { board, thread })
+        (thread.spawn(move || work(&counted, open, None))).ok()?;
+        Some(Self { board })
     }
 
     /// Whether it still paints.
     pub fn is_there(&self) -> bool {
-        !self.thread.is_finished()
+        self.board.threads.load(Ordering::Relaxed) > 0
     }
 
     /// Paints this one next, instead of an older one of the scene that isn't begun. `is_calm` if nothing in it moves but what does so without
@@ -123,7 +160,7 @@ impl Beside {
     pub fn ask(&self, mut job: Job, is_calm: bool) {
         let mut list = self.board.list();
         if is_calm && let Some(begun) = list.begun.get(&job.number) {
-            job.due = *begun + CALM;
+            job.due = *begun + if list.has_other { CALM_CARD } else { CALM };
         }
         list.wanted.retain(|other| other.number != job.number);
         list.wanted.push(job);
@@ -156,13 +193,31 @@ impl Drop for Beside {
     }
 }
 
-/// Paints what is wanted until nobody wants anything anymore.
-fn work(board: &Board) {
+/// Opens something else than the processor on a thread of its own, which then takes over.
+fn begin_other(board: &Arc<Board>, open: Open) {
+    let counted = Counted::new(board);
+    let thread = thread::Builder::new().name("scenes on a card".into());
+    let work = move || {
+        // Without one, the processor goes on.
+        let Ok(other) = open() else { return };
+        counted.0.list().has_other = true;
+        counted.0.news.notify_all();
+        work(&counted, None, Some(other));
+    };
+    // The same if there can't be another thread.
+    drop(thread.spawn(work));
+}
+
+/// Paints what is wanted until nobody wants anything anymore, or until something else than the processor does that.
+fn work(counted: &Counted, mut open: Option<Open>, mut other: Option<Box<dyn Other>>) {
+    let board = &counted.0;
+    let takes_over = other.is_some();
+    let mut busy = Duration::ZERO;
     // The program needs the others.
     let threads = thread::available_parallelism().map_or(1, |all| (all.get() / 2).clamp(1, 8));
     let mut painter = Painter::new();
     let mut list = board.list();
-    while !list.is_closed {
+    while !list.is_closed && list.has_other == takes_over {
         let now = Instant::now();
         // Quick ones first, and among those the one that waits longest.
         let next = (0..list.wanted.len()).min_by_key(|&at| {
@@ -180,16 +235,25 @@ fn work(board: &Board) {
             continue;
         }
         let mut job = list.wanted.remove(at);
+        job.is_good |= other.is_some();
         list.painting = Some(job.number);
-        if !job.is_good {
+        if !job.is_good || other.is_some() {
             list.begun.insert(job.number, now);
         }
         board.stop.store(false, Ordering::Relaxed);
         drop(list);
         // A quick one is always finished. Otherwise something that changes in every frame would never be seen.
         let is_good = job.is_good;
-        let stop = || is_good && board.stop.load(Ordering::Relaxed);
-        let done = paint(&mut painter, &mut job, threads, &stop);
+        // A card is done before that would be worth it.
+        let is_slow = is_good && other.is_none();
+        let stop = || is_slow && board.stop.load(Ordering::Relaxed);
+        let done = paint(&mut painter, &mut other, &mut job, threads, &stop);
+        busy += now.elapsed();
+        if busy > WORTH_IT
+            && let Some(open) = open.take()
+        {
+            begin_other(board, open);
+        }
         list = board.list();
         if list.painting.take() != Some(job.number) {
             continue;
@@ -206,11 +270,15 @@ fn work(board: &Board) {
             list.wanted.push(job);
         }
     }
+    drop(list);
+    // For the thread that takes over: what is wanted now was put there after it had looked.
+    board.news.notify_all();
 }
 
 /// Nothing if it was stopped.
 fn paint(
     painter: &mut Painter,
+    other: &mut Option<Box<dyn Other>>,
     job: &mut Job,
     threads: usize,
     stop: &(dyn Fn() -> bool + Sync),
@@ -227,8 +295,17 @@ fn paint(
         if !job.is_good {
             view.quality = Quality::LOW;
         }
-        let picture = painter.paint_until(&mut job.scene, &view, threads, stop)?;
-        larger.cut(picture.pixels(), shot.width as usize, &mut pixels);
+        let made = other
+            .as_mut()
+            .and_then(|other| other.paint(&mut job.scene, &view));
+        if let Some(made) = made {
+            larger.cut(&made, shot.width as usize, &mut pixels);
+        } else {
+            // It doesn't come back, and nobody is there but this thread.
+            *other = None;
+            let picture = painter.paint_until(&mut job.scene, &view, threads, stop)?;
+            larger.cut(picture.pixels(), shot.width as usize, &mut pixels);
+        }
     }
     let number = job.number;
     Some(Done {
@@ -259,6 +336,60 @@ fn smaller(shot: &Shot) -> Shot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Paints two pictures in one color, and then it is gone.
+    struct Red(u32);
+
+    impl Other for Red {
+        fn paint(&mut self, _: &mut Scene, view: &View) -> Option<Vec<u32>> {
+            self.0 = self.0.checked_sub(1)?;
+            Some(vec![
+                0xff00_00ff;
+                view.width as usize * view.height as usize
+            ])
+        }
+    }
+
+    #[test]
+    fn a_card_takes_over_and_can_go_away() {
+        let beside = Beside::new(Some(|| Ok(Box::new(Red(2))))).expect("a thread");
+        let shot = Shot {
+            width: 40,
+            height: 30,
+            room: [0, 0, 40, 30],
+        };
+        let begun = Instant::now();
+        let picture = || {
+            let sight = Sight {
+                distance: 5.0,
+                ..Sight::default()
+            };
+            let job = Job::new(
+                3,
+                Scene::new(),
+                Arc::default(),
+                sight,
+                Background::Clear,
+                shot,
+            );
+            beside.ask(job, false);
+            let mut last = None;
+            loop {
+                let (done, more) = beside.finished();
+                last = done.into_iter().next_back().or(last);
+                if !more {
+                    return last.expect("a picture").pixels[0];
+                }
+                assert!(begun.elapsed().as_secs() < 50, "it never ends");
+                thread::sleep(Duration::from_millis(1));
+            }
+        };
+        // The processor begins, and nobody waits for the card.
+        while picture() == 0 {}
+        assert_eq!(picture(), 0xff00_00ff);
+        assert_eq!(picture(), 0, "the processor goes on");
+        assert!(beside.is_there());
+    }
 
     #[test]
     fn a_smaller_picture_shows_the_same() {
