@@ -116,9 +116,7 @@ pub(super) fn input(input: &Input) -> Json {
             list(items.iter().map(item)),
         ]),
         Input::Paste(text) => texts("paste", text),
-        Input::PasteItems(items) => {
-            list(["paste_items".into(), list(items.iter().map(item))])
-        }
+        Input::PasteItems(items) => list(["paste_items".into(), list(items.iter().map(item))]),
         Input::Assist { node, action } => {
             let (kind, text) = match action {
                 AssistAction::Press => ("press", None),

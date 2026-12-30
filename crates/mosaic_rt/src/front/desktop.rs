@@ -8,8 +8,8 @@ use std::cell::Cell;
 use mosaic_paint::{IRect, Order, Renderer};
 use mosaic_scene::{Ask, Frame, Input, Point, Scene};
 use mosaic_shell::{
-    App, Content, Damage, Dialog, DialogKind, Event, Form, Metrics, Notice, NotificationEvent, Offer, Options,
-    PixelFormat, PxRect, RequestId, Shell, Shift, Target, WindowId, WindowOptions,
+    App, Content, Damage, Dialog, DialogKind, Event, Form, Metrics, Notice, NotificationEvent,
+    Offer, Options, PixelFormat, PxRect, RequestId, Shell, Shift, Target, WindowId, WindowOptions,
 };
 
 use super::keys;
@@ -1042,10 +1042,7 @@ impl App for Program {
             Notice::ClipboardForms(request, forms) => self.found_forms(cx, request, &forms),
             Notice::ClipboardContent(request, content) => self.pasted(request, content),
             // Programs have no way to ask for the last three yet.
-            Notice::Resumed
-            | Notice::Sleep
-            | Notice::Wake
-            | Notice::Ending => {}
+            Notice::Resumed | Notice::Sleep | Notice::Wake | Notice::Ending => {}
         }
         self.views
             .iter()

@@ -407,9 +407,10 @@ fn answer_wishes() {
                 });
                 (ticket, Answer::Done(true))
             }
-            Wish::PastePicture(ticket) => {
-                (ticket, Answer::Picture(state(|state| state.picture.clone())))
-            }
+            Wish::PastePicture(ticket) => (
+                ticket,
+                Answer::Picture(state(|state| state.picture.clone())),
+            ),
             Wish::Paste(ticket) => (ticket, Answer::Text(state(|state| state.clipboard.clone()))),
             Wish::Choose { ticket, .. } | Wish::Pick { ticket, .. } => {
                 (ticket, Answer::Files(Vec::new()))
