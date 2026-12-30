@@ -917,6 +917,7 @@ pub struct Located {
 
 /// `mos_pad_news`
 #[repr(C)]
+#[allow(missing_docs)] // As in the header.
 pub struct PadNews {
     /// Came, gone, down, up, unsupported, refused.
     pub what: u8,
@@ -930,6 +931,7 @@ pub struct PadNews {
 /// `mos_pad_state`
 #[repr(C)]
 #[derive(Default)]
+#[allow(missing_docs)] // As in the header.
 pub struct PadState {
     pub sticks: [f64; 4],
     pub triggers: [f64; 2],

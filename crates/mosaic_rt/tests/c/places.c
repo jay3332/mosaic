@@ -33,10 +33,11 @@ static void push(mos_frame *window, mos_str path) {
 }
 
 static const mos_theme themes[] = {{"Base", false, NULL}, {"BaseDark", true, NULL}};
+static const char *const schemes[] = {"places", NULL};
 static const mos_window windows[] = {{.name = "App", .open = App_open}};
 static const mos_app app = {
   .interface = MOS_INTERFACE, .id = "places", .name = "places", .title = "places", .version = "1", .constants = constants, .constant_count = 4,
-  .themes = themes, .windows = windows, .theme_count = 2, .window_count = 1, .dark_theme = 1, .push = push,
+  .themes = themes, .windows = windows, .theme_count = 2, .window_count = 1, .dark_theme = 1, .push = push, .schemes = schemes,
 };
 int main(int argc, char **argv) {
   setvbuf(stdout, NULL, _IONBF, 0); // in order with what the library writes

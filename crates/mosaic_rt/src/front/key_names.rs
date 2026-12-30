@@ -35,6 +35,10 @@ const NAMED: [(&str, NamedKey); 28] = [
 
 /// The key with a name, or the one that types a character. Some keyboards have keys that type several letters, but not of this alphabet.
 pub(crate) fn key_called(name: &str) -> Result<Key, String> {
+    key_on(crate::turns::system(), name)
+}
+
+fn key_on(system: System, name: &str) -> Result<Key, String> {
     let mut modifiers = Modifiers::default();
     let mut rest = name;
     while let Some((modifier, after)) = rest.split_once('+').filter(|(_, after)| !after.is_empty())
@@ -58,7 +62,7 @@ pub(crate) fn key_called(name: &str) -> Result<Key, String> {
         NamedKey::Space => " ",
         _ => "",
     };
-    let command = if crate::turns::system() == System::Apple {
+    let command = if system == System::Apple {
         modifiers.meta
     } else {
         modifiers.control
@@ -87,7 +91,8 @@ mod tests {
 
     #[test]
     fn keys_and_what_is_none() {
-        let key = |name: &str| key_called(name).map(|key| (key.named, key.text.to_string()));
+        let key =
+            |name: &str| key_on(System::Other, name).map(|key| (key.named, key.text.to_string()));
         assert_eq!(key("f5"), Ok((NamedKey::F5, String::new())));
         assert_eq!(key("shift+insert"), Ok((NamedKey::Insert, String::new())));
         assert_eq!(key("control++"), Ok((NamedKey::Character, "+".to_owned())));
