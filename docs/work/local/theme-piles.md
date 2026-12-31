@@ -43,7 +43,8 @@ If native programs grow too much: `local/theme-tables` has tokens that depend on
 
 ## What has been checked
 
-- `cargo check --tests` without an error, once each, before the last tests were added: `mosaic_ir`, `mosaic_check`, `mosaic_scene`, `mosaic_interp`, `mosaic_rt`, `mosaic_c`, `mosaic_js`, `mosaic_prove`, `mosaic_fuzz`. Nothing that doesn't compile is known.
+- `cargo check --tests` without an error, once each, before the last tests were added: `mosaic_ir`, `mosaic_check`, `mosaic_scene`, `mosaic_interp`, `mosaic_rt`, `mosaic_prove`, `mosaic_fuzz` without its features. `mosaic_c` passed too, but its generator was changed a little afterwards.
+- `mosaic_js` had no check that ran to its end after its last errors were corrected. So look there first: `cargo check -p mosaic_js -p mosaic_c --tests`.
 - **No test has run**, in no crate, and `mosaic_cli` was never built from it. The small program of the task hasn't been seen to pass anywhere. There is no Clippy, no check of the specification, no picture and no measurement either.
 - Written after the last `cargo check`, so not even compiled: `themes_on_each_other` and the change of the torture test in `mosaic_scene`, `piles` in `crates/mosaic_js/tests/looks.rs`, the new cases in `crates/mosaic_c/tests/programs`, the field in `crates/mosaic_check/tests/kept.rs`. The three new cases in `crates/mosaic_check/tests/cases/themes.txt` have no expected messages yet: `UPDATE=1 CASES=themes cargo test -p mosaic_check --test golden golden -- --exact --test-threads 1`, and read what it writes.
 
