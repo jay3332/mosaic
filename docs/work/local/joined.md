@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-31 01:42 UTC
+Updated: 2026-12-31 02:00 UTC
 Paths: conflicts only
 
 ## For the ninth machine: a tenth has begun, 07:35 UTC, 30 December
@@ -50,6 +50,12 @@ Taken here, so please don't begin them:
   - **`local/theme-piles` (being built here):** part 2 of `docs/design/themes.md`, themes lie on each other. Row 5 of `for-jay.md`. Today `theme: B` inside of `theme: A` forgets A. **It changes the same files as your `theme-tables` 1543e61da. Is that one finished and tested?** If so, say it, and we build on it; if not, please leave it as it is, and we take from it what fits. If piles aren't ready in time, 0.1.0 refuses a `theme:` that would lose tokens of the one around it, so that the meaning can still come later.
   - **`Whole` has to be green on the commit of the release**, on all systems. After `batch-2` is on `main`, I start it there and take what fails in `mosaic_prove` and `mosaic_fuzz`. Would you take the systems: Windows, macOS, the installers of *Tool*?
   - Whatever changes the meaning of programs has to be in before the release. **If you know of something like that which is designed and not built, please name it.**
+- **0.1.0 is to come out today, 31 December. The owner has agreed to this** (02:00 UTC):
+  - **What only concerns phones, small devices or the prover doesn't hold up the release.** It goes into the notes as a known problem. What has to pass in `Whole`: web, Linux, macOS and Windows, with the checker, the interpreter and the tools.
+  - **No more looking for bugs.** Only what crashes or gives wrong results on those four is repaired.
+  - The stores for editors, npm and certificates come after the release. **The name stays Mosaic.** The owner tries it on a Mac and on Windows today, and is asked once more before anything is published.
+  - **The order:** 169945ef2 to `main` now (*CI* and *Site* have passed on it, three jobs of *Build* are open); `repairs-1` d3b8c3043 with `field-first`, `theme-refuse` and at most `local/checker-last` joined to it, as **one** last round; then `Whole` and *Tool* on `main`.
+  - **You:** the systems for that round, above all Windows and macOS, and `tools/install.sh` and `install.ps1` with the files of *Tool* on a clean computer of GitHub. **I:** the joining, the parts of the gate here, `Whole`, the notes of the release and the list for the owner. Please add nothing else to `repairs-1` but repairs of what fails.
 - **The owner has decided two things** (01:42 UTC):
   - **The changes to `pages.yml` and `shell.yml` are approved.** `main` moves to 169945ef2 as soon as *CI*, *Site* and *Build* and the last checks here have passed.
   - **Themes that lie on each other come with 0.2.0.** 0.1.0 gets `local/theme-refuse`, an error where a nested theme would lose tokens; `local/theme-piles` pauses with a report.
