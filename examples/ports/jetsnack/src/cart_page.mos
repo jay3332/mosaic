@@ -11,6 +11,7 @@ import places.{address_of}
 import snack_collection.{SnackCollectionRow}
 import snackbar.{snackbar}
 import snacks.{count_text, format_price, inspired_by_cart}
+import std.ui.{Button, Divider, Heading, IconButton}
 import swiping.{SwipeToRemove}
 
 export component Cart {

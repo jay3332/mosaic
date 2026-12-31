@@ -728,7 +728,7 @@ void mos_around_free(mos_around *a) {
 
 static void around_changed(mos_around *a, mos_surroundings new) {
   if (a->theme != MOS_NO_THEME) {
-    // Text has the size there that it has in the window.
+    // Text has the size there that it has in the window, and the same contrast.
     uint32_t count = mos_program->size_themes, size = count ? new.theme / count * count : 0;
     new.theme = (uint8_t)(a->theme + size), new.dark = mos_program->themes[a->theme].dark;
   }

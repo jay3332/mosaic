@@ -316,6 +316,17 @@ const show = answer => {
   told = all;
   select();
   refresh();
+  offerFixes(answer);
+};
+/** The program of a link that was tried with its fixes. @type {string | undefined} */
+let offered;
+/** What an older Mosaic knew without an import is a mistake now, and every fix for that is certain. @param {Problems} answer */
+const offerFixes = async ({ errors, fixable }) => {
+  const { text } = editor;
+  if (!errors || !fixable || !now.isForeign || text !== now.original || text === offered) return;
+  offered = text;
+  const answer = await ask(files => mosaic.fix(files));
+  if (answer && !answer.errors) notice('This program was written for an older Mosaic.', { name: 'Make it fit', do: () => get('fix-all').click() });
 };
 /** The words above the list. With the list closed they are about the problem at the caret. @param {string} text */
 const headline = text => {

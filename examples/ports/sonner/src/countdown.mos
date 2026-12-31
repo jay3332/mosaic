@@ -1,5 +1,7 @@
 //! The time a toast has left. It stands still while somebody looks at the toast.
 
+import std.time.{Instant}
+
 export struct Countdown {
   /// What was left when it started last. `none` is for ever.
   left: Duration?

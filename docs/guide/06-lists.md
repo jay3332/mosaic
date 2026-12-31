@@ -5,6 +5,8 @@ Most of what programs show are lists: messages, files, songs, books. This chapte
 ## One view for each item
 
 ```mosaic
+import std.ui.{Checkbox, IconButton}
+
 struct Book {
   id: int
   title: string
@@ -44,6 +46,8 @@ A single view can have a key as well. `key book.id { Review(book: book) }` begin
 `if` shows something or not. For more than two possibilities there is `match`, here with the filter of a list:
 
 ```mosaic
+import std.ui.{Checkbox, EmptyState, Segments}
+
 struct Book {
   id: int
   title: string
@@ -112,6 +116,8 @@ export component App {
 Now the list can grow:
 
 ```mosaic
+import std.ui.{Button, Checkbox, EmptyState, Heading, TextField}
+
 struct Book {
   id: int
   title: string
@@ -176,6 +182,8 @@ export component App {
 How many books are on each shelf? A function that counts them for one shelf goes through all books, and with a hundred shelves that is done a hundred times. Go through them once, and keep the answers in a map:
 
 ```mosaic
+import std.ui.{Button}
+
 struct Book {
   id: int
   title: string
@@ -217,6 +225,8 @@ export component App {
 A list with ten thousand entries would be slow if all of them were made. In a `Scroll`, `Column(lazy: true)` only makes the ones near the visible part:
 
 ```mosaic
+import std.ui.{Base}
+
 export component App {
   Scroll(height: 400px) {
     Column(lazy: true) {

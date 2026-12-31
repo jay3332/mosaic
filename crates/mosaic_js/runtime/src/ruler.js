@@ -1,6 +1,7 @@
 // `Font.measure`: how much room a text takes. The browser that will lay it out says so, for a line box that nobody sees. A canvas doesn't give the same: it
 // shapes words one by one, and has no setting for digits of equal width.
 import { setContext } from './env.js';
+import { appendRuler } from './part.js';
 import { stop } from './stop.js';
 import { fontText } from './style.js';
 import { turn } from './tree.js';

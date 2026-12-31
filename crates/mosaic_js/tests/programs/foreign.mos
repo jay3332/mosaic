@@ -1,5 +1,7 @@
 //! Functions of a JavaScript library: what goes there, and what comes back.
 
+import std.binary.{Bytes}
+
 struct Point {
   x: int
   y: float

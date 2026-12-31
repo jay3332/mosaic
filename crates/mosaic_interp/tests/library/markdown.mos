@@ -1,7 +1,7 @@
 //! Reading Markdown. What the module does in detail is tested beside its code; this is for all targets to do the same.
 
-import markdown
-import markdown.{Piece}
+import std.markdown
+import std.markdown.{Piece}
 
 const text: string =
   "# Rice\n\nWash *it* [here](a.md \"b\") & `cook`.\n\n- [x] a\n- b\n\n1. c\n\n|d|e|\n|-|-:|\n|f|\n\n> [!TIP]\n> g\n\n## Rice\n```sh\nh\n```\n"

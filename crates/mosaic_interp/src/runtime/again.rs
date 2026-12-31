@@ -76,6 +76,7 @@ impl Runtime {
             fonts: self.fonts.clone(),
             step_limit: self.step_limit,
             pixel_limit: self.pixel_limit,
+            before_act: self.before_act.clone(),
             counts: self.counter.as_ref().map(|counter| counter.is_own()),
             traces: self.recorder.is_some(),
             cancel: self.cancel.clone(),

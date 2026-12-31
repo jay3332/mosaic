@@ -1,5 +1,7 @@
 // `window.set_full_screen` that nobody waits for is about the window of the component that calls, too.
 
+import std.ui.{Button}
+
 component Video {
   consume window
   Button(on click => window.set_full_screen(!window.full_screen)) {

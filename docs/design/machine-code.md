@@ -756,7 +756,7 @@ impl Code { pub fn function(&self, id: FnId) -> *const u8 }
 
 | What the tests call | Functions that agree | Missing |
 | --- | --: | --- |
-| The functions of `mosaic_c/tests/std.mos` and those of the library that they need, with 12 random arguments each | 1,797 | 174: 60 with `Image`, 31 with views, 4 with async functions, 5 with zones of time, 3 that measure text, 27 for lanes, and functions of the library that only stand for something built in, with types that can't be compiled |
+| The functions of `mosaic_c/tests/of_std.mos` and those of the library that they need, with 12 random arguments each | 1,797 | 174: 60 with `Image`, 31 with views, 4 with async functions, 5 with zones of time, 3 that measure text, 27 for lanes, and functions of the library that only stand for something built in, with types that can't be compiled |
 | The tests of the library in `mosaic_interp/tests/library`, made into functions | 300 | 1 with `Image`, 2 with lanes |
 | Functions in `mosaic_interp/tests/random_programs.txt` | 2 | |
 | The functions without components of all programs in `examples`, with 2 random arguments each | 3,070 | 32: 22 with `View`, 5 with `Image`, 2 that measure text, 2 with lanes, 1 with a type of tests |

@@ -1,5 +1,7 @@
 //! State, events and a test.
 
+import std.ui.{Button}
+
 export component Counter {
   property step: int = 1
   event change?(count: int)

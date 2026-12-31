@@ -119,6 +119,8 @@ A secret must not stand in what a program prints, in a recording of `mosaic try`
 
 A token is longer than all of these. A pin of four digits is hidden in `code 1234`, and so is another number that happens to be the same.
 
+*JSON.* If the text is JSON, each text of eight or more characters in it is hidden by itself, too. A program that keeps two tokens in one text sends them one by one.
+
 *Limits.* What a program computes from a secret is another text: its Base64, its hash, its halves, its length. After 2000 texts the oldest is forgotten, and typed keys count; those of `secrets` get a list of their own, so that typing never pushes one out.
 
 ## In a test

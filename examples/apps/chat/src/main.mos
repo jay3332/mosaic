@@ -2,8 +2,10 @@
 
 import api.{DemoChats, Room, chats}
 import room.{RoomView}
+import std.test.{TestClock}
+import std.ui.{Avatar, Badge, Base, EmptyState, ErrorNote, Heading, SearchField, Skeleton, Toasts}
 
-theme Rooftop {
+theme Rooftop: Base {
   look {
     hue = 290.0
     accent_hue = 295.0

@@ -135,6 +135,9 @@ component Passes {
   property children: View
   Button(on click => {}) { Twice { children } }
 }
+
+import std.ui.{Button, Callout, Card, CardButton, DetailLayout, Dialog, Disclosure, DropZone, EmptyState, Field, ListRow}
+import std.ui.{Menu, MenuButton, Page, Popover, RowGroup, RowList, Section, Sheet, SidebarLayout, SplitPane}
 ";
 
 #[test]
@@ -220,8 +223,9 @@ fn things_around_others() {
         forms.push(Form(["component A {\n", open, "a", close, "\n}"]));
     }
     // Once, each of these doubled the time.
-    forms.push(Form(["func f() {\n", "Button { ", "1", " }", "\n}"]));
-    forms.push(Form(["func f() {\n", "Button(", "1", ")", "\n}"]));
+    let end = "\n}\nimport std.ui.{Button}";
+    forms.push(Form(["func f() {\n", "Button { ", "1", " }", end]));
+    forms.push(Form(["func f() {\n", "Button(", "1", ")", end]));
     // Where there is no text, the checker looks for a name in every level. Buttons without one are a mistake.
     for (open, close) in RIGHT {
         forms.push(Form([IN_COMPONENT, open, "Spacer()", close, COMPONENTS]));

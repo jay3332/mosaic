@@ -9,6 +9,8 @@ import monitor.{Monitor}
 import push_rules.{Call, overdue, receive}
 import record.{Record}
 import status.{Beat, Status}
+import std.time.{Instant}
+import std.ui.{toasts}
 import tree.{Tally, count_states}
 
 /// What a look at a monitor finds.

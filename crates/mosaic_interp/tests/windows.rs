@@ -424,7 +424,7 @@ component Hold {
 #[test]
 fn the_look_can_change() {
     let source = r#"
-theme Light {
+theme Light: Base {
   look { dark = false }
   space { md = 10px }
   color { accent = #0000ff }
@@ -441,6 +441,7 @@ component App {
   watch space.md { print("space ${(space.md / 1px).round()}, dark: $dark") }
   Box(pad: space.md, color: color.accent) { Text(if dark { "night" } else { "day" }) }
 }
+import std.ui.{Base}
 "#;
     let mut shown = Shown::new(source);
     assert_eq!(shown.labels(0), "day");
@@ -658,6 +659,7 @@ component App {
     Box(width: 200px, height: 200px, use Hold(name: "one"), use Hold(name: "two"), on pointer_up => print("box up"))
   }
 }
+import std.input.{claim}
 "#;
     let mut shown = Shown::new(source);
     shown.pointer(0, PointerAction::Down, 1, 50.0, 50.0);
@@ -697,6 +699,7 @@ component App {
     )
   }
 }
+import std.input.{claim}
 "#;
     let mut shown = Shown::new(source);
     for _ in 0..2 {

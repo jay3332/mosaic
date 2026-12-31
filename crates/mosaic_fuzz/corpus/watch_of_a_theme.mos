@@ -1,5 +1,7 @@
+import std.ui.{Base, Button}
+
 /// A `watch` hears of another theme around its instance, which only the update of the views sets.
-theme Cabin { space { md = 16px } }
+theme Cabin: Base { space { md = 16px } }
 theme Kiln: Cabin { space { md = 32px } }
 
 component Nook {

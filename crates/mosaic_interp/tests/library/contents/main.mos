@@ -1,5 +1,10 @@
 //! Values that stand in files: `asset.value` gives what `json.decode` gives for the same text while the program runs.
 
+import std.binary.{Bytes}
+import std.json.{Json}
+import std.json
+import std.time.{Date, Instant, Time}
+
 type Title = string where count <= 20
 type Stars = int where self >= 1 && self <= 5
 type Size = (int, float)

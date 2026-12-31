@@ -145,6 +145,8 @@ The click then happens as usual. A press with the secondary button, or one that 
 
 #example[The inner button is clicked alone.
 ```mosaic
+import std.ui.{Button}
+
 component Mail {
   property subject: string
   event open()
@@ -180,6 +182,8 @@ A mouse, a wheel and keys never pull.
 
 #example[A list that people pull down to get what is new. The button is for everybody without a touchscreen:
 ```mosaic
+import std.ui.{Button}
+
 component News {
   state pulled = 0px
   event refresh()
@@ -207,6 +211,8 @@ A view with `carry: value` can be taken to another place, and brings the value t
 
 #example[A list whose rows people put in another order:
 ```mosaic
+import std.ui.{Base}
+
 struct Song {
   id: int
   title: string
@@ -283,6 +289,9 @@ Nothing runs either when it is cancelled: by Escape, by the system that takes th
 
 #example[A folder takes notes that aren't in it yet, and files from other programs:
 ```mosaic
+import std.input.{DropItem}
+import std.ui.{Base}
+
 struct Note {
   id: int
   folder: string
@@ -357,6 +366,8 @@ Handlers for `wheel` (#sec("input-wheel")) and `drop` (#sec("input-carry")) can 
 
 #example[
 ```mosaic
+import std.input.{Key}
+
 component Game {
   state at = 0
   state open = true
@@ -452,6 +463,10 @@ Go from the view with the focus outward, or if there is none, from the view that
 
 A command has a key if one of its `keys` and `more_keys` fits it (#sec("input-shortcuts")).
 
+*Keys in another window.* The window with the keyboard hears a key first. If it isn't the first window of the program, nothing in it has used the key, no `TextInput` there gets it as typed, and no view with `commands` in it has the role `.menu_bar`, the key goes on to the first window. There only the views with `commands` and this role are asked, by the rules above. `MenuBar` of `std/ui` has such a view on every target.
+
+#note[So the keys of the program's menus work while its settings are in front, unless the settings have a use for them. This is about windows that the system shows. A window that covers the first one is a modal layer (#sec("apps-more-windows")), and nothing behind it hears a key.]
+
 *What was typed is stored first.* Many fields give a value to the program only on `blur`. So if a `TextInput` has the focus, and it or a view around it has a handler for `blur`, this happens before a command runs, at a key that a command has, and at a press on a view with `command` as soon as the press begins:
 
 + The views of the chain of the field get `blur`, from the inside out, and then `focus` in the same order. Those that are strictly around the view with the command get neither, because the focus wouldn't leave them on its way there. The focus itself stays where it is, and `self.focused` stays `true` all the time.
@@ -462,6 +477,9 @@ If no command has the key any more, nothing happens, and neither the field nor t
 #note[So "Save" by Ctrl+S saves the time that somebody has just typed, as it does when they leave the field first. Only in this case does `blur` come while `self.focused` is `true`. A handler that must know whether the focus is really gone can ask that.]
 
 ```mosaic
+import std.input.{Command, Shortcut}
+import std.ui.{IconButton}
+
 struct Mail { id: int; subject: string }
 component Inbox {
   property mails: List<Mail>
@@ -627,6 +645,9 @@ If `claim()` is called while an event is being offered, the event goes no furthe
 
 #example[A press that moves far enough sideways. If a finger scrolls the list around it instead, the list claims the press, and the gesture is `idle` again.
 ```mosaic
+import std.drawing.{Point}
+import std.input.{Direction, claim}
+
 gesture Swipe(threshold: px = 48px) {
   event end(direction: Direction)
   state origin: Point = .zero

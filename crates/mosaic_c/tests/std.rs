@@ -324,8 +324,8 @@ fn compare(project: &Project, which: Which, many: usize) -> Result<usize, String
     Ok(functions.len())
 }
 
-/// Another module with types that are called like those of `std.mos`, but are something else.
-const SAME_NAMES: &str = r#"
+/// Another module with types that are called like those of `of_std.mos`, but are something else.
+const SAME_NAMES: &str = r#"import std.json
 type Row = int where self >= -4 && self <= 92
 struct Even { row: Row, more: List<Row>, name: string }
 func other_row(n: int) -> string = match json.decode<Row>("$n") { case ok(x) => "${x + 1}", case error(e) => e.message }
@@ -339,7 +339,7 @@ func other_even(row: int, more: List<int>, name: string) -> string {
 fn functions_of_the_library() {
     let mut project = Project::new();
     let app = project.add_package("app", "");
-    let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/std.mos"))
+    let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/of_std.mos"))
         .expect("the file");
     project.add_file(app, "main.mos", source.as_str());
     project.add_file(app, "same_names.mos", SAME_NAMES);
@@ -419,6 +419,7 @@ func sizes() -> List<TextSize> {
   return all
 }
 func height(count: int) -> px = Font(size: 16px, line: 16px).measure("a".repeated(count.clamp(0, 9)), width: 16px).height
+import std.style.{TextSize}
 "#;
     let mut project = Project::new();
     let app = project.add_package("app", "");
@@ -483,6 +484,7 @@ func changed() -> Bytes {
 func longer() -> Bytes = asset.bytes(\"files/every.dat\").concat(asset.bytes(\"files/few.dat\"))
 func word() -> string? = string.from_bytes(asset.bytes(\"texts/odd.txt\"))
 func line(at: int) -> string? = asset.text(\"long.txt\").lines().get(at)
+import std.binary.{Bytes}
 ";
     let mut project = Project::new();
     let app = project.add_package("app", "");

@@ -1,5 +1,7 @@
 //! Task 1: a number, and a button that adds one to it.
 
+import std.ui.{Button}
+
 export component Counter {
   state count = 0
 

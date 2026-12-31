@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 // More computed values than an instance has bits for: some share one, and each is still brought up to date by itself.
 service many {
   state n = 1

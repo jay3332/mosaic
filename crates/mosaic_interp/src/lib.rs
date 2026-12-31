@@ -74,7 +74,7 @@ pub mod value;
 mod views;
 
 pub use context::Cx;
-pub use runtime::{Look, Options, Runtime, Translate, Warning, WindowInfo};
+pub use runtime::{BeforeAct, Look, Options, Runtime, Translate, Warning, WindowInfo};
 pub use trap::{Asked, Code, Given, Item, Items, Trap};
 pub use value::{Closure, Fields, List, Map, Set, Value};
 

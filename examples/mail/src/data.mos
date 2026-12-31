@@ -1,5 +1,7 @@
 //! What the app knows, and what can be done with it.
 
+import std.time.{Date}
+
 export struct Letter {
   id: string
   folder: string = "inbox"

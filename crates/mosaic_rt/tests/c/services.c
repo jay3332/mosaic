@@ -302,6 +302,9 @@ static bool Mount_run(mos_task *task) {
       say("storage removed", is);
       double a = mos_random_float(), b = mos_random_float();
       printf("random: %.6f %.6f\n", a, b);
+      mos_str one = mos_random_fresh(32), two = mos_random_fresh(32);
+      printf("fresh: %d signs, %s\n", mos_str_count(one), mos_str_eq(one, two) ? "the same" : "another one each time");
+      mos_str_drop(one), mos_str_drop(two);
       printf("clock: %.0f, offset %.0f, time %.0f\n", mos_clock_now(), mos_clock_utc_offset(0), mos_time());
       mos_str upper = mos_unicode_upper(T("stra\xC3\x9F" "e"));
       say("upper", upper), mos_str_drop(upper);

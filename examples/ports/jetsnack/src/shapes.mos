@@ -3,6 +3,8 @@
 
 //! Shapes for the pictures. All places are whole numbers on a canvas of 200 by 200.
 
+import std.drawing.{Canvas, Path, Point, Rect}
+
 /// A place on the canvas.
 export func at(x: int, y: int) -> Point = Point(1px * x, 1px * y)
 

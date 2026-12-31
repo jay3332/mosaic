@@ -201,6 +201,7 @@ component Named {
   page(title: name)
   Box(width: 1px, height: 1px)
 }
+import std.ui.{Button, TextField}
 ";
 
 #[test]
@@ -419,4 +420,69 @@ fn a_tool_uses_every_window() {
     assert!(!said[4].contains("side 1"), "{}", said[4]);
     assert_eq!(desk.open(), [""]);
     assert_eq!(desk.has("main 0 of 1"), [true]);
+}
+
+/// Both windows have a command with ⌘, or Ctrl and a comma, and only the first one has one with S, in its menus.
+const SETTINGS: &str = "import std.input.{Command, Shortcut}
+import std.ui.{BarMenu, MenuBar, Button, TextField}
+
+app Two {
+  window Main { Home() }
+  window Side { Side() }
+}
+
+component Home {
+  consume window
+  state saved = 0
+  state opened = 0
+  let save = Command(\"Save\", keys: Shortcut(\"s\"), run: () => saved += 1)
+  let choose = Command(\"Settings\", keys: Shortcut(\",\"), run: () => opened += 1)
+  Column(commands: [Command(\"Find\", keys: Shortcut(\"f\"), run: () => saved += 100)]) {
+    MenuBar(menus: [BarMenu(\"File\", [save])], settings: choose)
+    Text(\"saved $saved, opened $opened\")
+    Button(on click => window.open(.side)) { \"Open\" }
+  }
+}
+
+component Side {
+  state heard = 0
+  state text = \"\"
+  Column(commands: [Command(\"Mine\", keys: Shortcut(\",\"), run: () => heard += 1)]) {
+    Text(\"heard $heard\")
+    TextField(label: \"Name\", value: bind text)
+  }
+}
+";
+
+/// The window in front hears a key first, and what it doesn't use is for the menus of the first one.
+#[test]
+fn keys_go_from_the_settings_to_the_menus() {
+    let folder = Folder::new("settings", SETTINGS);
+    let mut desk = Desk::new(&folder);
+    desk.to("").event(Event::Focus(false));
+    desk.to("Side").event(Event::Focus(true));
+    let mut press = |letter: &str| {
+        let key = Key {
+            pressed: true,
+            named: NamedKey::Character,
+            character: letter.to_owned(),
+            base: letter.to_owned(),
+            shortcut: true,
+            time: desk.screen.now,
+            modifiers: mosaic_shell::Modifiers {
+                meta: cfg!(target_vendor = "apple"),
+                control: !cfg!(target_vendor = "apple"),
+                ..Default::default()
+            },
+            ..Key::default()
+        };
+        desk.to("Side").event(Event::Key(key));
+        desk.after();
+        let texts = ["saved 0", "saved 1", "opened 0", "heard 0", "heard 1"];
+        texts.map(|text| desk.has(text).contains(&true))
+    };
+    assert_eq!(press(","), [true, false, true, false, true]);
+    assert_eq!(press("s"), [false, true, true, false, true]);
+    // Commands that aren't in the menus belong to their window.
+    assert_eq!(press("f"), [false, true, true, false, true]);
 }

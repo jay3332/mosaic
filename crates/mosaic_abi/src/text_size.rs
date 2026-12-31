@@ -6,6 +6,9 @@
 /// How much larger text is in each step. The first one is the usual size.
 pub const TEXT_SIZES: [f64; 6] = [1.0, 1.15, 1.3, 1.5, 1.75, 2.0];
 
+/// Added to a step of [`TEXT_SIZES`] if the person has asked the system for more contrast too. Themes then have `look.high_contrast = true`.
+pub const MORE_CONTRAST: u8 = TEXT_SIZES.len() as u8;
+
 /// The step that is nearest to what the system says. Smaller text than usual stays usual, and nothing gets larger than twice that.
 pub fn text_step(scale: f32) -> u8 {
     let far = |step: &usize| (TEXT_SIZES[*step] - f64::from(scale)).abs();
@@ -15,7 +18,7 @@ pub fn text_step(scale: f32) -> u8 {
 
 /// A length of a control in a step, in halves of a px. In the first one, each stays as it is.
 pub fn sized(length: f64, step: u8) -> f64 {
-    match TEXT_SIZES.get(usize::from(step)) {
+    match TEXT_SIZES.get(usize::from(step % MORE_CONTRAST)) {
         None | Some(1.0) => length,
         Some(scale) => in_halves(length * scale),
     }
@@ -36,7 +39,7 @@ pub fn font_scale(size: f64, scale: f64) -> f64 {
 
 /// The size or the lines of a font in a step, in halves of a px, where `size` is its usual size.
 pub fn font_sized(length: f64, size: f64, step: u8) -> f64 {
-    match TEXT_SIZES.get(usize::from(step)) {
+    match TEXT_SIZES.get(usize::from(step % MORE_CONTRAST)) {
         None | Some(1.0) => length,
         Some(scale) => in_halves(length * font_scale(size, *scale)),
     }
@@ -50,6 +53,11 @@ fn in_halves(length: f64) -> f64 {
 /// chips have no such setting.
 pub fn has_text_sizes(target: &str) -> bool {
     !matches!(target, "web" | "terminal" | "macos" | "device")
+}
+
+/// Whether the system of a target tells programs that a person wants more contrast. Terminals have colors of their own.
+pub fn has_contrast(target: &str) -> bool {
+    !matches!(target, "terminal" | "device")
 }
 
 /// Whether a token follows the size of text: the fonts, and the sizes of controls, which have text in them.
@@ -79,6 +87,9 @@ mod tests {
             [36.0, 41.5, 47.0, 72.0]
         );
         assert_eq!(sized(15.0, 1), 17.5);
+        // More contrast changes no size.
+        assert_eq!(sized(36.0, MORE_CONTRAST), 36.0);
+        assert_eq!(sized(36.0, MORE_CONTRAST + 5), 72.0);
         assert_eq!(sized(0.3, 0), 0.3);
         // Text to read is twice as large, and titles are a bit larger.
         let fonts = [(12.0, 16.0), (16.0, 24.0), (20.0, 28.0), (28.0, 34.0)];

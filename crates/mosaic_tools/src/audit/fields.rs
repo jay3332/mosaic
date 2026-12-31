@@ -1,6 +1,7 @@
 //! Fields that are marked as wrong while no words say why, for 3.3.1.
 
 use mosaic_abi::{Live, NodeKind, PropId, Role};
+use mosaic_base::Span;
 use mosaic_interp::data::Data;
 use mosaic_scene::{NodeId, Scene, Value};
 
@@ -14,14 +15,32 @@ const OUTLINE: usize = 3;
 /// Words that are this near to a field may be about it, in px.
 const NEAR: f32 = 64.0;
 
-/// Only says what is certain: a person may understand every text near a field, in the color for mistakes, or with the name of the field as
-/// the reason.
-pub(super) fn look(stage: &mut Stage, found: &mut Vec<Seen>) {
+/// How the reason why a field is wrong is said.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reason {
+    /// Next to it in the color for mistakes.
+    Said,
+    /// A person may understand some text as the reason: every one near the field, in the color for mistakes, or with its name.
+    Unsure,
+    Missing,
+}
+
+/// Only says what is certain. `settled` are the fields that say what is wrong with them.
+pub(super) fn look(
+    stage: &mut Stage,
+    found: &mut Vec<Seen>,
+    settled: &mut Vec<(&'static str, Span)>,
+) {
     let Some(Data::Color(danger)) = stage.session().token("color.text_danger") else {
         return;
     };
-    let nodes = without_words(stage.session().scene(), danger);
-    for node in nodes {
+    for (node, reason) in wrong(stage.session().scene(), danger) {
+        if reason == Reason::Said {
+            settled.extend(place(stage, Some(node)).map(|span| ("3.3.1", span)));
+        }
+        if reason != Reason::Missing {
+            continue;
+        }
         found.push(Seen::of(
             "3.3.1",
             "this field is marked as wrong, and no words say why",
@@ -31,7 +50,8 @@ pub(super) fn look(stage: &mut Stage, found: &mut Vec<Seen>) {
     }
 }
 
-fn without_words(scene: &Scene, danger: u32) -> Vec<NodeId> {
+/// The fields that are marked as wrong.
+fn wrong(scene: &Scene, danger: u32) -> Vec<(NodeId, Reason)> {
     let all = inside(scene, scene.root(), &[]);
     let all: Vec<NodeId> = all
         .into_iter()
@@ -69,19 +89,22 @@ fn without_words(scene: &Scene, danger: u32) -> Vec<NodeId> {
         .map(|node| (*node, text(scene, *node)))
         .filter(|(_, text)| !text.is_empty())
         .collect();
+    let is_red = |node: NodeId| scene.prop(node, PropId::Color) == Value::Color(danger);
     let is_said = |node: NodeId| {
         let is_live = |node: NodeId| match scene.prop(node, PropId::Live) {
             Value::Enum(live) => live != Live::Off as u8,
             _ => false,
         };
-        scene.prop(node, PropId::Color) == Value::Color(danger)
+        is_red(node)
             || around(scene, node).any(|node| {
                 is_live(node) || matches!(role(scene, node), Role::Alert | Role::Status)
             })
     };
-    if texts.iter().any(|(node, _)| is_said(*node)) {
-        return Vec::new();
-    }
+    let is_any_said = texts.iter().any(|(node, _)| is_said(*node));
+    let is_beside = |node: NodeId, outline: NodeId| {
+        let areas = scene.rect(node).zip(scene.rect(outline));
+        areas.is_some_and(|(at, place)| is_near(&at, &place))
+    };
     let has_none = |&(field, outline): &(NodeId, NodeId)| {
         let parts = inside(scene, outline, &[]);
         if parts
@@ -95,18 +118,28 @@ fn without_words(scene: &Scene, danger: u32) -> Vec<NodeId> {
             .map(|part| words(scene, *part, PropId::Label))
             .find(|label| !label.is_empty())
             .unwrap_or_default();
-        let Some(place) = scene.rect(outline) else {
+        if scene.rect(outline).is_none() {
             return false;
-        };
+        }
         let may_say_it = |(node, text): &(NodeId, String)| {
-            let is_beside = || scene.rect(*node).is_some_and(|at| is_near(&at, &place));
             let has_name = !name.is_empty() && text.to_lowercase().contains(&name.to_lowercase());
-            *text != name && *node != field && (is_beside() || has_name)
+            *text != name && *node != field && (is_beside(*node, outline) || has_name)
         };
         !texts.iter().any(may_say_it)
     };
-    marked.retain(has_none);
-    marked.into_iter().map(|(field, _)| field).collect()
+    let reason = |of: &(NodeId, NodeId)| {
+        let is_reason =
+            |(node, text): &&(NodeId, String)| is_red(*node) && text.contains(char::is_alphabetic);
+        let mut red = texts.iter().filter(is_reason);
+        if red.any(|(node, _)| is_beside(*node, of.1)) {
+            Reason::Said
+        } else if is_any_said || !has_none(of) {
+            Reason::Unsure
+        } else {
+            Reason::Missing
+        }
+    };
+    marked.iter().map(|of| (of.0, reason(of))).collect()
 }
 
 /// Whether a view has a border or an edge in a color.

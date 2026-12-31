@@ -4,6 +4,8 @@ import desk.{desk}
 import editor.{editor}
 import instruments.{category_of, instrument_name}
 import patch.{Patch}
+import std.input.{Pointer}
+import std.style.{Corners}
 import track.{Track, TrackEvent}
 import track_colors.{track_tint}
 
@@ -74,10 +76,10 @@ export component PatchMark {
 
   Row(
     offset_x: 1px * desk.time.x_of(float(event.tick)).round(),
-    offset_y: 4px,
+    offset_y: 3px,
     z: 1,
     max_width: font.caption.size * 11,
-    height: font.caption.line + 6px,
+    height: font.caption.line + 8px,
     gap: space.xs,
     pad_x: space.sm,
     radius: Corners(top_end: radius.sm, bottom_end: radius.sm),

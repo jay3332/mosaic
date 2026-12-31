@@ -1,5 +1,7 @@
 // Chapter 4, "JSON": `null` for an entry of a `Map<string, int?>` is `none`, which is an entry like others.
 
+import std.json
+
 func main() {
   let map = json.decode<Map<string, int?>>("{\"a\": null, \"b\": 1, \"a\": null}").or([:])
   print("${map.count} ${map["a"] is none} ${json.encode(map)}")

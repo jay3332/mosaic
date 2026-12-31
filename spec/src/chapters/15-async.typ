@@ -32,6 +32,8 @@ In other words, a component's own tasks end with the component, also while they 
 
 #example[After a click, the note is saved, though the form is gone by then: the task belongs to `notes`. With `await notes.save(text)` it would be a part of a task of the form, and `sent()` would have to come after it.
 ```mosaic
+import std.ui.{Button}
+
 component Form {
   event sent()
   consume notes
@@ -106,6 +108,8 @@ A name with the type of a task, as in `let t = spawn f()`, can be awaited, any n
 
 #example[
 ```mosaic
+import std.ui.{Button}
+
 component Backup {
   consume files, clock
   state busy = false
@@ -141,6 +145,7 @@ If two works could go on at the same moment, the order of timers and tasks decid
 #example[
 ```mosaic
 import std.tasks.{within}
+import std.ui.{Button}
 
 component Weather {
   consume http, clock
@@ -174,6 +179,7 @@ What the test starts with `spawn` goes on in turns, like the program. It can loo
 #example[Of the clicks, one sends at a time, in the order of the clicks.
 ```mosaic
 import std.tasks.{until}
+import std.ui.{Button}
 
 component Sender {
   consume http
@@ -219,6 +225,8 @@ In words: a call runs until its first wait before the caller goes on. `await` do
 
 #example[`first` and `second` are printed in this order, in the same turn. A wait for `t` later goes on at once.
 ```mosaic
+import std.ui.{Button}
+
 component Two {
   consume clock
   Button(on click {
@@ -268,6 +276,9 @@ If `T` is `void`, only the effects of foreign functions are left. Without any, t
 
 #example[It prints `3` if there were three items.
 ```mosaic
+import std.threads.{in_background}
+import std.ui.{Button}
+
 component Basket {
   state items = ["a", "b", "c"]
   async func count() {
@@ -397,6 +408,8 @@ As a table, with $v$ for the last `ready` value:
 
 #example[While the next page loads, the old one stays on the screen, with a sign that something happens.
 ```mosaic
+import std.ui.{Button}
+
 component Pager {
   property page: int
   consume http
@@ -501,6 +514,8 @@ When an instance is made, it finds each service that it uses in this way, in the
 
 #example[`Audit` writes a line for every payment and passes it on. In the test, `SlowBank` gets the clock of the test, though it is listed first.
 ```mosaic
+import std.test.{TestClock}
+
 service Audit for payments {
   consume payments, log
   async func charge(cents: int) -> Result<string, string> {
@@ -537,7 +552,7 @@ These services are part of every target. Their functions without a body are call
   columns: (auto, 1.35fr, 1fr),
   table.header[Service][What it does][Results, and what can fail],
   [`clock`], [`now()`: the time of the turn. `sleep(d)`, `frame()`: see #sec("async-await"). `time()`: the time of day at that moment. `utc_offset(at)`: how far the clocks of this place are from UTC at that moment. `today`: the date where the person is. The last two are values and not effects. When the person is in another time zone or its rules have changed, and when a new day begins, that is a cause, and everything that has read one of them is worked out again. If the program couldn't run at midnight, the new day begins when it runs again], [Never fail],
-  [`random`], [`float()`: a number $x$ with $0 <= x < 1$, a multiple of $2^(-53)$, from a source that programs can't predict. `int(low, high)`: a whole number from `low` to `high`, each equally likely. If `high` is less than `low`, it is `low`. `id()`: 12 letters and digits], [Never fail],
+  [`random`], [`float()`: a number $x$ with $0 <= x < 1$, a multiple of $2^(-53)$, from a source that programs can't predict. `int(low, high)`: a whole number from `low` to `high`, each equally likely. If `high` is less than `low`, it is `low`. `id()`: 12 letters and digits. `secret(bytes: n)`: $min(max(n, 16), 1024)$ bytes from the source of the system that is meant for keys, in Base64 with `-` and `_` and without `=`; the default is 32], [`secret` stops the program if the system has no such source, and the others never fail],
   [`http`], [`send(request)`: one HTTP request. `timeout` counts from the call to the last byte. The `Body` says what is sent (see below). Redirects are followed, at most 20, unless the request has `redirects: false`. `get` finds the files of the program by itself (#sec("apps-files"))], [`.ok` for a status from 200 to 299. Otherwise `status`, `offline`, `timeout` or `failed`],
   [], [`get(url)`, `post(url, body)`: `send` with this method. `query` is a map whose pairs are added to the query of the address, as `UrlQuery.from` writes them], [As `send`],
   [], [`parts(request, part, start)`, `lines(request, line)`, `events(request, event)`: `send`, whose answer is given to a function while it comes (see below). `http.download(request, to: path, received)` writes it into a file], [As `send`. A connection that breaks in the middle is `offline`. A line or event that is longer than `max_size`, and a file that can't be written, are `failed`],
@@ -752,6 +767,7 @@ A `Media` is a recording: `address: string`, `title`, `by` and `album` with the 
 #example[
 ```mosaic
 import std.media.{Media, player, sounds}
+import std.ui.{Button}
 
 const songs = [asset("songs/needle.mp3").with(title: "Needle", by: "Ana Lind")]
 

@@ -7,6 +7,7 @@ import pieces.{StatusPill, TagChip, UptimePill}
 import places.{closed_groups, with_closed_groups}
 import public_page.{Entry, Group, PublicPage}
 import record.{Record}
+import std.ui.{Link}
 import tags.{labels}
 import texts
 

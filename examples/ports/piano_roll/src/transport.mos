@@ -6,6 +6,9 @@ import measures.{position_text}
 import message_text.{message_text}
 import output.{output}
 import playback.{playback}
+import std.input.{Shortcut}
+import std.locale.{Locale}
+import std.ui.{IconButton, TextField, Tooltip}
 
 export component Transport {
   consume desk

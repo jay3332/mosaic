@@ -1,7 +1,10 @@
 //! The colors of the site, and what never changes its size. What a wider window makes larger is in `sizes.mos`.
 
+import std.style.{Theme}
+import std.ui.{Base}
+
 /// White tiles with thin joints, for everything that is read.
-export theme Site {
+export theme Site: Base {
   look {
     hue = 275.0
     roundness = 0.0

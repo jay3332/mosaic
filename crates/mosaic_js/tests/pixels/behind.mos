@@ -1,5 +1,9 @@
 //! Everything that can be behind an effect. The effect shows it as it is, so nothing looks different with it.
 
+import std.drawing.{Canvas, Point, Size}
+import std.style.{Shadow, ShadowLayer, Stop, gradient}
+import std.ui.{Button}
+
 draw Same() {
   func pixel(at: Point, size: Size, behind: Layer) -> Color = behind.at(at)
 }

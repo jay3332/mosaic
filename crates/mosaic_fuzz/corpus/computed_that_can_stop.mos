@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 // Nobody computes a value of a service that isn't asked for, not even to find out whether it is another one: it could stop the program.
 service shop {
   state stock = 2

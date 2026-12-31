@@ -397,6 +397,8 @@ impl<'a> Run<'a> {
                 rtl: Some(given.rtl),
                 can_hover: given.can_hover,
                 text_size: given.text_size,
+                // Only colors are others there.
+                high_contrast: false,
             },
             ..Options::default()
         };

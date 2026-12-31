@@ -391,6 +391,7 @@ func two() -> Missing9 {
   let value: Missing9 = json.decode("[]")
   return value
 }
+import std.json
 >> name.unknown 1:20 `Missing9`: there is no type `Missing9` here
 >> name.unknown 3:15 `Missing9`: there is no type `Missing9` here
 >> name.unknown 4:14 `Missing9`: there is no type `Missing9` here

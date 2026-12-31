@@ -1,5 +1,6 @@
 //! How Tents is painted.
 
+import std.drawing.{Canvas, Path, Point, Rect, Size, Stroke}
 import tents.errors.{Mistakes}
 import tents.squares.{Grid, Square}
 

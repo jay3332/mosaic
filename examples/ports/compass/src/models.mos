@@ -1,6 +1,7 @@
 //! What the app is about. The names are those of the original.
 
 import dates.{DateRange}
+import std.time.{Date}
 
 /// A place to travel to.
 export struct Destination {

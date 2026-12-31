@@ -1,3 +1,6 @@
+import std.drawing.{Point}
+import std.input.{Modifiers}
+
 // Chapter 13, "Gestures": `on wheel` in a phase, before the handler of the view itself. Pages refused such a gesture. The wheel is for the first that uses
 // it, and a phase without a handler, or a condition that is false, leaves it to the next one.
 gesture Turn {

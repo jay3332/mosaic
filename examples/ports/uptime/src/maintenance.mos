@@ -1,5 +1,6 @@
 //! Work that was announced: while it goes on, its monitors aren't asked, and nobody is told that they are down.
 
+import std.time.{Date, Instant, Time, Weekday}
 import words
 
 /// A day and a time of day as clocks here show it.

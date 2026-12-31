@@ -1,5 +1,7 @@
 //! From the bytes of a file to the tokens of JSON.
 
+import std.binary.{Bytes}
+
 /// What a piece of JSON is. Space is skipped, also line breaks: one value after the other needs no sign between them.
 export enum Token {
   case open_curly

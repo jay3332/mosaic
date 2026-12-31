@@ -1,5 +1,6 @@
 //! The text that is being edited: rows, what changes them, and the ways of the cursor through them.
 
+import std.input.{Direction}
 import syntax.{Syntax, is_open_after, syntax_for}
 
 /// A place in the text. The cursor stands before the character at `column`.

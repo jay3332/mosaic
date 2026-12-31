@@ -58,6 +58,8 @@ struct Free {
     next: usize,
     /// The first number that a readable name can have which is taken.
     numbers: HashMap<String, usize>,
+    /// `c` is taken where `C` is.
+    ignores_case: bool,
 }
 
 impl Free {
@@ -66,7 +68,25 @@ impl Free {
             taken: taken.map(str::to_string).collect(),
             next: 0,
             numbers: HashMap::new(),
+            ignores_case: false,
         }
+    }
+
+    /// The same for names that have to differ in more than capital letters.
+    fn ignoring_case(taken: impl Iterator<Item = &'static str>) -> Self {
+        let mut free = Self::new(taken);
+        free.taken = (free.taken.iter())
+            .map(|name| name.to_ascii_lowercase())
+            .collect();
+        free.ignores_case = true;
+        free
+    }
+
+    fn take(&mut self, name: &str) -> bool {
+        self.taken.insert(match self.ignores_case {
+            true => name.to_ascii_lowercase(),
+            false => name.to_owned(),
+        })
     }
 
     fn short(&mut self) -> String {
@@ -74,7 +94,7 @@ impl Free {
             let name = short(self.next);
             self.next += 1;
             // Extensions that hide advertisements hide what begins so.
-            if !name.starts_with("ad") && self.taken.insert(name.clone()) {
+            if !name.starts_with("ad") && self.take(&name) {
                 return name;
             }
         }
@@ -83,14 +103,15 @@ impl Free {
     /// The readable name, with a number if it is taken.
     fn readable(&mut self, name: &str) -> String {
         let name = kebab(name);
-        if self.taken.insert(name.clone()) {
+        if self.take(&name) {
             return name;
         }
-        let next = self.numbers.entry(name.clone()).or_insert(2);
+        let mut next = self.numbers.get(&name).copied().unwrap_or(2);
         loop {
             let numbered = format!("{name}-{next}");
-            *next += 1;
-            if self.taken.insert(numbered.clone()) {
+            next += 1;
+            if self.take(&numbered) {
+                self.numbers.insert(name, next);
                 return numbered;
             }
         }
@@ -127,7 +148,7 @@ enum Named {
 }
 
 impl Names {
-    /// Finds names for all that is in the entries, and in `more` texts that belong to none. No class is called `taken`.
+    /// Finds names for all that is in the entries, and in `more` texts that belong to none. No class is called `taken`, which only elements for other pages have.
     pub fn new(
         entries: &Entries,
         symbols: &Symbols,
@@ -199,7 +220,12 @@ impl Names {
             }];
             (if dev { 0 } else { usize::MAX - count }, place, *named)
         });
-        let mut free = Free::new(reserved().chain(CLASSES_OF_RUNTIME).chain(taken));
+        let known = reserved().chain(CLASSES_OF_RUNTIME).chain(taken);
+        // A page without a `<!doctype>` doesn't tell `c` from `C`, also in an element. Pages of Mosaic have one.
+        let mut free = match taken {
+            Some(_) => Free::ignoring_case(known),
+            None => Free::new(known),
+        };
         let view_name = |id: EntryId| views[entries.all[id].views[0]].name.clone();
         for (named, _) in list {
             let name = match named {
@@ -363,6 +389,17 @@ mod tests {
         assert_eq!(names[52], "aa");
         assert_eq!(names.iter().collect::<HashSet<_>>().len(), names.len());
         assert!(names[..3000].iter().all(|name| name.len() <= 2));
+    }
+
+    #[test]
+    fn a_page_without_a_doctype_tells_all_classes_apart() {
+        let known = || reserved().chain(CLASSES_OF_RUNTIME);
+        let mut free = Free::ignoring_case(known());
+        let all: Vec<String> = (known().map(str::to_owned))
+            .chain((0..500).map(|_| free.short()))
+            .collect();
+        let apart: HashSet<String> = all.iter().map(|name| name.to_lowercase()).collect();
+        assert_eq!(apart.len(), all.len());
     }
 
     #[test]

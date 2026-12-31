@@ -1,9 +1,12 @@
 //! How toasts look: colors, letters, motions, the icons and the spinner.
 
+import std.drawing.{Canvas, Point, Size, Stroke}
+import std.style.{IconData, Motion, Shadow, linear}
+import std.ui.{Base}
 import toast.{Kind}
 
 /// The look of the toasts. The theme of an app that shows them extends it, and can change it.
-export theme ToastLook {
+export theme ToastLook: Base {
   color {
     toast: Color = if look.dark { #000000 } else { #ffffff }
     on_toast: Color = if look.dark { #fcfcfc } else { #171717 }

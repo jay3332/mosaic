@@ -107,6 +107,8 @@ app A {
   title = "My photos"
   window Main { Shown() }
 }
+import std.locale.{Words}
+import std.ui.{Button, Heading, TextField}
 # file: languages/en.toml
 "#;
 
@@ -165,6 +167,7 @@ app A {
   title = "Files"
   window Main { Shown() }
 }
+import std.locale.{Words}
 # file: languages/en.toml
 "$n files" = { 0 = "No files", one = "$n file", other = "$n files" }
 # file: languages/de.toml
@@ -250,6 +253,7 @@ app A {
   window Help(title: manual()) { Shown() }
   window Other(title: "Other", width: 300px) { Shown() }
 }
+import std.locale.{Words}
 # file: languages/de.toml
 "Files in $product" = "Dateien in $product"
 "The manual of $product" = "Das Handbuch von $product"

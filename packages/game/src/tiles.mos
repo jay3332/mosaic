@@ -1,5 +1,8 @@
 //! Maps made of squares, which are written as text.
 
+import std.drawing.{Point, Rect, Size}
+import std.num.{Random}
+
 /// A map. Each character is a square, and those in `walls` stop what moves.
 ///
 /// ```mosaic

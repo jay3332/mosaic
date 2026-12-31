@@ -6,6 +6,7 @@
 import controls.{Above}
 import search_pages.{NoResults, SearchCategories, SearchResults}
 import search_repo.{display_of, search, search_suggestions}
+import std.ui.{Divider, Heading, IconButton, Spinner}
 
 export component Search {
   consume focus, clock

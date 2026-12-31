@@ -4,6 +4,8 @@
 //! Fruit, and what is made of it.
 
 import shapes.{at, blob, block, go, oval, polygon}
+import std.drawing.{Canvas, Stroke}
+import std.style.{Stop, gradient}
 import sweet_pictures.{dim, ground, thick, white}
 
 func leaf(canvas: Canvas, x: int, y: int, turn: deg) {

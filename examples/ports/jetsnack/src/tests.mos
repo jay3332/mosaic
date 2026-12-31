@@ -10,6 +10,9 @@ import paints.{mirrored, part_of, softened}
 import places.{Section, address_of, place_of, section_of, step_to}
 import search_repo.{display_of, matches}
 import snacks.{collections, count_text, format_price, inspired_by_cart, related, snack_with, snacks}
+import std.drawing.{Rect, Size}
+import std.style.{Stop}
+import std.time.{Instant}
 import swiping.{Sign, Track, leaves, sign_behind}
 
 test "prices" {

@@ -1,3 +1,5 @@
+import std.threads.{in_background}
+
 // Kernels with `impl gpu` in works. What this prints is the same wherever they are computed.
 enum Kind { case dark, case usual, case light }
 struct Pixel { red: uint8, green: uint8, blue: uint8, is_seen: bool }

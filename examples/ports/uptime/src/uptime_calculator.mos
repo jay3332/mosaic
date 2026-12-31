@@ -1,6 +1,7 @@
 //! How many beats were up, per minute, hour and day, and what follows from it. Nothing here asks for the time: every question says when it is.
 
 import status.{Status}
+import std.time.{Instant}
 
 /// How many minutes, hours and days are kept.
 export const kept_minutes: int = 24 * 60

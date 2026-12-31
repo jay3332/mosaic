@@ -1,5 +1,7 @@
 //! Where a scroll is after something else has changed, and the views that stick in it.
 
+import std.drawing.{Children, Limits, Point, Size}
+
 component Log {
   state lines = 5
   Scroll(axis: .both, id: "log", label: "log", size: 60px, stick_to_end: true, on click => lines += 1) {

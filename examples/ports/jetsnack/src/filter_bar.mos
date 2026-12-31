@@ -5,6 +5,7 @@
 
 import filters.{FilterGroup, filters, quick}
 import paints.{diagonal, part_of}
+import std.ui.{Tooltip}
 
 /// The round button with which the screen of filters opens. It grows from it, and goes back into it.
 export const filters_name = "filters"

@@ -32,6 +32,7 @@ component App {
     }
   }
 }
+import std.ui.{Button, TextField}
 "#;
 
 fn small() -> (Folder, Play) {
@@ -95,6 +96,7 @@ component App {
     }
   }
 }
+import std.ui.{Base}
 "#,
     )]);
     let mut play = Play::new(&folder.path().join("cells.mos"), KINDS[0], SIZE);
@@ -157,6 +159,7 @@ component App {
     for name in asset.names(\"notes\") { Text(name) }
   }
 }
+import std.ui.{Button}
 ";
     let files = [
         ("notes.mos", program),
@@ -291,6 +294,7 @@ component App {
     Button(on click => clipboard.write_text("copied: $notes")) { "Copy" }
   }
 }
+import std.ui.{Button, TextField}
 "#;
     let folder = Folder::new(&[("keeps.mos", KEEPS)]);
     let program = folder.path().join("keeps.mos");
@@ -345,7 +349,7 @@ fn without_a_terminal() {
 /// It says so at once, and shows no empty box.
 #[test]
 fn a_scene_in_a_terminal() {
-    let program = "import scene3d.{Mesh, Scene3D}\n\ncomponent Ball {\n  Scene3D(\"A ball\") { Mesh(.sphere(1)) }\n}\n";
+    let program = "import std.scene3d.{Mesh, Scene3D}\n\ncomponent Ball {\n  Scene3D(\"A ball\") { Mesh(.sphere(1)) }\n}\n";
     let folder = Folder::new(&[("ball.mos", program)]);
     let run = ["run", "ball.mos", "--target", "terminal"];
     let ran = folder.run(&run);

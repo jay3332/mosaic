@@ -264,7 +264,7 @@ fn listed(params: &[T], name: impl Fn(usize, &'static str) -> String) -> String 
 /// Kernels, for each one the function with its version on lanes, and a call on lists. The definitions are wrong: only the lanes are looked at.
 fn source(make: &mut Make, count: usize) -> (String, Vec<Kernel>) {
     let mut out = String::from(
-        "func mix(a: Lanes<int>, b: Lanes<int>) -> Lanes<int> {\nlet sum = a.wrapping_add(b)\nreturn sum.bit_xor(a.min(b))\n}\n",
+        "func mix(a: Lanes<int>, b: Lanes<int>) -> Lanes<int> {\nlet sum = a.wrapping_add(b)\nreturn sum.bit_xor(a.min(b))\n}\nimport std.num.{Lanes}\n",
     );
     let mut kernels = Vec::new();
     for i in 0..count {

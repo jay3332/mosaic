@@ -23,6 +23,7 @@ component Counts {
     TextField(label: \"Name\", value: bind name)
   }
 }
+import std.ui.{Button, TextField}
 ";
 
 fn play(folder: &Folder) -> Play {

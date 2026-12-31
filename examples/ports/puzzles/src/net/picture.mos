@@ -1,6 +1,7 @@
 //! How Net is painted.
 
 import net.tiles.{Field, step_x, step_y, ways, wires}
+import std.drawing.{Canvas, Point, Rect, Size, Stroke}
 
 /// One tile as it is to be seen.
 export struct Cell {

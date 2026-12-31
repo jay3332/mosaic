@@ -8,6 +8,9 @@ import press.{has_command}
 import region.{Edge, Region, Spot, edge_at, edge_reach, touch_reach}
 import roll_paint.{GhostShapes, Lanes, NoteInk, NoteShapes}
 import roll_space.{note_at}
+import std.drawing.{Point, Rect}
+import std.input.{Pointer}
+import std.style.{Cursor}
 import track.{Note, Track}
 import track_colors.{chosen_tint, track_tint}
 import track_names.{track_name}

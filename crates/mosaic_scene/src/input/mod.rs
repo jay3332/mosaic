@@ -155,6 +155,12 @@ impl Scene {
             self.note_use_of_alt();
         }
         let used = self.handle(input, host);
+        self.follow_input(host);
+        used
+    }
+
+    /// What follows after each input.
+    fn follow_input(&mut self, host: &mut dyn Host) {
         self.deliver(host);
         self.end_lost_presses();
         self.deliver(host);
@@ -165,7 +171,6 @@ impl Scene {
         self.update_carry(host);
         self.update_drop_target(host);
         self.deliver(host);
-        used
     }
 
     fn handle(&mut self, input: Input, host: &mut dyn Host) -> bool {

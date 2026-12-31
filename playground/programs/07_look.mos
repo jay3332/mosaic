@@ -1,6 +1,8 @@
 //! A theme of your own: a few numbers, and everything follows.
 
-theme Orchard {
+import std.ui.{Badge, Base, Card, Progress}
+
+theme Orchard: Base {
   look {
     // 0 to 360: 25 is red, 80 amber, 140 green, 260 blue.
     hue = 140.0

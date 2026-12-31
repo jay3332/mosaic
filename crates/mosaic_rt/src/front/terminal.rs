@@ -37,6 +37,7 @@ pub(super) fn appearance_of(cx: &Shell) -> Appearance {
         right_to_left: turns::is_rtl(),
         can_hover: false,
         text_size: 0,
+        high_contrast: false,
     }
 }
 

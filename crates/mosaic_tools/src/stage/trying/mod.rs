@@ -43,6 +43,7 @@ pub use wait::Came;
 ///   state count = 0
 ///   Button(\"$count\", on click => count += 1)
 /// }
+/// import std.ui.{Button}
 /// ")]);
 /// let subject = Subject::find(&workspace, "Counter")?;
 /// let mut attempt = Attempt::begin(&workspace, &subject, &Surroundings::default())?;

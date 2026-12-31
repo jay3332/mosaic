@@ -1,5 +1,7 @@
 //! paint 354 460 --click 'button:Label'
 
+import std.ui.{ColorField}
+
 export component Preview {
   state tint: Color? = #2563eb
   Column(pad_x: space.xl) {

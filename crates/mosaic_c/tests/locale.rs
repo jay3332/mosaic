@@ -10,9 +10,10 @@ use mosaic_ir::{FuncId, Optimize, Program, Test};
 
 /// The C of a finished program that prints one text, whose numbers can't be known before it runs.
 fn made(text: &str, languages: &[&str]) -> String {
-    let source = format!(
+    let mut source = format!(
         "async func main() {{\n  let n = \"12 34\".split(\" \").count\n  print({text})\n}}\n"
     );
+    source += &mosaic_check::imports_for(&source);
     let project = Project::single("app.mos", source);
     let checked = mosaic_check::check(&project);
     if let Some(found) = checked.diagnostics.iter().find(|d| d.is_error()) {

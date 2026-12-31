@@ -55,7 +55,7 @@ pub(super) const ALL: Look = Look {
 /// use mosaic_tools::{Answer, Workspace};
 ///
 /// let mut workspace = Workspace::in_memory("app");
-/// workspace.set_modules(&[("a.mos", "component Save {\n  Button(\"Save\", on click {})\n}\n")]);
+/// workspace.set_modules(&[("a.mos", "component Save {\n  Button(\"Save\", on click {})\n}\nimport std.ui.{Button}\n")]);
 /// let subject = Subject::find(&workspace, "Save")?;
 /// let seen = Seen::look(&workspace, &subject, &Surroundings::read([("size", "200x60")])?)?;
 /// let text = seen.text(Default::default());

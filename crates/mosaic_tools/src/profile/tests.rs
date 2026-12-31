@@ -23,6 +23,7 @@ func sum(items: List<int>) -> int {
 func twice(i: int) -> int = i * 2
 
 func word(count: int) -> string = if count < 5 { "few" } else { "many" }
+import std.ui.{Button}
 "#;
 
 fn profile(actions: &str) -> Profile {

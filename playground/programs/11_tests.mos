@@ -1,5 +1,7 @@
 //! A component that is tried without hands.
 
+import std.ui.{IconButton}
+
 export component Stepper {
   property most: int = 3
   state count = 0

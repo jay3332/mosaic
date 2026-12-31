@@ -74,19 +74,23 @@ impl Checker<'_> {
                 hidden = Some((path, entry.span));
             }
         }
-        if self.is_strict() {
-            found.extend(self.in_library(name).filter(|e| wanted.accepts(e.def)));
-        }
+        found.extend(self.in_library(name).filter(|e| wanted.accepts(e.def)));
         found.sort_by(|a, b| (a.origin, &a.path).cmp(&(b.origin, &b.path)));
         (found, hidden)
     }
 
     /// The public modules of the library that export a name.
     fn in_library(&self, name: Symbol) -> impl Iterator<Item = Exported> {
+        // `cli.parse` and `cli.show` are written with the name of the service, so nobody means them with `parse` or `show` alone.
+        let is_meant_alone =
+            move |module: &str| module != "cli" || !matches!(name.as_str(), "parse" | "show");
         homes(name.as_str()).into_iter().filter_map(move |home| {
             let Home::Module(module) = home else {
                 return None;
             };
+            if !is_meant_alone(module) {
+                return None;
+            }
             let module = Inside::Public(self.public_called(module)?);
             Some(Exported {
                 path: self.path_of(module),

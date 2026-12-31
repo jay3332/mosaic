@@ -1,0 +1,28 @@
+//! A counter from plain views, with nothing imported.
+
+app __Name__ {
+  title = "__title__"
+  window Main(width: 480px, height: 560px) { App() }
+}
+
+export component App {
+  state count = 0
+
+  Column(pad: 24px, gap: 12px, align: .start) {
+    Text("Pressed $count times")
+    Box(
+      role: .button,
+      pad: 8px,
+      border: Border(color.text, 1px),
+      radius: 6px,
+      when hovered { set opacity = 70% },
+      on click => count += 1,
+    ) { "Press" }
+  }
+}
+
+test "counts" {
+  let view = render App()
+  view.find(.button, "Press").click()
+  expect view.text.contains("Pressed 1 times")
+}

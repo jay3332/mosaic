@@ -35,7 +35,7 @@ component App {
     Text(\"$left seconds\")
     if let number = rows { Text(\"$number rows\") }
   }
-}
+}\nimport std.ui.{Button}
 ";
 
 /// The lines about each action.
@@ -141,7 +141,7 @@ component App {
     Spinner(label: \"Loading\")
     Text(\"$seconds seconds\")
   }
-}
+}\nimport std.ui.{Spinner}
 ";
     let steps = lines(text, "wait 300ms; wait idle; wait text \"4 seconds\"");
     assert_eq!(steps[1][0], "idle already");

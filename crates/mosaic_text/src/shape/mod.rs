@@ -142,6 +142,20 @@ pub(crate) fn track(glyphs: &mut [Glyph], tracking: f32, rtl: bool) {
     }
 }
 
+/// Adds the extra space between words to glyphs in visual order, as `word-spacing` does in CSS: not at tabs and other signs without ink.
+pub(crate) fn part_words(glyphs: &mut [Glyph], chars: &[Char], words: f32, rtl: bool) {
+    if words == 0.0 {
+        return;
+    }
+    for glyph in glyphs {
+        let is_space = matches!(chars[glyph.cluster as usize].code(), 0x20 | 0xA0);
+        if is_space && glyph.advance > 0.0 {
+            glyph.advance += words;
+            glyph.dx += if rtl { words } else { 0.0 };
+        }
+    }
+}
+
 #[cfg(all(test, feature = "shaping"))]
 mod tests {
     //! The two shapers have to agree wherever the simple one is meant to be used.

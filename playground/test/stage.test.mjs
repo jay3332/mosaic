@@ -55,6 +55,7 @@ const COUNTER = `component Counter {
     Button(on click { count += 1; print("now $count") }, width: 300px, height: 100px) { "$count" }
   }
 }
+import std.ui.{Button}
 `;
 
 test('a program is painted, and hears clicks and keys', options, async () => {
@@ -131,7 +132,7 @@ test('fingers scroll and press', options, async () => {
     globalThis.said = [];
     globalThis.stage = new Stage(document.querySelector('#place'), { heard: what => said.push(what) });
   });
-  const shown = await show('component A {\n  Scroll(height: 300px) {\n    for i in 0..<40 {\n      Button(on click { print("pressed $i") }, width: 300px, height: 50px) { "$i" }\n    }\n  }\n}\n');
+  const shown = await show('component A {\n  Scroll(height: 300px) {\n    for i in 0..<40 {\n      Button(on click { print("pressed $i") }, width: 300px, height: 50px) { "$i" }\n    }\n  }\n}\nimport std.ui.{Button}\n');
   assert.equal(shown.ok, true, JSON.stringify(shown));
   await page.waitForTimeout(300);
   await page.touchscreen.tap(100, 20);
@@ -161,7 +162,7 @@ test('its size is that of the place', options, async () => {
 });
 
 test('a mistake while it runs has a place', options, async () => {
-  await show('component A {\n  state n = 0\n  Button(on click { n = 1 / n }, width: 300px, height: 200px) { "Go" }\n}\n');
+  await show('component A {\n  state n = 0\n  Button(on click { n = 1 / n }, width: 300px, height: 200px) { "Go" }\n}\nimport std.ui.{Button}\n');
   await page.waitForTimeout(200);
   await page.mouse.click(100, 100);
   const { message, line } = await heard('stopped');
@@ -170,7 +171,7 @@ test('a mistake while it runs has a place', options, async () => {
 });
 
 test('a loop that never ends is ended, and the page goes on', options, async () => {
-  await show('component A {\n  state n = 0\n  Button(on click { while true { n += 1 } }, width: 300px, height: 200px) { "Go" }\n}\n');
+  await show('component A {\n  state n = 0\n  Button(on click { while true { n += 1 } }, width: 300px, height: 200px) { "Go" }\n}\nimport std.ui.{Button}\n');
   await page.waitForTimeout(200);
   await page.mouse.click(100, 100);
   assert.equal(await heard('stuck'), true);
@@ -238,6 +239,7 @@ app Harbour {
   provide greeter = Loud()
   window Home { Main() }
 }
+import std.ui.{Button}
 `;
   const shown = await show(app);
   assert.deepEqual([shown.ok, shown.component, shown.components], [true, null, ['main.Main']]);

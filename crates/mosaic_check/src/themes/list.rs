@@ -36,7 +36,7 @@ pub struct TokenValue {
 ///
 /// let mut project = mosaic_check::Project::new();
 /// let app = project.add_package("app", "src/");
-/// project.add_file(app, "main.mos", "export theme Sea { color { accent = #0a5f7a } }\n");
+/// project.add_file(app, "main.mos", "import std.ui.{Base}\n\nexport theme Sea: Base { color { accent = #0a5f7a } }\n");
 /// let program = mosaic_check::check(&project).program;
 /// let sea = program.themes.iter_enumerated().find(|(_, t)| t.name == "Sea").unwrap().0;
 /// let tokens = mosaic_check::token_values(&program, &[sea]);

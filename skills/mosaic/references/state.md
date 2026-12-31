@@ -5,6 +5,8 @@
 The component that owns a value has a `state`. Others get it as a `property` and ask for changes with an `event`.
 
 ```mosaic
+import std.ui.{IconButton}
+
 component Stepper {
   property value: int
   event change(value: int)
@@ -37,6 +39,8 @@ component Order {
 ## Shared state: services
 
 ```mosaic
+import std.ui.{Button}
+
 export struct Product { id: int, name: string, price: float }
 
 export service cart {
@@ -57,6 +61,8 @@ Only its own functions change the state of a service. Use one for what belongs t
 What reaches a server is a service whose functions have no body, with an implementation that the `app` provides and another one for tests:
 
 ```mosaic
+import std.http.{HttpError}
+
 export struct NewAccount { email: string }
 
 export service accounts {
@@ -82,6 +88,10 @@ A `context` is a value for a part of the tree: `context compact: bool = false`, 
 ## Loading
 
 ```mosaic
+import std.http.{HttpError}
+import std.json
+import std.ui.{ErrorNote, Skeleton}
+
 struct User { id: int, name: string }
 
 async func load_user(id: int) -> Result<User, HttpError> needs { http } {
@@ -128,6 +138,8 @@ component Profile {
 ## Doing things
 
 ```mosaic
+import std.ui.{Button, TextArea, toasts}
+
 component Editor {
   property name: string
   consume clock, files, toasts
@@ -176,6 +188,9 @@ component Editor {
 ## Undo
 
 ```mosaic
+import std.input.{History}
+import std.ui.{Button, IconButton}
+
 component Shopping {
   state items: History<List<string>> = History(["Bread"])
   Column(gap: space.sm) {
@@ -207,6 +222,8 @@ component Shopping {
 ## Screens
 
 ```mosaic
+import std.ui.{Button, EmptyState}
+
 app Shop {
   title = "Shop"
   route "/" => Home()
@@ -228,6 +245,10 @@ component ProductScreen {
 When the items are known while the program is built, a `for` makes a route for each. The page gets the item itself, so nothing has to be looked up:
 
 ```mosaic
+import std.json
+import std.ui.{Redirect}
+import std.url
+
 struct Post { name: string, text: string }
 const posts = [Post("Lemon cake", "With a thick crust.")]
 
@@ -254,7 +275,7 @@ Only the first window is there at the start. `window.open(.settings)`, with `con
 
 `Link("Help", href: "/help")` goes to a place, and so do `Button`, `ListRow` and `NavItem` with `href`. In a handler, `router.push("/done")` and `router.back()` do it, with `consume router`. `router.back(to: "/")` leaves a flow of several pages at once. All three come true when the handler has ended, so `router.path` is still the old place in the next line.
 
-With `schemes = ["com.example.shelf"]` in the `app`, the system opens `com.example.shelf:/books/7` with the program, at its route. Anybody can open such an address, so a page must not change, send or buy anything just because it is shown. For an answer, as after signing in, `await arrivals.place("/signed-in")` gives the whole place, and the router stays: compare the `state` in it with the one that you have sent, and go on waiting when it is another one. Files of the `file_types` of the `app` come from `await arrivals.opened()`, in a loop in `mount`. Both also work in a page that somebody has installed (Chrome and Edge on computers, and only with an `icon`). There `shelf` is `web+shelf:`, and a scheme with dots does nothing, so add a short one for pages: `schemes = ["com.example.shelf", "shelf"]`.
+With `schemes = ["com.example.shelf"]` in the `app`, the system opens `com.example.shelf:/books/7` with the program, at its route. Anybody can open such an address, so a page must not change, send or buy anything just because it is shown. For an answer, as after signing in, `await arrivals.place("/signed-in")` gives the whole place, and the router stays: compare the `state` in it with the one that you have sent, and go on waiting when it is another one. `mosaic run` registers no `schemes`; there, and for services that take no scheme, `await arrivals.listen("/signed-in", async address => { window.open_url("…redirect_uri=${url.encode(address)}…"); return await arrivals.place("/signed-in") })` gives an address `http://127.0.0.1:<port>/signed-in` while the function runs, and `none` on pages and phones. For OAuth take the package `packages/sign-in` instead of writing it. Files of the `file_types` of the `app` come from `await arrivals.opened()`, in a loop in `mount`. Both also work in a page that somebody has installed (Chrome and Edge on computers, and only with an `icon`). There `shelf` is `web+shelf:`, and a scheme with dots does nothing, so add a short one for pages: `schemes = ["com.example.shelf", "shelf"]`.
 
 A `Scroll` with `Router()` in its block begins at the top for each new page, and is at the old place after going back or forward. `SidebarLayout` does the same. If your own component gets the page as `children`, write `PageScroll(fill: true) { children }` for it. `Link("Prices", href: "#prices")` and `router.push("/tea#prices")` lead to the view with `id: "prices"`.
 
@@ -263,6 +284,8 @@ A `Scroll` with `Router()` in its block begins at the top for each new page, and
 `storage` keeps values between runs with `save` and `load`, and texts with `set` and `get`, on the web and in native programs. It needs `consume storage`. In a test it is empty at first and gone at the end, so a second `render` is the next start of the program:
 
 ```mosaic
+import std.ui.{Checkbox, TextField}
+
 struct Item { name: string, bought: bool = false }
 
 component Shopping {
@@ -298,6 +321,7 @@ test "keeps the list after closing" {
 ## The system
 
 These are services too: `storage` keeps small values between runs, `files` reads and writes files, and there are `clipboard`, `notifications`, `share` and `random`.
+- `random.id()` names things. What nobody may guess, a key or the `state` of a sign-in, is `random.secret()`: 32 bytes from the system, as a text that an address can have.
 - `await clipboard.write_text(text)` and `await notifications.request()` give a `bool`. Browsers allow both only right after a press, so nothing else may be awaited before them in the handler. Say "Copied" only after a `true`.
 - Pictures: `on paste(items)` on the outermost view, or around a field, gets files, a picture or text on Ctrl+V, as `DropItem`s: `case picture(data)` has the bytes of a PNG file for `image.decode(data)` or `image.bytes(data)`. Text goes into the field that has the focus and isn't told. `await clipboard.read_picture()` is `Bytes?`, for a button and for a picture that has text with it. `await clipboard.write_picture(data)` is a `bool`; make `data` with `await pixels.png()` before the press.
 - A new field in something that `storage.save` keeps needs a default. What doesn't fit any more is `none` for `load`, and the next `save` puts it under `"key.old"`.

@@ -1,5 +1,7 @@
 //! `self.hovered`, `self.pressed` and `self.focused`: what happens somewhere in a component.
 
+import std.ui.{Button}
+
 component Card {
   property title: string
   property children: View

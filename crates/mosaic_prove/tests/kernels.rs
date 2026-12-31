@@ -87,6 +87,7 @@ fn compiled(source: &str) -> (Program, Project) {
             _ => writeln!(code, "{}\n", text(item.span)).expect("strings don't fail"),
         }
     }
+    code += &mosaic_check::imports_for(&code);
     let project = project(&code);
     let checked = mosaic_check::check(&project);
     if let Some(found) = checked.diagnostics.iter().find(|d| d.is_error()) {

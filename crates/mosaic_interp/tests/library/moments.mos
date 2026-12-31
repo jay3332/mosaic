@@ -1,5 +1,11 @@
 //! Tests that look at a motion before it is over.
 
+import std.drawing.{Point}
+import std.style.{Motion, Motions, linear, spring, steps}
+import std.test.{TestClock}
+import std.time.{Instant}
+import std.ui.{Button}
+
 const steady: Motion = linear(160ms)
 
 component Moving {

@@ -1,6 +1,6 @@
 //! What moves: `enter`, `exit`, `animate` for a new place among siblings, and `shared`. Everything else that `animate` moves is in the style sheet.
 
-use mosaic_abi::PropId;
+use mosaic_abi::{NodeKind, PropId};
 use mosaic_base::Span;
 use mosaic_ir::style::{Layer, Source, Style, StyleValue};
 
@@ -37,7 +37,12 @@ impl<'p> Gen<'p> {
             }
             match name {
                 "_enter" => self.uses(Of::ENTER),
-                "_exit" => self.uses(Of::EXIT),
+                "_exit" => {
+                    self.uses(Of::EXIT);
+                    if self.plan().nodes[node].node.kind != NodeKind::Layer {
+                        self.uses(Of::STAGE);
+                    }
+                }
                 _ if self.is_beside_changes(node, call) => self.uses(Of::PLACES),
                 // The style sheet does all the rest, but only the script can go on with the speed of a spring.
                 _ if !self.may_spring(layer, played.as_ref()) && !self.plan().is_shared(node) => {
@@ -284,6 +289,18 @@ impl<'p> Gen<'p> {
     fn played(&mut self, text: &str, name: &str) -> js::Expr {
         if let Some(var) = self.views.scripts.get(text) {
             return (*var).into();
+        }
+        // Whatever comes or goes begins without a speed.
+        if !matches!(name, "_enter" | "_exit") && text.contains("_spring:[") {
+            self.uses(Of::SPRING);
+        }
+        if name != "_motion" {
+            if text.contains("_collapse:true") {
+                self.uses(Of::COLLAPSE);
+            }
+            if text.contains("_parts:[") {
+                self.uses(Of::MOTIONS);
+            }
         }
         let var = self.var(name.trim_start_matches('_'));
         self.views.scripts.insert(text.to_owned(), var);

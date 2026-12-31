@@ -1,5 +1,13 @@
 //! Functions that use every part of the language outside of views. The test calls each with many arguments.
 
+import std.binary.{Bytes}
+import std.drawing.{Point}
+import std.json
+import std.num.{NumberBase, Random, clamp, float2, float3, float4}
+import std.time.{Date, Instant, Time}
+import std.url.{Url, UrlQuery}
+import std.url
+
 struct Row { name: string, tags: List<string>, n: int }
 struct Small { a: int, b: uint8, c: bool }
 struct Wide { row: Row, at: Point, more: (float, string)?, small: Small }

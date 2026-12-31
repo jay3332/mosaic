@@ -42,7 +42,9 @@ fn texts_have_the_size_that_the_person_wants() {
     let source = |setting: &str| {
         format!(
             r#"
-theme Light {{
+import std.ui.{{Base}}
+
+theme Light: Base {{
   look {{ dark = false }}
   font {{ body = Font(size: 15px, line: 21px, weight: 400) }}
   control {{ high = 32px, square = control.high }}
@@ -112,6 +114,54 @@ component App {{
     }
 }
 
+/// `Base` has other colors where the person wants more contrast, and themes and views can ask for it. The size of text stays what it is.
+#[test]
+fn themes_answer_to_more_contrast() {
+    let source = r#"
+theme Light: Base { look { dark = false }; control { high: px = 32px } }
+theme Card: Light { color { text_muted = if look.high_contrast { #000000 } else { #555555 } } }
+app Main { theme = Light; window Main() { App() } }
+component Told {
+  property name: string
+  computed text = "$name ${look.high_contrast} ${color.line == color.line_strong} ${color.text_muted == #000000} ${control.high / 1px}"
+  mount { print(text) }
+  watch text { print(text) }
+  Box(size: control.high, background: color.text_muted)
+}
+component App {
+  Column { Told(name: "all"); Column(theme: Card) { Told(name: "part") } }
+}
+import std.ui.{Base}
+"#;
+    let wants = |shown: &mut Shown, high_contrast: bool, scale: f32| {
+        shown.rt.set_look(Look {
+            high_contrast,
+            text_size: mosaic_abi::text_step(scale),
+            ..Look::default()
+        });
+        shown.frame(16.0);
+        shown.printed()
+    };
+    let usual = "all false false false 32; part false false false 32";
+    for mut shown in shown("web", source) {
+        assert_eq!(shown.printed(), usual);
+        assert_eq!(
+            wants(&mut shown, true, 1.0),
+            "all true true false 32; part true true true 32"
+        );
+        assert_eq!(
+            wants(&mut shown, true, 2.0),
+            "all true true false 64; part true true true 64"
+        );
+        assert_eq!(wants(&mut shown, false, 1.0), usual);
+    }
+    // A terminal has colors of its own.
+    for mut shown in shown("terminal", source) {
+        assert!(shown.printed().starts_with("all false"));
+        assert_eq!(wants(&mut shown, true, 1.0), "");
+    }
+}
+
 /// A field of the library gets the focus from a finger when that is lifted, and not if it scrolls. A mouse gives it at once.
 #[test]
 fn a_finger_that_scrolls_leaves_fields_alone() {
@@ -126,6 +176,7 @@ component App {
     Box(width: 100px, height: 900px)
   }
 }
+import std.ui.{TextArea, TextField}
 "#;
     use PointerAction::{Down, Move, Up};
     let has_focus = |shown: &mut Shown| shown.rt.window_scene(0).focused().is_some();
@@ -169,6 +220,7 @@ component App {
     Select(label: "City", hide_label: true, options: ["Oslo", "Rome", "Lima"], name: c => c, value: bind city)
   }
 }
+import std.ui.{Select}
 "#;
     use PointerAction::{Down, Up};
     /// Whether the first two entries look the same beside their words.

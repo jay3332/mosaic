@@ -1,5 +1,9 @@
 //! What a browser finds out by itself: how high a text without letters is, and which conditions hold when there are many, or some about two components.
 
+import std.test.{TestView}
+import std.ui.{Button}
+import std.style.{Extent}
+
 component Lines {
   property name: string
   property words: List<string> = []

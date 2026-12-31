@@ -56,6 +56,12 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium firefox webkit
           npm test
+      - name: Ask axe about the pages of all examples
+        if: ${{ !cancelled() }}
+        env:
+          NODE_PATH: ${{ github.workspace }}/site/node_modules
+          AXE: ${{ github.workspace }}/site/node_modules/axe-core/axe.min.js
+        run: python3 -u crates/mosaic_cli/tests/examples/run.py --tool target/release/mosaic --target web
       # After the tests of the site, which look at every file that it has.
       - name: Make the playground
         run: |

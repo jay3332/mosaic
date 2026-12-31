@@ -1,7 +1,8 @@
 //! Puts the demo server in the place of the network.
 
 import demo_server.{Backend}
-import json
+import std.http.{HttpError, Request, Response}
+import std.json
 
 /// Where the demo keeps its accounts, articles and hearts, so that a new account is still there tomorrow.
 const key = "demo"

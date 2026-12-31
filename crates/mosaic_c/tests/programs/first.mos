@@ -1,6 +1,8 @@
 //! The first of several works, and works with a limit. Every target runs it.
 
 import std.tasks.{first, within}
+import std.test.{TestClock}
+import std.ui.{Button}
 
 async func load(name: string, time: Duration) -> string needs { clock } {
   print("$name begins")

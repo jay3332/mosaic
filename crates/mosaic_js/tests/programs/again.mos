@@ -1,5 +1,7 @@
 //! A function that gives views, in two places. Each has views of its own, also when the function is written out in both.
 
+import std.ui.{Button}
+
 component App {
   state is_on = false
 

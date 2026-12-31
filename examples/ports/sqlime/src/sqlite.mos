@@ -1,5 +1,7 @@
 //! What the playground asks of SQLite. `library.mos` answers with the library in C, and `small/engine.mos` from memory.
 
+import std.binary.{Bytes}
+
 /// One value of a row.
 export enum Cell {
   /// `NULL`.

@@ -1,6 +1,7 @@
 //! Stand-ins for tests and pictures. Nothing here is part of the app.
 
 import samples.{sample}
+import std.http.{HttpError, Request, Response}
 
 const no_answer: Result<Response, HttpError> = .error(.status(404, ""))
 

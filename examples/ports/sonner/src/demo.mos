@@ -2,6 +2,7 @@
 
 import samples.{Buttons, Changes, Contents, Kinds, Promises, Times}
 import state.{toast}
+import std.ui.{Button, Heading, Segments, Select, Switch}
 import toast.{Position}
 import toaster.{Shade, Toaster}
 

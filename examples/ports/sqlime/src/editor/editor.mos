@@ -2,6 +2,8 @@
 
 import editor.code.{Code}
 import editor.rows.{Line, Rows}
+import std.drawing.{Canvas, Point, Rect, Size}
+import std.input.{Key, Pointer}
 
 func row_height() -> px = font.code.line
 /// Between the frame and the text.

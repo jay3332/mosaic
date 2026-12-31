@@ -17,6 +17,7 @@ use crate::workspace::one_path;
 /// The names of the templates, the usual one first.
 pub const NAMES: &[&str] = &[
     "app",
+    "bare",
     "phone",
     "dashboard",
     "site",
@@ -52,6 +53,14 @@ fn template(name: &str) -> Option<Template> {
             &[
                 MANIFEST,
                 ("src/main.mos", include_str!("../templates/app.mos")),
+            ],
+        ),
+        "bare" => (
+            "an app from plain views",
+            "mosaic run",
+            &[
+                MANIFEST,
+                ("src/main.mos", include_str!("../templates/bare.mos")),
             ],
         ),
         "phone" => (
@@ -234,10 +243,12 @@ fn name_of(folder: &str) -> String {
     if name.starts_with(|c: char| c.is_ascii_digit()) {
         name.insert_str(0, "app_");
     }
-    // Others have to be able to write it in an import.
-    if mosaic_syntax::lex(FileId::default(), &name).tokens[0]
-        .kind
-        .is_keyword()
+    // Others have to be able to write it in an import, where `std` is the standard library.
+    let is_std = name == "std";
+    if is_std
+        || mosaic_syntax::lex(FileId::default(), &name).tokens[0]
+            .kind
+            .is_keyword()
     {
         name.push_str("_app");
     }

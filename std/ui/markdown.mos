@@ -1,7 +1,7 @@
 //! Shows and reads Markdown: the answer in a chat, a page of documentation, a text that somebody typed.
 //!
 //! ```mosaic
-//! import markdown.{Markdown}
+//! import std.markdown.{Markdown}
 //!
 //! Markdown("Wash the rice **three** times, and see [the long version](/rice).")
 //! ```
@@ -25,7 +25,7 @@ import ui.markdown_signs.{entity_name, slug, unescaped}
 /// A table has the words of the heading above it as its name, for screen readers and for whoever gets to it with Tab.
 ///
 /// ```mosaic
-/// import markdown.{Markdown}
+/// import std.markdown.{Markdown}
 ///
 /// Markdown(answer, font: font.small)
 /// Markdown(question, color: color.on_accent)
@@ -64,6 +64,9 @@ export enum Pictures {
 /// Shows the notes of GitHub, such as `> [!TIP]`, as a `Callout`, and all else as usual. This is what a `Markdown` without a `show` does.
 ///
 /// ```mosaic
+/// import std.markdown
+/// import std.markdown.{Block}
+///
 /// func own(block: Block, usual: View) -> View = match block {
 ///   case tag("forecast", values, _) => Forecast(city: values["city"] ?? "")
 ///   case _ => markdown.notes(block, usual)
@@ -320,7 +323,7 @@ func escaped(address: string, is_in_angles: bool) -> string {
 // Folders of texts
 
 /// A text out of a folder, which `markdown.files` gives. `T` is what stands between the two lines `---` at its top.
-export struct File<T> {
+export struct Document<T> {
   /// Its path in the package: `posts/2026/rice.md`.
   file: string
   /// Its path in the folder, without the ending: `2026/rice`.
@@ -338,11 +341,11 @@ export struct File<T> {
 /// with `.md`, while the program is built.
 ///
 /// ```mosaic
-/// import markdown
-/// import markdown.{File}
+/// import std.markdown
+/// import std.markdown.{Document}
 ///
 /// struct Post { day: Date; tags: List<string> = [] }
-/// const posts: List<File<Post>> = markdown.files("posts", at: name => "/blog/$name")
+/// const posts: List<Document<Post>> = markdown.files("posts", at: name => "/blog/$name")
 ///
 /// for post in posts.sorted(by: post => post.head.day).reversed() key post.name { Link(post.title, href: post.address) }
 /// ```
@@ -365,7 +368,7 @@ export struct File<T> {
 /// - Pictures are found from the file, as in `![A pot](rice.jpg)`, and come with the program.
 ///
 /// The folder is known while the program is built, as for `asset.names`. Give the list a name with `const`.
-export intrinsic func files<T>(folder: string, at: ((string) -> string)? = none) -> List<File<T>>
+export intrinsic func files<T>(folder: string, at: ((string) -> string)? = none) -> List<Document<T>>
 
 /// What the compiler has read of a file.
 struct Source<T> {
@@ -385,7 +388,7 @@ struct Source<T> {
 // In place of `files`, the compiler calls `made` with what it has found.
 intrinsic func found<T>(folder: string) -> List<Source<T>>
 
-func made<T>(sources: List<Source<T>>, at: ((string) -> string)?) -> List<File<T>> {
+func made<T>(sources: List<Source<T>>, at: ((string) -> string)?) -> List<Document<T>> {
   var addresses: Map<string, string> = [:]
   if let at = at {
     for source in sources { addresses[source.file] = at(source.name) }
@@ -398,7 +401,7 @@ func made<T>(sources: List<Source<T>>, at: ((string) -> string)?) -> List<File<T
       let link =
         (to: string) => source.pictures[to] ?? page_of(to, file: source.file, addresses: addresses) ?? to
       let is_done = source.pictures.is_empty && at == none
-      return File(
+      return Document(
         source.file,
         name: source.name,
         address: addresses[source.file] ?? "",

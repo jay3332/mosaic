@@ -1,3 +1,5 @@
+import std.test.{TestClock}
+
 /// Each of these sleeps ends in a turn of its own, all at the same moment.
 component App {
   consume clock

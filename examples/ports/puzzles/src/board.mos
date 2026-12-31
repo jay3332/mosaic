@@ -3,6 +3,7 @@
 import frame.midend.{Midend}
 import frame.pointing.{Pointing}
 import frame.puzzle.{Input, Puzzle}
+import std.drawing.{Size}
 
 /// How large a tile gets at most. A small puzzle would look silly on a large screen.
 const largest_tile: px = 112px

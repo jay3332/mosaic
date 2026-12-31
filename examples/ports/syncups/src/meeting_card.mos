@@ -2,6 +2,8 @@
 
 import meeting_clock.{MeetingClock}
 import models.{SyncUpTheme}
+import std.drawing.{Canvas, Size, Stroke}
+import std.ui.{IconButton}
 
 export component MeetingCard {
   property time: MeetingClock

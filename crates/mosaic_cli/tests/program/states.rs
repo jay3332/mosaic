@@ -34,6 +34,7 @@ export component Door {
     }
   }
 }
+import std.ui.{Button}
 ";
 
 #[test]
@@ -102,6 +103,7 @@ export component Post {
     Button(\"Send\", disabled: true, on click => is_sent = true)
   }
 }
+import std.ui.{Button}
 ";
     let sends = |source: &str| -> Vec<String> {
         let text = Folder::package(source).run(&["states", "Post"]).ended(0);

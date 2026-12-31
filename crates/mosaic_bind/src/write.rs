@@ -87,6 +87,10 @@ impl Writer {
             self.line("");
             self.doubts(&library.doubts);
         }
+        if uses_bytes(library) {
+            self.line("");
+            self.line("import std.binary.{Bytes}");
+        }
         for it in &library.enums {
             self.line("");
             self.plain_enum(it);
@@ -350,6 +354,31 @@ pub fn ty(it: &Type) -> String {
     }
 }
 
+/// Whether a declaration needs `Bytes`, the only one of these types that has to be imported.
+fn uses_bytes(library: &Library) -> bool {
+    let items = library.groups.iter().flat_map(|group| &group.items);
+    let mut items = items.chain(library.helpers.iter().map(|helper| &helper.item));
+    items.any(|item| match &item.kind {
+        ItemKind::Handle(_) | ItemKind::Enum(_) => false,
+        ItemKind::Struct(it) => it.fields.iter().any(|field| has_bytes(&field.ty)),
+        ItemKind::Const(it) => has_bytes(&it.ty),
+        ItemKind::Func(it) => {
+            has_bytes(&it.result) || it.params.iter().any(|param| has_bytes(&param.ty))
+        }
+    })
+}
+
+fn has_bytes(it: &Type) -> bool {
+    match it {
+        Type::Bytes => true,
+        Type::List(of) | Type::Set(of) | Type::Optional(of) | Type::Result(of) => has_bytes(of),
+        Type::Map(key, value) => has_bytes(key) || has_bytes(value),
+        Type::Tuple(parts) => parts.iter().any(has_bytes),
+        Type::Func(params, result) => has_bytes(result) || params.iter().any(has_bytes),
+        _ => false,
+    }
+}
+
 fn list(types: &[Type]) -> String {
     types.iter().map(ty).collect::<Vec<_>>().join(", ")
 }
@@ -597,7 +626,9 @@ export extern c "tiny.h" link "tiny" link "m" {
                 .item(),
             ],
         )];
-        let wanted = r#"/// Where it goes.
+        let wanted = r#"import std.binary.{Bytes}
+
+/// Where it goes.
 export enum Side {
   case left
   case right
