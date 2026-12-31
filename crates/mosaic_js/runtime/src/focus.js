@@ -44,7 +44,9 @@ export const onFocusOut = e => {
   // It is still there, but not `focusable` any more, and Chromium tells of that at once. The turn may give the focus to something in it, and then it hears nothing.
   if (now._busy && !e.relatedTarget && isHere(e.target) && !isDisabled(e.target)) return void (focusing._lost = e.target);   //?SOMETIMES
   // In a turn, it is because the view was removed.
+  guests._goes = !!leavesTo(e);                                                                                     //?GUEST
   if (!e.relatedTarget && document.activeElement !== e.target) setFocused(undefined, now._busy);
+  guests._goes = false;                                                                                             //?GUEST
 };
 /** At the end of a turn: a view that is gone or disabled has no focus, though not every browser tells. */
 export const checkFocus = () => {
