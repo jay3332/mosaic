@@ -354,6 +354,46 @@ fn what_is_around_the_command_too_hears_nothing() {
     assert_eq!(stage.log(), heard);
 }
 
+/// A view that is asked whether it has the keys moves the focus out of the field. That says it all already.
+#[test]
+fn a_field_that_loses_the_focus_first_hears_of_it_once() {
+    let mut stage = beside_a_field(one("Mod+S").on(EventId::HasShortcut));
+    let command = stage.node("d");
+    stage.host.uses.push(command);
+    stage.on_event(move |scene, _, event, _| {
+        if event == EventId::HasShortcut {
+            scene.focus(Some(command), false);
+        }
+    });
+    assert!(stage.press_key(save()));
+    let heard = ["d has_shortcut", "c blur", "b blur", "d shortcut"];
+    assert_eq!((stage.log(), stage.focused()), (to_strings(&heard), "d"));
+}
+
+/// A view that is asked whether it has the keys puts the field into something else. That hears first that it has the focus.
+#[test]
+fn what_is_around_a_field_that_moves_hears_of_it_in_order() {
+    let both = [EventId::Blur, EventId::Focus];
+    let row = row().with([hears(field(), &both)]);
+    let command = one("Mod+S").on(EventId::HasShortcut);
+    // a [b [c], d, e]
+    let mut stage = Stage::new(column().with([row, command, hears(column(), &both)]));
+    focus(&mut stage, "c");
+    let [row, command, other] = ["b", "d", "e"].map(|name| stage.node(name));
+    stage.host.uses.push(command);
+    stage.on_event(move |scene, _, event, _| {
+        if event == EventId::HasShortcut {
+            scene.insert(other, row, None);
+        }
+    });
+    assert!(stage.press_key(save()));
+    let heard = "d has_shortcut, e focus, c blur, e blur, c focus, e focus, d shortcut";
+    assert_eq!(
+        (stage.log().join(", ").as_str(), stage.focused()),
+        (heard, "c")
+    );
+}
+
 /// After that, the command can be gone. The key does nothing else then.
 #[test]
 fn a_key_that_nobody_has_any_more() {

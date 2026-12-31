@@ -88,6 +88,23 @@ fn to_another_place_in_the_list() {
 }
 
 #[test]
+fn what_is_around_it_moves_in_the_tree() {
+    let mut stage = board();
+    stage.down(10.0, 10.0);
+    stage.moved(10.0, 30.0);
+    assert_eq!((&*carried(&stage), &*targeted(&stage)), ("c", "b"));
+    // It is behind the other list then, in a view that wasn't around it.
+    let (list, other) = (stage.node("b"), stage.put_in("a", column()));
+    stage.scene.insert(other, list, None);
+    stage.moved(110.0, 30.0);
+    rest(&mut stage);
+    assert_eq!((&*carried(&stage), &*targeted(&stage)), ("c", "b"));
+    stage.up(110.0, 30.0);
+    rest(&mut stage);
+    assert_eq!((&*carried(&stage), &*targeted(&stage)), ("", ""));
+}
+
+#[test]
 fn to_the_end_and_to_another_list() {
     let mut stage = board();
     stage.down(10.0, 30.0);
@@ -229,6 +246,70 @@ fn a_picture_beside_its_container() {
     stage.check();
     stage.up(110.0, 25.0);
     rest(&mut stage);
+}
+
+#[test]
+fn a_layer_goes_with_the_pointer() {
+    let half = 0xff00_0080;
+    let layer = view(NodeKind::Layer).size(60.0, 40.0).fill(half);
+    let mut stage = Stage::new(column().with([layer.carry(SONG)]));
+    let layer = stage.node("b");
+    let [x, y, ..] = stage.at(layer);
+    let at = |stage: &Stage, y: f32| stage.pixels.get(x as i32 + 25, y as i32);
+    let color = at(&stage, y + 5.0);
+    stage.down(x + 5.0, y + 5.0);
+    stage.moved(x + 25.0, y - 95.0);
+    stage.check();
+    assert_eq!(carried(&stage), "b");
+    assert_eq!(stage.at(layer)[..2], [x + 20.0, y - 100.0]);
+    // It is there once, and not where it was.
+    assert_eq!(at(&stage, y - 95.0), color);
+    assert_ne!(at(&stage, y + 5.0), color);
+    stage.up(x + 25.0, y - 95.0);
+    rest(&mut stage);
+    assert_eq!(stage.at(layer)[..2], [x, y]);
+}
+
+#[test]
+fn what_is_around_it_goes_away() {
+    let mut stage = board();
+    stage.down(10.0, 10.0);
+    stage.moved(210.0, 210.0);
+    stage.check();
+    let list = stage.node("b");
+    stage.scene.remove(list);
+    rest(&mut stage);
+}
+
+/// What changes in it by itself can be seen in the picture, also while the view itself is outside of the window.
+#[test]
+fn a_picture_with_a_caret_and_bars() {
+    let rows = column().with((0..9).map(|_| block(80.0, 20.0, RED)));
+    let scroll = view(NodeKind::Scroll).size(100.0, 60.0).with([rows]);
+    let field = view(NodeKind::TextInput).p(PropId::Value, super::super::string("typed"));
+    for inside in [field.size(100.0, 60.0), scroll] {
+        let from = column().with([inside.carry(SONG)]);
+        let mut stage = Stage::new(row().with([from]));
+        let node = stage.node("c");
+        if stage.scene.kind(node) == Some(NodeKind::TextInput) {
+            stage.scene.focus(Some(node), true);
+        } else {
+            stage.scene.scroll_to(node, Point::new(0.0, 30.0));
+        }
+        stage.check();
+        stage.scene.set_carry(node, SONG);
+        stage.finger(1, PointerAction::Down, 50.0, 50.0);
+        for _ in 0..4 {
+            stage.wait(200.0);
+            stage.check();
+        }
+        stage.finger(1, PointerAction::Move, 1000.0, 1000.0);
+        assert_eq!(carried(&stage), "c");
+        for _ in 0..30 {
+            stage.wait(100.0);
+            stage.check();
+        }
+    }
 }
 
 #[test]

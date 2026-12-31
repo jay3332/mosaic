@@ -337,6 +337,13 @@ A key goes to the chain of the view that has the focus. If none has it, it goes 
 
 `key` is offered from the inside out until a handler gives `true`, which means that it has used the key.
 
+What is _typed_ goes to the field first. A key types if it stands for a character or is Space, neither the shortcut key nor Control or Meta is held, and Alt isn't either, except on Apple systems, where it types other characters. AltGr isn't Alt. While a `TextInput` that can be changed has the focus, such a key is offered only to handlers _on the field_, and if none of them uses it, the field types it. Handlers of views further out never get it. On a field are:
+
+- the handlers of the `TextInput` itself,
+- those that the call of a component gives which is a field, as in `TextField(value: bind text, on key(k) if k.types(",") => add())`. A component _is a field_ if it has an event with the name `change`, and exactly one field among the views that it writes: a `TextInput`, or the call of a component that is a field. Of the branches of an `if` or a `match` the one with the most fields counts, and what a `for` or a slot with parameters contains counts as several.
+
+All other keys are offered to every handler from the inside out before the field gets them: Enter, Escape, Tab, Backspace, Delete, the arrows, Home, End, Page Up, Page Down, and whatever is pressed with the shortcut key, Control or Meta. A field that is `read_only` or `disabled` types nothing, so there every key goes outward.
+
 A key that a handler has used is _held_ by the view of this handler until it is let go. Then the view gets `key_up`, once, however often the key has repeated. Nobody else gets it: not the views around it, and no view for a key that nobody has used. The key counts as let go as soon as one of these happens:
 
 - it goes up,
@@ -413,7 +420,7 @@ A key can so do one thing only. Left and Right are those of the keyboard, and Ri
 `k.shortcut(s, shift)` is `true` if `command` holds, and $s$ is `base` while Alt isn't held and Shift is held as `shift` says, or $s$ is `text` and that is another character than `base`. `shift` is `false` by default. So `k.shortcut("z")` and `k.shortcut("z", shift: true)` are two shortcuts, and `">"` is found on every keyboard, whatever has to be held to type it.
 `k.types(s)` is `true` if $s$ is `text`, and neither `command` holds nor Control or Meta is held.
 
-#note[Handlers come before typing. A handler around a text field that uses the letter "s" keeps it from being typed. `k.shortcut("s")` doesn't have this problem.]
+#note[A handler for the letter "s" around a text field doesn't get the letters that are typed there (#sec("input-keys")). One on the field does, and then they aren't typed.]
 
 === Shortcuts as values <input-shortcuts>
 
@@ -592,7 +599,7 @@ The last call in a turn wins. If it finds no view, it is as if the turn had no c
 
 `focus.back()` gives the focus back to what had it last outside of the component that calls, if that is still there and can have it, or else to what had it before that. If nothing had it any more when the component got it, because somebody had pressed a place that can't have it or the program had called `focus.clear()`, nothing has it now, and Tab goes on where it would have then. Nothing happens if the focus is outside of the component already. It also works if the component goes away in this turn and takes the focus with it.
 
-If the view with the focus is removed or can't have it any longer, nothing has the focus after the turn, and `focused` holds for no view. The place stays where it was: the views around it get their `blur` only when the focus goes to a view outside of them, and no `focus` if it goes to one inside. So a game that stops `on blur` goes on when its own button "Play" is gone.
+If the view with the focus is removed or can't have it any longer, nothing has the focus after the turn, and `focused` holds for no view. A view that is removed gets no `blur`. The place stays where it was: the views around it get their `blur` only when the focus goes to a view outside of them, and no `focus` if it goes to one inside. So a game that stops `on blur` goes on when its own button "Play" is gone.
 `focus.is_typing` says whether a `TextInput` has the focus, and is a value that views can read. It changes before `blur` and `focus` run, and is `false` after a field with the focus is gone. With several windows it is about the one that has the keyboard.
 From a view that isn't a stop, Tab goes on from its place in the tree. If nothing has the focus, it goes on from the place where it was last, or from the view that was pressed last, whichever is later. At first it goes to the first stop. When a layer goes away and what had the focus before it can't have it any longer, such as a row that a dialog has deleted, that is the place where it was. In a page, browsers do it by rules of their own, and many begin where the layer was.
 

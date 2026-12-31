@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use mosaic_base::FileId;
-use mosaic_interp::platform::{OperationId, Platform, Request};
+use mosaic_interp::platform::{Answer, Memory, OperationId, Platform, Request};
 use mosaic_interp::{Code, Options, Runtime, Str, Trap};
 use mosaic_ir::{FuncId, Program};
 use mosaic_paint::Pixmap;
@@ -13,37 +13,35 @@ use super::check::Checker;
 use super::{Backend, Ending, Job, Outcome, window};
 use crate::caught::caught;
 
-/// A world with nothing but `print` and `storage`. All pictures are as somebody has approved them.
+/// The world of a test, where chance is always the same. All pictures are as somebody has approved them.
 #[derive(Default)]
 struct World {
     printed: Rc<RefCell<Vec<String>>>,
     pictures: Rc<RefCell<Vec<String>>>,
-    storage: Vec<(String, Str)>,
+    services: Memory,
 }
 
 impl Platform for World {
     fn random(&mut self) -> f64 {
         0.5
     }
-    fn start(&mut self, _: OperationId, request: Request) -> Result<(), Trap> {
-        Err(Trap::new(
-            Code::TestOutside,
-            format!("{request:?} can't be done here"),
-        ))
+    fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
+        self.services.start(id, request)
+    }
+    fn finished(&mut self) -> Option<(OperationId, Answer)> {
+        self.services.finished()
+    }
+    fn cancel(&mut self, id: OperationId) {
+        self.services.cancel(id);
     }
     fn stored(&mut self, key: &str) -> Option<Str> {
-        self.storage
-            .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, value)| value.clone())
+        self.services.stored(key)
     }
     fn store(&mut self, key: &str, value: Option<&Str>) {
-        self.storage.retain(|(k, _)| k != key);
-        self.storage
-            .extend(value.map(|value| (key.to_string(), value.clone())));
+        self.services.store(key, value);
     }
-    fn copy_text(&mut self, _: &str) -> bool {
-        false
+    fn copy_text(&mut self, text: &str) -> bool {
+        self.services.copy_text(text)
     }
     fn name(&self) -> &str {
         "web"
@@ -88,7 +86,7 @@ impl Interpreter {
         let world = World {
             printed: Rc::clone(&printed),
             pictures: Rc::clone(&pictures),
-            storage: Vec::new(),
+            services: Memory::default(),
         };
         let options = Options {
             step_limit: Some(50_000_000),

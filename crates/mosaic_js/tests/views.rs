@@ -137,6 +137,7 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/guarded.mos",
     "crates/mosaic_interp/tests/library/presses.mos",
     "crates/mosaic_interp/tests/library/key_up.mos",
+    "crates/mosaic_interp/tests/library/field_first.mos",
     "crates/mosaic_interp/tests/library/shortcuts.mos",
     "crates/mosaic_interp/tests/library/selections.mos",
     "crates/mosaic_interp/tests/library/pulled.mos",
@@ -1073,6 +1074,10 @@ fn a_page_has_only_what_it_asks_for() {
         let script = std::fs::read_to_string(app.folder.join("app.js")).expect("a script");
         let keeps = path != "examples/counter.mos";
         assert_eq!(script.contains("localStorage"), keeps, "{path}");
+        // Other programs of the site keep theirs in the same place.
+        let name = path.rsplit('/').next().expect("a name");
+        let id = format!("app.{}", name.trim_end_matches(".mos"));
+        assert_eq!(script.contains(&id), keeps, "{path}");
         assert_eq!(
             [kind, full].map(|part| script.contains(part)),
             asks,

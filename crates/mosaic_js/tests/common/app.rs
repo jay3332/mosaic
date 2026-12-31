@@ -67,6 +67,8 @@ pub fn compile(path: &str, entry: &Entry, is_dev: bool) -> (Program, Output) {
     // Some scenarios of the model have sizes that depend on themselves, to say what happens then.
     let shown: String = (checked.diagnostics.iter())
         .filter(|found| found.is_error() && found.code != "layout.cyclic")
+        // And some put themes into each other to see that each part has its own.
+        .filter(|found| found.code != "theme.lost_tokens")
         .map(|found| mosaic_base::render::text(project.sources(), found, false))
         .collect();
     assert!(shown.is_empty(), "{path}:\n{shown}");

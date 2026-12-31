@@ -659,9 +659,7 @@ impl<'p> Plan<'p> {
                             .is_none_or(|e| case(e) != Some(0) && boolean(e) != Some(false))
                 };
                 is_set(PropId::Selected)
-                    || (of.element.sets_role
-                        || of.element.tag == "button" && of.element.role.is_none())
-                        && is_set(PropId::Checked)
+                    || (of.element.asks_role || of.element.is_button()) && is_set(PropId::Checked)
             };
             let mut calls = of
                 .calls

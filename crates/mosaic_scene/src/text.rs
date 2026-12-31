@@ -83,7 +83,12 @@ impl Block {
         self.paragraph.get_mut().update(spans, style);
         self.width.set(f32::NAN);
         let margin = |style: &TextStyle| {
-            let size = style.size.clamp(0.0, 10_000.0);
+            // A terminal writes letters of any size.
+            let size = if style.size.is_nan() {
+                0.0
+            } else {
+                style.size.clamp(0.0, 10_000.0)
+            };
             // Without end, it counts as nothing.
             let line = if style.line.is_finite() {
                 style.line
@@ -188,7 +193,8 @@ impl Scene {
         for ix in nodes {
             match self.nodes[ix].kind {
                 NodeKind::Text | NodeKind::TextInput => self.stale_text(ix),
-                NodeKind::Canvas => {
+                // Nobody draws one again that goes away.
+                NodeKind::Canvas if !self.nodes[ix].has(Flags::LEAVING) => {
                     if let Content::Canvas(drawing) = &mut self.nodes[ix].content {
                         drawing.outdate();
                     }

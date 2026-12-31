@@ -1,8 +1,10 @@
-//! Keys: first for the handlers around what has the focus, and then for what keys usually do. A view that has used one hears when it is let go.
+//! Keys: first for the handlers around what has the focus, and then for what keys usually do. What types text is for the field with the focus, and
+//! not for the views around it. A view that has used a key hears when it is let go.
 
-use mosaic_abi::EventId;
+use mosaic_abi::{EventId, PropId};
 
 use super::command::is_typed;
+use crate::look::yes;
 use crate::node::Flags;
 use crate::{
     Ask, Button, DropItem, EventData, Host, Key, Modifiers, NamedKey, NodeId, PointerKind, Scene,
@@ -119,15 +121,28 @@ impl Scene {
             || plain && !leads_away && self.scroll_by_key(key)
     }
 
-    /// Offers a key to handlers from the inside out until one uses it.
+    /// Whether a key writes a text into what has the focus.
+    fn writes(&self, key: &Key) -> bool {
+        let field = self.text_input().filter(|_| is_typed(key, self.system));
+        field.is_some_and(|ix| edit::is_writable(self, ix))
+    }
+
+    /// Whether a handler for keys on this view is one on the field with the focus: on itself, or on the component that it is the field of.
+    fn is_of_field(&self, ix: u32) -> bool {
+        self.focused_ix() == Some(ix) || yes(&self.value_now(ix, PropId::FieldKeys))
+    }
+
+    /// Offers a key to handlers from the inside out until one uses it. One that is typed only goes to those on the field.
     fn offer_key(&mut self, key: &Key, host: &mut dyn Host) -> bool {
         let from = self.key_start();
         if self.is_off(from) {
             return false;
         }
+        let is_written = self.writes(key);
         let chain: Vec<_> = self
             .chain(from)
             .filter(|&ix| self.nodes[ix].listens(EventId::Key))
+            .filter(|&ix| !is_written || self.is_of_field(ix))
             .map(|ix| self.nodes.id(ix))
             .collect();
         if chain.is_empty() {

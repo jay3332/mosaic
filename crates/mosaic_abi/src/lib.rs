@@ -571,6 +571,9 @@ props! {
     CaretFirst = "caret_first": Bool, Meaning;
     /// Enter submits a field with many lines, and Shift with Enter begins a new one.
     EnterSubmits = "enter_submits": Bool, Meaning;
+    /// This view is the text field in it for whoever wrote its handler for `key`: with that one too, a key that types text comes to the handler
+    /// first and then to the text. Compilers set it.
+    FieldKeys = "field_keys": Bool, Meaning;
 }
 
 impl PropId {

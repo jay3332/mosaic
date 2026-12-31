@@ -11,6 +11,7 @@ use mosaic_ir::{
 
 use super::assigned::Assigned;
 use super::call::unit_word;
+use super::changes::Changes;
 use super::order::Proved;
 use super::terms::{Reader, Subject};
 use super::{Body, LocalName, VarId};
@@ -203,12 +204,26 @@ impl<'a> Body<'_, 'a> {
 
     /// What a value stands for that was worked out just now. If it has changed something that it has read, too, nothing is known.
     fn value_term(&mut self, value: &Expr) -> Term {
-        let term = self.reader().term(value);
         let changes = self.changes_of(value);
-        if self.rests_on(term, &changes) {
-            return self.reader().fresh(value.ty);
+        self.term_after(value, &changes)
+    }
+
+    /// What a value stands for after these changes, which it makes itself. A list that is written out has as many items as before.
+    fn term_after(&mut self, value: &Expr, changes: &Changes) -> Term {
+        let term = self.reader().term(value);
+        if !self.rests_on(term, changes) {
+            return term;
         }
-        term
+        match &value.kind {
+            ExprKind::List(items) => {
+                let items: Vec<Term> = items
+                    .iter()
+                    .map(|item| self.term_after(item, changes))
+                    .collect();
+                self.reader().items(&items, value.ty)
+            }
+            _ => self.reader().fresh(value.ty),
+        }
     }
 
     /// After `let x = value`.

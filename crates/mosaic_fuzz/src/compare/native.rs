@@ -240,7 +240,12 @@ fn ending(ran: &process::Ran) -> Ending {
         return Ending::TooLong;
     };
     // A picture that nothing shows is still a value. Only native programs say already then that nothing can show it.
-    let is_wrong = |line: &&str| !line.starts_with("image.broken: ");
+    // And in development, a list can have the same key twice, which is told but wrong only for whoever wrote it.
+    let is_wrong = |line: &&str| {
+        !["image.broken: ", "view.duplicate_key: "]
+            .iter()
+            .any(|told| line.starts_with(told))
+    };
     let errors: Vec<&str> = ran.errors.lines().filter(is_wrong).collect();
     let broken = |why: &str| {
         let first: Vec<&str> = errors.iter().take(40).copied().collect();
@@ -248,14 +253,17 @@ fn ending(ran: &process::Ran) -> Ending {
     };
     // What a checker of memory says is the first that counts.
     let told = |word: &str| errors.iter().find_map(|line| line.split_once(word));
-    if let Some((_, what)) = told("runtime error: ").or_else(|| told("Sanitizer: ")) {
+    let stop = errors
+        .iter()
+        .find_map(|line| line.strip_prefix("stopped: "));
+    let wrong = told("runtime error: ").or_else(|| told("Sanitizer: "));
+    // A value that could stop the program was tried before. What it held then stays until the end, as the README of the runtime says.
+    let is_known = |what: &str| stop.is_some() && what.starts_with("detected memory leaks");
+    if let Some((_, what)) = wrong.filter(|(_, what)| !is_known(what)) {
         // Without addresses, so that all of one kind are together.
         let what = what.split(" 0x").next().unwrap_or(what);
         return broken(what.split(" on ").next().unwrap_or(what));
     }
-    let stop = errors
-        .iter()
-        .find_map(|line| line.strip_prefix("stopped: "));
     match stop.and_then(|stop| stop.split_once(':')) {
         Some((code, _)) => Ending::Stop(code.to_owned()),
         None if status.success() && errors.is_empty() => Ending::Fine,

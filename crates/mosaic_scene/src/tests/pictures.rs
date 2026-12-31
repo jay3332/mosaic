@@ -10,8 +10,8 @@ use mosaic_paint::{IRect, Pixmap};
 
 use super::{Spec, World, block, column, row, text, view};
 use crate::{
-    Cond, FillRule, Icon, Input, Paint, Path, Picture, Point, Rect, ShadowLayer, Size, Stop, Str,
-    Stroke, Tracks, Value,
+    Cond, FillRule, Icon, ImageRef, Input, Paint, Path, Picture, Point, Rect, ShadowLayer, Size,
+    Stop, Str, Stroke, Tracks, Value,
 };
 
 const WHITE: u32 = 0xffff_ffff;
@@ -511,6 +511,25 @@ fn effects() {
     }
 }
 
+/// It covers everything, also after a view that has it is turned or gets another size.
+#[test]
+fn a_shadow_without_an_end() {
+    let shadow = ShadowLayer {
+        x: 0.0,
+        y: 0.0,
+        blur: f32::MAX,
+        spread: 0.0,
+        color: 0x0000_00ff,
+        inset: false,
+    };
+    let mut world = World::new(100.0, 100.0);
+    world.add(block(100.0, 40.0, WHITE));
+    world.check();
+    let turned = block(20.0, 20.0, INK).f(PropId::Scale, 1.25);
+    world.add(turned.p(PropId::Shadow, Value::Shadow([shadow].into())));
+    world.check();
+}
+
 /// The ring of a link goes around its letters, on each line that they are on, and nowhere else.
 #[test]
 fn rings_around_letters() {
@@ -525,6 +544,8 @@ fn rings_around_letters() {
             .pad(12.0)
             .p(PropId::Width, Value::Extent(Extent::Px(130.0)))
             .p(PropId::FocusRing, Value::Color(RING << 8 | 0xff))
+            .slot(PropId::Height, 0)
+            .slot(PropId::Opacity, 1)
             .with([before, link]),
     );
     let span = world.child(node, 1);
@@ -542,6 +563,13 @@ fn rings_around_letters() {
     // It begins behind the words before it.
     let first = (0..140).find(|&x| pixel(&world, x, rows[0] + 8) == RING);
     assert!(first.is_some_and(|x| x > 30), "{first:?}");
+    // In a box that is lower than its letters, they are painted again with it all the same.
+    world.set(node, 0, Value::Extent(Extent::Px(4.0)));
+    world.set(node, 1, Value::F32(0.5));
+    world.check();
+    world.set(node, 1, Value::F32(1.0));
+    world.check();
+    assert_eq!(ringed(&world), rows);
     world.scene.focus(None, true);
     world.check();
     assert!(ringed(&world).is_empty());
@@ -590,6 +618,13 @@ fn marks_behind_letters() {
     world.set(part, 0, Value::Unset);
     world.check();
     assert!(marked(&world, OTHER).is_empty());
+    // A picture is there when it has come.
+    world.set(part, 0, Value::Paint(Paint::Picture(ImageRef(7)).into()));
+    world.check();
+    let before = world.pixels.clone();
+    world.scene.set_image(ImageRef(7), Some(photo()));
+    world.check();
+    assert!(before != world.pixels);
 }
 
 fn texts() -> Spec {

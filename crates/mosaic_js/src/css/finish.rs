@@ -54,12 +54,11 @@ macro_rules! knob {
         ":is(div,span)>:is(div,span):empty:only-child:not(.e)"
     };
 }
-/// What says of itself that it is chosen, without the lines of a `RadioGroup`, where the circle shows it. A `Button` says `aria-checked` in place of
-/// `aria-pressed` in a program where others are links.
+/// What says of itself that it is chosen, without the lines of a `RadioGroup`, where the circle shows it.
 macro_rules! chosen {
     () => {
         concat!(
-            ":is([aria-selected=true],[aria-current],[aria-pressed=true],[role=button][aria-checked=true],[role=radio][aria-checked=true]:not(:has(",
+            ":is([aria-selected=true],[aria-current],[aria-pressed=true],[role=radio][aria-checked=true]:not(:has(",
             knob!(),
             ")))"
         )
@@ -1025,13 +1024,15 @@ fn for_part(reset: &mut Vec<rules::Rule>, has: &dyn Fn(&str) -> bool) {
             .extend(page.iter().filter(|(name, _)| name != "height").cloned());
         rule.decls.extend(own);
     }
+    // In a block without a height, `height: 100%` is that of `<body>` if the page has no `<!doctype>`. In a grid it never is.
+    let grid = vec![decl("display", "grid"), decl("grid-template", "100%/100%")];
     let around = [
-        (":host", decl("display", "block")),
-        (":host([hidden])", decl("display", "none")),
+        (":host", grid),
+        (":host([hidden])", vec![decl("display", "none")]),
     ];
-    reset.extend(around.map(|(selector, decl)| rules::Rule {
+    reset.extend(around.map(|(selector, decls)| rules::Rule {
         selector: selector.into(),
-        decls: vec![decl],
+        decls,
         note: None,
     }));
 }

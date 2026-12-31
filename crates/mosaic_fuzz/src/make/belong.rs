@@ -655,6 +655,7 @@ impl Gen {
         if !others.is_empty() && self.chance(20) {
             return self.rng.pick(&others).clone();
         }
+        let mut last = INT;
         for _ in 0..12 {
             let ty = if trait_in(asks).is_some() {
                 let Some(ty) = self.type_that_has(asks, &[], 1) else {
@@ -667,11 +668,14 @@ impl Gen {
             // Functions that give an `Item?` would give an optional of an optional.
             let is_fine = !matches!(ty, Type::Optional(_)) || self.set.nested;
             let is_shown = self.is_describable(&ty) || self.is_codable(&ty) || self.chance(20);
-            if is_fine && is_shown && self.has_asks(&ty, asks) {
-                return ty;
+            if is_fine && self.has_asks(&ty, asks) {
+                if is_shown {
+                    return ty;
+                }
+                last = ty;
             }
         }
-        INT
+        last
     }
 
     /// A trait with types, constants and functions.
@@ -875,7 +879,10 @@ impl Gen {
                 for on in &open {
                     reads.extend(self.consts_of(on, of, usize::MAX));
                 }
-                let value = if wanted.result.is_open() {
+                let value = if self.p.settled(&result) == INT && wanted.result.is_open() {
+                    // Others are worked out from it, which have to fit into an `int`.
+                    self.small_const(&INT, &[])
+                } else if wanted.result.is_open() {
                     let value = self.of_consts(&result, &reads);
                     value.unwrap_or_else(|| self.leaf(&result))
                 } else {

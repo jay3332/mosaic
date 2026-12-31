@@ -511,6 +511,8 @@ A click by Enter or Space has 3 as its `$kind`, `.keyboard`: `onKeyDown` and `on
 
 Several handlers for one event of a node, from a component, its users and gestures, are one function that calls them in order: the root view's own first. For `key` it ends with the first that gives `true`.
 
+A key that types goes only to handlers on the field with the focus: on the `<input>` itself, and on a node with `_types = true`, which the outermost view of a component has that is a field, if a use of it gives a handler for `key` (`field_keys`).
+
 *Gestures.* The body of a gesture is written into the component, with its cells. It is an object of its own beside the node, whose handlers run before those of the view, in one turn with them:
 
 ```js
@@ -624,7 +626,7 @@ n0._motion = settle;                               // animate
 | `http.exchange`, of which `http.send` is made | `yield* send(request)`: `$body` is bytes in both directions, `$most` says how many are wanted, and every status is an answer |
 | `http.new_line`, `http.open`, `http.is_there`, `http.hear` and `http.hang_up`, of which `http.parts` is made | `newAnswer()`, `yield* openAnswer(id, request)` gives an answer without a body, `hasAnswer(id)`, `yield* hearAnswer(id, timeout)` the next bytes, or none at the end, `closeAnswer(id)` |
 | `http.left`, for `http.upload` | `leftOf(id)`: how many bytes of the body have left. Whoever asks before `openAnswer` gets its request sent with `XMLHttpRequest`, because `fetch` doesn't say it |
-| `storage` | `getKept setKept removeKept`; `yield* keptChanged(key)`. Reading always gives what was written last. The browser gets all changes at once a moment later, or before the page goes away. `storage.problem` is the cell `storageHere()`, read with `follow`: `undefined`, 0 for `.full` or 1 for `.refused` |
+| `storage` | `getKept setKept removeKept`; `yield* keptChanged(key)`. All programs of a site have one storage, so what the browser gets begins with the `id` of the app: `ownName(key)`. The generator puts the `id` into `PROGRAM`, and `files` are in a folder with this name. Reading always gives what was written last. The browser gets all changes at once a moment later, or before the page goes away. `storage.problem` is the cell `storageHere()`, read with `follow`: `undefined`, 0 for `.full` or 1 for `.refused` |
 | `files` | `yield* readText readBytes removeFile fileEntry fileEntries`; `yield* noWholePath()`, which is always an error; `yield* writeFile(path, data, overwrite)`; `yield* appendFile(path, data)`; `yield* readPartOf(path, from, to, whole)`; `yield* alterFiles(change, from, to)`; `yield* fileDiffers(path, isKnown, size, time)`: pages tell each other what they have written through a `BroadcastChannel`; `yield* openFiles(types, many)` and `yield* pickPlace(name, isFolder)`, lists of `File`; `saveFile(name, data)`. What the person has chosen or dropped is in `chosenHere`, and has paths such as `chosen/3/cat.png` |
 | `cli` | `noWords() notInLine() writeLine(text) noEnd()`, `yield* noInput()`: a page has no command line |
 | `clipboard` | `yield* readClipboard()`, `yield* writeClipboard(text)`, which gives whether it worked. `yield* readPicture()` and `yield* writePicture(data)` do the same with a PNG file |
@@ -646,6 +648,7 @@ n0._motion = settle;                               // animate
 | `live` on something that appears | `announce(node, assertive)` |
 | `value_now`, `value_min`, `value_max` | `setRange(n1, now, min, max)`, when one of them isn't a constant |
 | `checked` of an entry of a list or a tree | `setChosen(n1, is)`, with `'true'`, `'false'`, `'mixed'` or `null`. It also says of the list that several can be chosen |
+| `checked` where only the running program knows the role | `setPressed(n1, is)`, and `setRole(n1, role)` for the role: `aria-pressed` for a button, and `aria-checked` for others |
 
 ## 16. The first screen
 

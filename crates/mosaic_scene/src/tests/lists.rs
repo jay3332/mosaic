@@ -4,9 +4,9 @@ use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
 
-use mosaic_abi::{Extent, NodeKind, PropId};
+use mosaic_abi::{Align, Extent, NodeKind, PropId};
 
-use super::{Call, Spec, World, block, column, view};
+use super::{Call, Spec, World, block, column, px, row, view};
 use crate::test_util::Random;
 use crate::{NodeId, Point, StyleDef, StyleValue, Value};
 
@@ -430,5 +430,31 @@ fn an_item_that_is_as_high_as_a_part_of_all() {
         let rests = (0..40).any(|_| l.world.check().next.is_none());
         assert!(rests);
         assert!(l.world.frame().is_unchanged());
+    }
+}
+
+/// Items get their real heights, which moves the others, but what is around the list has a height of its own. So there is nothing to scroll to.
+#[test]
+fn beyond_what_is_around_it() {
+    for (tall, count) in [(2, 30), (3, 60), (5, 90)] {
+        let mut world = World::new(100.0, 200.0);
+        let items = (0..count).map(|n| (n, if n % tall == 0 { 70.0 } else { 10.0 }));
+        follow(&mut world, &Rc::new(RefCell::new(items.collect())));
+        let around = row()
+            .size(100.0, 0.0)
+            .p(PropId::Align, Value::Enum(Align::Center as u8));
+        let scroll = view(NodeKind::Scroll)
+            .size(100.0, 0.0)
+            .slot(PropId::Height, 0);
+        let scroll = world.add(scroll.with([around.with([lazy()])]));
+        let node = world.child(world.child(scroll, 0), 0);
+        world.scene.set_items(node, count);
+        world.check();
+        for height in [200.0, 100.0, 180.0] {
+            world.set(scroll, 0, px(height));
+            world.check();
+            let (offset, viewport, content) = world.scene.scroll_state(scroll).unwrap();
+            assert_eq!((offset.y, content.height), (0.0, viewport.height));
+        }
     }
 }

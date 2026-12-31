@@ -142,12 +142,13 @@ const elementNearPoint = (x, y) => {
   return there;
 };
 const lookAt = (x, y) => {
-  const { body, documentElement } = state.window.document, front = [...body.querySelectorAll('*')].filter(el => valuesOf(el).position === 'fixed').reverse();
+  const { body, documentElement } = state.window.document, front = [...body.querySelectorAll('*')].filter(el => valuesOf(el).position === 'fixed')
+    .sort((a, b) => (a.isOpen || 0) - (b.isOpen || 0)).reverse();
   for (const el of front) {
     if (!isShown(el) || el.closest('[inert]')) continue;
     const hit = hitIn(el, x, y);
-    // Nothing behind a modal dialog can be reached.
-    if (hit || el.localName === 'dialog' && el.isOpen) return hit || el;
+    // Nothing behind a modal layer can be reached. One that can change is a dialog also while it isn't modal.
+    if (hit || el.hasAttribute('aria-modal')) return hit || el;
   }
   return hitIn(body, x, y) || documentElement;
 };

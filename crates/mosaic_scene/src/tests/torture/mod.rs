@@ -169,17 +169,28 @@ impl Stage {
                 || more.is_some_and(|e| (e.scale, e.rotate, e.stretch) != (1.0, 0.0, (1.0, 1.0)))
         };
         // Wide blurs are calculated with larger pixels, which don't move along.
-        let blurs = |ix| self.scene.nodes[ix].look.blur * self.scene.window.scale >= 6.0;
+        let is_wide = |blur: f32| blur * self.scene.window.scale >= 6.0;
+        let blurs = |ix: u32| is_wide(self.scene.nodes[ix].look.blur);
+        let shades = |ix: u32| {
+            let shadow = &self.scene.nodes[ix].look.shadow;
+            shadow.iter().any(|all| all.iter().any(|s| is_wide(s.blur)))
+        };
         if !frame.moves.is_empty() {
             if self.scene.nodes.alive().any(blurs) {
                 self.allowed = 3;
-            } else if self.scene.nodes.alive().any(turns) {
+            } else if self.scene.nodes.alive().any(|ix| turns(ix) || shades(ix)) {
                 self.allowed = self.allowed.max(1);
             }
+            // A color of a gradient can end between two pixels, and rounding decides which of them it reaches.
+            let ends =
+                |ix: u32| matches!(self.scene.nodes[ix].look.background, crate::Fill::Paint(_));
+            self.unsure |= self.scene.nodes.alive().any(|ix| turns(ix) && ends(ix));
         }
         if frame.damage.contains(&window) {
             self.allowed = 0;
         }
+        // It may be gone when somebody looks, and nobody knows for sure what it has covered.
+        self.unsure |= facts::is_enormous(&self.scene);
         facts::of_frame(&self.scene, &self.program)?;
         self.hear_access()?;
         Ok(frame)
@@ -190,6 +201,10 @@ impl Stage {
         let Some(known) = &mut self.access else {
             return Ok(());
         };
+        if !self.scene.is_settled() {
+            // As in `looks_right`.
+            return Ok(());
+        }
         if let Some(update) = self.scene.access_update() {
             for node in update.removed {
                 known.items.remove(&node);
@@ -227,7 +242,10 @@ impl Stage {
 
     fn looks_right(&mut self) -> Result<(), String> {
         if facts::is_enormous(&self.scene) {
-            self.unsure = true;
+            return Ok(());
+        }
+        if !self.scene.is_settled() {
+            // Something changed when a drawing asked for a picture. The next frame shows it.
             return Ok(());
         }
         let unsure = std::mem::take(&mut self.unsure);
@@ -306,7 +324,12 @@ impl Stage {
             let frame = self.frame()?;
             // A finger that will be there for long enough in some billion years isn't worth waiting for.
             if frame.next.is_none_or(|next| next >= 1e300) {
-                break;
+                if frame.next.is_none() || reduced {
+                    break;
+                }
+                // Neither is something that began then.
+                reduced = true;
+                self.scene.set_still(true);
             }
             frames += 1;
             if self.scene.focused().is_some_and(|n| self.is_field(n)) {
@@ -338,6 +361,8 @@ impl Stage {
         self.scene.set_reduced_motion(true);
         for _ in 0..4 {
             self.now += 3000.0;
+            // A layer that goes gives it back.
+            self.scene.focus(None, false);
             self.frame()?;
         }
         self.looks_right()?;
@@ -780,15 +805,16 @@ fn play(seed: u64, steps: &[u32], log: bool) -> Result<usize, (String, Vec<Strin
         for &step in steps {
             last = step;
             note!(stage.program, "{step}:");
-            if step % REST == REST - 1 {
-                stage.rest()?;
+            let done = if step % REST == REST - 1 {
+                stage.rest()
             } else {
-                stage.step(seed << 16 | u64::from(step))?;
-            }
+                stage.step(seed << 16 | u64::from(step))
+            };
             if log && std::env::var_os("MOSAIC_DUMP").is_some() {
                 let shown = stage.scene.dump(stage.scene.root());
                 note!(stage.program, "{shown}");
             }
+            done?;
         }
         Ok(())
     }));

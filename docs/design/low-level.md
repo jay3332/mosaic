@@ -378,7 +378,7 @@ Without a header, the declarations are the header: the compiler writes the proto
 
 - **C that fills memory:** `func read(door: int, mutating into: Bytes) -> int64 needs { }` gives C an address and a count, and `mutating t: Termios` the address of a struct. With both, `mosaic bind` would take 80% of the functions in 25 headers of Linux and not 52% (counted).
 - **Several threads:** two calls with the same handle never run at once, as today. Functions without a handle run one at a time for each block, unless they are `pure`.
-- **C is the only thing that can break a program silently.** So a dependency with foreign code of any kind has to be allowed by the program: `charts = { git = "…", version = "2.1", foreign = true }`. Without that, `needs` would promise too much.
+- **C is the only thing that can break a program silently.** So a dependency with foreign code of any kind has to be allowed by the program: `charts = { git = "…", version = "2.1", foreign = true }`. Without that, `needs` would promise too much. *Built as the warning `package.foreign`; the error is to come.*
 
 ### `std.os`
 
@@ -553,7 +553,7 @@ Nothing here has to be built for it. This has to be decided, or programs would c
 | 7 | `mutating` parameters and `&` | the same, `mosaic_shader`, `editors/`, chapters 3 to 7 | 1, 6 | medium to large |
 | 8 | *Done, for the C core and the texts of the scene.* A runtime that survives a second thread: two places that count on being the last owner, a table that is filled at first use, pools, marks. With both sanitizers, and with a wrong version that must fail | `mosaic_c/runtime`, `mosaic_rt`, `mosaic_scene` | | medium |
 | 9 | *Native programs do it, but works that call Rust, give a function to C or use an `image` run in their turn. Lists are made and sorted in pieces on all free processors. Workers are to come.* **`in_background` on real threads**, then workers: steps 11, 13 and 14 of [cores.md](cores.md#19-order-of-building). `change_chunks` as soon as 7 is there | `mosaic_c`, `mosaic_rt`, `mosaic_js` | 8 | large |
-| 10 | C in the file, `foreign = true`, C in tests | `mosaic_syntax`, `mosaic_check`, `mosaic_c`, `mosaic_package`, `mosaic_interp`, chapters 7, 18 and 19 | | medium |
+| 10 | C in the file, `foreign = true` (*done as a warning*), C in tests | `mosaic_syntax`, `mosaic_check`, `mosaic_c`, `mosaic_package`, `mosaic_interp`, chapters 7, 18 and 19 | | medium |
 | 11 | `in_thread`, `Channel`, `Shared`, `Atomic`, and `every_order` with them | `std`, `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_c`, `mosaic_js`, chapters 14 and 15 | 7, 9 | large |
 | 12 | `run`, `std.os`, `mosaic test --system` | `std`, `mosaic_check`, `mosaic_shell`, `mosaic_rt`, `mosaic_interp`, chapter 20 | 10 | large |
 | 13 | `T[n]`, `std.binary`, bits, `hash()` | `mosaic_syntax`, `mosaic_check`, `mosaic_interp`, `mosaic_c`, `mosaic_js`, `std` | | medium to large |

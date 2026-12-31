@@ -174,7 +174,7 @@ fn compiled(workspace: &Workspace, project: &Project) -> Result<Result<Played, E
             program,
             notes: Vec::new(),
         })),
-        Err(error) => native::wrong(error.into()).map(|found| Err(wrong(workspace, found))),
+        Err(error) => Ok(Err(wrong(workspace, native::wrong(error.into())?))),
     }
 }
 

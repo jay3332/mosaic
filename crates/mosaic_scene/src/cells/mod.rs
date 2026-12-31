@@ -134,8 +134,19 @@ impl Scene {
             true => self.cells.meant.remove(&ix),
             false => self.cells.meant.insert(ix, lost),
         };
-        if before.unwrap_or_default() != lost {
+        let before = before.unwrap_or_default();
+        let node = &self.nodes[ix];
+        let own = node.base_layout();
+        let is_in_thin = (self.cells.meant.get(&node.parent)).is_some_and(|m| m.size != [0.0; 2]);
+        let is_new = (own.width, own.height) != (style.width, style.height);
+        if before != lost || is_in_thin && is_new {
             self.mark_paint(ix, Flags::REPAINT);
+        }
+        if before.size != lost.size {
+            // What fills it is as thin as it.
+            for at in 0..self.nodes.children(ix).len() {
+                self.mark_paint(self.nodes.children(ix)[at], Flags::REPAINT);
+            }
         }
         let down =
             kind == NodeKind::Column || kind == NodeKind::Scroll && style.axis != Axis::Horizontal;
@@ -191,13 +202,11 @@ impl Scene {
             sorted: Vec::new(),
         };
         walk.tree(self.root);
-        for ix in self.layers_in_order() {
+        let lifted = input::lifted(self);
+        let layers = self.layers_in_order().filter(|&ix| Some(ix) != lifted);
+        // What is carried is in front of all others.
+        for ix in layers.chain(lifted) {
             walk.layer(ix, window);
-        }
-        if let Some(ix) = input::lifted(self) {
-            walk.at = ix;
-            walk.out.layer(ix.wrapping_add(1));
-            walk.tree(ix);
         }
     }
 }
@@ -463,10 +472,22 @@ impl<'a> CellWalk<'a> {
     fn meant(&self, ix: u32, node: &Node) -> Meant {
         let of = |ix: u32| {
             let known = self.scene.cells.meant.get(&ix).copied();
-            known.unwrap_or_default()
+            let mut known = known.unwrap_or_default();
+            // A least size can make it larger than it says.
+            let (rect, grid) = (self.geometry.nodes[ix].rect(), self.geometry.grid);
+            for (size, (is, cell)) in known
+                .size
+                .iter_mut()
+                .zip([(rect.width, grid.x), (rect.height, grid.y)])
+            {
+                if is > f32::from(cell) {
+                    *size = 0.0;
+                }
+            }
+            known
         };
         let mut meant = of(ix);
-        if node.parent != NIL {
+        if node.parent != NIL && !node.kind.is_laid_out_alone() {
             let around = of(node.parent).size;
             let sizes = [node.layout.width, node.layout.height];
             for ((size, around), own) in meant.size.iter_mut().zip(around).zip(sizes) {
@@ -563,17 +584,7 @@ impl<'a> CellWalk<'a> {
 
     /// Where the content of a node starts, and its box without padding and border.
     pub fn content_box(&self, node: &Node, place: Place) -> (Place, IRect) {
-        let [top, right, bottom, mut left] = self.geometry.insets(node);
-        let rect = node.full_rect();
-        let (width, height) = (
-            (rect.width - left - right).max(0.0),
-            (rect.height - top - bottom).max(0.0),
-        );
-        left += rect.x - node.rect().x;
-        (
-            place.step(left, top),
-            place.edges(left, top, left + width, top + height),
-        )
+        self.geometry.content_box(node, place)
     }
 
     fn text(&mut self, ix: u32, node: &'a Node, text: &'a TextNode, place: Place) {
@@ -617,7 +628,12 @@ impl<'a> CellWalk<'a> {
         self.behind_spans(node, text, at);
         if text.selected.0 < text.selected.1 {
             let range = text.selected.0 as usize..text.selected.1 as usize;
+            // Spaces at the end of a line can go on beyond what the text covers.
+            let [left, top, right, bottom] = text.block.extent();
+            let clip = self.clip;
+            self.clip = clip.intersect(&at.edges(left, top, right, bottom));
             self.select(&text.block, range, at, edit::selected_color(node));
+            self.clip = clip;
         }
         self.block(&text.block, at, |span| match looks.get(span) {
             Some((link, look)) => Letters {

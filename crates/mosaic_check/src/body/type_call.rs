@@ -6,6 +6,7 @@ use mosaic_syntax::ast;
 
 use super::call::unit_word;
 use super::infer::Given;
+use super::raw::each_last;
 use super::unknown::attaches;
 use super::{Body, Want};
 use crate::checker::Mention;
@@ -205,7 +206,10 @@ impl<'a> Body<'_, 'a> {
         let through = if is_dimension { TypeTable::FLOAT } else { ty };
         // `float(items.fold(0, …))` converts what the call gives, and isn't a wish for another call.
         let is_call = matches!(arg.kind, ast::ExprKind::Call(_)) && through == TypeTable::FLOAT;
+        let around = self.converted.len();
+        each_last(arg, &mut |e| self.converted.push(e.span));
         let value = self.value(arg, (!is_call).then_some(through));
+        self.converted.truncate(around);
         if value.ty == TypeTable::ERROR || value.ty == TypeTable::NEVER {
             return Expr {
                 ty: if value.ty == TypeTable::NEVER {

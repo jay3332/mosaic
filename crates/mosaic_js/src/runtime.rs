@@ -37,7 +37,7 @@ macro_rules! parts {
 }
 parts! {
     SCOPE THEME WAYS DIRECTION TASKS UNTIL WATCH ASYNC SETTLE TIME LOOP GONE UNDO ENDS PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT FRESH KEYS ENTER EXIT COLLAPSE MOTIONS DEEP PLACES SPRING STAGE SHARED SHOW LAYER STACK MODAL DISMISS POINTER FOCUS GROUP SOMETIMES FIELD
-    SELECTION SENDS CARET SIDEWAYS HISTORY CHOSEN LIMIT LIVE LONG STEPS DRAG CLAIM HOLD TURNED PRESS LEADS LOST LINK OPENS ROUTER FILES ADOPT SEVERAL HOME LOOKED RESTART WINDOWS KIND PROBLEM TYPING FULL BACK TITLE STATE CUT CARD LATE RELEASE CARRY OFF DEV AGAIN TESTED GUEST
+    SELECTION SENDS CARET SIDEWAYS HISTORY CHOSEN LIMIT LIVE LONG STEPS DRAG CLAIM HOLD TURNED PRESS LEADS LOST LINK OPENS ROUTER FILES ADOPT SEVERAL HOME LOOKED RESTART WINDOWS KIND PROBLEM TYPING FULL BACK TITLE STATE CUT CARD LATE RELEASE ALONG TYPED CARRY OFF DEV AGAIN TESTED GUEST
 }
 
 // Each has a bit in `Parts`.
@@ -72,7 +72,8 @@ const FOLLOW: &[(Part, &[Part])] = {
         (FIRST, &[AFTER]),
         (FOCUS, &[AFTER]),
         (CHOSEN, &[AFTER]),
-        (RELEASE, &[AFTER]),
+        (RELEASE, &[ALONG]),
+        (ALONG, &[AFTER]),
         (CARRY, &[HOLD, LOST, FOCUS, AFTER]),
         (WATCH, &[SETTLE, LOOP]),
         (ASYNC, &[SETTLE, LOOP, TASKS]),
@@ -298,6 +299,8 @@ pub struct Runtime {
     pub parts: Parts,
     /// For tests: works do every loop in pieces that can be cut.
     pub(crate) cuts_all: bool,
+    /// The `id` of the app, for what the browser keeps.
+    pub(crate) id: Option<String>,
 }
 
 impl Runtime {
@@ -399,6 +402,10 @@ impl Runtime {
                 item.value = crate::code::apart::address();
             } else if self.cuts_all && script.vars.name(item.var).as_str() == "CUT_ALL" {
                 item.value = Expr::Bool(true);
+            } else if let Some(id) = &self.id
+                && script.vars.name(item.var).as_str() == "PROGRAM"
+            {
+                item.value = Expr::str(id);
             } else {
                 scope::resolve(&mut item.value, &top, &script.vars);
             }

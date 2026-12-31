@@ -1,6 +1,6 @@
 //! `package`.
 
-use super::{Entry, error};
+use super::{Entry, error, warning};
 
 pub const ENTRIES: &[Entry] = &[
     error(
@@ -65,6 +65,45 @@ source = "."
 name = "mail"
 version = "1.0.0"
 source = "."
+"#,
+    ),
+    warning(
+        "package.foreign",
+        "The dependency brings foreign code",
+        "The package has an `extern` block or a `platform` view, or needs a package that has: it runs C or another language. Mosaic can't check such code. It can read and send what it wants without a word in `needs`, and a mistake in it can break the program without a message. So whoever builds the program allows it, once for each dependency, with `foreign = true`. Look at the code first, or ask who wrote it. Only the `mosaic.toml` of the package that is built counts. This is a warning for now, and will be an error in a later version.",
+        r#"
+# file: mosaic.toml
+name = "mail"
+version = "1.0.0"
+source = "."
+
+[dependencies]
+clib = { path = "clib" }
+# file: clib/mosaic.toml
+name = "clib"
+version = "1.0.0"
+source = "."
+// file: clib/clib.mos
+extern c "unistd.h" {
+  func getpid() -> int
+}
+"#,
+        r#"
+# file: mosaic.toml
+name = "mail"
+version = "1.0.0"
+source = "."
+
+[dependencies]
+clib = { path = "clib", foreign = true }
+# file: clib/mosaic.toml
+name = "clib"
+version = "1.0.0"
+source = "."
+// file: clib/clib.mos
+extern c "unistd.h" {
+  func getpid() -> int
+}
 "#,
     ),
     error(

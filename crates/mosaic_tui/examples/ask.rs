@@ -46,6 +46,7 @@ impl Program for Question {
             .full_width()
             .color(look.text)
             .p(PropId::FocusRing, Value::Color(look.focus))
+            .on(EventId::Key)
             .with([
                 row().gap(8.0).with([
                     icon("question-mark", 8.0).color(look.focus),
@@ -95,6 +96,8 @@ impl Host for Question {
                 scene.set(node, 0, 0, Value::Str(text.clone()));
             }
             (EventId::Submit, _) => self.end(scene, true),
+            // It would use every letter, but those are for the field in it.
+            (EventId::Key, EventData::Key(key)) => return key.named == NamedKey::Character,
             _ => return false,
         }
         true

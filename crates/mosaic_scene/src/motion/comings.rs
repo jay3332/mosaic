@@ -1,6 +1,6 @@
 //! `enter` and `exit`: views that come and go, those that move forever, and layers that open and close.
 
-use mosaic_abi::{NodeKind, Part, PropId, Repeat};
+use mosaic_abi::{Interaction, NodeKind, Part, PropId, Repeat};
 
 use super::flight::{Flight, Leg};
 use super::places;
@@ -383,8 +383,9 @@ pub(crate) fn leave(scene: &mut Scene, ix: u32, is_let_go: bool) -> bool {
             continue;
         }
         if node.state != 0 || node.kind == NodeKind::TextInput {
-            if node.has_ring() {
-                scene.mark_paint(at, Flags::REPAINT);
+            // In a window without the keyboard, what is selected can be seen as long as the field has the focus.
+            if node.has_ring() || node.is(Interaction::Focused) {
+                scene.repaint_with_text(at);
             }
             input::detached(scene, at);
             edit::detached(scene, at);
@@ -606,7 +607,11 @@ pub(crate) fn layer_stays_open(scene: &mut Scene, ix: u32, wanted: bool) -> bool
         }
         (true, true, None) => true,
         (false, false, _) => false,
-        (false, true, Some(until)) if until > now && scene.anchor_is_shown(ix) => true,
+        (false, true, Some(until))
+            if until > now && !scene.motion.still && scene.anchor_is_shown(ix) =>
+        {
+            true
+        }
         (false, true, None)
             if !scene.nodes[ix].has(Flags::FRESH)
                 && scene.anchor_is_shown(ix)

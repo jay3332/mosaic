@@ -740,9 +740,10 @@ impl Scene {
             && let Some(state) = self.nodes[scroll].scroll_mut()
             && !(state.sticks && state.at_end)
         {
-            // The content is about to be that much longer, so this isn't too far.
+            // The content is about to be that much longer, so this isn't too far, unless something around the container is as high as before.
             state.content.height += shift.max(0.0);
             let from = state.offset;
+            self.scrolls_ahead.push(scroll);
             self.set_offset(scroll, Point::new(from.x, from.y + shift));
             let now = self.nodes[scroll].scroll().map_or(from, |s| s.offset);
             self.note_reorder(ix, now.y - from.y);

@@ -340,7 +340,7 @@ All paths that begin with `guide/` lead into this folder then, for all five func
 
 **Package file.** `mosaic.toml` holds name, version, dependencies and native link settings. It is optional: a single file is a package. Sources are in `src` unless `source` says otherwise.
 
-`edition = "2027"` at the top says with which rules of the language the package is written. `mosaic new` writes it, and a package without it has the newest ones. `"2027"` is the only edition that exists, so today the key promises something and changes nothing: a later edition may have other rules, and this package keeps its own. An edition that a `mosaic` doesn't know is a mistake that names those it knows. Each package has its own, whatever the one that uses it says.
+`edition = "2027"` at the top says with which rules of the language the package is written. `mosaic new` writes it, and a package without it has those of `"2027"`, also when there are later ones. `"2027"` is the only edition that exists, so today the key promises something and changes nothing: a later edition may have other rules, and this package keeps its own. An edition that a `mosaic` doesn't know is a mistake that names those it knows, and says that a later one needs a newer `mosaic`. Each package has its own, whatever the one that uses it says.
 
 `language = "de"` at the top is something else: the language that the texts of the package are written in ([languages.md](languages.md)).
 
@@ -362,6 +362,7 @@ shared = { path = "../shared" }
 ```
 
 A version names a tag (`2.1`, `v2.1.0`) and means "this or a later compatible one". Of all versions asked for in a build, the newest is used, and never anything newer than what somebody asked for. So the same files give the same build, without a solver.
+A dependency with foreign code, its own or that of one of its dependencies, is allowed with `foreign = true`. Without it, `package.foreign` warns.
 Two incompatible major versions can be used side by side. `mosaic.lock` records commits and hashes.
 
 **Annotations.** `@allow(name.unused, "why")` in front of a declaration, a member, a statement or a view leaves out one warning there, but not in the braces of what follows. An unknown name, the name of an error and a missing reason are errors (`annotation.argument`), and one that isn't needed is a warning (`annotation.unused`). Other annotations don't exist yet.
@@ -502,7 +503,7 @@ Every view accepts these, including your own components, where they apply to the
 | Focus | `focusable`, `autofocus` (on a component, the first view inside that can have the focus gets it), `tab_index` (-1 can have the focus but is skipped by Tab), `focus_group: Axis?` (arrow keys move inside), `focus_ring: Color` (inherited; drawn 2px thick and 2px outside whatever has keyboard focus. `.clear` draws none, and counts for the view itself only) |
 | Commands | `command: Command?` makes a view the control for a command: a click runs it before `on click`, its keys are heard, the view is `disabled` with it, and a press leaves the focus in a text field. `commands: List<Command>` only lets the keys be heard |
 | Direction | `direction: TextDirection?`: the view and everything inside run this way, and code there reads it as `direction`. `none` changes nothing |
-| Theme | `theme: Theme`: the view, its other arguments and everything inside use another theme, as in `Column(theme: Night)` or `theme: Studio.dark` |
+| Theme | `theme: Theme`: the view, its other arguments and everything inside use another theme, as in `Column(theme: Night)` or `theme: Studio.dark`. It has to extend the theme around it, or say all that this one says: otherwise something would be lost (`theme.lost_tokens`) |
 | Tooling | `id: string` for tests and tools |
 
 Every view also takes space inside: `pad: Insets` with `pad_x pad_y pad_top pad_bottom pad_start pad_end`. Containers add `gap: px`, `align` and `justify`.
@@ -701,7 +702,7 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 | `pointer_down` `pointer_move` `pointer_up` `pointer_cancel` | `(p: Pointer)` with `position`, `pressure`, `kind`, `modifiers` |
 | `drag` | `(d: Drag)` with `phase` (`.started` comes with the press), `start`, `position`, `delta`, `velocity`, `claimed` (from now on it is no click), and position within the view as `x_ratio`, `y_ratio` |
 | `wheel` | `(w: Wheel)` |
-| `key` | `(k: Key)` with `k.is(.enter)`, `k.shortcut("s")`, `k.text`, which is what it types, and `k.base`, which is the key without Shift and Alt. A shortcut fits either of the two, so `"s"` and `">"` work on every keyboard. `Shortcut("s")`, `.types("n")` and `.key(.f5)` are the same as values: `s.fits(k)` asks for one, and `Keys(shortcut: s)` shows it as the system writes it. A handler that gives `true` has used the key; otherwise it goes on to the parent. After `=>`, `if` and `match` are values. A block needs a `return` with an answer in it (`function.missing_return`), and its end is `false`. A handler with `await` can't give a value (`async.no_wait`) |
+| `key` | `(k: Key)` with `k.is(.enter)`, `k.shortcut("s")`, `k.text`, which is what it types, and `k.base`, which is the key without Shift and Alt. A shortcut fits either of the two, so `"s"` and `">"` work on every keyboard. `Shortcut("s")`, `.types("n")` and `.key(.f5)` are the same as values: `s.fits(k)` asks for one, and `Keys(shortcut: s)` shows it as the system writes it. A handler that gives `true` has used the key; otherwise it goes on to the parent. What somebody types into a text field goes only to handlers on the field, as in `TextField(on key(k) if k.types(",") => …)`, and then into it. After `=>`, `if` and `match` are values. A block needs a `return` with an answer in it (`function.missing_return`), and its end is `false`. A handler with `await` can't give a value (`async.no_wait`) |
 | `key_up` | `(k: Key)`, for the view whose `key` handler has used the key, once, when it is let go. It comes earlier if the window loses the keyboard, the focus leaves the view or the view is `disabled`, so nothing stays held. Without an `on key` beside it, it never runs (`key_up.unused`). Many terminals don't tell when a key is let go: there it comes right after `key` |
 | `focus` `blur` `appear` `disappear` | none. `focus` and `blur` also tell when focus enters and leaves something inside |
 | `resize` | `(size: Size)` |
@@ -803,6 +804,7 @@ component CartButton {
   of an address of any text, and `url.decode(text)` is the way back, `string?`.
 - What browsers allow only right after a press, `clipboard.write_text(s)` and `notifications.request()`, says whether it worked, as a `bool`. Nothing else may be awaited before it. `storage.problem` is `.full` or `.refused` while changes can't be kept, and views can read it.
 - `files.choose()`, `files.entries(folder)` and `on drop` give a `File` with `path`, `name`, `size`, `changed` and `is_folder`, and nothing is read. `files.read_part(path, from: a, to: b, whole_lines: true)` reads a part of a large one.
+- What `storage` and `files` keep belongs to the `id` of the app on every system, also on pages: all programs of a site have one storage in the browser, so each key and each path has the `id` in front of it there. Another `id` is another storage.
 - `await files.changed(path)` and `await storage.changed(key)` end with the next change by somebody else. What the program itself writes doesn't count, and nothing is lost between two calls.
 - JSON: `json.encode(x, names: .camel)` writes `tag_list` as `tagList` (also `.kebab`, `.pascal`), and `json.decode` reads it with the same argument. `Instant`, `Date` and `Time` are texts as in RFC 3339. `json.Json` is any value, and a `Json?` is the way to send a `null`. A field `rest: json.Rest = json.Rest()` gets all names that the struct doesn't know, and they are written again behind the fields. `data.read<Track>()` makes a value of a type of it, and `Json.of(track)` is the way back.
 

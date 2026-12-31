@@ -84,15 +84,17 @@ export const isExternal = href => /^ *(https?|mailto|tel|sms):(?! *$| )[^\0-\x1f
 /** Whether it is a part of the page that is shown, such as `#prices`. */
 const isPart = href => /^ *#/.test(href);
 /**
- * Gives a link an address that isn't known when the program is built. One that leads nowhere is taken away. `stops`: it is no `<a>`, and only the address lets it
- * have the focus.
+ * Gives a link an address that isn't known when the program is built. One that leads nowhere is taken away. `stops`: it is no `<a>`, and can have the focus only
+ * while it leads somewhere or a use of its component gave it a `click`. With 2 it is also called a link only then.
  */
 export const setLink = (n, href, stops) => {
   const leads = isInternal(href) || isExternal(href);
   if (leads) n.setAttribute('href', isExternal(href) ? href : isPart(href) ? href.trim() : site._path + href.trim());
   else n.removeAttribute('href');
-  if (stops && !leads) n.removeAttribute('tabindex');
-  else if (stops && !n.hasAttribute('tabindex')) n.tabIndex = 0;
+  if (!stops) return;
+  if (!leads && !n._click) n.removeAttribute('tabindex');
+  else if (!n.hasAttribute('tabindex')) n.tabIndex = 0;
+  if (stops > 1) n.role = leads ? 'link' : n._click ? 'button' : null;
 };
 /** The place in the program that a link leads to, if it stays there. */
 export const insideOf = link => {

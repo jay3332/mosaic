@@ -556,9 +556,7 @@ column hears
 a hears 
 column hears 
 a blur
-column hears h
 typed h
-column hears i
 typed hi
 column hears 
 b focus

@@ -25,7 +25,7 @@ component Home {
 
 ![An empty page with the title "Shelf"](ship.png)
 
-`id` is a name that no other program in the world has. Take a web address of yours and turn it around. Phones and computers use it to know that a new version belongs to the old one, so don't change it later.
+`id` is a name that no other program in the world has. Take a web address of yours and turn it around. Phones and computers use it to know that a new version belongs to the old one, so don't change it later. What `storage` and `files` keep belongs to it, too, in a browser as well: with another `id`, a program finds nothing of what it has kept. Without the line it is `app.` and the name of the package.
 
 `targets` are the systems on which it should run. `mosaic check` warns you if something can't work on one of them, such as a map that exists only for the web.
 

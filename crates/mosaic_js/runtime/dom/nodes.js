@@ -220,6 +220,8 @@ const beside = (n, way) => {
   do n = n[way]; while (n && n.nodeType !== 1);
   return n;
 };
+/** How often something was shown over the page. */
+let opened = 0;
 const HTML = 'http://www.w3.org/1999/xhtml', FOCUSABLE = parse('button,input,textarea,select,a[href],[tabindex]'), NATIVE = parse('button,input,textarea,select,a[href]');
 export class Element extends Node {
   attributes = new Map;
@@ -244,6 +246,8 @@ export class Element extends Node {
   removeAttribute(name) {
     if (name === 'style') this.ownStyle = undefined, changedPlaces();
     if (this.attributes.delete(name)) changed();
+    // What can't have the focus any more loses it at once.
+    if (state.focus === this && !matches(this, FOCUSABLE)) leave(this, null);
   }
   toggleAttribute(name, on = !this.hasAttribute(name)) { return on ? this.setAttribute(name, '') : this.removeAttribute(name), on }
   getAttributeNames() { return [...this.attributes.keys()] }
@@ -289,7 +293,7 @@ export class Element extends Node {
     return copy;
   }
   click() { if (!this.matches(':disabled')) this.dispatchEvent(new PointerEvent('click', { bubbles: true, cancelable: true, composed: true })) }
-  focus() {
+  focus(options) {
     const old = state.window.document.activeElement;
     if (old === this || !this.isConnected || !matches(this, FOCUSABLE) || this.closest(':disabled,[inert]') || !this.checkVisibility()) return;
     leave(old, this);
@@ -297,6 +301,7 @@ export class Element extends Node {
     changed();
     this.dispatchEvent(new events.FocusEvent('focus', { relatedTarget: old, composed: true }));
     this.dispatchEvent(new events.FocusEvent('focusin', { bubbles: true, relatedTarget: old, composed: true }));
+    if (state.focus === this && !options?.preventScroll) this.scrollIntoView();
   }
   blur() { if (state.focus === this) leave(this, null) }
   getAnimations() { return [] }
@@ -307,7 +312,8 @@ export class Element extends Node {
   }
   /** A dialog takes the focus with it, as in a browser. */
   showPopover() {
-    this.isOpen = true;
+    // Later ones lie in front.
+    this.isOpen = ++opened;
     changed();
     if (this.localName !== 'dialog') return;
     const all = select(this, FOCUSABLE).filter(el => el.checkVisibility() && !el.closest(':disabled,[inert]')), first = all.find(el => el.autofocus) || all[0];
@@ -315,7 +321,7 @@ export class Element extends Node {
     else leave(state.focus, null);
   }
   hidePopover() {
-    this.isOpen = false;
+    this.isOpen = 0;
     changed();
     if (state.focus && this.contains(state.focus)) leave(state.focus, null);
   }
@@ -375,7 +381,8 @@ class Field extends Element {
   get hasRange() { return this.localName === 'textarea' || /^(text|search|url|tel|password)$/.test(this.type) }
   get selectionStart() { return this.hasRange ? this.range?.[0] ?? this.value.length : null }
   get selectionEnd() { return this.hasRange ? this.range?.[1] ?? this.value.length : null }
-  setSelectionRange(a, b) { this.range = [a, b].map(i => Math.min(Math.max(i, 0), this.value.length)) }
+  get selectionDirection() { return this.hasRange ? this.range?.[2] || 'forward' : null }
+  setSelectionRange(a, b, direction) { this.range = [...[a, b].map(i => Math.min(Math.max(i, 0), this.value.length)), direction] }
   select() { this.setSelectionRange(0, this.value.length) }
 }
 /** Drawings go nowhere. */

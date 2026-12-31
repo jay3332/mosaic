@@ -67,6 +67,14 @@ pub(super) fn wild(random: &mut Random) -> f32 {
     pick(random, &WILD)
 }
 
+/// Something of a motion that makes no sense, but isn't only very slow: such a one never comes to rest while anybody waits for it.
+fn wild_time(random: &mut Random) -> f32 {
+    match wild(random) {
+        v if (1e4..=f32::MAX).contains(&v) => 1e4,
+        v => v,
+    }
+}
+
 pub(super) fn motion(random: &mut Random, any: bool) -> Motion {
     let r = random;
     let delay = pick(r, &[0.0, 0.0, 0.0, 50.0, 300.0]);
@@ -74,7 +82,7 @@ pub(super) fn motion(random: &mut Random, any: bool) -> Motion {
         0 => Motion::Instant,
         7 => Motion::Steps {
             count: pick(r, &[0, 1, 4, u32::MAX]),
-            duration: if any { wild(r) } else { 200.0 },
+            duration: if any { wild_time(r) } else { 200.0 },
             delay,
         },
         1..=3 => Motion::Curve {
@@ -97,15 +105,15 @@ pub(super) fn motion(random: &mut Random, any: bool) -> Motion {
         },
         _ if any => match r.below(2) {
             0 => Motion::Curve {
-                duration: wild(r),
+                duration: wild_time(r),
                 points: [wild(r), wild(r), wild(r), wild(r)],
-                delay: wild(r),
+                delay: wild_time(r),
             },
             _ => Motion::Spring {
-                stiffness: wild(r),
-                damping: wild(r),
-                mass: wild(r),
-                delay: wild(r),
+                stiffness: wild_time(r),
+                damping: wild_time(r),
+                mass: wild_time(r),
+                delay: wild_time(r),
             },
         },
         _ => Motion::Instant,
@@ -153,7 +161,7 @@ fn transition(random: &mut Random, any: bool) -> Transition {
             2 => made.offset_y = odd,
             3 => made.scale = odd,
             4 => made.rotate = odd,
-            _ => made.delay = odd,
+            _ => made.delay = wild_time(r),
         }
     }
     made

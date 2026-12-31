@@ -151,6 +151,14 @@ impl Scene {
         self.damage.add(area);
     }
 
+    /// A caret or bar of a node looks different. In a picture of it that can be seen, also while the node itself is outside.
+    pub(crate) fn damage_picture_of(&mut self, ix: u32) {
+        if crate::input::pictured(self).is_some_and(|of| self.contains(of, ix)) {
+            let area = self.area_of_picture(self.window.pixels());
+            self.damage.add(area);
+        }
+    }
+
     /// Answers questions about what is painted in the tree, in which a picture stands for what is carried.
     fn in_tree(&self) -> Geometry<'_> {
         Geometry {
@@ -368,7 +376,8 @@ impl Scene {
         let mut all = own;
         if let Some(layers) = &look.shadow {
             for s in layers.iter().filter(|s| !s.inset && s.color & 0xff != 0) {
-                let by = s.spread + s.blur.max(0.0) * 1.5 + 3.0 * edge;
+                // Infinity would be no number after a turn.
+                let by = (s.spread + s.blur.max(0.0) * 1.5 + 3.0 * edge).min(1e9);
                 let area = own
                     .inset(-by, -by, -by, -by)
                     .translate(PxPoint::new(s.x, s.y));
@@ -380,17 +389,25 @@ impl Scene {
         if self.geometry().has_rings(node) {
             let by = RING.0.max(edge) + RING.1 + edge;
             all = union(&all, &own.inset(-by, -by, -by, -by));
+            // Letters can be beyond the box of their text. A place is up to a pixel from where it would be without rounding.
+            let by = by + edge;
+            for span in self.geometry().ringed_spans(node) {
+                if let Some(letters) = self.own_rect(span) {
+                    all = union(&all, &letters.inset(-by, -by, -by, -by));
+                }
+            }
         }
         if crate::space::ring(node, crate::place::Place::corner(self.grid), 1.0).is_some() {
             let by = RING.0.max(edge) + RING.1 + edge;
             all = union(&all, &own.inset(-by, -by, -by, -by));
         }
+        // What is in half of a cell can be in one next to those of the box.
+        let half = |cell: u8| match self.in_cells() {
+            true => f32::from(cell) / 2.0 + 1.0,
+            false => 0.0,
+        };
+        let (x, y) = (half(self.grid.x), half(self.grid.y));
         if self.in_cells() && self.nodes.is_bar(ix) {
-            // Its ends are parts of the cells that they are in, which can be next to those of the box.
-            let (x, y) = (
-                f32::from(self.grid.x) / 2.0 + 1.0,
-                f32::from(self.grid.y) / 2.0 + 1.0,
-            );
             all = union(&all, &own.inset(-x, -y, -x, -y));
         }
         match &node.content {
@@ -399,7 +416,8 @@ impl Scene {
             Content::Canvas(drawing) => {
                 let [top, _, _, left] = self.geometry().insets(node);
                 let area = drawing.bounds.translate(PxPoint::new(left, top));
-                all = union(&all, &area.inset(-edge, -edge, -edge, -edge));
+                let (x, y) = (x.max(edge), y.max(edge));
+                all = union(&all, &area.inset(-x, -y, -x, -y));
             }
             Content::Text(text) => {
                 let [top, right, _, left] = self.geometry().insets(node);
@@ -702,6 +720,10 @@ impl Scene {
             if rounded && (node.clips() || !look.background.is_clear()) {
                 over.extend(self.corners(at, found.edges));
             }
+            // In a terminal, what shows the focus is painted over what is in the view, as a color for all of it too.
+            if self.in_cells() && node.has_ring() {
+                over.push(found.edges);
+            }
             if !covered {
                 let plain = match &look.background {
                     crate::Fill::Color(_) => true,
@@ -798,7 +820,8 @@ impl Scene {
                 if sorted || (!after && !covered) {
                     return None;
                 }
-                if after {
+                // The ring of one behind it is painted after it too.
+                if after || geometry.has_rings(node) {
                     over.push(ink);
                 }
             }

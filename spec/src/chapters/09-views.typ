@@ -354,7 +354,7 @@ The conditions around the view may no longer hold then, so they prove nothing in
 
 *`shared`* links two places. If a view with the name $s$ is removed, and in the same frame another one with the name $s$ is made, neither `exit` nor `enter` runs for the two.
 Instead the new view is painted moved and scaled so that its box is where the old one was, and from there it goes to its own box. The motion is that of its `animate` for `place`, or `motion.settle` if that is `.instant`.
-If several views have the same name, the last one removed and the first one made are linked. Of the views that one statement of a view block removes, the last one in the order of the tree counts as the last. An empty name links nothing.
+If several views have the same name, the last one removed and the first one made are linked. Of the views that one statement of a view block removes, the last one in the order of the tree counts as the last. An empty name links nothing. What is painted of the older of two views with one name while both are there, and whether it can be used then, isn't settled yet, so a program shouldn't rely on it.
 
 *Reduced motion.* While `reduced_motion` is on, only opacity changes gradually. The offsets, `scale`, `rotate` and `collapse` of a transition are left out, so a leaving view fades where it is. All other changes are made at once, and nothing repeats: a repeating `enter` shows the view's normal look.
 

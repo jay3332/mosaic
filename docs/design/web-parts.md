@@ -76,7 +76,7 @@ React 19 can use the element without this file: it sets fields that the element 
 | Children | A property `children: View` or `View?` is the default slot. The children stay nodes of the page: React goes on with them, and their events and styles are those of the page. A property `footer: View` is the slot `footer`, and in React a property that takes nodes |
 | `ref` | Gives the element: its fields, its events, and `focus()`, which goes to the first view inside that takes it |
 | `className`, `style`, `slot` | Belong to the element: they say where it is and how wide. They can't reach inside |
-| Size | The element is `display: block`: as wide as its place and as high as its content. If the page gives it a height, the outermost view gets that |
+| Size | The element is as wide as its place and as high as its content. If the page gives it a height, the outermost view gets that. It is a grid with one cell, because in a block without a height, `100%` is the height of `<body>` if the page has no `<!doctype>`. If such a page says `display: block` itself, it gets that |
 | Server rendering | `index.js` and `react.js` can be imported without a browser and do nothing there. The server writes the empty element with its children, and the script fills it. See [step 7](#8-steps) for more |
 
 **What is refused** when the library is built, each with its place in the source:
@@ -185,7 +185,7 @@ The state of the runtime is in objects of its modules: `top`, `now`, `focusing`,
 | `selectionchange` of a field | `onSelect` | **Shared**: heard on each root, and on the document, which older browsers tell instead |
 | Full screen | `fillScreen`, `window.full_screen` | **Refused**: it would be the page around that fills the screen |
 | `shared` | `shareView` in `motion.js` | **Per instance**: two instances have the same names and would fly into each other |
-| Kept values | `localStorage`, private files, `BroadcastChannel('files')` | **Shared**, with the name of the package in front of each key. `files` is refused until it has one |
+| Kept values | `localStorage`, private files, `BroadcastChannel('files')` | **Shared**, with the `id` of the app in front of each key, or `app.` and the name of the package without an `app`. `files` has a folder with this name, and is still refused |
 | Canvases | `document.querySelectorAll('canvas')` | All roots of the bundle |
 | `pixel` over what is behind | `effect.js` walks over the document | **Refused.** It would have to paint a page that it doesn't know |
 | A stop | `now._busy`, `atStop` | **Shared**: see [section 6](#6-the-life-of-an-instance) |

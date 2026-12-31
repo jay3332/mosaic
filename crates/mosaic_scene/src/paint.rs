@@ -109,8 +109,9 @@ impl Scene {
         area: IRect,
         instead: Option<&dyn Instead>,
     ) {
-        let layers: Vec<u32> = self.layers_in_order().collect();
         let lifted = crate::input::lifted(self);
+        let layers = self.layers_in_order().filter(|&ix| Some(ix) != lifted);
+        let layers: Vec<u32> = layers.collect();
         let pictured = crate::input::pictured(self).unwrap_or(NIL);
         let clip = area
             .intersect(&painter.clip_bounds())
@@ -166,7 +167,7 @@ impl Scene {
             walk.layer(ix, window);
         }
         if let Some(ix) = lifted {
-            walk.tree(ix);
+            walk.layer(ix, window);
         }
         edit::paint_handles(&self.edit, painter, clip);
         painter.restore();
@@ -396,18 +397,7 @@ impl Walk<'_> {
 
     /// Where the content of a node starts, and its box without padding and border.
     pub fn content_box(&self, node: &Node, place: Place) -> (Place, IRect) {
-        let s = self.geometry.scale;
-        let [top, right, bottom, mut left] = self.geometry.insets(node);
-        let rect = node.full_rect();
-        let (width, height) = (
-            (rect.width - left - right).max(0.0),
-            (rect.height - top - bottom).max(0.0),
-        );
-        left += rect.x - node.rect().x;
-        (
-            place.step(left * s, top * s),
-            place.edges(left * s, top * s, (left + width) * s, (top + height) * s),
-        )
+        self.geometry.content_box(node, place)
     }
 
     fn text(&mut self, node: &Node, text: &TextNode, place: Place) {

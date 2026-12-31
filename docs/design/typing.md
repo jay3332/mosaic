@@ -250,7 +250,7 @@ Typing on a chosen cell begins to edit it. This is `CellGrid` of `examples/apps/
 
 - Today the grid reads `k.text`, so an input method, a dead key or the keyboard of a phone can't begin a cell. Now the cell with the focus shows what is being composed, and what is finished opens the field. The next letter goes into the field, however fast it comes (rule 6 in [2](#2-text-for-a-view)).
 - A view that takes text can have the focus itself. Here the cells have it, so `tab_index: -1` keeps the grid from being one more stop for Tab.
-- The keys ask whether somebody is typing, because a field in the same component lets its keys be heard first (the edge in [additions 1](additions.md#1-keys)). `text`, `cut` and `paste` needn't ask: a field in between keeps them.
+- The keys ask whether somebody is typing, because Enter, Backspace and the arrows of a field are heard around it first ([additions 1](additions.md#1-keys)). Letters aren't. `text`, `cut` and `paste` needn't ask: a field in between keeps them.
 - Copy, cut and paste need no keys: `copy` is what Copy takes, and `on cut` what Cut does after it.
 
 ### A drawing board with texts
@@ -676,7 +676,7 @@ component Page {
 **Where they are heard.**
 
 5. While the view is there, in the whole window, wherever the focus is, and also if nothing has it. There is one exception. **If the view is inside of another one that can have the focus, such as a row that one can click, the command belongs to that one, and is heard only while the focus is in it.**
-6. They come after everything that somebody has meant for a key. The order for a key is: the input method; handlers and own keys, from the focus outward; the table of chapter 13 down to `increment` and `decrement`; **commands**; then scrolling, and what the system or the browser does. So a letter that is typed never runs a command, and neither does Escape while a layer can close.
+6. They come after everything that somebody has meant for a key. The order for a key is: the input method; what a field with the focus types; handlers, from the focus outward; the table of chapter 13 down to `increment` and `decrement`; **commands**; then scrolling, and what the system or the browser does. So a letter that is typed never runs a command, and neither does Escape while a layer can close.
 7. Views behind a modal layer, that are `disabled` or `inert`, or that are leaving, aren't asked. Those in the modal layer and in front of it are.
 8. **If several fit, the nearest one counts**: go from the focus outward, and take the first view that has one, on itself or inside. Inside, the first in the order of the tree counts, and in one list the first.
 9. If the one that is found is `disabled`, nothing happens. The next one isn't asked, and the browser doesn't open its own window for Ctrl+S.

@@ -158,7 +158,7 @@ impl Eval<'_> {
         self.idle()
     }
 
-    /// Presses a key that no control uses, and says whether a handler does. Only the outermost view has some.
+    /// Presses a key that no control uses, and says whether a handler does. Only the outermost view has some. Not for what a field types.
     fn press(&mut self, key: &str) -> Result<bool, Exit> {
         let mut nodes = self.screen.nodes.iter().filter(|n| !n.is_gone);
         let found = nodes.find_map(|n| match n.decl {
@@ -205,20 +205,14 @@ impl Eval<'_> {
                     self.turn(|this| this.node_event(item.node, "change", vec![Value::text("")]))?;
                 }
                 for c in text.chars() {
-                    let before = self.text_of(item.node, "value");
-                    if self.press(c.encode_utf8(&mut [0; 4]))? {
-                        self.idle()?;
-                        // A text that the program has changed may not be selected any more.
-                        if !self.screen.nodes[item.node].is_gone
-                            && self.text_of(item.node, "value") != before
-                        {
-                            return Err(Exit::Fuel);
-                        }
-                        continue;
-                    }
+                    // Once the field is gone, a letter is for the handlers.
                     if self.screen.nodes[item.node].is_gone {
+                        self.press(c.encode_utf8(&mut [0; 4]))?;
+                        self.idle()?;
                         continue;
                     }
+                    // While it is there, they hear of none.
+                    let before = self.text_of(item.node, "value");
                     typed.push(c);
                     if typed == before {
                         continue;
@@ -237,7 +231,7 @@ impl Eval<'_> {
                 self.press(key)?;
                 self.idle()
             }
-            Action::Raw(_) => Err(Exit::Fuel),
+            Action::Raw(_) | Action::Given(..) => Err(Exit::Fuel),
             Action::Text => {
                 let mut texts = Vec::new();
                 if let Some(window) = self.screen.window {

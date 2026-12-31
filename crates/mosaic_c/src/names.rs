@@ -49,6 +49,17 @@ pub fn member(text: &str) -> String {
     name
 }
 
+/// The name of a type, which also begins with a capital letter where that in the program doesn't, as for a service: no variable does.
+pub fn type_name(text: &str) -> String {
+    let mut name = plain(text);
+    match name.as_bytes()[0] {
+        b'A'..=b'Z' => {}
+        b'a'..=b'z' => name[..1].make_ascii_uppercase(),
+        _ => name.insert(0, 'T'),
+    }
+    name
+}
+
 /// The name of a local variable. No type, function or temporary is called like it.
 pub fn local(text: &str) -> String {
     let mut name = plain(text);
@@ -135,6 +146,14 @@ impl Names {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_type_is_called_like_a_variable() {
+        for text in ["board", "Board", "é_x", "été", "7", "clock.wall"] {
+            assert_ne!(type_name(text), local(text), "{text}");
+        }
+        assert_eq!(type_name("board"), "Board");
+    }
 
     #[test]
     fn names_are_legal_and_different() {

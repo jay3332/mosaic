@@ -108,7 +108,7 @@ impl<'c, 'p> Views<'c, 'p> {
         let mut comp_names: Vec<Option<String>> = vec![None; program.comps.len()];
         for (id, comp) in program.comps.iter_enumerated() {
             if reached.contains(&id) {
-                let name = names::plain(comp.name.as_str());
+                let name = names::type_name(comp.name.as_str());
                 comp_names[id.index()] = Some(names.unique(name));
             }
         }
@@ -145,7 +145,7 @@ impl<'c, 'p> Views<'c, 'p> {
             .map(|c| names.unique(names::plain(c.name.as_str())))
             .collect();
         let service_names = (program.services.iter())
-            .map(|s| names.unique(names::plain(s.name.as_str())))
+            .map(|s| names.unique(names::type_name(s.name.as_str())))
             .collect();
         let members = (program.services.iter())
             .map(|service| {

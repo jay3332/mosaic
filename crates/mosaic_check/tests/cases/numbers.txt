@@ -633,3 +633,25 @@ func e(x: uint8) -> bool = x in [.one, 300]
 >> type.unknown_implied 6:35 `one`: `uint8` has nothing named `.one`
 >>   note: it has `.clamped`, `.from`, `.wrapping` and `.zero`
 >> number.range 6:40 `300`: `300` doesn't fit in `uint8`, which goes from 0 to 255
+
+## whole numbers that are meant, in the branches of a conversion
+func a(n: int) -> float = float(if n > 1 { n / 3 } else { n })
+func b(n: int) -> float32 = float32(match n { case 1 => int16(1) / 2; case _ => (int16(3) / int16(2)) })
+func c(n: int) -> px = px(if n > 1 { let m = n + 1; 1 + m / 3 } else if n > 0 { -(n / 2) } else { 2 })
+
+## whole numbers beside a conversion with branches
+func half(x: float) -> int = x.round()
+func d(n: int) -> float = float(if n > 1 { half(n / 3) } else { let x: float = n / 2; half(x) })
+func e(n: int) -> float = if n > 1 { n / 3 } else { float(n / 3) + n / 3 }
+>> type.whole_division 2:49 `n / 3`: `n / 3` has no fraction: between `int`s, 2 / 3 is 0
+>>   note: if the whole number is meant, write `float(n / 3)`
+>>   fix (likely): divide with a fraction: 2:49 `n / 3` -> `float(n) / 3`
+>> type.whole_division 2:80 `n / 2`: `n / 2` has no fraction: between `int`s, 2 / 3 is 0
+>>   note: if the whole number is meant, write `float(n / 2)`
+>>   fix (likely): divide with a fraction: 2:80 `n / 2` -> `float(n) / 2`
+>> type.whole_division 3:38 `n / 3`: `n / 3` has no fraction: between `int`s, 2 / 3 is 0
+>>   note: if the whole number is meant, write `float(n / 3)`
+>>   fix (likely): divide with a fraction: 3:38 `n / 3` -> `float(n) / 3`
+>> type.whole_division 3:68 `n / 3`: `n / 3` has no fraction: between `int`s, 2 / 3 is 0
+>>   note: if the whole number is meant, write `float(n / 3)`
+>>   fix (likely): divide with a fraction: 3:68 `n / 3` -> `float(n) / 3`

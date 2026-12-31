@@ -89,10 +89,10 @@ export const walk = (o, bit, visit) => {
     visit(o);
     // Not `forEach`: what is visited later may be replaced by then.
     for (let i = 0; o._in && i < o._in.length; i++) {
-      const services = top._services;                          //?SCOPE
+      const services = o._services;                            //?SCOPE
       walk(o._in[i], bit, visit);
       // A service that was made meanwhile stands before everything but other services. What was just visited has moved on, and isn't visited again.
-      if (o === top && i >= services) i += top._services - services;   //?SCOPE
+      if (i >= services) i += o._services - services;          //?SCOPE
     }
     // An update flags what is below, and with that `o` again. A `watch` can flag what comes before.
     if (bit & VIEWS) o._path &= ~(VIEWS | BELOW);              //?ORDER
@@ -232,6 +232,7 @@ export const now = {
   _time: -Infinity,     //?TIME
   _timed: false,        //?TIME
   _ends: undefined,     //?AGAIN
+  _along: false,        //?ALONG
 };
 export const endless = () => stop('turn.endless', 'changes cause each other without an end');
 /** Section 3 of runtime.md. When nothing but events changes cells, one look at the views is enough. */
@@ -273,7 +274,9 @@ export const turn = (cause, ...args) => {
   afterLayout();                                     //?AFTER
   sayTitle();                                        //?TITLE
   now._busy = 0;
-  if (now._later.length) turn(...now._later.shift());
+  if (now._later.length
+    && !now._along                                   //?ALONG
+  ) turn(...now._later.shift());
   return result;
   } catch (e) { partsFailed(e) }                     //?GUEST
 };
@@ -309,6 +312,8 @@ export const afterLayout = () => {
     settle();                                             //?MOUNT
   }
   if (layers.length) freshNodes();                        //?LAYER
+  // A key goes on to the views around this one first.
+  if (now._along) return;                                 //?ALONG
   if (now._focus || now._auto) {                          //?FOCUS
     const { _focus: f, _auto: auto } = now;               //?FOCUS
     now._focus = now._auto = undefined;                   //?FOCUS

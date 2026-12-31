@@ -1,7 +1,7 @@
 # Controls that can be seen with forced colors
 
-Status: working
-Updated: 2026-12-30 16:17 UTC
+Status: ready
+Updated: 2026-12-31 00:17 UTC
 Paths: crates/mosaic_js/src/css/finish.rs, crates/mosaic_js/src/css/mod.rs, crates/mosaic_js/src/code/view/start.rs, crates/mosaic_js/src/code/view/plan.rs, crates/mosaic_js/tests/seams.rs, crates/mosaic_js/tests/seams/seams.js, docs/design/web.md
 
 On top of `local/high-contrast`.
@@ -25,7 +25,7 @@ On top of `local/high-contrast`.
 
 ## How it was tested
 
-A new part of the test `rules_between_the_parts` opens nine kinds of them in Chromium with forced colors, light and dark, takes pictures, and asks for a contrast of 3 between their parts and for a difference between on and off. At its end it takes the rules away again, and each of the nine has to fail then. It hasn't run yet.
+A new part of the test `rules_between_the_parts` opens nine kinds of them in Chromium with forced colors, light and dark, takes pictures, and asks for a contrast of 3 between their parts and for a difference between on and off. At its end it takes the rules away again, and each of the nine has to fail then. It has passed in run 52851064306, in a development and a release build.
 
 ## Not confirmed
 
@@ -34,8 +34,6 @@ A new part of the test `rules_between_the_parts` opens nine kinds of them in Chr
 - A choice with nothing in it but an icon keeps the colors of the theme, because it can't be told from a color with a check mark.
 - In `Segments` with a `row` of its own, a box that is alone in another one looks like the circle of a `RadioGroup`, and then there is no edge.
 - Not seen on a real Windows, nor in Firefox. Safari has no forced colors.
-
-- **A `Button` with `active` tells screen readers nothing of it on a page where other buttons are links**, and in every development build: its role is only known while the program runs, and then it has `aria-checked`, which means nothing for a button. `aria-pressed` would be right. It was so before this branch. The edge for forced colors shows for both.
 
 ## Questions
 

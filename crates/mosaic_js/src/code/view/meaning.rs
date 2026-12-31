@@ -85,12 +85,13 @@ impl<'p> Gen<'p> {
             let n = js::Expr::from(host.outer.var(&mut self.script.vars));
             let mut stmts = Vec::new();
             if !element::has(style, P::Role) && host.role.is_none() {
-                let args = vec![js::Expr::str("role"), js::Expr::str("button")];
-                stmts.push(Stmt::expr(js::Expr::method(
-                    n.clone(),
-                    "setAttribute",
-                    args,
-                )));
+                let button = js::Expr::str("button");
+                stmts.push(Stmt::expr(if host.element.asks_role {
+                    self.call("setRole", vec![n.clone(), button], Span::default())
+                } else {
+                    let args = vec![js::Expr::str("role"), button];
+                    js::Expr::method(n.clone(), "setAttribute", args)
+                }));
             }
             if !element::has(style, P::Focusable) {
                 stmts.push(Stmt::expr(js::Expr::assign(
@@ -191,9 +192,7 @@ impl<'p> Gen<'p> {
                 P::ValueText if describes => plain("aria-description"),
                 P::ValueText if element.role == Some("combobox") => plain(VALUE),
                 P::ValueText => dom("aria-valuetext", "ariaValueText"),
-                P::Checked if element.tag == "button" && element.role.is_none() => {
-                    dom("aria-pressed", "ariaPressed")
-                }
+                P::Checked if element.is_button() => dom("aria-pressed", "ariaPressed"),
                 P::Checked => dom("aria-checked", "ariaChecked"),
                 P::Selected => {
                     let selector = element.selected();
@@ -219,10 +218,27 @@ impl<'p> Gen<'p> {
             // ARIA has a role of its own for entries of a menu that can be checked. In others it doesn't allow the attribute.
             let is_entry = prop == P::Checked && element.role == Some("menuitem");
             let named = named.filter(|_| prop == P::Label);
-            // Lists say that several of their entries can be chosen, which only these know.
-            let is_choice = prop == P::Checked
-                && (element.sets_role || matches!(element.role, Some("option" | "treeitem")));
-            let set_chosen = is_choice.then(|| self.of_runtime("setChosen"));
+            let setter = match prop {
+                P::Role if element.asks_role => Some("setRole"),
+                P::Checked if element.asks_role => Some("setPressed"),
+                // Lists say that several of their entries can be chosen, which only these know.
+                P::Checked if matches!(element.role, Some("option" | "treeitem")) => {
+                    Some("setChosen")
+                }
+                _ => None,
+            };
+            let setter = setter.map(|name| self.of_runtime(name));
+            // Whoever calls the component can say one of them, and it the other.
+            if element.asks_role
+                && setter.is_some()
+                && let Found::Constant(value) = found
+            {
+                found = Found::Computed {
+                    stmts: Vec::new(),
+                    value,
+                    bits: 0,
+                };
+            }
             // What the property of the DOM gets for a value of the program.
             let is_native = matches!(attribute.html, "disabled" | "inert");
             let convert = |g: &mut Self, value: js::Expr| -> js::Expr {
@@ -307,7 +323,7 @@ impl<'p> Gen<'p> {
                     let (more, value) = self.apart(|g| convert(g, value));
                     stmts.extend(more);
                     let n = js::Expr::from(host.inner.var(&mut self.script.vars));
-                    if let Some(set) = set_chosen {
+                    if let Some(set) = setter {
                         self.set_when_new(stmts, value, bits, None, |value| {
                             js::Expr::call(set, vec![n, value], Span::default())
                         });
@@ -399,6 +415,7 @@ impl<'p> Gen<'p> {
         }
         self.numbers(style, layer, host, html.as_deref_mut());
         self.keys_of_command(style, layer, host);
+        self.keys_of_field(style, host);
         self.focus(style, layer, host);
         self.link(style, layer, host, html);
     }
@@ -570,6 +587,15 @@ impl<'p> Gen<'p> {
         }
     }
 
+    /// Whether the handler for `key` is on a component that is a text field.
+    fn keys_of_field(&mut self, style: &Style, host: &Host) {
+        if element::has(style, PropId::FieldKeys) {
+            let n = js::Expr::from(host.inner.var(&mut self.script.vars));
+            let set = js::Expr::assign(n.member("_types"), js::Expr::Bool(true));
+            self.once(vec![Stmt::expr(set)]);
+        }
+    }
+
     /// `autofocus` and `focus_group`, and what can cover the view with the focus
     fn focus(&mut self, style: &Style, layer: &Layer<'p>, host: &Host) {
         self.views.has_heads |= match element::constant(style, PropId::Sticky) {
@@ -631,7 +657,6 @@ impl<'p> Gen<'p> {
         if !is_anchor {
             self.uses(runtime::Part::OPENS);
         }
-        let stops = host.element.stops_as_link.then_some(js::Expr::Bool(true));
         match found {
             Found::Constant(js::Expr::Str(href)) => {
                 let Some(place) = Address::read(href.as_str()) else {
@@ -653,7 +678,7 @@ impl<'p> Gen<'p> {
                     _ => {
                         self.views.sets_links = true;
                         let n = js::Expr::from(host.inner.var(&mut self.script.vars));
-                        let args = [n, js::Expr::Str(href)].into_iter().chain(stops).collect();
+                        let args = vec![n, js::Expr::Str(href)];
                         let set = self.call("setLink", args, Span::default());
                         self.once(vec![Stmt::expr(set)]);
                     }
@@ -667,7 +692,11 @@ impl<'p> Gen<'p> {
                 let value = js::Expr::binary(Binary::Else, value, js::Expr::str(""));
                 let n = js::Expr::from(host.inner.var(&mut self.script.vars));
                 self.views.sets_links = true;
+                // Without an address, nothing else lets it have the focus or says that it is a link.
+                let is_all = host.element.is_link_stop && host.element.picks == 0;
                 let set = self.of_runtime("setLink");
+                let has_role = element::has(style, PropId::Role) || host.role.is_some();
+                let stops = is_all.then(|| js::Expr::int(if has_role { 1 } else { 2 }));
                 self.set_when_new(stmts, value, bits, None, |value| {
                     let args = [n, value].into_iter().chain(stops).collect();
                     js::Expr::call(set, args, Span::default())

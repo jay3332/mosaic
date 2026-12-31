@@ -142,4 +142,4 @@ Known without an import are the basic types, `List Map Set Result Load View Text
 
 Without an import: services after `consume clock` or `needs { http }`, templates of an imported component (`Button(use Primary)`), members, and names behind a dot such as `.star`. `space.md`, `color.accent` and the other tokens come with any import from `std.ui`, or with `import std.ui.{Base}`. A theme made from the library's look says `theme Mine: Base`.
 
-`mosaic search charts` finds packages, and `mosaic add charts` or `mosaic add github.com/ana/charts` adds one and names the modules to import, and `mosaic docs` knows it then. Look in the library first, and ask before you add code of somebody else.
+`mosaic search charts` finds packages, and `mosaic add charts` or `mosaic add github.com/ana/charts` adds one and names the modules to import, and `mosaic docs` knows it then. Look in the library first, and ask before you add code of somebody else. If `package.foreign` warns, ask before you write `foreign = true`: that package runs code which Mosaic can't check.

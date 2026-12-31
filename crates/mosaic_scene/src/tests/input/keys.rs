@@ -268,6 +268,126 @@ fn a_text_field_types() {
     assert!(stage.key(NamedKey::PageDown));
 }
 
+/// Presses the key of a character, and types it if nobody uses it, as a shell does.
+fn typed(stage: &mut Stage, key: Key) -> Vec<String> {
+    let text = key.text.clone();
+    if !stage.press_key(key) {
+        stage.input(Input::Text(text));
+    }
+    stage.log()
+}
+
+fn letter(text: &str) -> Key {
+    Key {
+        text: text.into(),
+        base: text.into(),
+        ..Key::default()
+    }
+}
+
+#[test]
+fn what_is_typed_goes_to_the_field_before_the_views_around_it() {
+    let field = || {
+        view(NodeKind::TextInput)
+            .size(100.0, 30.0)
+            .on(EventId::Change)
+    };
+    let read_only = field().p(PropId::ReadOnly, yes());
+    let keyed = field().on(EventId::Key);
+    // `d` is what a component around the field `e` has as its outermost view, with a handler that a use of it gives.
+    let whole = row()
+        .p(PropId::FieldKeys, yes())
+        .on(EventId::Key)
+        .with([field()]);
+    let page = column()
+        .on(EventId::Key)
+        .with([field(), keyed, whole, read_only, stop()]);
+    let mut stage = Stage::new(page);
+    let around = stage.node("a");
+    // It would take everything.
+    stage.host.uses.push(around);
+    let go_to = |stage: &mut Stage, name: &str| {
+        let node = stage.node(name);
+        stage.scene.focus(Some(node), true);
+        stage.log();
+    };
+    let space = || Key {
+        named: NamedKey::Space,
+        text: " ".into(),
+        ..Key::default()
+    };
+    go_to(&mut stage, "b");
+    assert_eq!(typed(&mut stage, letter("n")), ["b change"]);
+    assert_eq!(typed(&mut stage, space()), ["b change"]);
+    go_to(&mut stage, "c");
+    assert_eq!(typed(&mut stage, letter("n")), ["c key", "c change"]);
+    go_to(&mut stage, "e");
+    assert_eq!(typed(&mut stage, letter("n")), ["d key", "e change"]);
+    let whole = stage.node("d");
+    stage.host.uses.push(whole);
+    assert_eq!(typed(&mut stage, letter("n")), ["d key"]);
+    // It types nothing.
+    go_to(&mut stage, "f");
+    assert_eq!(typed(&mut stage, letter("n")), ["a key"]);
+    go_to(&mut stage, "g");
+    assert_eq!(typed(&mut stage, letter("n")), ["a key"]);
+}
+
+#[test]
+fn all_other_keys_go_to_the_views_around_a_field_first() {
+    let field = view(NodeKind::TextInput)
+        .size(100.0, 30.0)
+        .on(EventId::Change)
+        .on(EventId::Submit);
+    let mut stage = Stage::new(column().on(EventId::Key).with([field]));
+    let around = stage.node("a");
+    stage.host.uses.push(around);
+    stage.key(NamedKey::Tab);
+    let field = stage.node("b");
+    stage.scene.focus(Some(field), true);
+    stage.log();
+    for named in [
+        NamedKey::Enter,
+        NamedKey::Escape,
+        NamedKey::Tab,
+        NamedKey::Backspace,
+        NamedKey::Delete,
+        NamedKey::Left,
+        NamedKey::Down,
+        NamedKey::Home,
+        NamedKey::PageDown,
+        NamedKey::F2,
+    ] {
+        assert!(stage.key(named));
+        assert_eq!(stage.log(), ["a key"], "{named:?}");
+    }
+    // Shortcuts, also those that the field has a meaning for.
+    let held = [
+        Modifiers {
+            control: true,
+            ..Modifiers::default()
+        },
+        Modifiers {
+            meta: true,
+            ..Modifiers::default()
+        },
+        Modifiers {
+            alt: true,
+            ..Modifiers::default()
+        },
+    ];
+    for modifiers in held {
+        let command = modifiers.control;
+        let key = Key {
+            modifiers,
+            command,
+            ..letter("a")
+        };
+        assert!(stage.press_key(key));
+        assert_eq!(stage.log(), ["a key"], "{modifiers:?}");
+    }
+}
+
 /// What the views were told that hear of `paste`, and what a field has got.
 fn pasted(stage: &mut Stage, items: &[DropItem]) -> Vec<String> {
     stage.input(Input::PasteItems(items.to_vec()));

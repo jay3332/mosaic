@@ -78,7 +78,11 @@ impl Scene {
             else {
                 return false;
             };
-            self.commit(ix, owner);
+            // One that was asked can have moved the focus. Then the field has heard of it. Or it moved the field, and others are around that now.
+            self.check_focus();
+            if self.focused_ix() == Some(ix) {
+                self.commit(ix, owner);
+            }
             self.deliver(host);
             self.check_focus();
             self.deliver(host);

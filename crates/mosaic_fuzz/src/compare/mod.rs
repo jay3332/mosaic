@@ -257,7 +257,7 @@ fn broken(name: &str, why: &str) -> Finding {
 fn is_left_open(a: &Outcome, page: &Outcome) -> bool {
     match (&a.end, &page.end) {
         // Of two mistakes in what one picture shows, nobody says which comes first.
-        (Ending::Stop(_), Ending::Stop(_)) => a.lines == page.lines,
+        (Ending::Stop(_), Ending::Stop(_)) if a.lines == page.lines => true,
         // The stand-in for a browser doesn't know what covers what.
         (Ending::Stop(code), _) => code == "test.gone" && page.lines.starts_with(&a.lines),
         _ => false,

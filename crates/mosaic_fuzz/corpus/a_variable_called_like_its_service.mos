@@ -1,0 +1,23 @@
+service board {
+  state count = 0
+  func cut() { count += 1 }
+  func turn() -> int { count *= 2; return count }
+}
+
+component App {
+  consume board
+  Text("${board.count}")
+}
+
+test "script" {
+  let board = board()
+  let board_new = board
+  let view = render App() with { board }
+  board.cut()
+  print("${board_new.turn()} ${board.count}")
+  print(view.text)
+}
+
+// prints "2 2"
+// prints "2"
+// ends

@@ -589,6 +589,26 @@ fn the_direction_changes() {
     }
 }
 
+/// Without room, a field that cuts what is in it keeps the height of a line if it has several, however high it was before.
+#[test]
+fn a_field_gets_several_lines() {
+    let mut world = World::new(200.0, 50.0);
+    let field = view(NodeKind::TextInput)
+        .p(PropId::Clip, Value::Bool(true))
+        .slot(PropId::Multiline, 0);
+    let all = column().p(PropId::Height, px(50.0));
+    let node = world.add(all.with([block(20.0, 60.0, RED), field]));
+    let field = world.child(node, 1);
+    world.check();
+    assert_eq!(world.at(field)[3], 0.0);
+    world.set(field, 0, Value::Bool(true));
+    world.check();
+    assert_eq!(world.at(field)[3], 24.0);
+    world.set(field, 0, Value::Bool(false));
+    world.check();
+    assert_eq!(world.at(field)[3], 0.0);
+}
+
 #[test]
 fn a_backdrop_that_is_not_opaque_stays_as_it_is() {
     let mut world = World::new(100.0, 50.0);

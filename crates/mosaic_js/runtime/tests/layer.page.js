@@ -94,7 +94,8 @@ test('a modal layer: focus inside and back, nothing else can be used, Escape and
   const r = el().getBoundingClientRect();
   same([Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)], [400, 300]);
   await input('press', 'Tab'), same(document.activeElement.id, 'text'), await input('press', 'Tab'), same(document.activeElement.id, 'in');
-  await input('press', 'Shift+Tab'), same(document.activeElement.id, 'text');
+  const field = el().querySelector('#text'), chosen = () => [field.selectionStart, field.selectionEnd];
+  field.value = 'abc', field.setSelectionRange(1, 1), await input('press', 'Shift+Tab'), same([document.activeElement.id, chosen()], ['text', [0, 3]]);
   // Neither the program nor the browser gives the focus to something behind it, and assistive technology clicks nothing there.
   before.focus(), same(document.activeElement.id, 'in'), turn(() => m.focusOn(before)), same(document.activeElement.id, 'in'), before.click(), same(taken(), []);
   await input('click', ...middle(el())), await frames(), same(taken(), []);

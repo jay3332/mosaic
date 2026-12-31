@@ -247,8 +247,8 @@ export intrinsic component View {
   /// while it can move.
   event wheel(w: Wheel)
   /// A key goes down while it or something inside has the focus, and again while it is held. Give `true` if you have
-  /// used it, otherwise it goes on to the view around. It comes before typing, so a plain letter that is used here
-  /// can't be typed in a field inside.
+  /// used it, otherwise it goes on to the view around. What somebody types into a field inside goes to that field and
+  /// doesn't come here. With `on key` on the field itself it does, before it is typed.
   event key(k: Key)
   /// A key is let go that an `on key` of this view has used. It comes once for each, and earlier when the window loses
   /// the keyboard, the focus leaves the view or the view becomes `disabled`, so no key stays held. `k` is the key as

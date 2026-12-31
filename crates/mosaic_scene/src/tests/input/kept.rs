@@ -467,3 +467,21 @@ fn the_mouse_puts_things_into_lazy_columns() {
     assert!(at.is_some_and(|at| at > 20));
     assert!((0.0..100.0).contains(&lazy.top(2)));
 }
+
+/// While it is carried, the pointer is on nothing new. No list has room for it here, so nothing else changes when it is gone.
+#[test]
+fn the_pointer_is_free_once_the_carried_view_is_gone() {
+    let grip = block(20.0, 20.0, RED).p(PropId::Grip, yes());
+    let item = row().size(100.0, 20.0).carry(TASK).with([grip]);
+    let around = column().size(100.0, 20.0);
+    let mut stage = Stage::new(row().with([around.with([item]), block(100.0, 20.0, RED)]));
+    stage.click(10.0, 10.0);
+    rest(&mut stage);
+    assert_eq!(state(&stage).0, "c");
+    stage.moved(110.0, 10.0);
+    rest(&mut stage);
+    assert_ne!(stage.those(Interaction::Hovered), "ae");
+    stage.remove("c");
+    stage.check();
+    assert_eq!(stage.those(Interaction::Hovered), "ae");
+}

@@ -1,0 +1,34 @@
+// The events of a test don't make anything `:hover` in a real browser, so `when hovered` was never true in Chromium.
+
+import std.ui.{Base}
+
+component Card {
+  property name: string
+  Box(id: name, width: 100px, pad: space.sm, when hovered { set pad = space.xl }) {
+    Box(width: 12px, height: 16px)
+  }
+}
+
+component App {
+  Column {
+    Card("first")
+    Card("second")
+  }
+}
+
+test "script" {
+  let view = render App()
+  let show = (at: string) => {
+    print("$at ${view.by_id("first").bounds.height} ${view.by_id("second").bounds.height}")
+  }
+  show("start")
+  view.by_id("second").hover()
+  show("on the second")
+  view.by_id("first").hover()
+  show("on the first")
+}
+
+// prints "start 32px 32px"
+// prints "on the second 32px 64px"
+// prints "on the first 64px 32px"
+// ends

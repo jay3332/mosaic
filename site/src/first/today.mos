@@ -12,9 +12,9 @@ export component Today {
   Topic {
     Says(title: "It runs today.") {
       Text(use Paragraph(sizes)) {
-        "Change the program while it runs, and it goes on where it was: in a window, in a browser or in a terminal. You need "
+        "Change the program while it runs, and it goes on where it was: in a window, in a browser or in a terminal. This is for Linux and macOS, and for Windows it is in "
         Span("the repository", href: repository, use Lead)
-        " and Rust 1.90 or newer."
+        "."
       }
       Go(
         "What works and what doesn’t",
@@ -24,7 +24,7 @@ export component Today {
       )
     }
     Text(
-      "cargo install --path crates/mosaic_cli\nmosaic new garden --template app\nmosaic run garden",
+      "curl -fsSL https://raw.githubusercontent.com/jay3332/mosaic/main/tools/install.sh | sh\nmosaic new garden --template app\nmosaic run garden",
       font: sizes.code_font,
       color: color.text_body,
       selectable: true,

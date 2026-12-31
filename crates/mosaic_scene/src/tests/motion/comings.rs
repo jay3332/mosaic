@@ -2,9 +2,9 @@
 
 use mosaic_abi::{EventId, Interaction, NodeKind, PropId, Repeat};
 
-use super::super::{Spec, World, block, column, px, row, text, view};
+use super::super::{Spec, World, block, column, px, row, string, text, view};
 use super::{BLUE, GREEN, RED, boxes, fade, linear, near, spring, way};
-use crate::{NodeId, Transition};
+use crate::{NodeId, Transition, Value};
 
 /// Three lines, the second with transitions.
 fn lines(world: &mut World, second: Spec) -> [NodeId; 4] {
@@ -99,6 +99,44 @@ fn leaving() {
     assert_eq!(world.scene.node_count(), count - 1);
     assert!(world.scene.nodes.find_any(second).is_none());
     assert_eq!(world.at(third), [0.0, 40.0, 50.0, 20.0]);
+}
+
+/// What goes keeps no ring, also not around a part of a text, and a drawing stays although nobody draws it again.
+#[test]
+fn leaving_without_the_focus() {
+    let mut world = World::new(200.0, 100.0);
+    let slow = Transition {
+        offset_x: 1.0,
+        ..way(linear(16000.0))
+    };
+    let link = view(NodeKind::Span)
+        .p(PropId::Text, string("link"))
+        .p(PropId::Href, string("/there"));
+    let ring = Value::Color(0x3b5b_fdff);
+    let words = text("").p(PropId::FocusRing, ring).with([link]);
+    let drawing = view(NodeKind::Canvas).size(40.0, 20.0);
+    world.host.draw = Some(Box::new(|_, canvas, size| {
+        let all = crate::Rect::new(0.0, 0.0, size.width, size.height);
+        canvas.fill_rect(all, &crate::Paint::Solid(BLUE), 0.0);
+    }));
+    let node = world.add(
+        column()
+            .pad(10.0)
+            .with([words.exit(slow.clone()), drawing.exit(slow)]),
+    );
+    let link = world.child(world.child(node, 0), 0);
+    let drawing = world.child(node, 1);
+    world.check();
+    world.scene.focus(Some(link), true);
+    world.check();
+    let before = world.pixels.clone();
+    world.scene.remove(world.child(node, 0));
+    world.check();
+    assert!(before != world.pixels);
+    world.scene.remove(drawing);
+    world.check();
+    world.scene.fonts_changed();
+    world.check();
 }
 
 /// Out by its own width, which is the one of the moment.

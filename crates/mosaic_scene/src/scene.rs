@@ -110,6 +110,8 @@ pub struct Scene {
     pub(crate) scroll_moved: bool,
     /// Lazy containers have to be looked at even if nothing moved.
     pub(crate) lazies_stale: bool,
+    /// Scrolls that went along with a lazy container as if their content were longer by now. The next layout says whether it is.
+    pub(crate) scrolls_ahead: Vec<u32>,
     /// The window changed, so everything has to be laid out.
     pub(crate) window_changed: bool,
     pub(crate) old: QuickMap<u32, Old>,
@@ -188,6 +190,7 @@ impl Scene {
             layers_stale: false,
             scroll_moved: false,
             lazies_stale: false,
+            scrolls_ahead: Vec::new(),
             window_changed: true,
             old: QuickMap::default(),
             damage: Damage::everything(),
@@ -638,7 +641,7 @@ impl Scene {
             && let Some(ix) = work.pop()
         {
             work.extend_from_slice(self.nodes.children(ix));
-            if self.nodes[ix].kind == NodeKind::Layer {
+            if self.nodes[ix].is_apart() {
                 self.damage_now(ix);
             }
             let node = &self.nodes[ix];
@@ -875,8 +878,8 @@ impl Scene {
             scrolled: node.scroll().map_or((0, 0), |s| s.pixels(scale)),
             layer: match (node.layer(), node.lift()) {
                 _ if node.is_pin() => (crate::space::pin_at(node), true),
-                (Some(layer), _) => (layer.at, layer.open),
-                (None, Some(lift)) => (lift.at, true),
+                (layer, Some(lift)) => (lift.at, layer.is_none_or(|layer| layer.open)),
+                (Some(layer), None) => (layer.at, layer.open),
                 (None, None) => (Point::default(), true),
             },
             mirrored: node.is_mirrored(),
@@ -936,9 +939,7 @@ impl Scene {
         }
         if ring {
             // A span has no box, so the text around it paints its ring.
-            let is_span = self.nodes[ix].kind == NodeKind::Span;
-            let text = self.nodes.parent(ix).filter(|_| is_span);
-            self.mark_paint(text.unwrap_or(ix), Flags::REPAINT);
+            self.repaint_with_text(ix);
         }
     }
 
@@ -1023,7 +1024,7 @@ impl Scene {
             }
             if own || drawn || fill::shows(&look.background, image) {
                 is_shown = true;
-                self.mark_paint(ix, Flags::REPAINT);
+                self.repaint_with_text(ix);
             }
         }
         is_shown

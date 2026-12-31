@@ -558,10 +558,13 @@ impl<'p> Gen<'p> {
     /// Evaluates something whose value nobody wants.
     fn discard(&mut self, e: &'p Expr) {
         match &e.kind {
-            ExprKind::Convert(_, a) | ExprKind::Some(a) | ExprKind::Field(a, _) => self.discard(a),
+            ExprKind::Convert(_, a) | ExprKind::Some(a) => self.discard(a),
+            ExprKind::Field(a, _) if !matches!(self.types.get(a.ty), Ty::Service(..)) => {
+                self.discard(a);
+            }
             ExprKind::Const(_) | ExprKind::Local(_) | ExprKind::None => {}
-            // The code of `computed` can stop the program.
-            ExprKind::Cell(cell) if !self.is_computed(*cell) => {}
+            // The code of `computed` can stop the program, also that of a service.
+            ExprKind::Cell(cell) if !self.is_computed(*cell) && !self.is_of_service(*cell) => {}
             ExprKind::Is(..) | ExprKind::And(..) | ExprKind::Or(..) => {
                 let value = self.value(e, Want::Read);
                 self.out.push(Stmt::expr(value));

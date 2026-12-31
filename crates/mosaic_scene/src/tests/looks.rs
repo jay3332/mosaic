@@ -154,6 +154,31 @@ fn a_ring_that_cant_be_seen_isnt_passed_on() {
     );
 }
 
+/// The text paints the ring of a link in it.
+#[test]
+fn the_ring_of_a_link_gets_another_color() {
+    let mut world = World::new(100.0, 60.0);
+    let link = view(NodeKind::Span)
+        .p(PropId::Text, string("link"))
+        .p(PropId::Href, string("/there"));
+    let node = world.add(
+        column()
+            .pad(10.0)
+            .with([text("").slot(PropId::FocusRing, 0).with([link])]),
+    );
+    let words = world.child(node, 0);
+    world.set(words, 0, Value::Color(RED));
+    world.check();
+    world.scene.focus(Some(world.child(words, 0)), true);
+    world.check();
+    for color in [GREEN, 0, BLUE] {
+        let before = world.pixels.clone();
+        world.set(words, 0, Value::Color(color));
+        world.check();
+        assert!(before != world.pixels);
+    }
+}
+
 /// `clip` decides how small a view can be, so it is laid out again when that changes.
 #[test]
 fn what_is_cut_can_be_cut_short() {

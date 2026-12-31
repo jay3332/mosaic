@@ -31,11 +31,16 @@ pub(crate) fn needs_size(program: &Program, comp: CompId, expr: &Expr) -> bool {
 fn load(program: &Program, comp: CompId, call: &Expr) -> LoadText {
     let written = writes(program, call);
     let read = named(program, comp, call, &written).cells;
+    let sources = with_sources(program, comp, &read);
     let (written, inputs): (Vec<usize>, Vec<usize>) =
         read.iter().partition(|cell| written.contains(*cell));
     LoadText {
         inputs: inputs.into_iter().map(CellId::new).collect(),
         written: written.into_iter().collect(),
+        sources: sources
+            .iter()
+            .filter(|cell| !read.contains(*cell))
+            .collect(),
         only_computes: only_computes(program, call),
     }
 }

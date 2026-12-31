@@ -15,6 +15,7 @@ pub mod going;
 pub mod items;
 pub mod lent;
 pub mod library;
+pub mod many;
 pub mod named;
 pub mod nested;
 pub mod own;
@@ -22,6 +23,7 @@ pub mod parts;
 pub mod patterns;
 pub mod scenery;
 pub mod stmt;
+pub mod system;
 pub mod types;
 pub mod ui;
 
@@ -273,6 +275,8 @@ pub struct Gen {
     pub(crate) has: Features,
     /// Names in scope, by block.
     pub(crate) scopes: Vec<Vec<Local>>,
+    /// Names that a `match` around is about. Behind the arm for `none`, such a name isn't an optional any more.
+    pub(crate) matched: Vec<Id>,
     /// Constants of the module.
     pub(crate) consts: Vec<(Id, Type)>,
     /// Functions of the module that can be called.
@@ -361,6 +365,7 @@ impl Gen {
             set,
             has,
             scopes: vec![Vec::new()],
+            matched: Vec::new(),
             consts: Vec::new(),
             callable: Vec::new(),
             lending: Vec::new(),

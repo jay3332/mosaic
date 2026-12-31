@@ -347,7 +347,11 @@ impl fmt::Display for Line {
             let _ = write!(out, " {state}");
         }
         if self.opacity != 1.0 {
-            let _ = write!(out, " opacity {}", (self.opacity * 100.0).round() / 100.0);
+            let _ = write!(
+                out,
+                " opacity {}",
+                (self.opacity * 100.0).round() / 100.0 + 0.0
+            );
         }
         if let Some(scroll) = self.scroll {
             scroll.write(&mut out);

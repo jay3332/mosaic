@@ -445,6 +445,12 @@ impl<'p> Gen<'p> {
             return Err(self.missing);
         }
         self.runtime.cuts_all = self.options.workers == crate::Workers::Cut;
+        self.runtime.id = match (&self.program.app, &self.options.entry) {
+            (Some(app), _) => Some(app.id.clone()),
+            // As the usual one of an app.
+            (None, Entry::Parts(parts)) => Some(format!("app.{}", parts.package)),
+            _ => None,
+        };
         self.add_languages();
         // Other constants can be made of themes.
         self.script.items.splice(0..0, self.views.take_themes());
@@ -894,6 +900,15 @@ impl<'p> Gen<'p> {
                 CellKind::Let(_) => self.body.cells.is_lazy(cell),
                 _ => false,
             })
+    }
+
+    /// Whether the cell stands for one of a service.
+    fn is_of_service(&self, cell: CellId) -> bool {
+        let comp = self.body.cells.comp();
+        comp.is_some_and(|comp| {
+            let cell = &self.program.comps[comp].cells[cell];
+            matches!(cell.kind, CellKind::Service(..))
+        })
     }
 
     /// The cell's variable.

@@ -41,6 +41,7 @@ impl Checker<'_> {
         let circles = self.theme_circles();
         self.break_circles(&circles);
         self.missing_tokens();
+        self.lost_tokens();
         self.evaluate_themes(&circles);
     }
 

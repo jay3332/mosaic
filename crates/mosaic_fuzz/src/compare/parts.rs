@@ -281,7 +281,10 @@ impl Parts {
             let shown = show(&accepted.program);
             // What only a test can do isn't done in a window. There, motion takes no time.
             let is_other = job.source.contains("motion: true")
-                || job.script.iter().any(|a| matches!(a, Action::Raw(_)));
+                || job
+                    .script
+                    .iter()
+                    .any(|a| matches!(a, Action::Raw(_) | Action::Given(..)));
             if !is_other {
                 // Its trees are others.
                 found.extend(super::compare(&plain.without_trees(), "window", &shown).err());

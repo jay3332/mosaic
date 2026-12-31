@@ -239,7 +239,7 @@ covers = { git = "https://github.com/ana/covers", version = "2.1" }
 shared = { path = "../shared" }
 ```
 
-`edition` is the year of the rules of Mosaic that the package is written with. `mosaic new` writes it, so that a later Mosaic knows which ones you mean. So far there is only this one.
+`edition` is the year of the rules of Mosaic that the package is written with. `mosaic new` writes it, so that a later Mosaic knows which ones you mean. So far there is only this one, and it is also what a package without the line has, today and later.
 
 Then `import covers.{Cover}` works like a file of your own. Packages don't have to be registered anywhere: any repository in Git is good, and its versions are tags such as `v2.1.0`.
 
@@ -255,6 +255,14 @@ mosaic remove covers
 ```
 
 `mosaic search` looks in a list of packages, which is also on [a page of its own](https://jay3332.github.io/mosaic/packages). What it finds can be added by its name alone, as in `mosaic add covers`. The address is what gets into `mosaic.toml`, so your program doesn't need the list. Somebody has looked at a package before it got into the list, but nobody has read all of its code: look at the repository before you use it.
+
+A package can call C or another language, which [the next chapter](18-other-languages.md) is about. Mosaic can't check such code: it can do more than `needs` says. So `mosaic check` and `mosaic build` warn when a dependency has some, or needs a package that has. If you have looked at it and trust it, say so with `foreign = true`:
+
+```toml
+covers = { git = "https://github.com/ana/covers", version = "2.1", foreign = true }
+```
+
+`mosaic add` doesn't write this for you, and `mosaic fix` only with `--likely`. A later version will not build without it.
 
 `mosaic update` takes the newest versions that still fit. It also says when there is one that doesn't, and `--newest` takes that one.
 

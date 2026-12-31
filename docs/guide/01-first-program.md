@@ -6,13 +6,19 @@ This guide begins with one line of text on the screen and ends with a finished a
 
 ## Get the tool
 
-Everything is done with one command, `mosaic`. Until there is something to download, you build it yourself, which needs [Rust](https://rustup.rs) and takes a few minutes:
+Everything is done with one command, `mosaic`. On Linux and macOS, this installs it:
 
 ```sh
-git clone https://github.com/jay3332/mosaic
-cd mosaic
-cargo install --path crates/mosaic_cli
+curl -fsSL https://raw.githubusercontent.com/jay3332/mosaic/main/tools/install.sh | sh
 ```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/jay3332/mosaic/main/tools/install.ps1 | iex
+```
+
+It is written into a folder of your own, and needs no administrator.
 
 Then make a program and go into its folder:
 

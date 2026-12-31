@@ -934,8 +934,9 @@ fn keys_that_the_program_uses_arent_typed() {
     let field = view(NodeKind::TextInput, [])
         .with(PropId::Value, "")
         .hears(EventId::Change)
+        .hears(EventId::Key)
         .id("field");
-    let mut screen = show([row([field]).hears(EventId::Key)]);
+    let mut screen = show([row([field])]);
     let field = screen.id("field");
     screen.hands().fill(field, "ab").unwrap();
     assert_eq!(screen.typed(field), "ab");
@@ -961,4 +962,18 @@ fn keys_that_the_program_uses_arent_typed() {
             (NamedKey::Space, " ".into())
         ]
     );
+}
+
+#[test]
+fn views_around_a_field_take_no_letter_from_it() {
+    let field = view(NodeKind::TextInput, [])
+        .with(PropId::Value, "")
+        .hears(EventId::Change)
+        .id("field");
+    let mut screen = show([row([field]).hears(EventId::Key)]);
+    let field = screen.id("field");
+    screen.host.uses_keys = true;
+    screen.hands().focus(field).unwrap();
+    screen.hands().type_text("c ").unwrap();
+    assert_eq!(screen.typed(field), "c ");
 }

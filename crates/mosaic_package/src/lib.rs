@@ -60,7 +60,7 @@ pub use list::{List, Listed, default_files, default_list};
 pub use lock::{Lock, LockedVersion};
 pub use manifest::{
     AssetFolder, CATEGORIES, Dependency, EDITIONS, Link, LinkSettings, Manifest, PERMISSIONS,
-    Publish, RENDERERS, Source, Standards, Wcag, read_manifest, read_size,
+    Publish, RENDERERS, Source, Standards, Wcag, allow_foreign, read_manifest, read_size,
 };
 pub use names::{is_module_name, is_package_name, snake_case};
 pub use problem::Problem;

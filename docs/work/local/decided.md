@@ -8,7 +8,7 @@ From `local/services`. Answers to questions 2, 5, 10, 11 and 12 in [for-jay-9.md
 
 ## Done
 
-- **`edition = "2027"` in `mosaic.toml`.** It is read and checked, and `mosaic new` writes it. A package without it has the newest edition. Another one is an error that names those that exist: "there is no edition `2028`". `language = "2027"` says that `language` is for the texts, and offers `edition`. Nothing depends on the value, because there is only one set of rules.
+- **`edition = "2027"` in `mosaic.toml`.** It is read and checked, and `mosaic new` writes it. A package without it has `2027`, for good. Another one is an error that names those that exist, and a later one says: "edition `2028` needs a newer `mosaic`". `language = "2027"` says that `language` is for the texts, and offers `edition`. Nothing depends on the value, because there is only one set of rules.
 - **`DateRangeField(allowed: …)`**: which days can be the first and the last. A range may go over the others. With `unbroken: true` it can't, as for a room that is booked: after the first press, only days that can be reached can be chosen, by the keyboard too, at most 366. Presets follow the same rules.
 - **`SwipeRow(closes_others: true)`**: when a swipe opens it, all other rows that are open close, in the whole program. Without it, several can be open, as before.
 - **`TimeField`**: Up opens the hours and minutes, as Down does.

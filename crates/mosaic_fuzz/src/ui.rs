@@ -220,4 +220,7 @@ pub enum Action {
     Value(String),
     /// Any statements. They can use `view`.
     Raw(Rc<str>),
+    /// Not a step: the app gets this implementation of a service, which the statements know by the name of the service. The first counts if
+    /// there are two for the same.
+    Given(&'static str, Rc<str>),
 }

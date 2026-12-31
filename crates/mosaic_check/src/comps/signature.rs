@@ -5,8 +5,8 @@ use std::sync::Arc;
 use mosaic_abi::NodeKind;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    Block, BlockId, Cell, CellId, CellKind, CompId, CompKind, Event, Prop, TyId, TypeTable,
-    ViewKind,
+    Block, BlockId, Cell, CellId, CellKind, CompId, CompKind, Event, Expr, ExprKind, FuncBody,
+    Prop, TyId, TypeTable, ViewKind,
 };
 use mosaic_syntax::ast::{self, Ident, ItemKind, MemberKind};
 
@@ -743,13 +743,25 @@ impl<'a> Checker<'a> {
             });
             self.comps[comp].used.insert(Symbol::new("pixel"));
         }
-        if let Some(main) = main {
-            self.program.comps[comp].kind = match is_layout {
-                true => CompKind::Layout(main),
-                false => CompKind::Draw(main),
-            };
+        if main.is_some() {
             self.comps[comp].used.insert(Symbol::new(wanted));
         }
+        // Without it, which is a mistake, there is one that does nothing: other checks can follow it like any other.
+        let main = main.unwrap_or_else(|| {
+            let owner = Owner::Component(comp);
+            let info = FuncInfo::made(module, owner, TypeParams::from([]));
+            let full = format!("{}.{wanted}", self.comps[comp].name);
+            let func = self.new_func(Symbol::new(&full), ast.name.span, info);
+            let nothing = ExprKind::Block(Vec::new(), None);
+            let nothing = Expr::new(nothing, TypeTable::VOID, ast.name.span);
+            self.program.funcs[func].body = FuncBody::Expr(nothing);
+            self.program.funcs[func].owner = Some((comp, BlockId(0)));
+            func
+        });
+        self.program.comps[comp].kind = match is_layout {
+            true => CompKind::Layout(main),
+            false => CompKind::Draw(main),
+        };
         let names = members.into_iter().map(|(name, (what, _))| (name, what));
         self.comps[comp].members = Arc::new(names.collect());
         ViewSig {

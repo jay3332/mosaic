@@ -46,7 +46,7 @@ const EVERYWHERE: &[(&str, &str, &str)] = &[
     ("e\u{301}|x", "Backspace", "|x"),
     ("|e\u{301}x", "Shift-Right", "^e\u{301}|x"),
     ("🇩🇪🇫🇷|", "Left", "🇩🇪|🇫🇷"),
-    ("a|\u{301}b", "Right", "a\u{301}b|"),
+    ("a|\u{301}b", "Right", "a\u{301}|b"),
     // One line: up is the start, down is the end.
     ("ab|cd", "Up", "|abcd"),
     ("ab|cd", "Down", "abcd|"),

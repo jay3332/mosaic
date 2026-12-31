@@ -274,7 +274,7 @@ impl CellsPicture<'_> {
 
 /// What a `draw` has painted.
 pub struct CellsDrawing<'a> {
-    pub(super) drawing: &'a Drawing,
+    pub(crate) drawing: &'a Drawing,
     pub(super) at: Place,
     pub(super) filler: Filler<'a>,
     pub(super) fonts: &'a FontDb,

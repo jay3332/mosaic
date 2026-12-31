@@ -152,7 +152,11 @@ test('Tab takes the first, the arrows and Enter another one, and one undo takes 
   const all = await names(page);
   for (let i = 0; i < all.indexOf('IconButton'); i++) await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
-  assert.equal(await withCaret(page), program.replace('|', 'IconButton(|)'));
+  // What isn't imported yet comes with its import, and both go together.
+  assert.equal(await withCaret(page), program.replace('|', 'IconButton(|)').replace('{Button}', '{Button, IconButton}'));
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+z');
+  assert.equal(await withCaret(page), program.replace('|', 'Bu|'));
   await page.done();
 });
 

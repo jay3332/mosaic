@@ -326,12 +326,20 @@ pub(crate) fn zone_offset(zone: &str, at: f64) -> f64 {
     page!(offset_in(zone.as_ptr(), zone.len(), at))
 }
 
+/// What the browser calls a text of this program. All pages of a site have one storage, and `ownName` in service.js of mosaic_js says the same.
+fn own_name(key: &str) -> String {
+    // SAFETY: the program has a C string there, or null.
+    format!("{}:{key}", with(|rt| unsafe { abi::c_text(rt.app.id) }))
+}
+
 pub(crate) fn storage_get(key: &str) -> Option<String> {
+    let key = own_name(key);
     let length = page!(stored(key.as_ptr(), key.len()));
     usize::try_from(length).ok().map(read_text)
 }
 
 pub(crate) fn storage_set(key: &str, text: &str) -> Problem {
+    let key = own_name(key);
     problem(page!(store(
         key.as_ptr(),
         key.len(),
@@ -341,6 +349,7 @@ pub(crate) fn storage_set(key: &str, text: &str) -> Problem {
 }
 
 pub(crate) fn storage_remove(key: &str) -> Problem {
+    let key = own_name(key);
     problem(page!(forget(key.as_ptr(), key.len())))
 }
 
@@ -353,6 +362,7 @@ fn problem(number: u32) -> Problem {
 }
 
 pub(crate) fn storage_changed(op: *mut crate::abi::Op, key: &str) {
+    let key = own_name(key);
     let ticket = crate::runtime::with(|rt| rt.ops.add(op));
     page!(wait_stored(
         wait_for(Waiting::Changed(ticket)),

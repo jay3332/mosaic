@@ -759,7 +759,7 @@ impl Maker<'_> {
             Ty::Struct(of, _) => {
                 let name = self
                     .names
-                    .unique(names::plain(self.program.structs[*of].name.as_str()));
+                    .unique(names::type_name(self.program.structs[*of].name.as_str()));
                 let fields = self.field_types(&self.program.structs[*of]);
                 let (declared, align, counted) = self.fields(&fields);
                 let size = if self.is_free(&self.program.structs[*of]) {
@@ -871,7 +871,7 @@ impl Maker<'_> {
         }
         let name = self
             .names
-            .unique(names::plain(self.program.enums[of].name.as_str()));
+            .unique(names::type_name(self.program.enums[of].name.as_str()));
         let (mut size, mut align, mut counted) = (0, 1, false);
         for case in cases {
             let (mut case_size, mut case_align) = (0_u32, 1);

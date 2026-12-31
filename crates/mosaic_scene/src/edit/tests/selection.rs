@@ -418,3 +418,18 @@ fn a_press_in_that_layer_leaves_the_focus() {
     seat.key("x");
     assert_eq!(seat.state(), "ax|b");
 }
+
+#[test]
+fn a_place_in_a_character_selects_all_of_it() {
+    let mut seat = named("|a👍🏽b").0;
+    for (from, to, left) in [
+        (2, 2, "a|👍🏽b"),
+        (0, 2, "^a👍🏽|b"),
+        (2, 0, "|a👍🏽^b"),
+        (2, 4, "a^👍🏽b|"),
+    ] {
+        seat.world.input(Input::Select(from, to));
+        seat.world.check();
+        assert_eq!(seat.state(), left, "{from} to {to}");
+    }
+}

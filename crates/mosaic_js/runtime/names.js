@@ -96,6 +96,8 @@ export const parts = {
   CARD: 'kernels with `impl gpu` in works (`mayCard`)',
   LATE: 'an `async computed` that only computes, and so may arrive when it is outdated',
   RELEASE: '`key_up`',
+  ALONG: 'a handler for `key` in programs that hear of `focus`, `blur` or `key_up`, which come when all views have had the key',
+  TYPED: '`key` in programs with fields, which get what is typed before the views around them (`isTyped`)',
   CARRY: '`carry`, `grip`, or a `drop` of what is carried',
   OFF: '`watch` or `async computed` of which a value, an input or an argument could stop the program (`tried`)',
   DEV: 'development builds',

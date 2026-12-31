@@ -155,6 +155,8 @@ fn repaint_caret(scene: &mut Scene, ix: u32) {
         // All of it is painted anyway.
         return;
     }
+    scene.damage_picture_of(ix);
+    let node = &scene.nodes[ix];
     let geometry = scene.geometry();
     let window = scene.window.pixels();
     let Some(found) = geometry.locate(ix, When::Now, window) else {

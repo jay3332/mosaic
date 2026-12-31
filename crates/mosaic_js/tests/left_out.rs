@@ -1077,6 +1077,27 @@ fn only_what_carries_has_the_code_for_it() {
     assert!(has(&tree("on move(id, _, _) => names = [id]"), "carrying"));
 }
 
+/// Only where a view hears keys and a field is typed in does a script ask which of the two a key is for.
+#[test]
+fn only_fields_with_keys_around_ask_who_is_first() {
+    let around = "on key(k) if k.types(\"n\") => text = \"\"";
+    for (view, is_there) in [
+        ("Column { TextField(\"Name\", value: bind text) }", false),
+        ("Column(AROUND) { Text(text) }", false),
+        (
+            "Column(AROUND) { TextField(\"Name\", value: bind text) }",
+            true,
+        ),
+        ("TextField(\"Name\", value: bind text, AROUND)", true),
+    ] {
+        let source = format!(
+            "import std.ui.{{TextField}}\ncomponent Main {{\n state text = \"\"\n {}\n}}",
+            view.replace("AROUND", around)
+        );
+        assert_eq!(has(&build(&source), "isTyped"), is_there, "{view}");
+    }
+}
+
 /// A program without commands doesn't look at keys for them, and one whose command is always `none` is such a program.
 #[test]
 fn only_commands_have_the_code_for_them() {
