@@ -236,7 +236,7 @@ The caret is then as far from the end of the text as it was in $t$, but not befo
 
 *Composing.* An input method can show text that isn't final yet. While it does, `change` runs for every step with the text as it is on the screen, but what is on the screen stays, whatever `value` is. `max_length` and `value` are applied when composing ends. It ends too when the focus leaves the field, and when a view with a `command` is pressed, which leaves the focus there (#sec("input-commands")).
 An input method can also compose a word again that is in the text already. The word stays until something else is composed in its place, and if nothing is, nothing has changed. Undo brings back the word as it was.
-Keys that the input method uses reach no handler.
+Keys that the input method uses reach no handler. Those that type a character reach only handlers on the field (#sec("input-keys")).
 
 *Caret and selection.* Positions are between grapheme clusters, and a caret moves over a whole cluster. At a place where a line is broken there are two positions on the screen for one in the text. The end of the line is shown after moving to it with End or by a press there, otherwise the start of the next line.
 Tab selects the whole text of a `TextInput` that it reaches. A field that gets the focus from code has the caret where it was last, and at the end if it never had one.

@@ -291,6 +291,11 @@ pub(crate) fn key(scene: &mut Scene, ix: Option<u32>, key: &Key, host: &mut dyn 
     }
 }
 
+/// Whether what is typed changes the text of a `TextInput`.
+pub(crate) fn is_writable(scene: &Scene, ix: u32) -> bool {
+    field::rights(scene, ix).is_some()
+}
+
 /// Text for the `TextInput` with the focus: typed, from the clipboard, or from an input method.
 pub(crate) fn insert(scene: &mut Scene, ix: u32, text: &Str, host: &mut dyn Host) {
     scene.edit.dragging = None;

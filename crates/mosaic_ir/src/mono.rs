@@ -41,7 +41,7 @@ use crate::{
     Expr, ExprKind, Extern, ExternFunc, ExternId, Func, FuncBody, FuncId, GenericParam, Global,
     GlobalId, JsonOp, Kernel, KernelId, Lang, Opaque, OpaqueId, Program, Refined, RefinedId,
     Service, ServiceId, Struct, StructId, Test, Token, Ty, TyId, TypeTable, background, direction,
-    effects, guards, locale, offsets, shape, text, visit::write,
+    effects, field_keys, guards, locale, offsets, shape, text, visit::write,
 };
 use rewrite::Rewrite;
 
@@ -128,6 +128,7 @@ pub fn mono_with(mut program: Program, options: &MonoOptions) -> Result<Program,
     }
     contexts_of_app(&mut program);
     plain::leave_out(&mut program);
+    field_keys::mark(&mut program);
     let mut m = Mono::new(program, options);
     m.roots();
     m.work();

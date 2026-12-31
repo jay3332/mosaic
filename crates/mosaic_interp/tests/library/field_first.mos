@@ -1,0 +1,209 @@
+//! What is typed goes to the field with the focus before it goes to the handlers for keys around that. All other keys go to those first.
+
+import std.input.{Key, NamedKey}
+import std.ui.{Button, Combobox, NumberField, SearchField, TextArea, TextField}
+
+component Keys {
+  property read_only: bool = false
+  property uses: bool = true
+  state name = ""
+  state note = ""
+  state log: List<string> = []
+
+  func heard(k: Key) -> bool {
+    let name = if k.named is .character { k.text } else { k.named.name }
+    log.push(if k.command { "command $name" } else { name })
+    return uses
+  }
+
+  Column(on key(k) => heard(k)) {
+    TextInput(label: "Name", value: bind name, read_only: read_only)
+    TextInput(label: "Note", value: bind note, multiline: true)
+    Button(on click => log.push("click")) { "Save" }
+    Text(log.join(" "), id: "log")
+  }
+}
+
+test "a letter goes to the field, and not to the view around it" {
+  let view = render Keys()
+  view.find(.text_field, "Name").focus()
+  view.type("n é ß")
+  expect view.find(.text_field, "Name").value == "n é ß"
+  expect view.by_id("log").text == ""
+}
+
+test "each of two fields gets its own" {
+  let view = render Keys()
+  view.find(.text_field, "Name").focus()
+  view.type("a b")
+  view.find(.text_field, "Note").focus()
+  view.type("c")
+  expect view.find(.text_field, "Name").value == "a b"
+  expect view.find(.text_field, "Note").value == "c"
+  expect view.by_id("log").text == ""
+}
+
+test "without a field, a letter goes to the views around" {
+  let view = render Keys()
+  view.find(.button, "Save").focus()
+  view.type("n ")
+  expect view.by_id("log").text == "n space"
+  expect view.find(.text_field, "Name").value == ""
+}
+
+test "all other keys go to the view around before the field uses them" {
+  let view = render Keys()
+  view.find(.text_field, "Name").focus()
+  view.type("ab")
+  let keys: List<NamedKey> =
+    [.enter, .escape, .left, .right, .up, .down, .home, .end, .page_up, .page_down, .backspace, .delete, .tab]
+  for key in keys { view.press(key) }
+  view.shortcut("n")
+  view.shortcut("a")
+  expect view.by_id("log").text
+    == "enter escape left right up down home end page_up page_down backspace delete tab command n command a"
+  expect view.find(.text_field, "Name").value == "ab" && view.find(.text_field, "Name").focused
+}
+
+test "what the view around doesn't use is for the field" {
+  let view = render Keys(uses: false)
+  let note = view.find(.text_field, "Note")
+  note.focus()
+  view.type("ab")
+  view.press(.left)
+  view.type("c")
+  view.press(.enter)
+  view.press(.backspace)
+  view.press(.backspace)
+  expect note.value == "ab"
+  expect view.by_id("log").text == "left enter backspace backspace"
+}
+
+test "a field that can only be read types nothing" {
+  let view = render Keys(read_only: true)
+  view.find(.text_field, "Name").focus()
+  view.type("n ")
+  expect view.by_id("log").text == "n space"
+  expect view.find(.text_field, "Name").value == ""
+}
+
+/// Handlers on fields, and one around all of them.
+component On {
+  state tags = ["one"]
+  state typed = ""
+  state plain = ""
+  state found = ""
+  state count = 0
+  state city: string? = none
+  state wrapped = ""
+  state around: List<string> = []
+
+  func add() {
+    tags.push(typed)
+    typed = ""
+  }
+
+  Column(
+    on key(k) {
+      // What a test selects before it types.
+      if k.command { return false }
+      around.push(k.text)
+      return true
+    },
+  ) {
+    TextInput(label: "Plain", value: bind plain, on key(k) if k.types(",") => plain = "")
+    TextField("Tag", value: bind typed, on key(k) if k.types(",") => add())
+    TextArea("Area", value: bind plain, on key(k) if k.types(",") => plain = "area")
+    SearchField(label: "Find", value: bind found, on key(k) if k.types("/") => found = "all")
+    NumberField(label: "Count", value: bind count, on key(k) if k.types("m") => count = 100)
+    Combobox(
+      label: "City",
+      options: ["Oslo", "Rome"],
+      name: t => t,
+      value: city,
+      on change(to) => city = to,
+      on key(k) if k.types("!") => city = "Rome",
+    )
+    Wrapped(value: bind wrapped, on key(k) if k.types(",") => wrapped = "none")
+    Text(tags.join(" "), id: "tags")
+    Text(around.join("|"), id: "around")
+  }
+}
+
+/// A field that a program makes itself.
+component Wrapped {
+  property value: string
+  event change(value: string)
+  Column {
+    Text("It is my own")
+    TextField("Mine", value: bind value)
+  }
+}
+
+test "a handler on a field gets what is typed before the field" {
+  let view = render On()
+  view.find(.text_field, "Tag").type("two,three,x")
+  expect view.by_id("tags").text == "one two three"
+  expect view.find(.text_field, "Tag").value == "x"
+  view.find(.text_field, "Plain").type("a,b")
+  expect view.find(.text_field, "Plain").value == "b"
+  view.find(.text_field, "Area").type("a,")
+  expect view.find(.text_field, "Area").value == "area"
+  view.find(.text_field, "Mine").type("a,")
+  expect view.find(.text_field, "Mine").value == "none"
+  expect view.by_id("around").text == ""
+}
+
+test "a handler on a field with more around it does, too" {
+  let view = render On()
+  view.find(.search_field, "Find").type("a/")
+  expect view.find(.search_field, "Find").value == "all"
+  view.find(.stepper, "Count").type("m")
+  expect view.find(.stepper, "Count").value == "100"
+  view.find(.text_field, "City").type("!")
+  expect view.find(.text_field, "City").value == "Rome"
+  expect view.by_id("around").text == ""
+}
+
+/// Something that has fields and is none.
+component Form {
+  property first: string
+  property second: string
+  event change(first: string)
+  event other(text: string)
+  Column {
+    TextField("First", value: first, on change)
+    TextField("Second", value: second, on change(text) => other(text))
+  }
+}
+
+/// It has one, and tells nobody of a change.
+component Page {
+  state text = ""
+  Column { TextField("Alone", value: bind text) }
+}
+
+component Forms {
+  state first = ""
+  state second = ""
+  state taken = 0
+  Column {
+    Form(
+      first: bind first,
+      second: second,
+      on other(text) => second = text,
+      on key(k) if k.types("n") => taken += 1,
+    )
+    Page(on key(k) if k.types("n") => taken += 1)
+    Text("$taken", id: "taken")
+  }
+}
+
+test "a handler on what only has fields in it is one around them" {
+  let view = render Forms()
+  for name in ["First", "Second", "Alone"] {
+    view.find(.text_field, name).type("no")
+    expect view.find(.text_field, name).value == "no"
+  }
+  expect view.by_id("taken").text == "0"
+}

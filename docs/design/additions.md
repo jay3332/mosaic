@@ -7,7 +7,7 @@ Each part was designed, then judged by somebody who wrote programs with it on pa
 
 | | Addition | State | Order | Size |
 | --- | --- | --- | --- | --- |
-| [1](#1-keys) | Keys: the focused control comes first, and `on key(k) if …` | partly: guards and `k.types`; the order is missing | 1 | medium |
+| [1](#1-keys) | Keys: the focused control comes first, and `on key(k) if …` | built: what is typed goes to the field first, and `on key(k) if …`. Buttons, sliders and focus groups don't come first | 1 | medium |
 | [2](#2-focus-finds-the-control-inside) | `autofocus` and `focus.to` find the control inside | built | 1 | small |
 | [3](#3-the-share-of-two-numbers) | `Ratio.of(part, whole)`, and an error for `int / int` where a share is meant | built | 1 | small |
 | [4](#4-offsets-in-parts-of-the-view) | `offset_x: 50%` | written, not compiled yet | 1 | medium |
@@ -35,12 +35,15 @@ Then follow [what is appended to the ABI](#what-is-appended-to-the-abi), [decisi
 
 ## 1 Keys
 
-Built: the guards of `on key`, `k.types("n")`, and `shift: true` for `k.shortcut` and `view.shortcut`.
+Built: the guards of `on key`, `k.types("n")`, `shift: true` for `k.shortcut` and `view.shortcut`, and that what is typed goes to the field first. The specification says how, in "Handlers for keys".
 
-*Missing:* the order of keys below, and with it `key.typed`. Two things in it don't fit yet:
+**What was built of the order.** Only the first line of the table below, and only its first part: a key that types a character, or Space, while a field that can be changed has the focus. All other keys go outward as before, because the library and the examples rely on it: `NumberField`, `Combobox`, `Select`, the palette and lists of suggestions take the arrows, Enter, Escape, Backspace and Tab from around a field.
 
-- *One property isn't enough.* `key_edge` on the root view of each component that writes a `TextInput` finds the wrong one where a component both writes a field of its own and shows children: for a `TextInput` that a page puts into it, its root comes before that of the page, which has written the field. The scene has to know which component has written what.
-- *It changes what programs do.* A page that uses Space or an arrow for itself, also while one of its buttons, sliders or tabs has the focus, loses it to them. The examples with games and editors have to be looked at one by one, with the runtimes at hand.
+- *The edge* isn't a view, but a mark on the call. `TextField(on key(k) if k.types(",") => …)` gives its handler to the outermost view of `TextField`. The compiler finds out which components are fields: those with an event `change`, and with exactly one field among the views that they write. It marks the calls of these that have a handler for `key` (`field_keys` in `mosaic_abi`, `field_keys.rs` in `mosaic_ir`). The handlers of a component on its own views around its field count as further out.
+- *Why not `key_edge` on the root view of each component that writes a `TextInput`:* it finds the wrong one where a component both writes a field and shows children, and a page that writes its `TextInput` itself would still take the letters out of it.
+- *Not built:* the other lines of the table. A page that uses Space or an arrow for itself, also while one of its buttons, sliders or tabs has the focus, would lose it to them. And `key.typed`, because no handler around a field gets a letter any more.
+
+What follows is the design as it was. The guards are built that way.
 
 **What for.** Handlers of all views come before what the focused control does. So `on key` with the letter "n" around a page takes the "n" out of every field in it: typing "new one" gives "ewoe", and Space doesn't press the focused button when the page uses it (tried). And `return true` with `return false` around it is the largest block of noise: 37 lines in the eight programs.
 

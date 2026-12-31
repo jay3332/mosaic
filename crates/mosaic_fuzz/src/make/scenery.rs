@@ -614,9 +614,9 @@ impl Gen {
         }
     }
 
-    /// Handlers for keys, from the inside out.
+    /// Handlers for keys, from the inside out, also around a text field and on one.
     fn keyed_view(&mut self, name: &str) -> Scene {
-        let [outer, inner, count] = [(); 3].map(|()| self.text_name());
+        let [outer, inner, count, field] = [(); 4].map(|()| self.text_name());
         let key = self.one_of(&[
             ".down",
             ".up",
@@ -627,15 +627,40 @@ impl Gen {
             ".backspace",
         ]);
         let is_used = self.chance(50);
-        let items = vec![format!(
-            "component {name} {{\n  state {count} = 0\n  Column(on key(k) {{\n    print(\"{outer} ${{k.named.name}} ${{k.text}} ${{k.command}}\")\n    \
-             if k.shortcut(\"s\") {{ {count} = 100; return true }}\n  }}) {{\n    \
+        // The use of a component that is a field, one that is none because nobody hears of a change, and the view that takes the text.
+        let on_field = self.one_of(&[
+            "",
+            ",\n      on key(k) if k.types(\"b\") => print(\"b on the field\")",
+            ",\n      on key(k) {\n        print(\"on the field: ${k.named.name}\")\n        return k.types(\"x\") || k.is(.up)\n      }",
+        ]);
+        let read_only = self.one_of(&["", ", read_only: true"]);
+        let typed = match self.rng.below(3) {
+            0 => format!("TextField(\"{field}\", value: bind {field}{on_field})"),
+            1 => format!("TextInput(label: \"{field}\", value: bind {field}{read_only}{on_field})"),
+            _ => format!("{name}Around(value: {field}{on_field})"),
+        };
+        let around = format!(
+            "component {name}Around {{\n  property value: string\n  state now = value\n  Column {{ TextField(\"{field}\", value: bind now) }}\n}}"
+        );
+        let items = vec![
+            around,
+            format!(
+                "component {name} {{\n  state {count} = 0\n  state {field} = \"\"\n  Column(on key(k) {{\n    print(\"{outer} ${{k.named.name}} ${{k.text}} ${{k.command}}\")\n    \
+             if k.shortcut(\"s\") {{ {count} = 100; return true }}\n    if k.types(\"b\") {{ {count} -= 1; return true }}\n  }}) {{\n    \
              Box(id: \"{inner}\", height: 24px, focusable: true, on key(k) {{\n      if k.is({key}) {{ {count} += 1; return {is_used} }}\n      \
              return k.text == \"x\"\n    }}, on increment => {count} += 10, on decrement => {count} -= 10)\n    \
+             {typed}\n    \
              Text(\"{count} ${count}\", id: \"{count}\")\n  }}\n}}"
-        )];
+            ),
+        ];
         let mut steps = vec![format!("view.by_id(\"{inner}\").focus()")];
         for _ in 0..self.rng.below(5) + 3 {
+            if self.chance(40) {
+                steps.push(match self.chance(70) {
+                    true => format!("view.find(.text_field, \"{field}\").focus()"),
+                    false => format!("view.by_id(\"{inner}\").focus()"),
+                });
+            }
             steps.push(match self.rng.below(5) {
                 0 => format!("view.press({key})"),
                 1 => format!(
@@ -649,6 +674,7 @@ impl Gen {
                 ),
             });
             steps.push(format!("print(view.by_id(\"{count}\").text)"));
+            steps.push(format!("print(view.find(.text_field, \"{field}\").value)"));
         }
         Scene {
             items,

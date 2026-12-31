@@ -61,7 +61,7 @@ UNSET = {
 # In views.mos and the design, but not in the ABI so far. As soon as it is there, this script asks to take it out here.
 AHEAD = {}
 # In the ABI, which has the numbers of a design at once, but not in views.mos so far. As soon as a view takes it, this script asks to take it out here.
-BEHIND = {"loop", "stagger", "shared_at"}
+BEHIND = {"loop", "stagger", "shared_at", "field_keys"}
 INHERITED = ["color", "font", "text_align", "focus_ring", "direction"]
 # What the sources don't describe because the name says it, for a reader who has only the table.
 MEANING = {

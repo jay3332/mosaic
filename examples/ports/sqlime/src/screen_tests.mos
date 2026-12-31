@@ -48,6 +48,19 @@ test "execute selection" {
   expect storage.values["sqlime.query.new.db"] == "select 54321"
 }
 
+test "Tab leaves after Escape, unless something was typed in between" {
+  let view = render Home() with { sqlite: SmallSqlite(), storage: Memory() }
+  view.type("a")
+  view.press(.escape)
+  view.type("b")
+  view.press(.tab)
+  expect view.by_id("code").label == "ab  "
+  view.press(.escape)
+  view.press(.tab)
+  view.type("c")
+  expect view.by_id("code").label == "ab  "
+}
+
 test "load demo" {
   let view = render Home() with { sqlite: SmallSqlite(), storage: Memory() }
   view.find(.button, label: "demo database").click()
