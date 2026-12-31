@@ -76,7 +76,7 @@ React 19 can use the element without this file: it sets fields that the element 
 | Children | A property `children: View` or `View?` is the default slot. The children stay nodes of the page: React goes on with them, and their events and styles are those of the page. A property `footer: View` is the slot `footer`, and in React a property that takes nodes |
 | `ref` | Gives the element: its fields, its events, and `focus()`, which goes to the first view inside that takes it |
 | `className`, `style`, `slot` | Belong to the element: they say where it is and how wide. They can't reach inside |
-| Size | The element is `display: block`: as wide as its place and as high as its content. If the page gives it a height, the outermost view gets that |
+| Size | The element is as wide as its place and as high as its content. If the page gives it a height, the outermost view gets that. It is a grid with one cell, because in a block without a height, `100%` is the height of `<body>` if the page has no `<!doctype>`. If such a page says `display: block` itself, it gets that |
 | Server rendering | `index.js` and `react.js` can be imported without a browser and do nothing there. The server writes the empty element with its children, and the script fills it. See [step 7](#8-steps) for more |
 
 **What is refused** when the library is built, each with its place in the source:

@@ -1,7 +1,7 @@
 # Web components, step 3
 
 Status: working
-Updated: 2026-12-31 00:34 UTC
+Updated: 2026-12-31 01:26 UTC
 Paths: `crates/mosaic_js/runtime/src/{part,layer,env,ruler}.js`, `crates/mosaic_js/runtime/{names.js,build.mjs}`, `crates/mosaic_js/runtime/tests/part.page.js`, `crates/mosaic_js/src/runtime.rs`, `crates/mosaic_js/src/code/view/{guest,start,special}.rs`, `crates/mosaic_js/tests/parts*`, `crates/mosaic_tools/src/build/web_library.rs`, `crates/mosaic_cli/tests/program/build.rs`, `docs/design/web-parts.md`, `docs/guide/18-other-languages.md`, `skills/mosaic/references/targets.md`
 
 What leaves the element: layers, the focus, tooltips, what is said, sizes of texts and lazy lists. With it, `Dialog`, `Menu`, `Popover`, `IconButton` and a `TextField` with an `error` work in pages of others. It begins at [web-parts-2.md](web-parts-2.md).
@@ -27,7 +27,17 @@ Each is a commit of its own, in this order.
 
 ## How it was tested
 
-The tests in `part.page.js` pass in both builds. In the browser, run 52851064306 has shown one mistake: the generator also put other words into `part.js` itself, so what a build has inside found nothing of the page. The focus didn't go back to the page, and a tooltip went away when the pointer went to it. That is repaired: run 52859562481 passes the checks for layers and for what isn't modal. It has shown one more, which was so on all pages: a tooltip that Tab had brought closed when something else came under a mouse that rests, such as a dialog that has just opened, or a page that Tab scrolls. That is repaired too, with a test in `layer.page.js`. Run 52864525022 has shown another one of all pages: Tab couldn't leave a view whose tooltip was open, because the tooltip gave the focus back when it closed. In a component on a page of others, anything that closes on `blur` did the same. Both are repaired with tests, and run 52869256619 passes with the readable build. The small build failed on a page without a `<!doctype>`: there, browsers take the class `c` for `C`, and small builds had both, so the `<m-body>` got the look of a button and lay over the page. Classes of components for other pages don't differ only by case anymore, with a test in `names.rs`. New are tests in `part.page.js` for layers, what is said and sizes of texts, and the package `tests/parts/layers.mos` in a browser: a page that cuts off and scales, one with styles for everything, one without a `<!doctype>`, two open dialogs and two open menus of one package, a dialog of the page above one of the package, tooltips, and long lists in three kinds of pages.
+- Run 52873614731 (58c65fcfd) passes with all of `mosaic_js`: the tests in `part.page.js` and `layer.page.js`, and `tests/parts` in a browser with a readable and a small build. That is a page that cuts off and scales, one with styles for everything, one without a `<!doctype>`, two open dialogs and two open menus of one package, a dialog of the page above one of the package, tooltips, and long lists in three kinds of pages.
+- Run 52876792579 passes the same in the browser with the repair of the height, which came after that. It has also tried `parts.js` in WebKit, which passes, and in Firefox, where only `sound` fails: that machine has no sound for Firefox. The run as a whole counts as failed because of it.
+
+What the browser has shown, all of it repaired and with a test:
+- The generator also put other words into `part.js` itself, so what a build has inside found nothing of the page. The focus didn't go back to the page, and a tooltip went away when the pointer went to it.
+- A small build had classes such as `c` beside `C`, which a page without a `<!doctype>` takes for the same.
+- On a page without a `<!doctype>`, an element without a height was as high as the window, or as `<body>`. Its layout was compared with the one before in 21 places of a page and three browsers. With a `<!doctype>`, only `min-height` and `max-height` of the page are different: the content gets that height now, and didn't before (`max-height` not in Firefox).
+
+These were so on all pages:
+- A tooltip that Tab had brought closed when something else came under a mouse that rests, such as a dialog that has just opened, or a page that Tab scrolls.
+- Tab couldn't leave a view whose tooltip was open, because the tooltip gave the focus back when it closed. In a component on a page of others, anything that closes on `blur` did the same.
 
 After the merge with `small-tooltips` and `forced-colors` in `local/batch-1`:
 - Parts had no colors for more contrast, because the optimizer only made them for apps with windows. They have them now, with a check in a browser on light and dark pages.
