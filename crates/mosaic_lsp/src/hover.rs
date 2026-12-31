@@ -18,6 +18,7 @@ use crate::facts;
 use crate::pictures;
 use crate::protocol::{Reply, markdown, range};
 use crate::question::Question;
+use crate::theme::Look;
 use crate::walk::{Node, parts, path_to};
 
 /// Answers `textDocument/hover`.
@@ -48,7 +49,31 @@ pub fn reply(question: &Question, analysis: &Arc<Analysis>) -> Reply {
             "range" => range(question.source(), span),
         });
     }
+    if let Some((span, text)) = not_imported(question, analysis, offset) {
+        return Ok(obj! {
+            "contents" => markdown(text),
+            "range" => range(question.source(), span),
+        });
+    }
     Ok(Json::Null)
+}
+
+/// Something of the library that the program doesn't import yet, by its name alone.
+fn not_imported(question: &Question, analysis: &Analysis, offset: u32) -> Option<(Span, String)> {
+    let tokens = &question.parsed().tokens;
+    let mut names = tokens.iter();
+    let at = names.position(|t| t.kind.is_name() && t.span.touches(offset))?;
+    let kind = |at: usize| tokens.get(at).map(|t| t.kind);
+    let before = at.checked_sub(1).and_then(kind);
+    let is_member = matches!(before, Some(TokenKind::Dot | TokenKind::QuestionDot));
+    if is_member || kind(at + 1) == Some(TokenKind::Colon) {
+        return None;
+    }
+    let span = tokens[at].span;
+    let name = analysis.text(span);
+    let mut all = analysis.index().definitions.iter_enumerated();
+    let (id, _) = all.find(|(id, d)| d.name == name && home(analysis, *id).is_some())?;
+    Some((span, about(analysis, id, None)))
 }
 
 /// What a word of the language means, or a setting of an app.
@@ -294,7 +319,7 @@ pub fn picture(analysis: &Analysis, id: DefinitionId) -> Option<String> {
             Some(pictures::icon(path, 48))
         }
         None | Some(Ty::Color) => {
-            let color = pictures::color_of(value)?;
+            let color = pictures::color_of(value).or_else(|| token_color(analysis, id))?;
             Some(format!(
                 "{} `{}`",
                 pictures::swatch(color),
@@ -303,6 +328,26 @@ pub fn picture(analysis: &Analysis, id: DefinitionId) -> Option<String> {
         }
         Some(_) => None,
     }
+}
+
+/// The color of a token that is made from others.
+fn token_color(analysis: &Analysis, id: DefinitionId) -> Option<u32> {
+    let definition = analysis.definition(id);
+    let (project, name) = (&analysis.project, definition.name);
+    let path = path_to(
+        &project.parsed(definition.span.file).module,
+        definition.span,
+    )?;
+    let group = path.iter().find_map(|node| match node {
+        Node::ThemeEntry(ThemeEntry::Group(group, _)) => Some(group.name),
+        _ => None,
+    })?;
+    let color = Look::of(project).color(group, name);
+    // Where the theme of the app has none, it is that of the one that declares it.
+    color.or_else(|| {
+        let declared = analysis.definition(definition.parent?).name;
+        Look::with(project, Some(declared)).color(group, name)
+    })
 }
 
 /// The value in the declaration of a constant or token.

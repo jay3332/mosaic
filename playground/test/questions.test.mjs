@@ -42,7 +42,7 @@ test('files of the program and of the library', () => {
   const [{ uri, range }] = about(compiler, 'definition', text, { others });
   assert.equal(uri, 'play:///parts/row.mos');
   assert.deepEqual(range.start, { line: 1, character: 17 });
-  const [button] = about(compiler, 'definition', 'component App { But‸ton() { "a" } }\n');
+  const [button] = about(compiler, 'definition', 'component App { But‸ton() { "a" } }\nimport std.ui.{Button}\n');
   assert.equal(button.uri, 'mosaic-std:/ui/buttons.mos');
   const { text: source } = said(compiler, 'workspace/textDocumentContent', { uri: button.uri });
   assert.match(source.split('\n')[button.range.start.line].slice(button.range.start.character), /^Button/);
@@ -51,7 +51,8 @@ test('files of the program and of the library', () => {
 
 test('hover and completion have the documentation of the library', () => {
   const compiler = open(module);
-  assert.match(about(compiler, 'hover', 'component App { But‸ton() { "a" } }\n').contents.value, /\n\n\w+/);
+  // Also before it is imported: then the card says from where.
+  for (const more of ['import std.ui.{Button}\n', '']) assert.match(about(compiler, 'hover', `component App { But‸ton() { "a" } }\n${more}`).contents.value, /component Button.*\n\n\w+.*From `std\.ui`/s);
   const { items } = about(compiler, 'completion', 'component App { Butt‸ }\n'), button = items.find(item => item.label === 'Button');
   const { documentation } = said(compiler, 'completionItem/resolve', button);
   assert.equal(documentation.kind, 'markdown');
