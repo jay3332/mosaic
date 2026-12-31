@@ -75,6 +75,8 @@ sources = ["vendor/zlib/crc32.c"]
 
 Without `sources`, the library of the system is used. C works everywhere except in a browser.
 
+A library that opens files itself looks for `notes.db` in another folder than `files` does. `await files.whole_path("notes.db")` gives the path that it needs.
+
 For Rust it is the same with `extern rust "image" version "0.25"`, and Mosaic builds the package for you.
 
 ## Show something that is already there

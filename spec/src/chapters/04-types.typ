@@ -848,6 +848,8 @@ In a generic function, where a field has the type of a type parameter, that can'
 Without `pretty` there is no white space outside of strings. With `pretty`, each entry stands on a line of its own, indented by two spaces for each level, with one space after `:`; empty arrays and objects are `[]` and `{}`.
 In strings, `"`, `\` and the characters below U+0020 are escaped: as `\"`, `\\`, `\n`, `\r`, `\t`, and `\u00xx` for the others. Everything else is written as it is.
 
+`json.fields_of<T>()` gives the names that the entries of a struct can have, in the order of its fields, with those that are left out because they are `none`, and without a field of the type `json.Rest`. For a type that isn't written by its fields the list is empty.
+
 *Names in JSON.* `encode` and `decode` have a parameter `names`, which says how the names of fields, cases and parts of cases are written. `.same` is the default. The keys of maps are values and stay as they are, except the cases of an enum, which are names there too. The names in `path` are those of the text.
 
 A `_` of a name counts if the character before it is there and is no `_`, and the one after it is a letter from `a` to `z`, in upper or lower case, or a digit.

@@ -1452,6 +1452,11 @@ export service files {
   async intrinsic func entries(folder: string) -> Result<List<File>, FileError>
   /// Removes a file.
   async intrinsic func remove(path: string) -> Result<void, FileError>
+  /// The whole path of a file, for code in C or Rust that opens files itself, such as a database: it doesn't know the folder of the app. The path begins
+  /// at the top of the disk, and the functions here take it, too. Nothing has to be there yet. The folders above it are made.
+  ///
+  /// On the web it is an error, because no other code could open such a path.
+  async intrinsic func whole_path(path: string) -> Result<string, FileError>
   /// Makes a folder, and those above it. One that is there already is fine.
   async func make_folder(path: string) -> Result<void, FileError> = await alter(0, path, "")
   /// Gives a file or a folder another path, also on another disk, and makes the folders above it. When something is there, it gives

@@ -35,6 +35,12 @@ func inside(entries: Result<List<File>, FileError>) -> string = match entries {
 }
 
 /// The same for whatever stands in for the disk.
+/// A real disk has the folder of the app in front, and its own kind of slash.
+func ending(whole: Result<string, FileError>, end: string) -> string = match whole {
+  case ok(path) => if path.replace("\\", "/").ends_with(end) { "yes" } else { path }
+  case error(e) => why(e)
+}
+
 component Uses {
   consume files
   state log: List<string> = []
@@ -84,6 +90,10 @@ component Uses {
     say("its folder", (await files.entry("a/b/")).map(file => "${file.name} ${about(file)}").or("?"))
     say("not there", if (await files.entry("a/x")).value == none { "none" } else { "?" })
     say("in a file", if (await files.entry("a/two.txt/x")).value == none { "none" } else { "?" })
+    say("whole path", ending(await files.whole_path("a/x.db"), "/a/x.db"))
+    say("whole path in a new folder", ending(await files.whole_path("d/e/x.db"), "/d/e/x.db"))
+    say("which is there", inside(await files.entries("d")))
+    say("whole path in a file", if (await files.whole_path("a/two.txt/x.db")).value == none { "none" } else { "?" })
   }
 
   async func change() {

@@ -328,6 +328,7 @@ These are services too: `storage` keeps small values between runs, `files` reads
 - `storage.problem` is `none`, `.full` or `.refused`. A program whose texts matter shows it: `if storage.problem != none { Text("Your changes can't be saved on this device.") }`.
 - A `File` has `path`, `name`, `size`, `changed: Instant?` and `is_folder`, and not its data. `files.choose(types: ["png"], many: true)` gives a `List<File>`, `choose_folder()` and `choose_place("note.txt")` a `File?`, and `on drop(items: List<DropItem>)` items such as `.file(file)`. Then `await files.read(file.path)` or `read_bytes`. `files.save_as(name, text.to_bytes())` saves once, everywhere: `choose_place` is `none` in Safari and Firefox.
 - `files.entries(folder)` lists a folder as `List<File>`, and `files.entry(path)` is one of them. There is no `files.list`. `make_folder`, `move` and `copy` also make the folders above. `move` and `copy` never overwrite.
+- `await files.whole_path(path)` is the path from the top of the disk, for a function in C or Rust that opens the file itself. Never give such a function a path like `"notes.db"`.
 - Large files: `files.read_part(path, from: at, to: at + 4mb, whole_lines: true)?` until the part is empty, with `at += 1b * part.count`. `files.append(path, data)` writes at the end.
 - `files.write(path, text, overwrite: false)` only makes a new file, and gives `.error(.already_exists)` otherwise.
 - Tests: `TestFiles(["a.txt": "one".to_bytes()], chosen: ["a.txt"])`.

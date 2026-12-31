@@ -703,7 +703,7 @@ double mos_child_natural_width(mos_child child) { return MOS_UNUSED(child), 100;
 
 typedef struct waiting {
   mos_op *op;
-  enum { HTTP, FRAME, CLIPBOARD, FILE_TEXT, FILE_BYTES, FILE_WRITE, FILE_REMOVE, FILE_ENTRY, FILE_ENTRIES, FILE_CHOOSE, YES, SHARED, CHOSEN, THERE, CHANGED } what;
+  enum { HTTP, FRAME, CLIPBOARD, FILE_TEXT, FILE_BYTES, FILE_WRITE, FILE_WHOLE, FILE_REMOVE, FILE_ENTRY, FILE_ENTRIES, FILE_CHOOSE, YES, SHARED, CHOSEN, THERE, CHANGED } what;
   mos_str a, b;
   double since; // for a frame
   struct waiting *next;
@@ -765,6 +765,12 @@ static void finish_one(waiting **p) {
     case FILE_TEXT: {
       mos_file_text r = {.tag = 1};
       if (found) r.tag = 0, r.as.ok = mos_str_keep(*found);
+      finish(p, &r);
+      break;
+    }
+    case FILE_WHOLE: {
+      mos_part parts[] = {MOS_C('/'), MOS_S(w->a)};
+      mos_file_text r = {.tag = 0, .as.ok = mos_str_from(parts, 2)};
       finish(p, &r);
       break;
     }
@@ -1010,6 +1016,7 @@ void mos_files_write_bytes(mos_op *op, mos_str path, mos_bytes data, bool overwr
 void mos_files_remove(mos_op *op, mos_str path) { later(op, FILE_REMOVE, path, NULL); }
 void mos_files_part(mos_op *op, mos_str path, int64_t from, int64_t to, bool whole_lines) { MOS_UNUSED(from), MOS_UNUSED(to), MOS_UNUSED(whole_lines), later(op, FILE_BYTES, path, NULL); }
 void mos_files_append(mos_op *op, mos_str path, mos_bytes data) { mos_files_write_bytes(op, path, data, true); }
+void mos_files_whole_path(mos_op *op, mos_str path) { later(op, FILE_WHOLE, path, NULL); }
 void mos_files_entry(mos_op *op, mos_str path) { later(op, FILE_ENTRY, path, NULL); }
 void mos_files_change(mos_op *op, int32_t what, mos_str from, mos_str to) { MOS_UNUSED(what), MOS_UNUSED(from), MOS_UNUSED(to), later(op, THERE, NULL, NULL); }
 void mos_files_changed(mos_op *op, mos_str path, bool is_known, int64_t size, double time) { MOS_UNUSED(path), MOS_UNUSED(is_known), MOS_UNUSED(size), MOS_UNUSED(time), later(op, CHANGED, NULL, NULL); }

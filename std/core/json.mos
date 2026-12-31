@@ -106,3 +106,10 @@ export enum Names {
 export intrinsic func encode<T: Codable>(value: T, pretty: bool = false, names: Names = .same) -> string
 /// The value in a JSON text. With `names: .camel`, the field `tag_list` is read from `tagList`.
 export intrinsic func decode<T: Codable>(text: string, names: Names = .same) -> Result<T, JsonError>
+
+/// The names that the fields of a struct have in a text, in order: `json.fields_of<Note>()`. Also those that `encode` leaves out because they are
+/// `none`. A [Rest] has no name of its own. A type that isn't written by its fields has none.
+export func fields_of<T: Codable>() -> List<string> = field_names<T>().split(",").filter(name => name != "")
+
+/// The names with commas between them. The compiler puts them in the place of the call.
+intrinsic func field_names<T: Codable>() -> string

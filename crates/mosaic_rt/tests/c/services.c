@@ -335,6 +335,8 @@ static bool Mount_run(mos_task *task) {
       say_text("read missing", &f->got.text);
       AWAIT(7, WITH(text_op, mos_files_read(op, T("../../secret"))))
       say_text("read outside", &f->got.text);
+      AWAIT(68, WITH(text_op, mos_files_whole_path(op, T("notes/x.db"))))
+      printf("whole path: %d\n", f->got.text.tag == 0 && strstr(f->got.text.as.ok->text, "notes") > f->got.text.as.ok->text), drop_text(&f->got.text);
       AWAIT(8, WITH(entries_op, mos_files_entries(op, T(""))))
       say_entries("entries", &f->got.entries);
       AWAIT(9, WITH(entries_op, mos_files_entries(op, T("notes"))))

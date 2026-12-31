@@ -4,6 +4,9 @@
 
 pub mod tape;
 
+/// The function of the library with the names of a type's fields. [`crate::mono`] puts a text in its place, so no backend knows of it.
+pub const FIELD_NAMES: &str = "field_names";
+
 use crate::{EnumId, Field, Program, StructId, Ty, TyId};
 
 /// How values of a type stand in JSON.
@@ -103,6 +106,23 @@ impl JsonForms {
         self.rest?;
         let mut fields = program.structs[of].fields.iter();
         fields.position(|field| self.form(program.types.get(field.ty)) == JsonForm::Rest)
+    }
+
+    /// The names that `json.encode` writes for the fields of this type, with commas between them. Only structs have any.
+    pub fn field_names(&self, program: &Program, ty: &Ty) -> String {
+        let Ty::Struct(id, _) = ty else {
+            return String::new();
+        };
+        if self.form(ty) != JsonForm::Parts {
+            return String::new();
+        }
+        let rest = self.rest_of(program, *id);
+        let fields = program.structs[*id].fields.iter().enumerate();
+        let names = fields.filter(|(at, _)| Some(*at) != rest);
+        names
+            .map(|(_, field)| field.name.as_str())
+            .collect::<Vec<_>>()
+            .join(",")
     }
 
     /// Whether this struct is `Rest`.

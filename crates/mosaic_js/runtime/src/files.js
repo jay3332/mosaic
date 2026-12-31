@@ -1,7 +1,7 @@
 // `files`: folders, parts of files, and what the person chooses or drops. `service.js` has the functions for whole files, and `outside.js` what tests have.
 import { noBytes } from './bytes.js';
 import { foldersAbove, altered, hasPath, fileResult, finish, inside, isFolder, later, noFile, pathOf } from './outside.js';
-import { changing, fileChanged, fileError, chosenHere, inFolder, inOrderOfCalls, isGiven, removeFile, settled, stepsOf, withFile, wroteFile } from './service.js';
+import { changing, fileChanged, fileError, chosenHere, inFolder, inOrderOfCalls, isGiven, nextTurn, removeFile, settled, stepsOf, withFile, wroteFile } from './service.js';
 import { wait } from './task.js';
 import { compareText } from './text.js';
 import { share } from './value.js';
@@ -30,6 +30,11 @@ export function* fileEntry(path) {
   // What seems to be in a file isn't there.
   if (file._tag) file._0 = file._0.name === 'TypeMismatchError' ? { _tag: 0 } : fileError(file._0);
   return file;
+}
+/** `files.whole_path` */
+export function* noWholePath() {
+  yield* nextTurn();
+  return { _tag: 1, _0: { _tag: 2, _0: 'a page has no paths that other code can open' } };
 }
 export const fileEntries = path => withFile(path, false, async (folder, name) => {
   const place = await handleIn(folder, name), all = [];
@@ -222,6 +227,12 @@ export const testFile = path => {
   return fileOf(path, data?.length, data && inside._times.get(place));
 };
 export function* testEntry(path) { return yield later(hasPath(pathOf(path)) ? fileResult(testFile(path)) : { _tag: 1, _0: { _tag: 0 } }) }
+export function* testWholePath(path) {
+  const place = pathOf(path), above = foldersAbove(place), file = above.find(p => inside._files.has(p));
+  if (file !== undefined) return yield later({ _tag: 1, _0: { _tag: 2, _0: `"${file}" is a file, not a folder` } });
+  for (const folder of above) inside._folders.add(folder);
+  return yield later(fileResult('/' + place));
+}
 export function* testEntries(path) {
   const place = pathOf(path);
   if (inside._files.has(place)) return yield later({ _tag: 1, _0: { _tag: 2, _0: `"${path}" is a file` } });

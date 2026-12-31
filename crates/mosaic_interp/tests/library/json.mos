@@ -336,6 +336,20 @@ test "numbers of the rest are floats" {
     == "{\"name\":\"n\",\"tag_list\":[],\"a\":9007199254740992,\"b\":1,\"c\":1000,\"d\":0.12345678901234568,\"e\":null}"
 }
 
+struct Partly<T> { id: int, some_words: T?, day: Date? = none, rest: json.Rest = json.Rest() }
+type Small = Partly<string> where self.id < 10
+
+func names_of<V: Codable>(of: V) -> List<string> = json.fields_of<V>()
+
+test "the names of fields" {
+  expect json.fields_of<Drawing>() == ["name", "shapes", "tags", "note", "size"]
+  expect json.fields_of<Partly<int>>() == ["id", "some_words", "day"]
+  expect names_of(Partly<string>(1, some_words: none)) == ["id", "some_words", "day"]
+  expect json.fields_of<Small>() == ["id", "some_words", "day"]
+  expect names_of(1) == [] && names_of((1, "a")) == [] && names_of(Shape.dot) == [] && names_of(["a": 1]) == []
+  expect names_of(Date(2026, 12, 30)) == [] && names_of(json.Rest()) == [] && names_of([Drawing("", [])]) == []
+}
+
 // These are compared for many arguments, by the tests of the generators.
 /// What a struct doesn't know: names in any order and more than once, with values that are right or wrong.
 struct Kept { some_words: string = "-", rest: json.Rest, line_2: int?, more: List<Kept> = [] }
