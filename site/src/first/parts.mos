@@ -3,11 +3,25 @@
 import sizes.{Sizes, sizes}
 import theme.{ink}
 
-/// What the page says about one thing: a piece of the floor with a ground of its own, and nothing inside of it is divided.
+/// What the page says about one thing. In a wide window, it doesn't grow with it.
 export component Topic {
   property children: View
   consume sizes
-  Column(role: .region, gap: raw 24px, pad_x: sizes.edge, pad_y: sizes.above, background: color.surface) {
+  Column(
+    role: .region,
+    gap: sizes.edge,
+    pad_x: max(sizes.tile, (window.width - 1180px) / 2),
+    pad_y: sizes.above,
+    background: color.surface,
+  ) { children }
+}
+
+/// Words and a program beside each other, or below each other where there is less room.
+export component Beside {
+  property children: View
+  consume sizes
+  computed is_wide = window.width >= 900px
+  Grid(columns: if is_wide { [5fr, 7fr] } else { 1 }, gap: raw 64px, line_gap: sizes.edge, align: .center) {
     children
   }
 }
@@ -17,7 +31,7 @@ export component Says {
   property title: string
   property children: View
   consume sizes
-  Column(gap: space.text, align: .start, max_width: sizes.text * 33) {
+  Column(gap: space.text, align: .start, max_width: sizes.text * 32) {
     Text(title, role: .heading, level: 2, font: sizes.head_font, wrap: .balance, color: color.text)
     children
   }

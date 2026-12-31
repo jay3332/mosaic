@@ -41,7 +41,7 @@ component WideBar {
     min_height: 60px,
     pad_start: sizes.tile,
     pad_end: sizes.tile - 10px,
-    background: color.surface_bar,
+    background: color.surface,
   ) {
     Home(pad_end: raw 20px)
     Row(role: .navigation, label: "Mosaic", gap: space.xs) {
@@ -79,7 +79,7 @@ component NarrowBar {
   consume finder, sizes
   state is_open = false
 
-  Row(role: .banner, gap: raw 8px, min_height: 56px, pad_x: sizes.tile, background: color.surface_bar) {
+  Row(role: .banner, gap: raw 8px, min_height: 56px, pad_x: sizes.tile, background: color.surface) {
     Home()
     Spacer()
     Box(align: .center, role: .button, label: "Search", on click => finder.open(), use Tool) {
@@ -114,7 +114,7 @@ component Menu {
     exit: Transition(opacity: 0%, motion: motion.quick),
   ) {
     Scroll(max_height: window.height) {
-      Column(background: color.surface_bar, pad_x: sizes.tile, pad_top: raw 6px, pad_bottom: raw 28px) {
+      Column(background: color.surface, pad_x: sizes.tile, pad_top: raw 6px, pad_bottom: raw 28px) {
         Go("Close", quiet: true, size: .small, align_self: .end, on click => close())
         Column(role: .navigation, label: "Mosaic") {
           for (name, roots) in hubs {
@@ -180,7 +180,7 @@ component BottomBar {
     pad_x: sizes.tile,
     pad_top: raw 14px,
     pad_bottom: raw 22px,
-    background: color.surface_bar,
+    background: color.surface,
   ) {
     if source == "" {
       Remark("The source of this site", href: "$repository/tree/main/site/src")

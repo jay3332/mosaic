@@ -1,9 +1,8 @@
-//! Where programs run, and how alike they look there.
+//! Where programs run.
 
 import address.{site}
-import first.parts.{InCode, Paragraph, Topic}
-import floor.{desk, tablet}
-import go.{Go}
+import first.parts.{Lead, Paragraph, Says, Topic}
+import floor.{tablet}
 import pictures.{narrow, picture, wide}
 import sizes.{sizes}
 import std.drawing.{Canvas, Rect, Size}
@@ -12,44 +11,23 @@ export component Targets {
   /// How many lines the program has that the pictures show.
   property lines: int
   consume sizes
-  computed is_wide = window.width >= desk
-  computed size = window.width * if is_wide { 4.7% } else if window.width >= tablet { 6.4% } else { 7.9% }
 
   Topic {
-    Text("Written once.", role: .heading, level: 2, font: sizes.head_font, color: color.text)
-    Grid(columns: if is_wide { [7fr, 5fr] } else { 1 }, gap: sizes.edge, line_gap: raw 24px) {
-      Text(
-        "targets {\n  web, macos, windows,\n  linux, ios, android,\n  terminal\n}",
-        font: Font(look.code_font, size: size, line: size * 1.14, weight: 500, tracking: size * -0.06),
-        color: color.text,
-        wrap: .off,
-      )
-      Column(gap: raw 20px, align: .start) {
-        Text(use Paragraph(sizes)) {
-          "These are pictures of one program with $lines lines, in a window, on a phone and in a terminal. How alike it looks is your choice: "
-          Span(".native", use InCode(sizes))
-          " follows each system, "
-          Span(".balanced", use InCode(sizes))
-          " keeps your look, and "
-          Span(".exact", use InCode(sizes))
-          " keeps every pixel."
-        }
-        Go(
-          "Read this program",
-          to: "/examples/dashboard",
-          size: if window.width < 480px { .wide } else { .usual },
-        )
+    Says(title: "Written once.") {
+      Text(use Paragraph(sizes)) {
+        "One program with $lines lines, in a window, on a phone and in a terminal. Programs for phones are still being tried. "
+        Span("Read this program", href: "/examples/dashboard", use Lead)
       }
     }
-    if is_wide {
-      Grid(columns: [6fr, 2fr, 4fr], gap: sizes.edge) {
+    if window.width >= 900px {
+      Grid(columns: [6fr, 2fr, 4fr], gap: raw 18px) {
         InWindow()
         OnPhone()
         InTerminal()
       }
     } else {
       InWindow()
-      Grid(columns: [5fr, 6fr], gap: sizes.edge, height: if window.width >= tablet { 320px } else { 230px }) {
+      Grid(columns: [5fr, 6fr], gap: raw 18px, height: if window.width >= tablet { 320px } else { 230px }) {
         OnPhone()
         InTerminal()
       }
@@ -62,6 +40,7 @@ component InWindow {
     source: picture("shots/dashboard"),
     ratio: wide,
     aspect: wide,
+    border: Border(color.line),
     role: .image,
     label: "A dashboard with a side bar, three numbers with small curves, a chart of the revenue in two years, a ring with the seats of each plan, and the beginning of a table",
   )
@@ -72,6 +51,7 @@ component OnPhone {
     source: picture("shots/dashboard-phone"),
     ratio: narrow,
     clip: true,
+    border: Border(color.line),
     role: .image,
     label: "The same dashboard on a phone: the side bar has become a button, and everything stands below each other",
   )
@@ -83,6 +63,7 @@ component InTerminal {
     ratio: 1.288,
     clip: true,
     background: raw #0b0c18,
+    border: Border(color.line),
     role: .image,
     label: "The same dashboard in a terminal: the numbers stand in frames made of lines, and the curves are made of dots",
   )

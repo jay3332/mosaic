@@ -28,10 +28,3 @@ export component Tile {
   consume sizes
   Column(pad: sizes.tile, gap: self.gap, justify: self.justify, background: color.surface) { children }
 }
-
-/// How many of the twelve columns something covers: on a phone, on a tablet, and on a desk.
-export template Cells(phone: int = 12, tab: int = 12, full: int = 12) for View {
-  set column_span = phone
-  when window.width >= tablet { set column_span = tab }
-  when window.width >= desk { set column_span = full }
-}

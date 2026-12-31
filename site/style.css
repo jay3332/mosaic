@@ -70,6 +70,7 @@ a.go::after{content:"";flex:none;width:.5em;height:.5em;border:solid;border-widt
 .brand{margin-inline-end:28px}
 .links[popover]{display:flex;flex:1;position:static;background:none;padding:0;gap:4px;box-shadow:none;overflow:visible}
 .links a,.links .mode{min-height:44px;padding:0 12px;font-size:17px;font-weight:500;letter-spacing:0}
+@media(max-width:1139px){.links a,.links .mode{padding:0 8px}.brand{margin-inline-end:12px}.find span:last-child{display:none}}
 .links .hub{margin-inline-start:auto}.links [aria-current]{box-shadow:inset 0 -3px var(--act);color:var(--ink)}
 }
 

@@ -184,6 +184,10 @@ for (const figure of document.querySelectorAll('figure.code')) {
   figure.append(copy);
 }
 
+// The first page shows the command for the system that one has.
+const windows = document.getElementById('windows');
+if (windows && /^Win/.test(navigator.platform)) windows.checked = true;
+
 // --- What scrolls sideways can be reached with the keyboard
 
 const wide = new ResizeObserver(entries => entries.forEach(({ target }) => (target.scrollWidth > target.clientWidth ? (target.tabIndex = 0) : target.removeAttribute('tabindex'))));
