@@ -742,9 +742,6 @@ app Hello {
     }
   }
 }
->> theme.missing_token 4:7 `Other`: the theme `Other` has no value for `color.tile`
->>   11:98 `tile`: it is used here
->>   fix (likely): give `color.tile` a value: 4:20 `` -> ` color { tile = #ffffff };`
 
 ## what one use of a component is given is not inside of the theme of another one
 import std.ui.{Base}
