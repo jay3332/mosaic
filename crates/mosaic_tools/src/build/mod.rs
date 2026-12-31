@@ -151,6 +151,8 @@ pub struct Built {
     pub made: Vec<Made>,
     /// Targets of the app that can't be built here.
     pub left_out: Vec<String>,
+    /// Dependencies with foreign code that the program doesn't allow. No other warning is told here.
+    pub warnings: Vec<String>,
     /// How long it took.
     pub time: Duration,
     /// How long each step of that took, for each target.
@@ -289,6 +291,7 @@ fn build_here(path: &Path, options: &Options) -> Result<Ended, Failure> {
         name: workspace.name(),
         made,
         left_out,
+        warnings: warnings(workspace),
         time: begun.elapsed(),
         steps: Vec::new(),
     }))
@@ -362,6 +365,7 @@ fn as_library(workspace: &Workspace, options: &Options, begun: Instant) -> Resul
                 memory: None,
             }],
             left_out: Vec::new(),
+            warnings: warnings(workspace),
             time: begun.elapsed(),
             steps: Vec::new(),
         })),
@@ -384,6 +388,13 @@ pub fn no_scene(program: &Program, what: &str) -> Option<Diagnostic> {
     let message = format!("{what} can't show things in space yet");
     let found = Diagnostic::error("program.unsupported", at, message);
     Some(found.note("programs with windows can, and `mosaic render` makes pictures of them"))
+}
+
+/// What somebody has to hear who only builds and never checks.
+fn warnings(workspace: &Workspace) -> Vec<String> {
+    let found = workspace.loaded().diagnostics.iter();
+    let found = found.filter(|d| d.code == "package.foreign");
+    found.map(|d| d.message.clone()).collect()
 }
 
 /// The mistakes in a package.
@@ -604,6 +615,10 @@ impl Built {
                 let _ = writeln!(out, "`mosaic build --target {name}` says what is missing.");
             }
         }
+        for warning in &self.warnings {
+            let text = format!("{}. `mosaic check` says more.", printable(warning));
+            let _ = writeln!(out, "{}", style.wrap(&text, 0, 0));
+        }
         let time = format!("{:.2} s", self.time.as_secs_f64());
         let _ = writeln!(out, "{}", style.dim(&time));
         out
@@ -635,6 +650,7 @@ impl Built {
             "name" => self.name.as_str(),
             "built" => Json::Arr(made.collect()),
             "left_out" => self.left_out.iter().map(String::as_str).collect::<Vec<_>>(),
+            "warnings" => self.warnings.iter().map(String::as_str).collect::<Vec<_>>(),
             "seconds" => self.time.as_secs_f64(),
             "steps" => Json::Arr(self.steps.iter().flat_map(steps).collect()),
         }

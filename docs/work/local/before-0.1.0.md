@@ -1,8 +1,8 @@
 # What would change the meaning of programs after 0.1.0
 
 Status: built, waits for a run
-Updated: 2026-12-31 00:36 UTC
-Paths: crates/mosaic_package, crates/mosaic_js, crates/mosaic_rt, spec, docs
+Updated: 2026-12-31 00:46 UTC
+Paths: crates/mosaic_package, crates/mosaic_check, crates/mosaic_tools, crates/mosaic_js, crates/mosaic_rt, spec, docs
 
 Designed or decided, not built, and later it would break or silently change a program that is right in 0.1.0. Left out: `on key` around a field (`field-first`) and themes that lie on each other (`theme-piles`).
 
@@ -12,7 +12,7 @@ Read on `batch-2` (3889d4cea), and compared with its code. The programs were tri
 | --- | --- | --- | --- |
 | [1](#1-a-package-without-edition) | A package without `edition` gets the rules of the newest one | yes | **Built:** it has `2027`, for good |
 | [2](#2-a-press-on-an-empty-part) | A press on the empty part of a `Column` goes to what lies below | yes | notes |
-| [3](#3-c-in-a-package-has-to-be-allowed) | A dependency with foreign code needs `foreign = true` | no | notes |
+| [3](#3-c-in-a-package-has-to-be-allowed) | A dependency with foreign code needs `foreign = true` | no | **Built** as a warning, and notes |
 | [4](#4-mosaic-build-proves) | `mosaic build` proves, and fails | no | notes |
 | [5](#5-dates-on-a-site) | With `site`, dates are those of the page and not of the visitor | yes | **Built** for programs in one language |
 | [6](#6-blur-of-a-field-that-goes-away) | A field that is removed hears `blur` | yes | dropped, and chapter 13 says so |
@@ -29,7 +29,7 @@ Read on `batch-2` (3889d4cea), and compared with its code. The programs were tri
 What a later version may change:
 
 - **Presses on empty parts.** Today, a view keeps a press from what lies below it, also where it paints nothing. Later, a press on an empty part of a `Column` may go to the view below. Don't use an empty view as a shield: give it a background or a handler.
-- **C in packages.** A package that you depend on can call C today without telling you. Later, a package with `extern c` may need your permission in `mosaic.toml`. Look into a package before you add it.
+- **C in packages.** If a package that you depend on calls C or another language, `mosaic check` and `mosaic build` warn (`package.foreign`), until its line in `mosaic.toml` has `foreign = true`. Later, this will be an error. Look into the package before you write it.
 - **Proofs.** `mosaic build` doesn't prove the `spec`s of a program. Run `mosaic prove` yourself, also before a release. A later `mosaic build` may prove them, and fail where one is wrong or can't be decided.
 - **Motions that repeat.** `repeats` and `with_parent` of a `Transition` may get other names. There will be a message that says what to write.
 - **New cases in the library.** Enums of the library, such as the answers to a message, can get more cases. A `match` that lists all of them then asks for the new one. In a package for others, end it with `case _`.
@@ -69,7 +69,7 @@ clib = { path = "../clib" }
 
 `clib` has `extern c "unistd.h" { … }`, and `mosaic check` of the program that uses it says "no problems". `low-level.md` 5 and 9 (point 9: "Asking for it later breaks every package that has C") and `proposal.md`, decision 4, approved: `clib = { …, foreign = true }`. Today `foreign` is an unknown key, so nobody can write it beforehand either.
 
-**To build it, small to middle:** the key in `manifest.rs`, and an error in the checker at a dependency that has an `extern` block and isn't allowed, with the fix. `mosaic add` should write the key and say so. The least that keeps the way open: 0.1.0 reads the key and warns if it is missing.
+**Built, the least of it:** the key is read, and `package.foreign` warns at a dependency of the program that has an `extern` block or a `platform` view, or needs a package with one, and isn't allowed. The fix that adds the key is a guess and not certain, so plain `mosaic fix` leaves it: a person decides this. `mosaic add` asks nothing today, so it adds the package without the key, and the warning does the rest. `mosaic build` shows no warnings when it succeeds, so it has a line of its own for this one, and `warnings` in its JSON. When `mosaic add` puts another package under the same name, the permission goes. The error is for a later version.
 
 ## 4 `mosaic build` proves
 
@@ -197,7 +197,7 @@ There is no `IndexedDB` and no `caches` in the runtime. Nothing is carried over 
 
 ## Not confirmed
 
-- Nothing of what is built has been compiled or run. New tests: `editions_of_the_language`, `a_page_has_only_what_it_asks_for`, `dates_of_a_site_are_in_the_page`, and "files and values that other pages change" in `platform.page.js`.
+- Nothing of what is built has been compiled or run. New tests: `foreign_code_has_to_be_allowed`, `foreign_code_stays_allowed`, `editions_of_the_language`, `a_page_has_only_what_it_asks_for`, `dates_of_a_site_are_in_the_page`, and "files and values that other pages change" in `platform.page.js`.
 - WebAssembly in a page has no test for the name of the key.
 - Whether native programs and pages do the same as the interpreter in 2, 6 and 8. Pages and windows were only read.
 - About 400 reports were searched for their questions and notes for others, by words and by reading the questions. The long notes for others weren't read line by line.

@@ -910,6 +910,12 @@ fn mistakes_in_manifests() {
             None,
         ),
         (
+            "dependencies.charts = { path = \"../charts\", foreign = \"c\" }",
+            "\"c\"",
+            "this should be `true` or `false`, but it is a string",
+            None,
+        ),
+        (
             "dependencies.My-Charts = { path = \"../charts\" }",
             "My-Charts",
             "imports can't use the name `My-Charts`",

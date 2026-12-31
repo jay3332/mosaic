@@ -10,6 +10,7 @@ use std::ops::Range;
 use mosaic_base::{FileId, Span};
 
 use super::manifest::{Dependency, Manifest, Source, read_manifest};
+use super::store::same_repository;
 use super::toml::{self, Entry, Table, quote};
 use super::toml_places::{
     Form, close_gap, form, line_end, line_start, lines, range, replaced, statements,
@@ -22,11 +23,23 @@ use super::version::Version;
 pub(crate) fn set(text: &str, name: &str, source: &Source, version: &str) -> Option<String> {
     let old = plain(text)?;
     let mut wanted = old.clone();
+    let before = old.dependencies.iter().find(|old| old.name == name);
+    // Foreign code was allowed for one package, and not for another one with its name.
+    let is_same = match (before.map(|before| &before.source), source) {
+        (Some(Source::Git { url: a, .. }), Source::Git { url: b, .. }) => {
+            same_repository(a) == same_repository(b)
+        }
+        (Some(Source::Path { path: a, .. }), Source::Path { path: b, .. }) => a == b,
+        _ => false,
+    };
     let new = Dependency {
         name: name.to_owned(),
         span: nowhere(),
         source: without_spans(source.clone()),
+        foreign: is_same && before.is_some_and(|before| before.foreign),
     };
+    // Where the key has to go, the dependency is written anew.
+    let before = before.filter(|before| before.foreign == new.foreign);
     match wanted.dependencies.iter_mut().find(|old| old.name == name) {
         Some(old) => *old = new,
         None => wanted.dependencies.push(new),
@@ -34,7 +47,6 @@ pub(crate) fn set(text: &str, name: &str, source: &Source, version: &str) -> Opt
 
     let file = File::read(text);
     let entry = file.dependency(name);
-    let before = old.dependencies.iter().find(|old| old.name == name);
     let value = match source {
         Source::Path { path, .. } => format!("{{ path = {} }}", quote(path)),
         Source::Git { url, .. } => {

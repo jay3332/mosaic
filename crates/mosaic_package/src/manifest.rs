@@ -205,6 +205,8 @@ pub struct Dependency {
     pub span: Span,
     /// Where the package is.
     pub source: Source,
+    /// Whether it may bring code in another language, such as C, itself or through others.
+    pub foreign: bool,
 }
 
 /// Where a package comes from.
@@ -304,6 +306,25 @@ pub fn read_manifest(file: FileId, text: &str) -> (Manifest, Vec<Diagnostic>) {
     let start = if text.starts_with('\u{feff}') { 3 } else { 0 };
     let manifest = reader.manifest(&table, Span::new(file, start, start));
     (manifest, reader.errors)
+}
+
+/// Where to write that a dependency may bring foreign code, and the text for it. Nothing if it has no simple place.
+pub fn allow_foreign(file: FileId, text: &str, name: &str) -> Option<(Span, String)> {
+    let (root, errors) = toml::read(file, text);
+    let dependencies = root.get("dependencies")?.as_table()?;
+    let entry = dependencies
+        .entries
+        .iter()
+        .find(|entry| entry.key == name)?;
+    let parts = entry.value.as_table()?;
+    if let Some(value) = parts.get("foreign") {
+        return Some((value.span, "true".to_owned()));
+    }
+    let last = parts
+        .entries
+        .iter()
+        .max_by_key(|part| part.value.span.end)?;
+    Reader { text, errors }.after(entry, last.span, last.value.span, "foreign = true")
 }
 
 /// Where `targets = …` stands, with a list over several lines.
@@ -619,6 +640,7 @@ impl Reader<'_> {
         };
         let count = self.errors.len();
         let (mut path, mut git, mut version) = (None, None, None);
+        let mut foreign = false;
         let mut key = entry.span;
         for part in &table.entries {
             match &*part.key {
@@ -637,7 +659,11 @@ impl Reader<'_> {
                         .note("The version names a tag, and `mosaic.lock` keeps its commit.");
                     self.errors.push(error);
                 }
-                _ => self.unknown(part, &["path", "git", "version"]),
+                "foreign" => match part.value.kind {
+                    toml::Kind::Bool(value) => foreign = value,
+                    _ => self.wrong(&part.value, "`true` or `false`"),
+                },
+                _ => self.unknown(part, &["path", "git", "version", "foreign"]),
             }
         }
         if self.errors.len() > count {
@@ -713,6 +739,7 @@ impl Reader<'_> {
             name: name.clone(),
             span: entry.span,
             source,
+            foreign,
         })
     }
 
