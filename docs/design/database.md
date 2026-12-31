@@ -117,6 +117,8 @@ SQLite as one file, `sqlite3.c`, is in the public domain and lies in the package
 
 **What a package can bring along was enough for that**: `sources` and `include` in `[link.database]`, which count for every program that uses the package. There is no key for the many settings of SQLite, and none is needed: a file of the package, `database.c`, sets them and includes `sqlite3.c`. The same file has the one function that answers a question. That is C of our own, but in Mosaic each value of each row would be a foreign call.
 
+Because SQLite is C, a program allows it in its `mosaic.toml`, with `foreign = true` in the line of the package. Without it, `mosaic check` warns.
+
 Three things were missing:
 
 1. **C doesn't know where the files of the app are.** `files.read("notes.db")` looks in the folder of the app; a library that gets `"notes.db"` looks wherever the program was started. Every library that opens files has this problem. So `files` gets one more function:
