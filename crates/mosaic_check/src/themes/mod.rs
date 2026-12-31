@@ -7,6 +7,7 @@
 //! - `app`: the themes of the app, and which others the program uses.
 //! - `shown`: which of them only tests show.
 //! - `check`: circles, tokens without a value, and pairs of colors that can't be read.
+//! - `piles`: themes that lie on each other, and one theme for everything that is in force there.
 //! - `asked`: colors that components of the library use on the ground of a theme that doesn't give them.
 
 mod app;
@@ -17,6 +18,7 @@ mod cycle;
 pub(crate) mod list;
 pub(crate) mod literals;
 mod misspelled;
+mod piles;
 mod shades;
 mod shown;
 mod uses;
@@ -50,6 +52,10 @@ pub(crate) struct Themes<'a> {
     pub named: Map<ThemeId, Span>,
     /// Who can show those, when all code is there.
     shown: Option<shown::Shown>,
+    /// Where `T.dark` or `T.light` stands for a theme that somebody has declared, with `T` and whether it is dark.
+    formed: Map<Span, (ThemeId, bool)>,
+    /// Every theme that is in force somewhere, if a view has one of its own.
+    reached: Option<Vec<piles::Reached>>,
     /// `t.light` and `t.dark` are asked of a theme that only the running program knows.
     pub turned: [bool; 2],
     /// Templates that themes use for a component wherever it is shown.
@@ -86,6 +92,8 @@ pub(crate) struct ThemeInfo<'a> {
     pub replaced: Arc<Map<FuncId, FuncId>>,
     /// `use T(…) for C`
     pub uses: Vec<(&'a ast::Use, &'a ast::Type)>,
+    /// For themes that lie on each other: all of them, the highest first. Empty for one theme with those that it extends.
+    pub sheets: Arc<[ThemeId]>,
 }
 
 impl<'a> Checker<'a> {
@@ -126,6 +134,7 @@ impl<'a> Checker<'a> {
                     _ => None,
                 })
                 .collect(),
+            sheets: Arc::default(),
         });
         self.themes.by_item.insert(id, number);
         number
@@ -374,26 +383,43 @@ impl<'a> Checker<'a> {
             self.themes.turned[usize::from(dark)] = true;
             return None;
         };
-        let form = self.theme_form(ThemeId(number as u32), dark);
+        let theme = ThemeId(number as u32);
+        let form = self.theme_form(theme, dark);
+        if self.themes.infos[form].item.is_some() {
+            self.themes.formed.insert(span, (theme, dark));
+        }
         self.names_theme(form, span);
         self.theme_value_of(form, span)
     }
 
     /// The theme that extends another one and only says whether it is dark.
     pub fn theme_form(&mut self, theme: ThemeId, dark: bool) -> ThemeId {
-        // The light form of a dark form changes the same token once more.
-        let info = &self.themes.infos[theme];
-        let theme = match (info.is_dark, info.base) {
-            (Some(is), _) if is == dark => return theme,
-            (Some(_), Some(of)) => of,
-            _ => theme,
-        };
+        let theme = self.without_form(theme);
         let known = self.themes.infos.iter_enumerated();
         let known = known
             .filter(|(_, info)| info.base == Some(theme))
             .find(|(_, info)| self.is_form(info, dark));
         if let Some((form, _)) = known {
             return form;
+        }
+        self.made_form(theme, dark)
+    }
+
+    /// The light form of a dark form changes the same token once more, so it is that of the theme.
+    fn without_form(&self, theme: ThemeId) -> ThemeId {
+        let info = &self.themes.infos[theme];
+        info.base
+            .filter(|_| info.is_dark.is_some())
+            .unwrap_or(theme)
+    }
+
+    /// The same as a theme of its own, also if somebody has declared one that says no more.
+    fn made_form(&mut self, theme: ThemeId, dark: bool) -> ThemeId {
+        let theme = self.without_form(theme);
+        let is_known =
+            |info: &ThemeInfo<'_>| info.base == Some(theme) && info.is_dark == Some(dark);
+        if let Some(form) = self.themes.infos.iter().position(is_known) {
+            return ThemeId(form as u32);
         }
         let base = &self.themes.infos[theme];
         let info = ThemeInfo {
@@ -406,6 +432,7 @@ impl<'a> Checker<'a> {
             funcs: base.funcs.clone(),
             replaced: base.replaced.clone(),
             uses: Vec::new(),
+            sheets: Arc::default(),
         };
         let of = &self.program.themes[theme];
         let ending = if dark { "Dark" } else { "Light" };
@@ -446,9 +473,12 @@ impl<'a> Checker<'a> {
         group.get(&Symbol::new(name)).copied()
     }
 
-    /// A theme and those that it extends.
+    /// A theme and those that it extends, or all that lie on each other.
     pub fn theme_chain(&self, theme: ThemeId) -> impl Iterator<Item = ThemeId> {
-        std::iter::successors(Some(theme), |id| self.themes.infos[*id].base)
+        let sheets = &self.themes.infos[theme].sheets;
+        let first = Some(theme).filter(|_| sheets.is_empty());
+        let chain = std::iter::successors(first, |id| self.themes.infos[*id].base);
+        sheets.iter().copied().chain(chain)
     }
 
     /// The theme that gives a token its value under a theme.

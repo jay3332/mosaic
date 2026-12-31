@@ -101,11 +101,11 @@ impl Runtime {
     fn window_pile(&self, window: u32) -> PileId {
         let around = self.around(window);
         let pile = (self.stacks).window(Window::new(self.is_terminal, around.dark));
-        let pile = self.stacks.sized(pile, self.step());
-        match around.theme {
-            Some(theme) => self.stacks.on(pile, theme.id, theme.dark),
+        let pile = match around.theme {
+            Some(theme) => self.stacks.alone(theme.id, theme.dark),
             None => pile,
-        }
+        };
+        self.stacks.sized(pile, self.step())
     }
 
     /// The size of text in all windows, a step of [`mosaic_abi::TEXT_SIZES`], with [`MORE_CONTRAST`] if the person wants that. In a terminal there is one.
@@ -394,12 +394,55 @@ impl Runtime {
         )))
     }
 
-    /// Tells the scene which theme a node uses.
+    /// Tells the scene which theme a node uses. What that makes of the one around it, the scene has from [`Self::show_laid`].
     pub(super) fn use_theme(&mut self, window: u32, node: mosaic_scene::NodeId, level: &Level) {
         let Some(at) = &level.theme else { return };
-        let pile = at.theme.get().map(|_| self.pile_at(at, window));
-        let id = pile.map(|pile| self.scene_theme(window, pile));
+        let id = self.theme_of_part(window, at);
         self.scene_of(window).use_theme(node, id);
+    }
+
+    /// The same for what a call gives the root of a component, with the layer of its styles there.
+    pub(super) fn use_theme_around(
+        &mut self,
+        window: u32,
+        node: mosaic_scene::NodeId,
+        layer: u8,
+        level: &Level,
+    ) {
+        let Some(at) = &level.theme else { return };
+        let id = self.theme_of_part(window, at);
+        let scene = self.scene_of(window);
+        scene.use_theme_around(node, u32::from(layer), id);
+    }
+
+    fn theme_of_part(&mut self, window: u32, at: &ThemeAt) -> Option<mosaic_scene::ThemeId> {
+        let theme = at.theme.get()?;
+        let pile = self.stacks.alone(theme.id, theme.dark);
+        let pile = self.stacks.sized(pile, self.step());
+        Some(self.scene_theme(window, pile))
+    }
+
+    /// Tells the scene of a window what themes make of each other.
+    pub(super) fn show_laid(&mut self, window: u32) {
+        let program = self.program.clone();
+        if program.laid.is_empty() {
+            return;
+        }
+        let of_window = self.window_pile(window);
+        let mut laid = Vec::with_capacity(program.laid.len());
+        for of in &program.laid {
+            let [around, theme, gives] =
+                [of.around, of.theme, (of.gives, None)].map(|(id, form)| {
+                    let pile = self.stacks.alone(id, form);
+                    self.stacks.sized(pile, self.step())
+                });
+            let [theme, gives] = [theme, gives].map(|pile| self.scene_theme(window, pile));
+            if around == of_window {
+                laid.push([mosaic_scene::ThemeId::WINDOW, theme, gives]);
+            }
+            laid.push([self.scene_theme(window, around), theme, gives]);
+        }
+        self.scene_of(window).set_laid(laid);
     }
 
     fn scene_theme(&mut self, window: u32, pile: PileId) -> mosaic_scene::ThemeId {

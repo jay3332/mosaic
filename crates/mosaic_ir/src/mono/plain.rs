@@ -5,7 +5,8 @@ use std::collections::BTreeSet;
 use mosaic_base::Idx;
 
 use crate::{
-    App, Const, Expr, ExprKind, OpaqueId, Program, ThemeId, Ty, TypeTable, stacks,
+    App, Const, Expr, ExprKind, Laid, OpaqueId, Program, ThemeId, Ty, TypeTable,
+    stacks::{self, PileId, Places, Stacks, Window},
     visit::{VisitorMut, write},
 };
 
@@ -23,6 +24,7 @@ pub(super) fn leave_out_hidden(program: &mut Program) {
     if program.app.as_ref().is_some_and(has_sizes) || program.contrast_themes().is_some() {
         return;
     }
+    keep_laid(program);
     let named = named(program);
     let (kept, out) = (program.hidden_themes.iter()).partition(|id| named.contains(id));
     program.hidden_themes = kept;
@@ -34,9 +36,27 @@ pub(super) fn leave_out_hidden(program: &mut Program) {
     }
 }
 
+/// The themes that code names, and what they make of each other.
 fn named(program: &Program) -> BTreeSet<ThemeId> {
     let named = stacks::named(program).into_iter();
-    named.map(|(theme, _)| theme).collect()
+    let named = named.map(|(theme, _)| theme);
+    let laid = program.laid.iter();
+    let laid = laid.flat_map(|laid| [laid.around.0, laid.theme.0, laid.gives]);
+    named.chain(laid).collect()
+}
+
+/// Leaves out of [`Program::laid`] what can't be on this target any more, such as what lies on the themes for terminals. The themes that only these
+/// make are hidden ones, so they go too.
+fn keep_laid(program: &mut Program) {
+    if program.laid.is_empty() {
+        return;
+    }
+    let stacks = Stacks::of(program);
+    let windows = Window::ALL.map(|window| stacks.window(window));
+    let places = Places::find(program, &mut &stacks, &windows, true);
+    let around: BTreeSet<PileId> = places.pairs().iter().map(|(around, _)| *around).collect();
+    let is_there = |laid: &Laid| around.contains(&stacks.alone(laid.around.0, laid.around.1));
+    program.laid.retain(is_there);
 }
 
 /// [`Program::plain_theme`], if nothing is shown in it. A program without an app is, and so are the views of tests.
@@ -78,6 +98,11 @@ fn remove(program: &mut Program, left_out: ThemeId) {
     }
     for id in &mut program.hidden_themes {
         id.0 -= u32::from(id.0 > left_out.0);
+    }
+    for laid in &mut program.laid {
+        for id in [&mut laid.around.0, &mut laid.theme.0, &mut laid.gives] {
+            id.0 -= u32::from(id.0 > left_out.0);
+        }
     }
     let theme = (program.opaques.iter_enumerated())
         .find(|(_, ty)| ty.name == "Theme")

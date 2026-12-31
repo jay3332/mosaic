@@ -136,10 +136,10 @@ impl<'a> Checker<'a> {
         Expr::new(ExprKind::Call(func, Vec::new(), Vec::new()), ty, span)
     }
 
-    /// Gives every theme a value for every token, when all code has been checked.
-    pub fn fill_themes(&mut self) {
+    /// Gives every theme from this one on a value for every token, when all code has been checked.
+    pub fn fill_themes(&mut self, first: ThemeId) {
         let mut shared: Vec<Swapped> = Vec::new();
-        for theme in self.themes.infos.indices() {
+        for theme in self.themes.infos.indices_from(first.index()) {
             let replaced = self.themes.infos[theme].replaced.clone();
             let (mut values, mut spans) = (IndexVec::new(), IndexVec::new());
             for token in self.program.tokens.indices() {

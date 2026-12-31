@@ -489,12 +489,12 @@ impl Runtime {
                     .map(|instance| InForce::on(&instance.level))
                     .unwrap_or_default();
                 let theme = std::mem::replace(&mut self.theme_now, theme);
-                if let Some(instance) = instance.as_ref().filter(|_| outer.theme.is_some()) {
-                    self.use_theme(window, id, &instance.level);
-                }
                 let style = self.style_for(window, outer.style)?;
                 let layer = self.scene_of(window).add_layer(id, style);
                 root.layer.set(layer);
+                if let Some(instance) = instance.as_ref().filter(|_| outer.theme.is_some()) {
+                    self.use_theme_around(window, id, layer, &instance.level);
+                }
                 self.apply_all(window, id, layer, outer, root.site.as_ref(), Some(root))?;
                 let inside = Place::inside(&place.level, window);
                 for gesture in &outer.gestures {

@@ -119,9 +119,9 @@ fn resolved(scene: &mut Scene, ix: u32, prop: PropId, target: &Value) -> Value {
                 return Value::default_of(prop);
             };
             let around = scene.nodes[parent].inherited.clone();
-            Value::Color(match node.own_theme() {
-                Some(theme) => scene.start_again(theme, &around).color,
-                None => around.color,
+            Value::Color(match node.has_theme() {
+                true => scene.start_again(node.theme, &around).color,
+                false => around.color,
             })
         }
         _ => Value::Color(color(target)),

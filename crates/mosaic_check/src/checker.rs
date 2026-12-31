@@ -505,6 +505,7 @@ impl<'a> Checker<'a> {
             self.finish_routes();
             self.own_files();
             self.what_targets_have();
+            self.lay_themes();
             if !self.is_for_show() {
                 self.unused_imports();
             }

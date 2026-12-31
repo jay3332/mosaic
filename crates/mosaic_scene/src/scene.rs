@@ -21,7 +21,7 @@ use crate::picture::{Pictures, Shows};
 use crate::place::Grid;
 use crate::sheet::{Sheets, StyleId};
 use crate::space::{Spaces, Step};
-use crate::theme::Theme;
+use crate::theme::{Laid, Theme};
 use crate::{
     Ask, EventData, ImageRef, NodeId, Picture, Point, Size, StyleDef, System, Value, access, fill,
 };
@@ -63,6 +63,7 @@ pub struct Scene {
     pub(crate) sheets: Sheets,
     /// The first is that of the window.
     pub(crate) themes: Vec<Theme>,
+    pub(crate) laid: Laid,
     pub(crate) reduced_motion: bool,
     pub(crate) can_hover: bool,
     pub(crate) rtl: bool,
@@ -158,6 +159,7 @@ impl Scene {
             cells: CellStyles::default(),
             sheets: Sheets::default(),
             themes: vec![Theme::default()],
+            laid: Laid::default(),
             reduced_motion: false,
             can_hover: true,
             rtl: false,

@@ -329,6 +329,16 @@ impl<'a> Checker<'a> {
                 add(app.terminal_dark, Some(app.place), !app.is_set);
             }
         }
+        if let Some(reached) = &self.themes.reached {
+            // A theme for a part can lie on others wherever it is.
+            for of in reached {
+                let named = of.from.and_then(|from| self.themes.named.get(&from));
+                if !of.is_of_test || self.in_tests(of.theme).is_some() {
+                    add(of.theme, named.copied(), false);
+                }
+            }
+            return used;
+        }
         let mut named: Vec<(ThemeId, Span)> = self
             .themes
             .named
@@ -360,6 +370,9 @@ impl<'a> Checker<'a> {
     /// The name of a theme for messages: `` `Studio` ``, or `` the dark form of `Studio` ``.
     pub(super) fn theme_shown(&self, theme: ThemeId) -> String {
         let info = &self.themes.infos[theme];
+        if !info.sheets.is_empty() {
+            return self.pile_shown(&info.sheets);
+        }
         match (info.is_dark, info.base) {
             (Some(dark), Some(base)) => {
                 let form = if dark { "dark" } else { "light" };
@@ -367,6 +380,21 @@ impl<'a> Checker<'a> {
             }
             _ => format!("`{}`", self.program.themes[theme].name),
         }
+    }
+
+    /// Themes on each other for messages: `` `Small` on `Night` ``, without those that one of them extends.
+    fn pile_shown(&self, sheets: &[ThemeId]) -> String {
+        let mut shown: Vec<ThemeId> = Vec::new();
+        for sheet in sheets {
+            if shown
+                .iter()
+                .all(|above| self.theme_chain(*above).all(|id| id != *sheet))
+            {
+                shown.push(*sheet);
+            }
+        }
+        let shown: Vec<String> = shown.iter().map(|id| self.theme_shown(*id)).collect();
+        shown.join(" on ")
     }
 
     /// A color token with this name, without the group.

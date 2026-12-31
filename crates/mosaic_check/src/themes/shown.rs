@@ -136,6 +136,12 @@ impl Checker<'_> {
     /// What a theme is looked at with, if only tests and explorations show it.
     pub(super) fn in_tests(&self, theme: ThemeId) -> Option<&Arc<InTests>> {
         let shown = self.themes.shown.as_ref()?;
+        let mut reached = self.themes.reached.iter().flatten();
+        if let Some(of) = reached.find(|of| of.theme == theme) {
+            let from = of.from.filter(|_| of.is_of_test)?;
+            let of_form = || shown.tests.get(&self.form_of(from)?);
+            return shown.tests.get(&from).or_else(of_form);
+        }
         if shown.program.contains(&theme) {
             return None;
         }

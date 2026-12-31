@@ -401,7 +401,7 @@ impl Runtime {
             super::theme::scope_moved(instance);
             site.iter().for_each(super::theme::expect_theme);
             if let Some(node) = root.node.get() {
-                self.use_theme(place.window, node, &instance.level);
+                self.use_theme_around(place.window, node, root.layer.get(), &instance.level);
             }
         }
         let theme = std::mem::replace(&mut self.theme_now, InForce::on(&instance.level));

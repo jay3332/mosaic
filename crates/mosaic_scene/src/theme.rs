@@ -1,6 +1,8 @@
 //! Themes: tables with the values of tokens. The window has one, and parts of it can have others.
 //!
-//! `Node::theme` says which one a node uses. That is its own, or else that of its parent.
+//! `Node::theme` says which one a node uses. That is what its own theme makes of that of its parent, or else that of its parent.
+
+use std::collections::HashMap;
 
 use mosaic_abi::PropId;
 
@@ -20,7 +22,33 @@ pub(crate) struct Theme {
     pub dark: bool,
 }
 
+/// Themes that lie on each other: what the second one makes of the first one, where that isn't the second one itself.
+pub(crate) type Laid = HashMap<(u8, u8), u8>;
+
+impl ThemeId {
+    /// That of the window.
+    pub const WINDOW: Self = Self(0);
+}
+
 impl Scene {
+    /// Says what themes make of others: `[around, theme, gives]` for a part with `theme` inside of one with `around`. For all others, a part has just its
+    /// own theme. Set it again when the window has another theme, if that is one of those around.
+    pub fn set_laid(&mut self, laid: impl IntoIterator<Item = [ThemeId; 3]>) {
+        let laid = laid.into_iter();
+        let laid: Laid = laid
+            .map(|[around, theme, gives]| ((around.0, theme.0), gives.0))
+            .collect();
+        if laid == self.laid {
+            return;
+        }
+        self.laid = laid;
+        for ix in self.nodes.alive().collect::<Vec<_>>() {
+            if self.nodes[ix].has_theme() {
+                self.dirty(ix, dirty::ALL);
+            }
+        }
+    }
+
     /// Sets the values of all tokens for the window, and whether they are those of a dark theme.
     pub fn set_theme(&mut self, tokens: Vec<Value>, dark: bool) {
         self.replace_theme(0, tokens, dark);
@@ -35,7 +63,8 @@ impl Scene {
         self.replace_theme(usize::from(theme.0), tokens, dark);
         // What starts again there takes the styles of the window's root, but the values of this theme.
         for ix in self.nodes.alive().collect::<Vec<_>>() {
-            if self.nodes[ix].own_theme() == Some(theme.0) {
+            let node = &self.nodes[ix];
+            if node.has_theme() && node.theme == theme.0 {
                 self.dirty(ix, dirty::INHERITED);
             }
         }
@@ -70,11 +99,30 @@ impl Scene {
     /// `color`, `font` and `focus_ring` start again there with the window's values, which are those of
     /// [`root`](Self::root), taken from this theme.
     pub fn use_theme(&mut self, node: NodeId, theme: Option<ThemeId>) {
-        if let Some(ix) = self.nodes.find(node)
-            && self.nodes[ix].own_theme() != theme.map(|t| t.0)
-        {
-            self.nodes[ix].own().theme = theme.map(|t| t.0);
-            // Styles look at what is around the node first, so this finds out.
+        if let Some(ix) = self.nodes.find(node) {
+            let theme = theme.map(|t| t.0);
+            if self.nodes[ix].own.as_ref().and_then(|own| own.theme) != theme {
+                self.nodes[ix].own().theme = theme;
+                // Styles look at what is around the node first, so this finds out.
+                self.dirty(ix, dirty::ALL);
+            }
+        }
+    }
+
+    /// The same for the call of a component whose root the node is. What the node has itself lies on that. If components are the roots of others, `call`
+    /// is larger for those further outside.
+    pub fn use_theme_around(&mut self, node: NodeId, call: u32, theme: Option<ThemeId>) {
+        let Some(ix) = self.nodes.find(node) else {
+            return;
+        };
+        let known = self.nodes[ix].own.iter().flat_map(|own| &own.themes_around);
+        let known = known.copied().find(|(at, _)| *at == call);
+        let new = theme.map(|theme| (call, theme.0));
+        if known != new {
+            let around = &mut self.nodes[ix].own().themes_around;
+            around.retain(|(at, _)| *at != call);
+            let at = around.partition_point(|(at, _)| *at > call);
+            new.into_iter().for_each(|new| around.insert(at, new));
             self.dirty(ix, dirty::ALL);
         }
     }
@@ -111,11 +159,12 @@ impl Scene {
     /// Finds out which theme a node uses. True if it is another one than before: then all values are different.
     pub(crate) fn update_theme(&mut self, ix: u32) -> bool {
         let node = &self.nodes[ix];
-        let theme = match (node.own_theme(), node.parent) {
-            (Some(own), _) => own,
-            (None, NIL) => 0,
-            (None, parent) => self.nodes[parent].theme,
+        let around = match node.parent {
+            NIL => 0,
+            parent => self.nodes[parent].theme,
         };
+        let on = |around, own| self.laid.get(&(around, own)).copied().unwrap_or(own);
+        let theme = node.own_themes().fold(around, on);
         std::mem::replace(&mut self.nodes[ix].theme, theme) != theme
     }
 

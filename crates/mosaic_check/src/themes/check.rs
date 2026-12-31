@@ -27,7 +27,7 @@ impl Checker<'_> {
         self.program.plain_theme = self.usual_theme();
         self.asked_forms();
         self.own_forms();
-        self.fill_themes();
+        self.fill_themes(ThemeId(0));
     }
 
     /// Reports what is wrong with themes.

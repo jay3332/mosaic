@@ -351,6 +351,7 @@ impl Runtime {
     ) -> Result<(), Trap> {
         self.look_everywhere();
         self.show_theme(window)?;
+        self.show_laid(window);
         let outermost = self.outermost.style();
         let scene = self.scene_of(window);
         let style = scene.define_style(outermost);
@@ -588,6 +589,7 @@ impl Runtime {
                 if was_dark != look.dark || !is_step_as_before {
                     rt.show_theme(window)?;
                     rt.show_parts(window)?;
+                    rt.show_laid(window);
                     rt.theme_has_moved(window);
                 }
                 rt.environment_is_new(window);

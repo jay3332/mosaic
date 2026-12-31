@@ -586,14 +586,14 @@ impl Scene {
             }),
             parent => self.nodes[parent].inherited.inside(),
         };
-        let from = match node.own_theme() {
-            Some(theme) if ix != self.root => Rc::new(self.start_again(theme, &from)),
+        let from = match node.has_theme() {
+            true if ix != self.root => Rc::new(self.start_again(node.theme, &from)),
             _ => from,
         };
         if ix == self.root && self.themes.len() > 1 {
             // Others start with the values of this one.
             for other in self.nodes.alive().collect::<Vec<_>>() {
-                if self.nodes[other].own_theme().is_some() {
+                if self.nodes[other].has_theme() {
                     self.dirty(other, dirty::INHERITED);
                 }
             }

@@ -147,6 +147,8 @@ pub struct Program {
     pub usual: Usual,
     /// Those that the library has for itself, such as the ones of its tests. No program can name them, so nothing of a program is ever in one.
     pub hidden_themes: Vec<ThemeId>,
+    /// What themes make of each other where one lies on another, sorted. Only where that isn't the upper one as a whole: see [`stacks`].
+    pub laid: Vec<Laid>,
     /// `Plain`, if [`mono`] may leave it out. The checker needs it for the tokens that every program has.
     pub plain_theme: Option<ThemeId>,
     /// Foreign libraries.
@@ -166,6 +168,17 @@ pub struct Program {
     pub languages: Vec<Symbol>,
     /// Comments and defaults, for a program that reads its arguments. Not used after [`mono`].
     pub shown: shape::Sources,
+}
+
+/// A theme on another one. `true` or `false` beside a theme stands for its dark or light form, which only a running program makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Laid {
+    /// The one around, with all that lie below it.
+    pub around: (ThemeId, Option<bool>),
+    /// The one of a `theme:`.
+    pub theme: (ThemeId, Option<bool>),
+    /// Everything that is in force then, as one theme.
+    pub gives: ThemeId,
 }
 
 /// The themes of a program without an [`App`]. They are those of the library, whatever themes with the same names the program has.

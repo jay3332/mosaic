@@ -186,6 +186,8 @@ pub(crate) struct Own {
     pub motion: Option<Box<Moving>>,
     /// A theme that is used here and inside.
     pub theme: Option<u8>,
+    /// Themes that calls of components give their root, which is this node: the number of the call and the theme, the outermost first.
+    pub themes_around: Vec<(u32, u8)>,
     /// `inert` is set on the node itself.
     pub inert: bool,
     /// For an item of a lazy container that is far from the others that exist: where it stands, from where the first of
@@ -527,8 +529,15 @@ impl Node {
         carries.map_or(&[], |carries| &carries.drops)
     }
 
-    pub fn own_theme(&self) -> Option<u8> {
-        self.own.as_ref().and_then(|own| own.theme)
+    /// The themes that begin here, each on those before it.
+    pub fn own_themes(&self) -> impl Iterator<Item = u8> {
+        let around = self.own.iter().flat_map(|own| &own.themes_around);
+        let own = self.own.iter().filter_map(|own| own.theme);
+        around.map(|(_, theme)| *theme).chain(own)
+    }
+
+    pub fn has_theme(&self) -> bool {
+        self.own_themes().next().is_some()
     }
 
     pub fn slots(&self) -> &[Value] {

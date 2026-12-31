@@ -1,14 +1,15 @@
 //! Which piles there can be around each component and in each block.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use mosaic_abi::PropId;
 use mosaic_base::{BitSet, Idx, IndexVec};
 
 use super::{PileId, Stacks, Window};
 use crate::{
-    Attr, BlockId, CellId, CellKind, Code, CompId, CompUse, Const, Expr, ExprKind, FuncBody, Local,
-    LocalId, Node, OpaqueId, Pattern, Program, Stmt, StmtKind, ThemeId, Ty, TyId, View,
+    Attr, BlockId, CellId, CellKind, Code, CompId, CompUse, Const, ContextId, DimensionKind, Expr,
+    ExprKind, FuncBody, Local, LocalId, Node, OpaqueId, Pattern, Program, Render, Stmt, StmtKind,
+    ThemeId, Ty, TyId, View,
     visit::{Visitor, read},
 };
 
@@ -16,25 +17,53 @@ use crate::{
 ///
 /// This is the smallest answer that can be found by following names, `if`, `match` and `none` through constants, `let`, computed
 /// values and functions. For any other theme it takes all that stand as a value somewhere in the program, and for a view that
-/// it can't follow, such as one in a list, every pile. So there can be more than there will be, but none is missing.
+/// it can't follow, such as one in a list, those of all places that show such a view. So there can be more than there will be, but none is missing.
 ///
 /// A component that nobody shows counts as shown in a window, and without an `app`, so does everything that is exported. What
-/// tests render isn't in it: a test can put a component under any theme.
+/// tests render isn't in it, unless somebody asks for that with [`Self::find`].
 #[derive(Clone, Debug)]
 pub struct Places {
     /// What there is around, by the number of the place.
     sets: Vec<BitSet>,
     /// The place of each component. Those of its blocks come behind it.
     comps: IndexVec<CompId, usize>,
+    /// Each pile that a `theme:` puts somewhere, with the one that is around it there.
+    pairs: BTreeSet<(PileId, PileId)>,
+}
+
+/// What puts a theme on others.
+pub trait Lay {
+    /// The pile with this theme on top, as [`Stacks::on`].
+    fn on(&mut self, pile: PileId, theme: ThemeId, is_dark: Option<bool>) -> PileId;
+    /// The pile of a window that a test gives a theme, as [`Stacks::alone`].
+    fn alone(&mut self, theme: ThemeId, is_dark: Option<bool>) -> PileId;
+}
+
+impl Lay for &Stacks {
+    fn on(&mut self, pile: PileId, theme: ThemeId, is_dark: Option<bool>) -> PileId {
+        Stacks::on(self, pile, theme, is_dark)
+    }
+
+    fn alone(&mut self, theme: ThemeId, is_dark: Option<bool>) -> PileId {
+        Stacks::alone(self, theme, is_dark)
+    }
 }
 
 impl Places {
     /// Finds the piles of a program in windows like these.
-    pub fn of(program: &Program, stacks: &Stacks, windows: &[Window]) -> Self {
-        let mut finder = Finder::new(program);
+    pub fn of(program: &Program, mut stacks: &Stacks, windows: &[Window]) -> Self {
+        let mut finder = Finder::new(program, false);
         finder.program();
         let windows = windows.iter().map(|window| stacks.window(*window).index());
-        finder.solve(stacks, windows.collect())
+        finder.solve(&mut stacks, windows.collect())
+    }
+
+    /// The same with something else that knows what a theme makes of others. `windows` are the piles of the windows. `has_tests` is for what tests and
+    /// explorations show.
+    pub fn find(program: &Program, lay: &mut dyn Lay, windows: &[PileId], has_tests: bool) -> Self {
+        let mut finder = Finder::new(program, has_tests);
+        finder.program();
+        finder.solve(lay, windows.iter().map(|pile| pile.index()).collect())
     }
 
     /// The piles that there can be around a component: the themes for its computed values, functions and handlers.
@@ -50,7 +79,16 @@ impl Places {
 
     /// Every pile that there can be somewhere.
     pub fn all(&self) -> impl Iterator<Item = PileId> + '_ {
-        self.sets[ANYWHERE].iter().map(PileId::new)
+        let mut all = BitSet::default();
+        for set in &self.sets {
+            all.union_with(set);
+        }
+        all.iter().map(PileId::new).collect::<Vec<_>>().into_iter()
+    }
+
+    /// Each pile that a `theme:` puts somewhere, with the one that is around it there first.
+    pub fn pairs(&self) -> &BTreeSet<(PileId, PileId)> {
+        &self.pairs
     }
 }
 
@@ -65,6 +103,8 @@ struct Choice {
     tops: Vec<(ThemeId, Option<bool>)>,
     /// It can also be `none`, which leaves everything as it is around.
     is_none: bool,
+    /// It is what a test gives a window, and nothing lies below it.
+    is_alone: bool,
 }
 
 impl Choice {
@@ -76,15 +116,19 @@ impl Choice {
         }
     }
 
-    fn apply(&self, stacks: &Stacks, around: &BitSet) -> BitSet {
+    fn apply(&self, lay: &mut dyn Lay, around: &BitSet) -> BitSet {
         let mut set = if self.is_none {
             around.clone()
         } else {
             BitSet::default()
         };
-        for pile in around.iter().map(PileId::new) {
-            for (theme, is_dark) in &self.tops {
-                set.insert(stacks.on(pile, *theme, *is_dark).index());
+        for (theme, is_dark) in &self.tops {
+            if self.is_alone {
+                set.insert(lay.alone(*theme, *is_dark).index());
+                continue;
+            }
+            for pile in around.iter().map(PileId::new) {
+                set.insert(lay.on(pile, *theme, *is_dark).index());
             }
         }
         set
@@ -109,10 +153,14 @@ struct Finder<'p> {
     shown: HashSet<(usize, *const Expr)>,
     /// The component of the code that is looked at for views that can't be followed.
     comp: Option<CompId>,
+    /// What tests show counts too.
+    has_tests: bool,
+    /// The themes that tests give the windows of all that they render.
+    given: Vec<Choice>,
 }
 
 impl<'p> Finder<'p> {
-    fn new(program: &'p Program) -> Self {
+    fn new(program: &'p Program, has_tests: bool) -> Self {
         let mut next = WINDOW + 1;
         let comps = program.comps.iter().map(|comp| {
             let place = next;
@@ -128,6 +176,8 @@ impl<'p> Finder<'p> {
             followed: HashSet::new(),
             shown: HashSet::new(),
             comp: None,
+            has_tests,
+            given: Vec::new(),
         }
     }
 
@@ -151,17 +201,27 @@ impl<'p> Finder<'p> {
         let Some(attr) = attrs.iter().find(|attr| attr.prop == PropId::Theme) else {
             return at;
         };
+        let choice = self.choice(comp, &attr.value.locals, &attr.value.expr);
+        self.after(at, choice)
+    }
+
+    fn after(&mut self, at: usize, choice: Choice) -> usize {
+        let to = self.steps.len();
+        self.steps.push(Vec::new());
+        let choice = Some(choice);
+        self.steps[at].push(Step { to, choice });
+        to
+    }
+
+    /// The themes that code can give.
+    fn choice(&self, comp: Option<CompId>, locals: &IndexVec<LocalId, Local>, e: &Expr) -> Choice {
         let mut themes = Themes {
             finder: self,
             choice: Choice::default(),
             seen: HashSet::new(),
         };
-        themes.code(comp, &attr.value);
-        let choice = Some(themes.choice);
-        let to = self.steps.len();
-        self.steps.push(Vec::new());
-        self.steps[at].push(Step { to, choice });
-        to
+        themes.expr(comp, &Lets::of(locals, e), e);
+        themes.choice
     }
 
     // Views
@@ -193,6 +253,9 @@ impl<'p> Finder<'p> {
                 }
             }
         }
+        if self.has_tests {
+            self.tests();
+        }
         // Whatever is left over goes somewhere else.
         for (id, comp) in program.comps.iter_enumerated() {
             self.comp = Some(id);
@@ -223,7 +286,11 @@ impl<'p> Finder<'p> {
                     self.step(at, self.inside(comp, arm.body));
                 }
             }
-            View::For { body, .. } | View::ProvideContext { body, .. } => {
+            View::For { pattern, body, .. } => {
+                self.unknown_in(comp, pattern);
+                self.step(at, self.inside(comp, *body));
+            }
+            View::ProvideContext { body, .. } => {
                 self.step(at, self.inside(comp, *body));
             }
             View::ProvideService { value, body, .. } => {
@@ -272,13 +339,15 @@ impl<'p> Finder<'p> {
                 self.followed.insert(e);
             }
             ExprKind::Cell(cell) => {
-                let Some(comp) = comp else { return };
+                let Some(comp) = comp else {
+                    return self.shows_any(at);
+                };
                 match &self.program.comps[comp].cells[*cell].kind {
                     CellKind::Prop | CellKind::Bound => self.step(at, self.slot(comp, *cell)),
                     CellKind::Computed(code) | CellKind::Let(code) => {
                         self.show(Some(comp), at, &code.expr);
                     }
-                    _ => {}
+                    _ => self.shows_any(at),
                 }
                 self.followed.insert(e);
             }
@@ -300,7 +369,7 @@ impl<'p> Finder<'p> {
                             self.step(at, self.comps[route.comp]);
                         }
                     }
-                    _ => {}
+                    _ => self.shows_any(at),
                 }
                 self.followed.insert(e);
             }
@@ -320,26 +389,81 @@ impl<'p> Finder<'p> {
                     self.show(comp, at, &arm.body);
                 }
             }
-            _ => {}
+            ExprKind::None | ExprKind::Panic(_) | ExprKind::Block(_, None) => {}
+            _ => self.shows_any(at),
+        }
+    }
+
+    /// A view is shown here that can't be followed.
+    fn shows_any(&mut self, at: usize) {
+        if at != ANYWHERE && self.steps[at].iter().all(|step| step.to != ANYWHERE) {
+            self.step(at, ANYWHERE);
+        }
+    }
+
+    /// Views in something that a pattern takes apart can't be followed.
+    fn unknown_in(&mut self, comp: CompId, pattern: &Pattern) {
+        for cell in Cells::of(pattern) {
+            if self.is_view(self.program.comps[comp].cells[cell].ty) {
+                self.shows_any(self.slot(comp, cell));
+            }
         }
     }
 
     /// The views that this expression gives are shown wherever the names in a pattern are.
     fn bind(&mut self, comp: Option<CompId>, pattern: &Pattern, e: &Expr) {
-        struct Cells(Vec<CellId>);
-        impl Visitor for Cells {
-            fn cell(&mut self, id: &CellId) {
-                self.0.push(*id);
-            }
+        let Some(of) = comp else { return };
+        if !self.is_view(e.ty) {
+            return self.unknown_in(of, pattern);
         }
-        let Some(of) = comp.filter(|_| self.is_view(e.ty)) else {
-            return;
-        };
-        let mut cells = Cells(Vec::new());
-        cells.pattern(pattern);
-        for cell in cells.0 {
+        for cell in Cells::of(pattern) {
             self.show(comp, self.slot(of, cell), e);
         }
+    }
+
+    fn render(&mut self, render: &Render) {
+        let comp = self.comp;
+        let mut given = self.given.clone();
+        let own = render.contexts.iter().filter(|(id, _)| self.is_theme(*id));
+        given.extend(own.map(|(_, e)| self.choice(comp, &IndexVec::new(), e)));
+        self.rendered(render.comp, given);
+        for (cell, value) in &render.props {
+            self.show(comp, self.slot(render.comp, *cell), value);
+        }
+    }
+
+    /// What a test or an exploration shows is in a window, or in one with a theme that is given.
+    fn rendered(&mut self, comp: CompId, given: Vec<Choice>) {
+        self.step(WINDOW, self.comps[comp]);
+        for mut choice in given {
+            choice.is_alone = true;
+            let at = self.after(WINDOW, choice);
+            self.step(at, self.comps[comp]);
+        }
+    }
+
+    fn is_theme(&self, id: ContextId) -> bool {
+        self.program.contexts[id].setting() == Some("theme")
+    }
+
+    fn tests(&mut self) {
+        let program = self.program;
+        for explore in &program.explores {
+            let mut all = explore.vary.iter().chain(&explore.across);
+            let has_themes = all.any(|of| matches!(of.what, DimensionKind::Theme));
+            let named = Choice {
+                tops: self.named.clone(),
+                ..Choice::default()
+            };
+            let given = has_themes.then_some(named).into_iter().collect();
+            self.rendered(explore.comp, given);
+        }
+        // What a test gives with its name counts for all that it renders, also in functions.
+        let contexts = program.tests.iter().flat_map(|test| &test.contexts);
+        let given = contexts.filter(|(id, _)| self.is_theme(*id));
+        self.given = given
+            .map(|(_, code)| self.choice(None, &code.locals, &code.expr))
+            .collect();
     }
 
     /// Whether this is the type of a view, flat or in space, that of a function that gives one, or an optional one.
@@ -354,15 +478,11 @@ impl<'p> Finder<'p> {
 
     // The solution
 
-    fn solve(mut self, stacks: &Stacks, windows: BitSet) -> Places {
-        let anywhere = Choice {
-            tops: self.named.clone(),
-            is_none: true,
-        };
+    fn solve(mut self, lay: &mut dyn Lay, windows: BitSet) -> Places {
         let mut sets = vec![BitSet::default(); self.steps.len()];
-        sets[ANYWHERE] = anywhere.apply(stacks, &windows);
+        sets[ANYWHERE] = windows.clone();
         sets[WINDOW] = windows;
-        self.spread(stacks, &mut sets, vec![ANYWHERE, WINDOW]);
+        self.spread(lay, &mut sets, vec![ANYWHERE, WINDOW]);
         // Those that nobody shows.
         let mut is_shown = vec![false; self.steps.len()];
         for step in self.steps.iter().flatten() {
@@ -371,7 +491,7 @@ impl<'p> Finder<'p> {
         for place in &self.comps {
             if sets[*place].is_empty() && !is_shown[*place] {
                 sets[*place] = sets[WINDOW].clone();
-                self.spread(stacks, &mut sets, vec![*place]);
+                self.spread(lay, &mut sets, vec![*place]);
             }
         }
         // What is left are those that show each other, and what only these show. Of each circle, the first one counts.
@@ -383,12 +503,23 @@ impl<'p> Finder<'p> {
             let mut left = self.comps.iter().filter(|left| sets[**left].is_empty());
             if left.all(|left| inside.contains(*left) || !self.inside_of(*left).contains(*place)) {
                 sets[*place] = sets[WINDOW].clone();
-                self.spread(stacks, &mut sets, vec![*place]);
+                self.spread(lay, &mut sets, vec![*place]);
+            }
+        }
+        let mut pairs = BTreeSet::new();
+        for (steps, around) in self.steps.iter().zip(&sets) {
+            let choices = steps.iter().filter_map(|step| step.choice.as_ref());
+            for choice in choices.filter(|choice| !choice.is_alone) {
+                for pile in around.iter().map(PileId::new) {
+                    let tops = choice.tops.iter();
+                    pairs.extend(tops.map(|(theme, form)| (pile, lay.on(pile, *theme, *form))));
+                }
             }
         }
         Places {
             sets,
             comps: std::mem::take(&mut self.comps),
+            pairs,
         }
     }
 
@@ -403,11 +534,11 @@ impl<'p> Finder<'p> {
         found
     }
 
-    fn spread(&self, stacks: &Stacks, sets: &mut [BitSet], mut open: Vec<usize>) {
+    fn spread(&self, lay: &mut dyn Lay, sets: &mut [BitSet], mut open: Vec<usize>) {
         while let Some(place) = open.pop() {
             for Step { to, choice } in &self.steps[place] {
                 let set = match choice {
-                    Some(choice) => choice.apply(stacks, &sets[place]),
+                    Some(choice) => choice.apply(lay, &sets[place]),
                     None => sets[place].clone(),
                 };
                 if sets[*to].union_with(&set) {
@@ -415,6 +546,23 @@ impl<'p> Finder<'p> {
                 }
             }
         }
+    }
+}
+
+/// The cells that a pattern gives a value to.
+struct Cells(Vec<CellId>);
+
+impl Cells {
+    fn of(pattern: &Pattern) -> Vec<CellId> {
+        let mut cells = Self(Vec::new());
+        cells.pattern(pattern);
+        cells.0
+    }
+}
+
+impl Visitor for Cells {
+    fn cell(&mut self, id: &CellId) {
+        self.0.push(*id);
     }
 }
 
@@ -434,6 +582,11 @@ impl Visitor for Finder<'_> {
         );
         if is_source && !self.followed.contains(&std::ptr::from_ref(e)) {
             self.show(self.comp, ANYWHERE, e);
+        }
+        if let ExprKind::Render(render) = &e.kind
+            && self.has_tests
+        {
+            self.render(render);
         }
         if let ExprKind::MakeService(comp, _) = &e.kind {
             self.step(ANYWHERE, self.comps[*comp]);
@@ -606,7 +759,7 @@ impl<'e> Lets<'e> {
 
 /// Every theme that stands as a value in a program, in all forms that it can get there: what the program can put in force besides the
 /// themes of the app.
-pub(crate) fn named(program: &Program) -> Vec<(ThemeId, Option<bool>)> {
+pub fn named(program: &Program) -> Vec<(ThemeId, Option<bool>)> {
     Named::of(program)
 }
 

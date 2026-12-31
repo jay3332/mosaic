@@ -28,7 +28,12 @@
 //!
 //! # Rules
 //!
-//! - A pile is one whole theme. [`Stacks::on`] forgets what is around it, because a theme has a value for every token.
+//! - `theme: T` puts `T` on top. The themes that `T` extends come with it, down to the first one that is there already. If `T` itself is there
+//!   already, it moves to the top. The value of a token comes from the highest theme that says it, and what it is made from is looked for in the whole
+//!   pile.
+//! - The checker knows all piles that there can be. Each is a theme of its own in [`Program::themes`], with a value for every token, and
+//!   [`Program::laid`] says which one a theme makes of what is around it. Where that has nothing to say, it is the theme alone: it says all that is
+//!   around, or extends it.
 //! - The form of a theme that a program makes while it runs, with `theme.dark` or `theme.light`, is this theme with another
 //!   `look.dark`, and with everything that is made from that.
 //! - A pile also has a size of text, a step of [`TEXT_SIZES`]: that of its window. Fonts and controls are larger in it, and with them what is made from them.
@@ -38,13 +43,15 @@
 mod places;
 
 use mosaic_abi::{MORE_CONTRAST, TEXT_SIZES, follows_text, font_sized, sized};
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use mosaic_base::{Idx, Span, define_index};
 
 use crate::opt::evaluate::{Evaluator, TokenValues};
 use crate::{Const, Expr, ExprKind, Program, ThemeId, TokenId, Ty, TypeTable};
 
-pub use places::Places;
-pub(crate) use places::named;
+pub use places::{Lay, Places, named};
 
 define_index! {
     /// All themes that are in force at a place, as one.
@@ -92,6 +99,8 @@ pub struct Stacks {
     themes: u32,
     /// Where the optimizer has put them for more contrast, or 0.
     more: u32,
+    /// [`Program::laid`], by the pile around and the theme.
+    laid: Arc<HashMap<(PileId, PileId), PileId>>,
 }
 
 /// The forms of a theme: as it is, light, and dark.
@@ -113,6 +122,11 @@ impl Stacks {
         } else {
             program.themes.len() as u32
         };
+        let laid = program.laid.iter().map(|laid| {
+            let [around, theme] = [laid.around, laid.theme].map(|(theme, form)| whole(theme, form));
+            ((around, theme), whole(laid.gives, None))
+        });
+        let laid = laid.collect();
         let said = [false, true].map(|is_dark| {
             let kind = ExprKind::Const(Const::Bool(is_dark));
             Expr::new(kind, TypeTable::BOOL, Span::default())
@@ -124,6 +138,7 @@ impl Stacks {
             said,
             themes: themes.max(1),
             more,
+            laid: Arc::new(laid),
         }
     }
 
@@ -135,8 +150,15 @@ impl Stacks {
     /// The pile with this theme on top. `is_dark` is for the forms that a running program makes; a form that the theme says itself has
     /// a number of its own.
     pub fn on(&self, pile: PileId, theme: ThemeId, is_dark: Option<bool>) -> PileId {
-        // A whole theme covers everything that lies below it. The size of text stays.
-        self.sized(whole(theme, is_dark), self.step(pile))
+        let theme = whole(theme, is_dark);
+        // The size of text stays.
+        let gives = self.laid.get(&(self.sized(pile, 0), theme));
+        self.sized(gives.copied().unwrap_or(theme), self.step(pile))
+    }
+
+    /// The pile of a window that somebody gives a theme from outside, such as a test: this theme and nothing else.
+    pub fn alone(&self, theme: ThemeId, is_dark: Option<bool>) -> PileId {
+        whole(theme, is_dark)
     }
 
     /// The same pile with this size of text, a step of [`TEXT_SIZES`], and more contrast if [`MORE_CONTRAST`] is added to it. Only a program whose app

@@ -147,6 +147,7 @@ fn themes_in_use(program: &Program) -> BitSet {
         return all();
     }
     let named = named.iter().map(|(theme, _)| *theme);
+    let laid = program.laid.iter().map(|laid| laid.gives);
     [
         app.theme,
         app.dark_theme,
@@ -155,6 +156,7 @@ fn themes_in_use(program: &Program) -> BitSet {
     ]
     .into_iter()
     .chain(named)
+    .chain(laid)
     .flat_map(|theme| app.in_each_size(theme))
     .map(Idx::index)
     .collect()
