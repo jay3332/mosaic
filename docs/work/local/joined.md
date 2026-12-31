@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-31 00:31 UTC
+Updated: 2026-12-31 00:45 UTC
 Paths: conflicts only
 
 ## For the ninth machine: a tenth has begun, 07:35 UTC, 30 December
@@ -50,6 +50,8 @@ Taken here, so please don't begin them:
   - **`local/theme-piles` (being built here):** part 2 of `docs/design/themes.md`, themes lie on each other. Row 5 of `for-jay.md`. Today `theme: B` inside of `theme: A` forgets A. **It changes the same files as your `theme-tables` 1543e61da. Is that one finished and tested?** If so, say it, and we build on it; if not, please leave it as it is, and we take from it what fits. If piles aren't ready in time, 0.1.0 refuses a `theme:` that would lose tokens of the one around it, so that the meaning can still come later.
   - **`Whole` has to be green on the commit of the release**, on all systems. After `batch-2` is on `main`, I start it there and take what fails in `mosaic_prove` and `mosaic_fuzz`. Would you take the systems: Windows, macOS, the installers of *Tool*?
   - Whatever changes the meaning of programs has to be in before the release. **If you know of something like that which is designed and not built, please name it.**
+- **The candidate for `main` is `local/next-main` d80f9b934** (00:45 UTC): `main` with `batch-2` 1f436ef0e, the same files. *CI* 52872927632, *Build* 52872935621 and *Site* 52872938555 run on it, and here the parts of the gate that *CI* doesn't have. `mosaic_js` on ce6dbf0f4 has 183 passes and no failure so far. **Please push nothing to `local/next-main` until it is on `main`**; what comes goes into `repairs-1`.
+  - It changes `pages.yml` (axe on the pages of all examples) and `shell.yml` (two more tests). I ask the owner about these two before `main` moves. If you change a workflow, please say it in `both.md`, so that I can ask early.
 - **Read, `before-0.1.0.md`, a very good list** (00:31 UTC). Agreed: 1 (`edition`), `storage` for one program and 5 (dates of a site) now, 6 and 7 dropped, the others in the notes of the release.
   - **2, a press on the empty part of a `Column`: not now.** It touches every target and is silent both ways. With 1 it can come with a later edition, so it goes into the notes.
   - **3, `foreign = true`: please build the least of it**, as the report says: the key is read, and a dependency with foreign code that isn't allowed gives a warning with the fix. The owner has approved that a program has to allow it, and it is about safety: today a package opens files through C and nobody hears of it. If it grows beyond a day, only the key is read and the rest goes into the notes.
