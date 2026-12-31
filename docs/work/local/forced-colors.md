@@ -35,8 +35,6 @@ A new part of the test `rules_between_the_parts` opens nine kinds of them in Chr
 - In `Segments` with a `row` of its own, a box that is alone in another one looks like the circle of a `RadioGroup`, and then there is no edge.
 - Not seen on a real Windows, nor in Firefox. Safari has no forced colors.
 
-- **A `Button` with `active` tells screen readers nothing of it on a page where other buttons are links**, and in every development build: its role is only known while the program runs, and then it has `aria-checked`, which means nothing for a button. `aria-pressed` would be right. It was so before this branch. The edge for forced colors shows for both.
-
 ## Questions
 
 None.

@@ -15,6 +15,7 @@ pub(super) struct Facts {
     pub role: Option<Role>,
     /// It can have others.
     role_changes: bool,
+    is_checked: bool,
     level: Option<i64>,
     /// Only the running program knows its level.
     level_changes: bool,
@@ -211,6 +212,7 @@ impl Facts {
             kind: node.kind,
             role: role.filter(|role| *role != Role::None && !role_changes),
             role_changes,
+            is_checked: is_set(PropId::Checked),
             level,
             level_changes: level.is_none() && styles().any(|style| has(style, PropId::Level)),
             has_href,
@@ -278,6 +280,8 @@ pub(in crate::code) struct Element {
     is_grid: bool,
     /// Only some calls of its component give it a handler for clicks, and those make it a button.
     pub sets_click: bool,
+    /// It is `checked`, and only the running program knows whether it is a button, which says so in another attribute.
+    pub asks_role: bool,
     /// `disabled` is an attribute.
     pub has_disabled: bool,
     pub is_multiline: bool,
@@ -376,6 +380,9 @@ impl Element {
             sets_role: facts.role_changes,
             is_grid: facts.is_focus_group,
             sets_click: facts.events.contains(EventId::Click) && !has_click,
+            asks_role: facts.is_checked
+                && (facts.role_changes
+                    || facts.events.contains(EventId::Click) && !has_click && role.is_none()),
             is_read_apart: facts.is_live || inside.has_focus,
             ..Self::default()
         };
@@ -552,9 +559,13 @@ impl Element {
         names
     }
 
+    /// Whether it is a button and nothing else, if that is always the same.
+    pub fn is_button(&self) -> bool {
+        self.role == Some("button") || self.tag == "button" && self.role.is_none()
+    }
+
     /// What the HTML says about the state of the view.
     pub fn meaning(&self, node: &Node) -> Meaning {
-        let is_button = self.tag == "button" && self.role.is_none();
         Meaning {
             has_disabled: self.has_disabled,
             disabled_around: self.disabled_around,
@@ -563,7 +574,9 @@ impl Element {
             has_theme: has_theme(node),
             has_leaving: self.has_leaving,
             is_live: self.is_live,
-            checked: if is_button {
+            checked: if self.asks_role {
+                ":is([aria-checked=true],[aria-pressed=true])"
+            } else if self.is_button() {
                 "[aria-pressed=true]"
             } else {
                 "[aria-checked=true]"

@@ -85,12 +85,13 @@ impl<'p> Gen<'p> {
             let n = js::Expr::from(host.outer.var(&mut self.script.vars));
             let mut stmts = Vec::new();
             if !element::has(style, P::Role) && host.role.is_none() {
-                let args = vec![js::Expr::str("role"), js::Expr::str("button")];
-                stmts.push(Stmt::expr(js::Expr::method(
-                    n.clone(),
-                    "setAttribute",
-                    args,
-                )));
+                let button = js::Expr::str("button");
+                stmts.push(Stmt::expr(if host.element.asks_role {
+                    self.call("setRole", vec![n.clone(), button], Span::default())
+                } else {
+                    let args = vec![js::Expr::str("role"), button];
+                    js::Expr::method(n.clone(), "setAttribute", args)
+                }));
             }
             if !element::has(style, P::Focusable) {
                 stmts.push(Stmt::expr(js::Expr::assign(
@@ -191,9 +192,7 @@ impl<'p> Gen<'p> {
                 P::ValueText if describes => plain("aria-description"),
                 P::ValueText if element.role == Some("combobox") => plain(VALUE),
                 P::ValueText => dom("aria-valuetext", "ariaValueText"),
-                P::Checked if element.tag == "button" && element.role.is_none() => {
-                    dom("aria-pressed", "ariaPressed")
-                }
+                P::Checked if element.is_button() => dom("aria-pressed", "ariaPressed"),
                 P::Checked => dom("aria-checked", "ariaChecked"),
                 P::Selected => {
                     let selector = element.selected();
@@ -219,10 +218,27 @@ impl<'p> Gen<'p> {
             // ARIA has a role of its own for entries of a menu that can be checked. In others it doesn't allow the attribute.
             let is_entry = prop == P::Checked && element.role == Some("menuitem");
             let named = named.filter(|_| prop == P::Label);
-            // Lists say that several of their entries can be chosen, which only these know.
-            let is_choice = prop == P::Checked
-                && (element.sets_role || matches!(element.role, Some("option" | "treeitem")));
-            let set_chosen = is_choice.then(|| self.of_runtime("setChosen"));
+            let setter = match prop {
+                P::Role if element.asks_role => Some("setRole"),
+                P::Checked if element.asks_role => Some("setPressed"),
+                // Lists say that several of their entries can be chosen, which only these know.
+                P::Checked if matches!(element.role, Some("option" | "treeitem")) => {
+                    Some("setChosen")
+                }
+                _ => None,
+            };
+            let setter = setter.map(|name| self.of_runtime(name));
+            // Whoever calls the component can say one of them, and it the other.
+            if element.asks_role
+                && setter.is_some()
+                && let Found::Constant(value) = found
+            {
+                found = Found::Computed {
+                    stmts: Vec::new(),
+                    value,
+                    bits: 0,
+                };
+            }
             // What the property of the DOM gets for a value of the program.
             let is_native = matches!(attribute.html, "disabled" | "inert");
             let convert = |g: &mut Self, value: js::Expr| -> js::Expr {
@@ -307,7 +323,7 @@ impl<'p> Gen<'p> {
                     let (more, value) = self.apart(|g| convert(g, value));
                     stmts.extend(more);
                     let n = js::Expr::from(host.inner.var(&mut self.script.vars));
-                    if let Some(set) = set_chosen {
+                    if let Some(set) = setter {
                         self.set_when_new(stmts, value, bits, None, |value| {
                             js::Expr::call(set, vec![n, value], Span::default())
                         });
