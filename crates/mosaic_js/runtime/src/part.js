@@ -18,10 +18,10 @@ import { kill, now, top, turn } from './tree.js';
  * component is made. `_end` is its `on stop`, and `_failed` what has stopped it. `_language` and `_way` are those of its texts. `_dark`: whether the page is. `_looks` and `_system` are what tells of another `color-scheme`. `_watch` is given each root, if somebody wants to know what changes there.
  * `_still`: the sheet that keeps the page from scrolling. `_pulls`: the focus is taken from the page. `_escapes`: a layer has used Escape, which is still down. `_ruler`: the element in which texts are measured. `_hintKey`: `onHintKey`, once
  * there was a hint. `_focuses`: the page gives an element the focus, and nobody has moved it there. `_opens`: a component is
- * made for an element.
+ * made for an element. `_goes`: the focus is on its way out of a root to another view, and nothing has it.
  */
 export const guests = {
-  _all: new Set, _hears: [], _page: [], _about: '', _css: '', _sheet: undefined, _begin: undefined, _end: undefined, _failed: undefined, _language: 'en', _way: 'ltr', _dark: false, _looks: undefined, _system: undefined, _watch: undefined, _still: undefined, _pulls: false, _escapes: false, _ruler: undefined, _hintKey: undefined, _focuses: false, _opens: false,
+  _all: new Set, _hears: [], _page: [], _about: '', _css: '', _sheet: undefined, _begin: undefined, _end: undefined, _failed: undefined, _language: 'en', _way: 'ltr', _dark: false, _looks: undefined, _system: undefined, _watch: undefined, _still: undefined, _pulls: false, _escapes: false, _ruler: undefined, _hintKey: undefined, _focuses: false, _opens: false, _goes: false,
 };
 /**
  * What an element is, by the element, because a page sees every property of it. `_of`: what `define` was given. `_values`: what the page has given, by number of the property.
