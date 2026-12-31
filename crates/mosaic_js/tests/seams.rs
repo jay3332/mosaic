@@ -271,6 +271,21 @@ component Main {
 import std.ui.{Button, ColorField, Divider, Progress, Segments, Slider, Switch, Tabs}
 "#;
 
+const PRESSED: &str = r#"
+component Main {
+  state on = true
+  state to = ""
+  Column {
+    Button(active: on, on click {}) { "Bold" }
+    Button(active: true, href: "/page") { "Page" }
+    Button(active: on, href: to, on click {}) { "Both" }
+    Button(on click => on = !on) { "Turn" }
+    Button(on click => to = if to == "" { "/both" } else { "" }) { "Lead" }
+  }
+}
+import std.ui.{Button}
+"#;
+
 #[test]
 fn rules_between_the_parts() {
     if !common::has_browser() {
@@ -288,6 +303,7 @@ fn rules_between_the_parts() {
         ("links", LINKS),
         ("keys", KEYS),
         ("forced", FORCED),
+        ("pressed", PRESSED),
     ] {
         let source = format!(
             "{source}\napp Seams {{\n  title = \"Seams\"\n  window Main(width: 400px, height: 600px) {{ Main() }}\n}}\n"
@@ -321,7 +337,9 @@ fn rules_between_the_parts() {
                 );
                 // Nor about controls that a program doesn't have. Only a release build knows that no `Button` stays pressed.
                 assert!(
-                    name == "forced" || kind == "dev" || !file.text.contains("forced-colors"),
+                    matches!(name, "forced" | "pressed")
+                        || kind == "dev"
+                        || !file.text.contains("forced-colors"),
                     "{name}: {}",
                     file.path
                 );

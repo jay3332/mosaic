@@ -46,6 +46,8 @@ mosaic prove
 
 All three are **proved**. That doesn't mean that some widths and titles were tried. It holds for every width, every title and every note, in every font.
 
+In this version, a package without an `app` is only proved for the usual size of text. With an `app`, it is proved for every size that people can choose there.
+
 Now take away `overflow: .ellipsis` from the note, which is easy to forget, and ask again. This is the first answer:
 
 ```

@@ -504,7 +504,7 @@ export component TileList<T> {
   state by_one = false
   computed opens = selectable ?? (select != none)
   computed pressable = opens || chosen != none
-  computed narrowest = max(least, if chosen == none { 1px } else { max(space.sm + control.target, 44px) })
+  computed narrowest = max(least, if chosen == none { 1px } else { max(2 * space.sm + control.target, 44px) })
   computed columns = if width > 0px { max(((width + gap) / (narrowest + gap)).floor(), 1) } else { 1 }
   computed some = if let keys_of = chosen { items.any(item => keys_of.contains(key(item))) } else { false }
   computed shown = some || touched || system.platform() is "ios" | "android"
@@ -826,7 +826,7 @@ layout SelectionParts(start: px, words: px, gap: px) {
     let room = width - words - last.natural_width - gap
     let has_all = number.natural_width + after <= room
     let text = if count.natural_width + if has_all { after } else { 0px } <= room { count } else { number }
-    cross.place(x: start - cross.natural_width / 2, y: 0px)
+    cross.place(x: max(start - cross.natural_width / 2, 0px), y: 0px)
     text.place(x: words, y: (height - text.measure(width: text.natural_width).height) / 2)
     if after > 0px && has_all { all.place(x: words + text.natural_width + gap, y: 0px) }
     last.place(

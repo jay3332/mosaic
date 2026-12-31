@@ -439,7 +439,7 @@ const Button = (up, children, command, icon, icon_end, height, icon_size, room, 
   n.style.setProperty('--its-height', is_line() ? lengthText({ _tag: 3, _0: height }._0) : '0px');
   n.style.minHeight = lengthText(height);
   n.style.paddingBlock = is_line() ? '0' : '2px';
-  [
+  setRole(n, [
     null,
     'button',
     'link',
@@ -489,60 +489,10 @@ const Button = (up, children, command, icon, icon_end, height, icon_size, room, 
     'article',
     'region',
     'search',
-  ][href === '' ? 1 : 2] ?? null ? n.setAttribute('role', [
-    null,
-    'button',
-    'link',
-    'heading',
-    null,
-    'img',
-    'textbox',
-    'searchbox',
-    'checkbox',
-    'switch',
-    'radio',
-    'radiogroup',
-    'slider',
-    'spinbutton',
-    'progressbar',
-    'combobox',
-    'listbox',
-    'option',
-    'list',
-    'listitem',
-    'tree',
-    'treeitem',
-    'table',
-    'row',
-    'cell',
-    'columnheader',
-    'tablist',
-    'tab',
-    'tabpanel',
-    'menu',
-    'menubar',
-    'menuitem',
-    'dialog',
-    'alertdialog',
-    'alert',
-    'status',
-    'tooltip',
-    'group',
-    'toolbar',
-    'form',
-    'separator',
-    'main',
-    'navigation',
-    'banner',
-    'contentinfo',
-    'complementary',
-    'article',
-    'region',
-    'search',
-  ][href === '' ? 1 : 2] ?? null) : n.removeAttribute('role');
+  ][href === '' ? 1 : 2] ?? null);
   (busy ? 'Loading' : '') || null ? n.setAttribute('aria-description', (busy ? 'Loading' : '') || null) : n.removeAttribute('aria-description');
   const t6 = active;
-  setChosen(n, [null, 'false', 'true', 'mixed'][(t6 !== undefined ? t6 ? 2 : 1 : 0) ?? 0]);
+  setPressed(n, [null, 'false', 'true', 'mixed'][(t6 !== undefined ? t6 ? 2 : 1 : 0) ?? 0]);
   const t7 = t3;
   n.ariaDisabled = (t7 !== undefined ? is_off(t7) : false) ? 'true' : null;
   const t8 = t3;
@@ -810,8 +760,8 @@ startParts({
   .icon { contain: size; contain-intrinsic-size: var(--icon); }
   .Sx { --kt: auto; --kb: auto; --ks: 0px; --ke: 0px; }
   @media(forced-colors:active) {
-    :is([aria-selected=true], [aria-current], [aria-pressed=true], [role=button][aria-checked=true], [role=radio][aria-checked=true]:not(:has(:is(div, span)>:is(div, span):empty:only-child:not(.e)))) { outline: 2px solid Highlight!important; outline-offset: -2px!important; }
-    :is([aria-selected=true], [aria-current], [aria-pressed=true], [role=button][aria-checked=true], [role=radio][aria-checked=true]:not(:has(:is(div, span)>:is(div, span):empty:only-child:not(.e)))):focus-visible { outline-width: 4px!important; outline-offset: -4px!important; }
+    :is([aria-selected=true], [aria-current], [aria-pressed=true], [role=radio][aria-checked=true]:not(:has(:is(div, span)>:is(div, span):empty:only-child:not(.e)))) { outline: 2px solid Highlight!important; outline-offset: -2px!important; }
+    :is([aria-selected=true], [aria-current], [aria-pressed=true], [role=radio][aria-checked=true]:not(:has(:is(div, span)>:is(div, span):empty:only-child:not(.e)))):focus-visible { outline-width: 4px!important; outline-offset: -4px!important; }
   }
 }
 `,

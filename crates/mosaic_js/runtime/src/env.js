@@ -202,6 +202,17 @@ export const setChosen = (el, is) => {
   });
 };
 
+/** What is `checked`, where only the running program knows the role. A button that stays pressed says so with an attribute of its own. */
+export const setPressed = (el, is) => {
+  const isButton = el.role === 'button';
+  el.ariaPressed = isButton ? is : null, setChosen(el, isButton ? null : is);
+};
+/** Gives such a view its role, whatever it already says. */
+export const setRole = (el, role) => {
+  const is = el.ariaPressed ?? el.ariaChecked;
+  el.role = role, setPressed(el, is);
+};
+
 /** Says the text of a `live` view that has just appeared: assistive technology only notices changes in places that it knows already. */
 export const announce = (el, urgent) => {
   // What is there when a page opens is read with everything else.

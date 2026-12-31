@@ -1,7 +1,7 @@
 # More contrast for whoever asks for it
 
-Status: working
-Updated: 2026-12-30 15:11 UTC
+Status: ready
+Updated: 2026-12-31 00:17 UTC
 Paths: std/ui/theme.mos, std/ui/buttons.mos, std/ui/basics.mos, crates/mosaic_abi/src/text_size.rs, crates/mosaic_ir/src/stacks.rs, crates/mosaic_ir/src/opt/constants.rs, crates/mosaic_check/src/themes, crates/mosaic_check/src/codes/style.rs, crates/mosaic_interp/src/runtime, crates/mosaic_preview, crates/mosaic_c, crates/mosaic_rt, crates/mosaic_js/src/css, crates/mosaic_shell/src/windows/settings.rs
 
 People can ask their system for more contrast: Increase Contrast on macOS and iOS, the contrast themes of Windows, high contrast text on Android, the settings of GNOME and KDE, `prefers-contrast` on pages. `mosaic_shell` knew that on every system, and nothing passed it on: no theme and no program heard of it.
@@ -24,7 +24,7 @@ People can ask their system for more contrast: Increase Contrast on macOS and iO
 - **`Base` with more contrast:** words have at least 7 against their ground, and edges and marks 4.5 on everything that they can stand on. `accent` and `danger` are darker in the light and lighter in the dark, so what is on them can be read too. Hairlines are as strong as outlines, and what is chosen has the color of the accent. A test in `std/ui/theme.mos` calculates it for five themes, each in light and dark. It failed when one color was made weaker.
 - Edges of `Button` and `Card` were calculated in the component. They follow now too.
 - **Windows:** a contrast theme says itself whether it is dark. The setting for light and dark apps doesn't count while one is on.
-- The number of the C interface is 66.
+- The number of the C interface was 66 on this branch, and is 67 since it was joined with others.
 
 ## Forced colors on pages
 
@@ -45,7 +45,7 @@ Nothing of this is repaired here. A repair needs a browser with forced colors to
 
 - With a command built before this branch, on copies of `theme.mos`: the test of contrasts, `mosaic check`, and a picture of controls in all four forms.
 - With the command of this branch (Tool, run 52783807633): a small program with a theme of its own and a part in another theme. Its page has the rules for more contrast, in the light, in the dark and in the part, with only what differs. `mosaic check` finds a white `on_accent` that is right as usual and has 1.9 in the dark with more contrast.
-- New tests of Rust for the interpreter, the checker, the style sheet, and the program `larger`, which runs in the interpreter and as C. They haven't run yet.
+- New tests of Rust for the interpreter, the checker, the style sheet, and the program `larger`, which runs in the interpreter and as C. They have passed in runs 52846813113 (interpreter), 52847972113 (checker) and 52851064306 (pages).
 
 ## Not confirmed
 
