@@ -342,8 +342,12 @@ const checks = {
         await check(open);
         same(opened.flatMap(p => p.wrong), []);
       } catch (error) {
-        const said = opened.flatMap(p => [...p.said, ...p.wrong]).join('\n');
-        failed.push(`${engine}, ${name}: ${error.stack}\n${said}`);
+        const said = opened.flatMap(p => [...p.said, ...p.wrong.map(text => 'error: ' + text)]), state = await opened.at(-1)?.evaluate(() => {
+          const focus = [], shown = [...document.querySelectorAll('*')].map(el => [el.id || el.localName, el.shadowRoot?.querySelectorAll(':popover-open').length]).filter(([, n]) => n);
+          for (let el = document.activeElement; el; el = el.shadowRoot?.activeElement) focus.push(el.id || el.localName);
+          return JSON.stringify({ focus, shown, heard, style: document.querySelector('style').textContent.slice(0, 200) });
+        }).catch(e => e.message);
+        failed.push([`${engine}, ${name}: ${error.stack}`, `the page at the end: ${state}`, ...said].join('\n'));
       }
       for (const p of opened) await p.context().close();
     }

@@ -114,8 +114,13 @@ export const focusOfPage = () => {
   return el;
 };
 export const isOfPage = el => ![...guests._all].some(({ _root: root }) => root.contains(el));
-/** For `focusin` in a root: `focus.back` also goes to what had the focus in the page. */
-export const notePage = e => { if (e.relatedTarget && !goesTo(e) && isOfPage(e.relatedTarget)) focusing._past.push(e.relatedTarget) };
+/** For `focusin` in a root: `focus.back` also goes to what had the focus in the page. If that is another part, what had it in there is known already, and hasn't lost it to nothing. */
+export const notePage = e => {
+  const { relatedTarget: from } = e, { _past: past } = focusing;
+  if (!from || goesTo(e)) return;
+  if (!partBy.has(from)) isOfPage(from) && past.push(from);
+  else if (past.at(-1) === null) past.pop();
+};
 /** `document.documentElement`, for the size of the window. In a page without a `<!doctype>`, `<body>` has it. */
 export const seenBox = () => document.compatMode === 'BackCompat' ? document.body : document.documentElement;
 /** `document.body.append(wall)`. A new layer isn't in its root yet, and does this again when it is. */

@@ -556,6 +556,54 @@ static const mos_prop PlainDark_tokens_5[] = {MOS_PROP_U32(0, 0x0F1216FF), MOS_P
   MOS_PROP_LARGE(0, 1), MOS_PROP_LARGE(0, 2), MOS_PROP_LARGE(0, 3)};
 static const mos_prop TerminalThemeDark_tokens_5[] = {MOS_PROP_U32(0, 0x121212FF), MOS_PROP_U32(0, 0xEEEEEEFF), MOS_PROP_U32(0, 0x6CA4FFFF), MOS_PROP_LARGE(0, 8),
   MOS_PROP_LARGE(0, 1), MOS_PROP_LARGE(0, 2), MOS_PROP_LARGE(0, 3)};
+static const mos_prop Plain_tokens_6[] = {MOS_PROP_U32(0, 0xFDFDFFFF), MOS_PROP_U32(0, 0x151A20FF), MOS_PROP_U32(0, 0x2D74E8FF), MOS_PROP_LARGE(0, 0),
+  MOS_PROP_LARGE(0, 1), MOS_PROP_LARGE(0, 2), MOS_PROP_LARGE(0, 3)};
+static const mos_prop TerminalTheme_tokens_6[] = {MOS_PROP_U32(0, 0xFDFDFDFF), MOS_PROP_U32(0, 0x191919FF), MOS_PROP_U32(0, 0x0044A9FF), MOS_PROP_LARGE(0, 0),
+  MOS_PROP_LARGE(0, 1), MOS_PROP_LARGE(0, 2), MOS_PROP_LARGE(0, 3)};
+static const mos_prop PlainDark_tokens_6[] = {MOS_PROP_U32(0, 0x0F1216FF), MOS_PROP_U32(0, 0xECEFF3FF), MOS_PROP_U32(0, 0x6CA4FFFF), MOS_PROP_LARGE(0, 0),
+  MOS_PROP_LARGE(0, 1), MOS_PROP_LARGE(0, 2), MOS_PROP_LARGE(0, 3)};
+static const mos_prop TerminalThemeDark_tokens_6[] = {MOS_PROP_U32(0, 0x121212FF), MOS_PROP_U32(0, 0xEEEEEEFF), MOS_PROP_U32(0, 0x98BFFFFF), MOS_PROP_LARGE(0, 0),
+  MOS_PROP_LARGE(0, 1), MOS_PROP_LARGE(0, 2), MOS_PROP_LARGE(0, 3)};
+static const mos_prop Plain_tokens_7[] = {MOS_PROP_U32(0, 0xFDFDFFFF), MOS_PROP_U32(0, 0x151A20FF), MOS_PROP_U32(0, 0x2D74E8FF), MOS_PROP_LARGE(0, 4),
+  MOS_PROP_LARGE(0, 1), MOS_PROP_LARGE(0, 2), MOS_PROP_LARGE(0, 3)};
+static const mos_prop TerminalTheme_tokens_7[] = {MOS_PROP_U32(0, 0xFDFDFDFF), MOS_PROP_U32(0, 0x191919FF), MOS_PROP_U32(0, 0x0044A9FF), MOS_PROP_LARGE(0, 4),
+  MOS_PROP_LARGE(0, 1), MOS_PROP_LARGE(0, 2), MOS_PROP_LARGE(0, 3)};
+static const mos_prop PlainDark_tokens_7[] = {MOS_PROP_U32(0, 0x0F1216FF), MOS_PROP_U32(0, 0xECEFF3FF), MOS_PROP_U32(0, 0x6CA4FFFF), MOS_PROP_LARGE(0, 4),
+  MOS_PROP_LARGE(0, 1), MOS_PROP_LARGE(0, 2), MOS_PROP_LARGE(0, 3)};
+static const mos_prop TerminalThemeDark_tokens_7[] = {MOS_PROP_U32(0, 0x121212FF), MOS_PROP_U32(0, 0xEEEEEEFF), MOS_PROP_U32(0, 0x98BFFFFF), MOS_PROP_LARGE(0, 4),
+  MOS_PROP_LARGE(0, 1), MOS_PROP_LARGE(0, 2), MOS_PROP_LARGE(0, 3)};
+static const mos_prop Plain_tokens_8[] = {MOS_PROP_U32(0, 0xFDFDFFFF), MOS_PROP_U32(0, 0x151A20FF), MOS_PROP_U32(0, 0x2D74E8FF), MOS_PROP_LARGE(0, 5),
+  MOS_PROP_LARGE(0, 1), MOS_PROP_LARGE(0, 2), MOS_PROP_LARGE(0, 3)};
+static const mos_prop TerminalTheme_tokens_8[] = {MOS_PROP_U32(0, 0xFDFDFDFF), MOS_PROP_U32(0, 0x191919FF), MOS_PROP_U32(0, 0x0044A9FF), MOS_PROP_LARGE(0, 5),
+  MOS_PROP_LARGE(0, 1), MOS_PROP_LARGE(0, 2), MOS_PROP_LARGE(0, 3)};
+static const mos_prop PlainDark_tokens_8[] = {MOS_PROP_U32(0, 0x0F1216FF), MOS_PROP_U32(0, 0xECEFF3FF), MOS_PROP_U32(0, 0x6CA4FFFF), MOS_PROP_LARGE(0, 5),
+  MOS_PROP_LARGE(0, 1), MOS_PROP_LARGE(0, 2), MOS_PROP_LARGE(0, 3)};
+static const mos_prop TerminalThemeDark_tokens_8[] = {MOS_PROP_U32(0, 0x121212FF), MOS_PROP_U32(0, 0xEEEEEEFF), MOS_PROP_U32(0, 0x98BFFFFF), MOS_PROP_LARGE(0, 5),
+  MOS_PROP_LARGE(0, 1), MOS_PROP_LARGE(0, 2), MOS_PROP_LARGE(0, 3)};
+static const mos_prop Plain_tokens_9[] = {MOS_PROP_U32(0, 0xFDFDFFFF), MOS_PROP_U32(0, 0x151A20FF), MOS_PROP_U32(0, 0x2D74E8FF), MOS_PROP_LARGE(0, 6),
+  MOS_PROP_LARGE(0, 1), MOS_PROP_LARGE(0, 2), MOS_PROP_LARGE(0, 3)};
+static const mos_prop TerminalTheme_tokens_9[] = {MOS_PROP_U32(0, 0xFDFDFDFF), MOS_PROP_U32(0, 0x191919FF), MOS_PROP_U32(0, 0x0044A9FF), MOS_PROP_LARGE(0, 6),
+  MOS_PROP_LARGE(0, 1), MOS_PROP_LARGE(0, 2), MOS_PROP_LARGE(0, 3)};
+static const mos_prop PlainDark_tokens_9[] = {MOS_PROP_U32(0, 0x0F1216FF), MOS_PROP_U32(0, 0xECEFF3FF), MOS_PROP_U32(0, 0x6CA4FFFF), MOS_PROP_LARGE(0, 6),
+  MOS_PROP_LARGE(0, 1), MOS_PROP_LARGE(0, 2), MOS_PROP_LARGE(0, 3)};
+static const mos_prop TerminalThemeDark_tokens_9[] = {MOS_PROP_U32(0, 0x121212FF), MOS_PROP_U32(0, 0xEEEEEEFF), MOS_PROP_U32(0, 0x98BFFFFF), MOS_PROP_LARGE(0, 6),
+  MOS_PROP_LARGE(0, 1), MOS_PROP_LARGE(0, 2), MOS_PROP_LARGE(0, 3)};
+static const mos_prop Plain_tokens_10[] = {MOS_PROP_U32(0, 0xFDFDFFFF), MOS_PROP_U32(0, 0x151A20FF), MOS_PROP_U32(0, 0x2D74E8FF), MOS_PROP_LARGE(0, 7),
+  MOS_PROP_LARGE(0, 1), MOS_PROP_LARGE(0, 2), MOS_PROP_LARGE(0, 3)};
+static const mos_prop TerminalTheme_tokens_10[] = {MOS_PROP_U32(0, 0xFDFDFDFF), MOS_PROP_U32(0, 0x191919FF), MOS_PROP_U32(0, 0x0044A9FF), MOS_PROP_LARGE(0, 7),
+  MOS_PROP_LARGE(0, 1), MOS_PROP_LARGE(0, 2), MOS_PROP_LARGE(0, 3)};
+static const mos_prop PlainDark_tokens_10[] = {MOS_PROP_U32(0, 0x0F1216FF), MOS_PROP_U32(0, 0xECEFF3FF), MOS_PROP_U32(0, 0x6CA4FFFF), MOS_PROP_LARGE(0, 7),
+  MOS_PROP_LARGE(0, 1), MOS_PROP_LARGE(0, 2), MOS_PROP_LARGE(0, 3)};
+static const mos_prop TerminalThemeDark_tokens_10[] = {MOS_PROP_U32(0, 0x121212FF), MOS_PROP_U32(0, 0xEEEEEEFF), MOS_PROP_U32(0, 0x98BFFFFF), MOS_PROP_LARGE(0, 7),
+  MOS_PROP_LARGE(0, 1), MOS_PROP_LARGE(0, 2), MOS_PROP_LARGE(0, 3)};
+static const mos_prop Plain_tokens_11[] = {MOS_PROP_U32(0, 0xFDFDFFFF), MOS_PROP_U32(0, 0x151A20FF), MOS_PROP_U32(0, 0x2D74E8FF), MOS_PROP_LARGE(0, 8),
+  MOS_PROP_LARGE(0, 1), MOS_PROP_LARGE(0, 2), MOS_PROP_LARGE(0, 3)};
+static const mos_prop TerminalTheme_tokens_11[] = {MOS_PROP_U32(0, 0xFDFDFDFF), MOS_PROP_U32(0, 0x191919FF), MOS_PROP_U32(0, 0x0044A9FF), MOS_PROP_LARGE(0, 8),
+  MOS_PROP_LARGE(0, 1), MOS_PROP_LARGE(0, 2), MOS_PROP_LARGE(0, 3)};
+static const mos_prop PlainDark_tokens_11[] = {MOS_PROP_U32(0, 0x0F1216FF), MOS_PROP_U32(0, 0xECEFF3FF), MOS_PROP_U32(0, 0x6CA4FFFF), MOS_PROP_LARGE(0, 8),
+  MOS_PROP_LARGE(0, 1), MOS_PROP_LARGE(0, 2), MOS_PROP_LARGE(0, 3)};
+static const mos_prop TerminalThemeDark_tokens_11[] = {MOS_PROP_U32(0, 0x121212FF), MOS_PROP_U32(0, 0xEEEEEEFF), MOS_PROP_U32(0, 0x98BFFFFF), MOS_PROP_LARGE(0, 8),
+  MOS_PROP_LARGE(0, 1), MOS_PROP_LARGE(0, 2), MOS_PROP_LARGE(0, 3)};
 static const mos_theme themes[] = {{"Plain", false, Plain_tokens}, {"Base", false, NULL}, {"BaseDark", true, NULL},
   {"TerminalTheme", false, TerminalTheme_tokens}, {"PlainDark", true, PlainDark_tokens}, {"TerminalThemeDark", true, TerminalThemeDark_tokens},
   {"Plain", false, Plain_tokens_1}, {"Base", false, NULL}, {"BaseDark", true, NULL}, {"TerminalTheme", false, TerminalTheme_tokens_1},
@@ -566,15 +614,25 @@ static const mos_theme themes[] = {{"Plain", false, Plain_tokens}, {"Base", fals
   {"Plain", false, Plain_tokens_4}, {"Base", false, NULL}, {"BaseDark", true, NULL}, {"TerminalTheme", false, TerminalTheme_tokens_4},
   {"PlainDark", true, PlainDark_tokens_4}, {"TerminalThemeDark", true, TerminalThemeDark_tokens_4}, {"Plain", false, Plain_tokens_5},
   {"Base", false, NULL}, {"BaseDark", true, NULL}, {"TerminalTheme", false, TerminalTheme_tokens_5}, {"PlainDark", true, PlainDark_tokens_5},
-  {"TerminalThemeDark", true, TerminalThemeDark_tokens_5}};
+  {"TerminalThemeDark", true, TerminalThemeDark_tokens_5}, {"Plain", false, Plain_tokens_6}, {"Base", false, NULL}, {"BaseDark", true, NULL},
+  {"TerminalTheme", false, TerminalTheme_tokens_6}, {"PlainDark", true, PlainDark_tokens_6}, {"TerminalThemeDark", true, TerminalThemeDark_tokens_6},
+  {"Plain", false, Plain_tokens_7}, {"Base", false, NULL}, {"BaseDark", true, NULL}, {"TerminalTheme", false, TerminalTheme_tokens_7},
+  {"PlainDark", true, PlainDark_tokens_7}, {"TerminalThemeDark", true, TerminalThemeDark_tokens_7}, {"Plain", false, Plain_tokens_8},
+  {"Base", false, NULL}, {"BaseDark", true, NULL}, {"TerminalTheme", false, TerminalTheme_tokens_8}, {"PlainDark", true, PlainDark_tokens_8},
+  {"TerminalThemeDark", true, TerminalThemeDark_tokens_8}, {"Plain", false, Plain_tokens_9}, {"Base", false, NULL}, {"BaseDark", true, NULL},
+  {"TerminalTheme", false, TerminalTheme_tokens_9}, {"PlainDark", true, PlainDark_tokens_9}, {"TerminalThemeDark", true, TerminalThemeDark_tokens_9},
+  {"Plain", false, Plain_tokens_10}, {"Base", false, NULL}, {"BaseDark", true, NULL}, {"TerminalTheme", false, TerminalTheme_tokens_10},
+  {"PlainDark", true, PlainDark_tokens_10}, {"TerminalThemeDark", true, TerminalThemeDark_tokens_10}, {"Plain", false, Plain_tokens_11},
+  {"Base", false, NULL}, {"BaseDark", true, NULL}, {"TerminalTheme", false, TerminalTheme_tokens_11}, {"PlainDark", true, PlainDark_tokens_11},
+  {"TerminalThemeDark", true, TerminalThemeDark_tokens_11}};
 static const char *const source_files[] = {[0] = "views.mos"};
 static const mos_app app = {
   .interface = MOS_INTERFACE, .id = "app.views", .name = "Views", .title = "Views", .version = "0.1.0",
   .files = source_files, .constants = (const void *const *)constants, .themes = themes, .windows = windows,
-  .constant_count = 9, .theme_count = 36, .token_count = 7, .window_count = 1, .dark_theme = 4,
+  .constant_count = 9, .theme_count = 72, .token_count = 7, .window_count = 1, .dark_theme = 4,
   .terminal_theme = 3, .terminal_dark_theme = 5, .fidelity = 1, .enter_motion = 1 + T_motion_enter, .exit_motion = 1 + T_motion_exit,
   .surface_token = 1 + T_color_surface, .settle_token = 1 + T_motion_settle, .color_token = 1 + T_color_text, .font_token = 1 + T_font_body,
-  .focus_token = 1 + T_color_focus, .size_themes = 6, .films = mos_tape_films
+  .focus_token = 1 + T_color_focus, .size_themes = 6, .contrast_themes = 36, .films = mos_tape_films
 };
 int main(int argc, char **argv) { return mos_main(&app, argc, argv); }
 
