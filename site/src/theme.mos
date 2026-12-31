@@ -83,7 +83,7 @@ theme FirstDark: First {
 
 /// Programs on the first page, which are dark in the light too.
 theme Ink: Site {
-  look { dark = true }
+  look { dark = true, is_bold = false }
   color {
     surface = #14152e
     text = #ffffff
@@ -99,7 +99,7 @@ theme InkDark: Ink {
 
 /// White on indigo, for what is promised.
 export theme Promise: Site {
-  look { dark = true, keyword_weight = 700 }
+  look { dark = true, is_bold = false, keyword_weight = 700 }
   color {
     surface = color.indigo
     // What is chosen or below the pointer, with white words on it too.
@@ -119,6 +119,7 @@ export theme Promise: Site {
 
 /// Dark on the color of the sky, for where programs run.
 export theme Sky: Site {
+  look { is_bold = false }
   color {
     surface = color.cyan
     text = #10112a

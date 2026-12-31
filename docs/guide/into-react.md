@@ -161,7 +161,7 @@ The page follows the system. If your program has a switch of its own, add `dark:
 
 ```text
 Column(
-  theme: if it.dark { BaseDark } else { Base },
+  theme: if it.dark { Base.dark } else { Base.light },
   background: color.surface,
   on resize(size) => resize(size.height),
 ) {
