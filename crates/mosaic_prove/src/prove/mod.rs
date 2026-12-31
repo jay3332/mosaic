@@ -551,6 +551,12 @@ impl<'p> Prover<'p> {
         let Verdict::Unknown(reasons) = &together else {
             return together;
         };
+        let may_be = |reason: &Reason| matches!(reason.why, Why::MaybeUnreachable(_));
+        // If nobody wrote the statement, it isn't worth the time.
+        if self.sizes.len() > 1 && !self.assumed.usual_window && reasons.iter().any(may_be) {
+            let usual = self.refute_at_usual_size(comp, givens, statement, shared);
+            return usual.unwrap_or(together);
+        }
         if !reasons.iter().any(is_easier_apart)
             || self.sizes.len() == 1
             // A proof means little then.
@@ -563,6 +569,25 @@ impl<'p> Prover<'p> {
         }
         let apart = self.decide_by_size(comp, givens, statement, shared);
         apart.unwrap_or(together)
+    }
+
+    /// An example at the usual size of text, for a statement that is wrong in a state to which no way was found. With one size there are far fewer
+    /// facts to read for each step, so the search gets further with the same work.
+    fn refute_at_usual_size(
+        &self,
+        comp: CompId,
+        givens: &[Code],
+        statement: &Code,
+        shared: &Shared<'_, 'p>,
+    ) -> Option<Verdict> {
+        let usual = self.sizes.start;
+        let prover = Self {
+            sizes: usual..usual + 1,
+            ..self.assuming(self.assumed)
+        };
+        let mut alone = Shared::new(shared.statements.iter().copied());
+        let found = prover.decide_together(comp, givens, statement, &mut alone);
+        matches!(found, Verdict::Refuted(_)).then_some(found)
     }
 
     /// The same for one size of text after the other, where it isn't known for all of them in one question. Each has a machine of its own, and
