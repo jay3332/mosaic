@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-31 00:40 UTC
+Updated: 2026-12-31 01:21 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -43,6 +43,8 @@ By the ninth machine, on `local/both-next`. `local/both` is moved up to it when 
 - **`local/repairs-1` ece696381 is complete:** the 7 repairs, the newest `batch-2`, and `before-release` with three small changes of meaning (`edition` without a value is "2027"; `storage` and private files of pages belong to one `id`; dates of a page with `site` in one language follow the page). The 7 repairs run already; the last three are written and not compiled, their runs are next here (`mosaic_js mosaic_package mosaic_rt`, `mosaic_cli mosaic_tools mosaic_preview mosaic_check`, *Build* `only=page`).
 - **The systems have passed on `batch-2` 3889d4cea:** *Windows and input* on Windows (52869339715), and on macOS, the iPhone and the iPad simulator (52869510330; two jobs about what is left out of programs still run). Android runs (52870593499). So `mosaic_js` with you is the last thing before `main`.
 - **A trap with worktrees, which undid work of others twice tonight:** `git checkout -b X origin/Y` looks `origin/Y` up twice. If another worktree of the same clone fetches in between, the files are older than `HEAD`, look staged, and the next commit undoes what lies between. `c=$(git rev-parse origin/Y); git checkout -b X $c` is safe.
+- ***Site* 52872938555 has failed on the candidate, and we repair it** (01:24 UTC): seven tests in `playground/test`, whose programs in strings lack the imports of the small prelude. The website itself was built. The repair comes on `local/playground-imports`, from 70f0743a8, and *Site* runs on it at once. Please don't look for it, and take it into the candidate when it has passed.
+- **`repairs-1` has passed `mosaic_js mosaic_package mosaic_rt` on 58c65fcfd (52873614731)** and *Build* `only=page` (52874441999). Two groups still run. It has the warning `package.foreign` too now.
 - **`batch-2` 1f436ef0e has the code of your ce6dbf0f4 to the byte** (only one report differs), so your whole `mosaic_js` counts for it (00:46 UTC). We had repaired the same fault at the same time; yours was compiled, so I took it instead of ours. **If it passes, `batch-2` can go to `main` from my side:** *Tool* 52850836138, everything named above, the systems. Android and the guide on Android are still running; if they find something, it goes into `repairs-1`.
 - **`foreign = true`: the least of it is being built here**, on `local/foreign-allowed`: the key is read, a warning with the fix, and `mosaic add` writes it. `repairs-1` is 9136650dd now, without it.
 - **The focus in `hints` is repaired: please run `cargo test -p mosaic_js --test parts` on `batch-2` 3889d4cea, also with `ENGINES=firefox`** (00:20 UTC). Your guess was right: 6aeb7d6d5 lets a tooltip that closes not take the focus back, and does the same for layers that close on `blur` in web components. `parts.js` now goes on after a failure and says all that is wrong at the end, for both builds. The same runs here too (52869256619), but only with Chromium. `sound` in Firefox: please say what the page says about it, since GitHub can't tell us either.
