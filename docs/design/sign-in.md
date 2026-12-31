@@ -41,8 +41,19 @@ The rules are three "Best Current Practice" documents: [RFC 8252](https://www.rf
 - It takes `GET` with exactly this path and hands the place to `arrivals.place`, as a scheme does. It goes on listening after that, because the first answer can have a wrong `state`. Everything else gets 404: browsers ask for an icon, and other programs knock.
 - A connection has 10 seconds and 64 KiB for its request, and 16 can be open at once. Browsers open some that never say anything, and send the cookies of all other programs at 127.0.0.1.
 - The page is always the same: one sentence in the language of the program, no script, nothing of the address, `Cache-Control: no-store`.
-- **It says "You can close this page and go back to the program."** and the program doesn't come to the front by itself. Windows and Wayland let no program do that without a key from who has the front, which here is the browser. macOS would, and a program that jumps to the front on one system of three isn't worth a function yet.
+- It says "You can close this page and go back to the program."
 - On pages, on phones and where no port can be had, it gives `none`, and the package says that `back` doesn't fit. A phone stops a program that isn't in front, so the answer would find nobody.
+
+**Then the program asks for the front**, once, when `work` has ended after an answer that came through the port. By then the `state` was right. It is the window that had the keyboard last, which is the one where somebody pressed "Sign in". If a window of the program has the keyboard, nothing happens. The system decides what comes of it, because the browser is in front and doesn't hand that over:
+
+| | What a program in the background may do | What we call, and what people see |
+| --- | --- | --- |
+| Windows | [`SetForegroundWindow`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setforegroundwindow) needs a reason, such as the last input or having been started by the program in front. Otherwise "Windows flashes the taskbar button of the window" by itself | That function. Usually the button flashes |
+| macOS | Until 13, [`activateIgnoringOtherApps`](https://developer.apple.com/documentation/appkit/nsapplication/activate(ignoringotherapps:)) always works. Since 14, `ignoringOtherApps` ["will have no effect"](https://developer.apple.com/documentation/appkit/nsapplication/activationoptions/activateignoringotherapps), and activation is [a request without a guarantee](https://developer.apple.com/documentation/appkit/nsapplication/activate()), unless the other program yields | That method, and [`requestUserAttention`](https://developer.apple.com/documentation/appkit/nsapplication/requestuserattention(_:)) for when it is refused: the icon in the Dock [bounces for one second](https://developer.apple.com/documentation/appkit/nsapplication/requestuserattentiontype/informationalrequest). It ends when the program gets to the front |
+| Wayland | [`xdg_activation_v1`](https://wayland.app/protocols/xdg-activation-v1) needs a token. Without "a valid and recent enough event serial" for it, "some compositors might refuse" | A token for the last input that the program had. The desktop may show a message or a mark instead, or nothing |
+| X11 | [`_NET_ACTIVE_WINDOW`](https://specifications.freedesktop.org/wm-spec/latest/) with the time of the last input. The window manager "may decide to refuse the request", and may set `_NET_WM_STATE_DEMANDS_ATTENTION` | That message. The window comes, or its entry in the bar is marked |
+
+With a scheme there is nothing to do: the system has opened the address with the program, and the first window comes to the front, as with every such address.
 
 **Not yet:**
 

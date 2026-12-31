@@ -199,6 +199,7 @@ When the system opens an address of the app, `arrivals.arrive(p)` is called with
 
 - If a browser asks for a place with the part $q'$ with `GET`, it gets a page that says that people can go back to the app, with nothing of the place in it and `Cache-Control: no-store`. If a call of `arrivals.place` waits for $q'$, it ends with the place, as above. Otherwise the place is forgotten, and `router` never gets it.
 - Everything else is answered with 404 or not at all, and the port stays open.
+- When $w$ has ended by itself and a call of `arrivals.place` has got a place that came through this port, the window that was `active` last asks the system to come to the front. It doesn't if one of the app is `active`. Some systems only show then that it wants attention.
 
 #choice[A connection has 10 seconds and 64 KiB to say what it wants, and 16 can be open at once.] On `web`, `ios` and `android`, and where no port can be opened, the call gives `none` and never calls $w$. In a test the port is 51004, nothing is opened, and `arrivals.arrive(p)` or `v.open(s)` takes the place of the browser.
 

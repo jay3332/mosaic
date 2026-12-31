@@ -430,7 +430,7 @@ void mos_takes_paste(void); // a view with `on paste` is there: files and pictur
 // These are for the window that `inside` is in, the root of the calling component, or 0 for the first one that is open.
 void mos_window_set_title(mos_node inside, mos_str title);
 bool mos_window_announce(mos_node inside, mos_str text, bool urgent); // whether a screen reader can be told here
-bool mos_window_of_app(int32_t number); // opens that window of the app or brings it to the front, unless there is only one window here
+bool mos_window_of_app(int32_t number); // opens that window of the app or brings it to the front, unless there is only one window here. -1: the one that was used last, unless the program is in front
 void mos_window_close(mos_node inside);
 void mos_window_closing(mos_op *op, mos_node inside); // nothing: somebody wants to close it, and it stays open. Then mos_window_close closes it
 void mos_window_keep_awake(mos_op *op, mos_node inside); // the case of `NotAwake`. The screen stays on as long as this waits

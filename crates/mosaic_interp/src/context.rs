@@ -117,6 +117,11 @@ impl Cx<'_> {
         self.runtime.platform()
     }
 
+    /// The window that the person has left for another program: the one that was used last. None while the program is in front.
+    pub fn left_window(&self) -> Option<u32> {
+        self.runtime.left_window()
+    }
+
     /// The languages of the program.
     pub fn languages(&self) -> Rc<Languages> {
         self.runtime.languages()

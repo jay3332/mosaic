@@ -1923,17 +1923,24 @@ export service arrivals {
   ///
   /// Only this computer can reach the address, but every program and every page on it, so compare the `state`, as with [place]. The browser shows a short
   /// page that says that people can go back to the program. Other paths aren't found, and nobody hears of them.
+  ///
+  /// When `work` ends after such an answer, the window that was used last comes to the front, unless the program is there already. Many systems don't
+  /// let a program take that place from the browser. Then they show that the window wants attention, such as with its button in the task bar.
   async func listen(at: string, work: async (string) -> string) -> string? {
     let path = page_of(at)
     let port = doorway.open(path, Locale.current().tag, words_at_the_door())
     if port == 0 { return none }
     defer doorway.close(port)
-    return await first<string?>(async () => await work("http://127.0.0.1:$port$path"), async () => {
+    came_at = 0
+    let answer = await first<string?>(async () => await work("http://127.0.0.1:$port$path"), async () => {
       while true {
         let place = await doorway.hear(port) else { return none }
-        let _ = give(place)
+        if give(place) { came_at = port }
       }
     })
+    // Not before `work` has looked at the `state`, since any page can open the address.
+    if came_at == port { let _ = open_window(-1) }
+    return answer
   }
 
   /// The system has opened a place in the program. Whoever runs the program calls it.
@@ -1960,6 +1967,8 @@ export service arrivals {
   private state groups: List<List<string>> = []
   private state waiting: List<Waiting> = []
   private state count = 0
+  /// The port at which somebody has got the last answer.
+  private state came_at = 0
 }
 
 func words_at_the_door() -> Words = "You can close this page and go back to the program."
@@ -2062,6 +2071,7 @@ export struct CoveringWindow {
 }
 
 /// Says whether the system has opened a window of the `app`, or brought it to the front. It can't where there is only one.
+/// -1 is the one that was used last, unless the program is in front, and never opens one.
 intrinsic func open_window(at: int) -> bool
 
 /// The app's window.

@@ -461,6 +461,9 @@ impl Runtime {
     pub(super) fn window_focused(&mut self, window: u32, has_keyboard: bool) {
         // Each view of a test is alone on its screen.
         let takes_it = has_keyboard && !self.is_test;
+        if has_keyboard {
+            self.last_used = window;
+        }
         self.change_sight("a window that gets or loses the keyboard", |at, sight| {
             if at == window {
                 sight.has_keyboard = has_keyboard;
@@ -468,6 +471,20 @@ impl Runtime {
                 sight.has_keyboard = false;
             }
         });
+    }
+
+    /// The window that had the keyboard last, while none has it. If that one was closed, the first that is open.
+    pub(crate) fn left_window(&self) -> Option<u32> {
+        let open = || {
+            (0..)
+                .zip(&self.windows)
+                .filter(|(_, window)| !window.is_closed)
+        };
+        if open().any(|(_, window)| window.around.sight.is_active()) {
+            return None;
+        }
+        let last = open().find(|(at, _)| *at == self.last_used);
+        last.or_else(|| open().next()).map(|(at, _)| at)
     }
 
     /// A window can be seen now, or it can't any more.

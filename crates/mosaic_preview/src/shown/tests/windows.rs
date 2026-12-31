@@ -1,7 +1,10 @@
 //! Somebody uses a program with several windows.
 
 use std::collections::BTreeMap;
+use std::io::{Read, Write};
+use std::net::TcpStream;
 use std::thread;
+use std::time::Instant;
 
 use mosaic_live::Connection;
 use mosaic_tools::stage::{Attempt, Seen, Steps};
@@ -18,6 +21,10 @@ struct Desk {
     pictures: BTreeMap<String, Pixmap>,
     /// Which titles the program has given to its windows.
     titles: Vec<(u32, String)>,
+    /// Which windows it has opened, or wanted in front.
+    fronts: Vec<u32>,
+    /// Which addresses it has opened.
+    addresses: Vec<String>,
 }
 
 impl Desk {
@@ -32,6 +39,8 @@ impl Desk {
             at: String::new(),
             pictures: BTreeMap::new(),
             titles: Vec::new(),
+            fronts: Vec::new(),
+            addresses: Vec::new(),
         };
         desk.after();
         assert_eq!(desk.open(), [""], "the others open when they are asked for");
@@ -71,6 +80,8 @@ impl Desk {
                     }
                 }
                 Wish::Title(number, title) => self.titles.push((number, title)),
+                Wish::Window(number) => self.fronts.push(number),
+                Wish::Open(address) => self.addresses.push(address),
                 _ => {}
             }
         }
@@ -159,6 +170,20 @@ impl Desk {
     fn has(&mut self, label: &str) -> Vec<bool> {
         let open = self.open().into_iter();
         open.map(|name| self.to(&name).has(label)).collect()
+    }
+
+    /// Lets time pass until a window has a text with this in it.
+    fn wait_for(&mut self, label: &str) {
+        let since = Instant::now();
+        while !self.has(label).contains(&true) {
+            assert!(since.elapsed() < LONG, "nothing says {label:?}");
+            thread::sleep(Duration::from_millis(2));
+            self.screen.now += 1000.0 / 60.0;
+            self.screen.shown.pass(self.screen.now);
+            self.after();
+        }
+        // The last frame can have been the turn that said it.
+        self.after();
     }
 
     fn covered(&mut self) -> Vec<bool> {
@@ -485,4 +510,80 @@ fn keys_go_from_the_settings_to_the_menus() {
     assert_eq!(press("s"), [false, true, true, false, true]);
     // Commands that aren't in the menus belong to their window.
     assert_eq!(press("f"), [false, true, true, false, true]);
+}
+
+const SIGNS_IN: &str = "import std.app.{arrivals}
+import std.ui.{Button}
+
+app Signs {
+  window Main() { Home() }
+  window Side() { SignIn() }
+}
+
+component Home {
+  consume window
+  Button(on click => window.open(.side)) { \"Open\" }
+}
+
+component SignIn {
+  consume arrivals, window
+  state said = \"\"
+  Column {
+    Text(said)
+    Button(on click => sign_in()) { \"Sign in\" }
+  }
+  async func sign_in() {
+    said = \"asks\"
+    let answer = await arrivals.listen(\"/back\", async address => {
+      window.open_url(address)
+      while true {
+        let place = await arrivals.place(\"/back\")
+        if place.ends_with(\"right\") { return place }
+        said = \"goes on\"
+      }
+    })
+    said = answer ?? \"none\"
+  }
+}
+";
+
+/// The browser has the front while somebody signs in there. The window that began it wants to come back, once and only with the right answer.
+#[test]
+fn the_window_comes_back_when_the_answer_is_there() {
+    let folder = Folder::new("signs-in", SIGNS_IN);
+    let mut desk = Desk::new(&folder);
+    let begin = |desk: &mut Desk| {
+        desk.to("Side").event(Event::Focus(true));
+        desk.after();
+        desk.click("Side", Role::Button, "Sign in");
+        desk.fronts.clear();
+        desk.addresses.pop().expect("it opens the browser")
+    };
+    let visit = |address: &str, state: &str| {
+        let host = address.strip_prefix("http://").expect("an address");
+        let host = host.strip_suffix("/back").expect("its path");
+        let mut browser = TcpStream::connect(host).expect("somebody listens");
+        write!(
+            browser,
+            "GET /back?state={state} HTTP/1.1\r\nHost: {host}\r\n\r\n"
+        )
+        .expect("it listens");
+        let mut page = String::new();
+        browser.read_to_string(&mut page).expect("it answers");
+    };
+
+    let address = begin(&mut desk);
+    desk.to("Side").event(Event::Focus(false));
+    desk.after();
+    visit(&address, "wrong");
+    desk.wait_for("goes on");
+    assert!(desk.fronts.is_empty(), "it isn't the answer");
+    visit(&address, "right");
+    desk.wait_for("state=right");
+    assert_eq!(desk.fronts, [1]);
+
+    let address = begin(&mut desk);
+    visit(&address, "right");
+    desk.wait_for("state=right");
+    assert!(desk.fronts.is_empty(), "it is in front already");
 }

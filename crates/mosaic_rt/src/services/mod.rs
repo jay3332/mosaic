@@ -65,8 +65,9 @@ use crate::runtime::{Focus, Window, with};
 pub(crate) enum Wish {
     /// The title of the window at this place.
     Title(usize, String),
-    /// The window with this number in the app opens, or comes to the front.
-    Window(u16),
+    /// The window with this number in the app opens, or comes to the front. Without a number, the one that was used last comes to the front, unless
+    /// the program is there.
+    Window(Option<u16>),
     /// The window at this place closes.
     Close(usize),
     OpenUrl(String),
@@ -370,10 +371,8 @@ pub unsafe extern "C" fn mos_window_announce(inside: Number, text: TextRef, urge
 #[unsafe(no_mangle)]
 pub extern "C" fn mos_window_of_app(number: i32) -> bool {
     let has_windows = with(|rt| rt.has_windows);
-    if let Ok(number) = u16::try_from(number)
-        && has_windows
-    {
-        wish(Wish::Window(number));
+    if has_windows {
+        wish(Wish::Window(u16::try_from(number).ok()));
     }
     has_windows
 }

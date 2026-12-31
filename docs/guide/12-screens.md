@@ -391,7 +391,7 @@ Two things in it look as if they could be left out, and must not be:
 
 `arrivals.place` waits as long as the component is there. A phone can end a program while its user is in the browser. Then nobody waits any more, and the answer goes to the route `/signed-in`. Have one that says so, with a button to begin again.
 
-`mosaic run` doesn't tell the system about `schemes`, and some services don't take them. On computers there is another way: `arrivals.listen` has an address such as `http://127.0.0.1:51004/signed-in` for as long as its function runs. The browser shows a short page there, which says that one can go back to the program, and `arrivals.place` gets the place as always. The system chooses another port each time, so the service has to allow any. On pages and phones `listen` gives `none` at once.
+`mosaic run` doesn't tell the system about `schemes`, and some services don't take them. On computers there is another way: `arrivals.listen` has an address such as `http://127.0.0.1:51004/signed-in` for as long as its function runs. The browser shows a short page there, which says that one can go back to the program, and `arrivals.place` gets the place as always. When the function has ended, your window comes to the front, or asks for attention where the system doesn't allow that. The system chooses another port each time, so the service has to allow any. On pages and phones `listen` gives `none` at once.
 
 ```mosaic
 import std.app.{arrivals}

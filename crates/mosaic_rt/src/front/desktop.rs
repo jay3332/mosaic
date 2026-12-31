@@ -222,6 +222,8 @@ struct Program {
     app: &'static abi::App,
     /// In the order in which they were opened.
     views: Vec<View>,
+    /// The window that had the keyboard last.
+    last_used: Option<WindowId>,
     /// The content is there.
     is_open: bool,
     /// Each window has an instance that others have made, and the program goes on when all are closed.
@@ -353,6 +355,17 @@ impl Program {
             view.place = places.first().copied();
         }
         cx.request_frame(window);
+    }
+
+    /// Brings the window that was used last to the front, unless the person is in one of them.
+    fn come_back(&self, cx: &mut Shell) {
+        let is_here = with(|rt| rt.windows.iter().any(|w| w.is_open() && w.around.active));
+        let last = self.views.iter().find(|v| Some(v.window) == self.last_used);
+        if let Some(view) = last.or(self.views.first())
+            && !is_here
+        {
+            cx.focus_window(view.window);
+        }
     }
 
     /// Opens a window, which has no content yet.
@@ -669,7 +682,8 @@ impl Program {
                     self.rename(cx, window, title);
                 }
             }
-            Wish::Window(number) => self.show_window(cx, number),
+            Wish::Window(Some(number)) => self.show_window(cx, number),
+            Wish::Window(None) => self.come_back(cx),
             Wish::Close(place) => {
                 if let Some(window) = self.window_at(place) {
                     self.ask_to_close(cx, window, true);
@@ -1130,6 +1144,7 @@ impl App for Program {
             Event::Focus(on) => {
                 self.input(cx, window, place, Input::WindowFocus(on));
                 if on {
+                    self.last_used = Some(window);
                     turns::others_lose_keyboard(place);
                 }
             }
@@ -1491,6 +1506,7 @@ fn run_with(
     let mut program = Program {
         app,
         views: Vec::new(),
+        last_used: None,
         is_open: false,
         #[cfg(feature = "embed")]
         is_library: false,

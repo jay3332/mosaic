@@ -9,7 +9,7 @@ Paths: packages/sign-in, std/core/services.mos, crates/mosaic_socket/src/door.rs
 1. **[The design](../../design/sign-in.md)**: the rules, where tokens stand, the way back on each system, and what isn't built with what it costs.
 2. **The package [`sign_in`](../../../packages/sign-in/README.md)**, all in Mosaic: an authorization code with PKCE in the browser of the system, `state` and `iss` checked, tokens in `secrets`, one renewal at a time with a new renewal token each time, signing out, `TestAccount` for tests, and errors for people.
 3. **`random.secret(bytes: 32)`**: a text for addresses from the random numbers of the system. If the system gives none, the program stops. In tests it is made up from the seed, like all of `random`.
-4. **`arrivals.listen(path, work)`**: a port on 127.0.0.1 as long as `work` runs, for `mosaic run`, the command line, and services that take no scheme. `none` on pages and phones. The browser shows one sentence that says that people can go back; the program doesn't come to the front by itself.
+4. **`arrivals.listen(path, work)`**: a port on 127.0.0.1 as long as `work` runs, for `mosaic run`, the command line, and services that take no scheme. `none` on pages and phones. The browser shows one sentence that says that people can go back. Since `local/comes-to-front`, the window comes to the front then, or asks for attention.
 
 `MOS_INTERFACE` is 67 for both additions. Programs that exist have nothing to change.
 

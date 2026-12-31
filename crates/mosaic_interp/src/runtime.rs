@@ -143,6 +143,8 @@ pub struct Runtime {
     /// Services that aren't provided to only a part of the tree, in the order in which they were made.
     services: Vec<Rc<Scope>>,
     windows: Vec<Window>,
+    /// The one that had the keyboard last.
+    last_used: u32,
     /// What the windows of the app were before the program was changed.
     seats: Vec<Seat>,
     /// Measures texts for services without any window.
@@ -434,6 +436,7 @@ impl Runtime {
             given_tokens: Rc::new([]),
             services: Vec::new(),
             windows: Vec::new(),
+            last_used: 0,
             seats: Vec::new(),
             ruler: None,
             root: Level::outermost(None, Vec::new()),

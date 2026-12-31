@@ -196,8 +196,11 @@ pub(super) const TABLE: &Table = &[
     (
         "open_window",
         Now(|cx, a| {
-            let window = a[0].as_int() as u32;
-            Ok(cx.platform().open_window(window).into())
+            let asked = u32::try_from(a[0].as_int()).ok();
+            let window = asked.or_else(|| cx.left_window());
+            Ok(window
+                .is_some_and(|window| cx.platform().open_window(window))
+                .into())
         }),
     ),
     ("page_is_on_apple", Now(|_, _| Ok(false.into()))),

@@ -9,9 +9,9 @@ use objc2::rc::Retained;
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
 use objc2::{ClassType, DeclaredClass, declare_class, msg_send, msg_send_id, mutability, sel};
 use objc2_app_kit::{
-    NSBackingStoreType, NSColor, NSEvent, NSResponder, NSScreen, NSWindow,
-    NSWindowCollectionBehavior, NSWindowOcclusionState, NSWindowOrderingMode, NSWindowStyleMask,
-    NSWindowTabbingMode,
+    NSBackingStoreType, NSColor, NSEvent, NSRequestUserAttentionType, NSResponder, NSScreen,
+    NSWindow, NSWindowCollectionBehavior, NSWindowOcclusionState, NSWindowOrderingMode,
+    NSWindowStyleMask, NSWindowTabbingMode,
 };
 use objc2_foundation::{MainThreadMarker, NSObject, NSPoint, NSRect, NSSize, NSString};
 use raw_window_handle::{AppKitDisplayHandle, AppKitWindowHandle};
@@ -338,7 +338,12 @@ impl Window {
 
     pub(super) fn focus(&self) {
         self.ns.makeKeyAndOrderFront(None);
-        super::activate(MainThreadMarker::from(&*self.view));
+        let mtm = MainThreadMarker::from(&*self.view);
+        // Since macOS 14, the system can refuse to take the place of another program. This moves the icon in the Dock for a second, and does nothing
+        // in a program that is in front, or gets there now.
+        super::application(mtm)
+            .requestUserAttention(NSRequestUserAttentionType::NSInformationalRequest);
+        super::activate(mtm);
     }
 
     pub(super) fn start_move(&self) {
