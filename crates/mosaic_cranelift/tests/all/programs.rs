@@ -109,7 +109,12 @@ pub fn plain_functions(
     let in_components = in_components(&program, &[]);
     let part = std::env::var("MOSAIC_ONLY").unwrap_or_default();
     // Filling the memory says nothing.
-    let left_out = ["int.padded", "string.pad_", "string.repeated"];
+    let left_out = [
+        "int.padded",
+        "string.pad_",
+        "string.repeated",
+        "List.filled",
+    ];
     let is_plain = |id: FuncId, f: &Func| {
         !f.is_async
             && f.owner.is_none()
@@ -306,7 +311,11 @@ fn tests_of_the_library() {
     {
         let mut source = String::new();
         let text = file(&format!("mosaic_interp/tests/library/{name}.mos"));
-        for line in text.replace("\n    && ", " && ").lines() {
+        // What the formatter has put on another line belongs to the condition.
+        let text = ["&&", "||", "==", "!="].iter().fold(text, |text, sign| {
+            text.replace(&format!("\n    {sign} "), &format!(" {sign} "))
+        });
+        for line in text.lines() {
             source += &match line.split_once("expect ") {
                 _ if line.starts_with("test \"") => format!("func {name}_{}() {{", source.len()),
                 Some((start, what)) if start.trim().is_empty() => stop_unless(what),
