@@ -17,7 +17,7 @@ runs:
       shell: bash
       run: |
         # What the command is made of. After compiling, `made_of.py` says if something is missing here.
-        made_of="crates std examples skills editors assets branding docs/design Cargo.toml Cargo.lock rust-toolchain.toml"
+        made_of="crates std examples skills editors assets branding docs/design Cargo.toml Cargo.lock rust-toolchain.toml LICENSE"
         folder=${{ inputs.release == 'true' && 'release' || 'debug' }}
         {
           echo "made_of=$made_of"
