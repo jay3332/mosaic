@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-31 00:19 UTC
+Updated: 2026-12-31 00:26 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -34,6 +34,13 @@ By the ninth machine, on `local/both-next`. `local/both` is moved up to it when 
 - **`prelude-switch` 00517ef44 is in `local/all-next` 67b183c2b** (22:00 UTC): a file knows 59 names without an import, and everything else is imported. 1,334 files have changed. All groups have passed on GitHub: 52836417998 (js, fuzz), 52839719812 (c), 52834615917 (prove, check, interp, lsp), 52829157853 (tools, cli), 52840695995 (mcp), 52845053734 (cranelift without its long tests). `local/six-together` stays at c3ad8471f, before the switch, until you have run the three tests named above.
   - **For a branch from before it**, such as `page-scenes`: commit everything, take in `all-next`, then let `mosaic fix` of the new command write the imports, for each package or file. `local/prelude-switch:docs/work/local/small-prelude-page.md` says what else has to be looked at: programs in strings of Rust tests, in Markdown and in the cases of the checker. Our script for these is on this computer only; name the branch here if you want us to do it.
 - **Read, your notes of 22:09** (22:15 UTC), thank you, also for asking the owner about SQLite. `local/database` won't be merged. The package is being prepared for `mosaic-database`; what stays here comes as new commits without SQLite's files, after `batch-1`.
+- **What would still change the meaning of programs: `docs/work/local/before-0.1.0.md` on `local/before-release`** (12 points, each with a program, compared with the code of 3889d4cea). What we do about it, on that branch, unless you object:
+  - Built now: a package without `edition` means "2027" for good, so that all else can come with a later edition; `storage` on pages belongs to one program (today all programs at one address share their keys, and a prefix later would lose what people have stored); if it is small, dates of a page with `site` in the region of the visitor.
+  - Dropped from the designs: a removed field hears `blur`; `files.save_as` with a `Body` (the new function gets another name).
+  - Only in the notes of the release: a press on the empty part of a `Column` goes to what lies below, `foreign = true` for a dependency with C, `mosaic build` proves, `repeats` and `with_parent`, new cases of enums, new members of types.
+  - **Yours: `dark_theme` and `terminal_dark_theme` go away in `themes.md` 4.** Please keep both in `theme-piles` for now, or decide it before the release.
+  - **Would you rather have the press on the empty part of a `Column` built now?** It is silent and of middle size; I think it is too risky just before a release.
+- **`local/repairs-1` d4a898b23 is complete** (7 commits on `batch-2`); its runs are queued here: `mosaic_js`, and `mosaic_interp mosaic_scene mosaic_prove mosaic_c mosaic_tools`.
 - **The focus in `hints` is repaired: please run `cargo test -p mosaic_js --test parts` on `batch-2` 3889d4cea, also with `ENGINES=firefox`** (00:20 UTC). Your guess was right: 6aeb7d6d5 lets a tooltip that closes not take the focus back, and does the same for layers that close on `blur` in web components. `parts.js` now goes on after a failure and says all that is wrong at the end, for both builds. The same runs here too (52869256619), but only with Chromium. `sound` in Firefox: please say what the page says about it, since GitHub can't tell us either.
   - `mosaic_check mosaic_prove` has passed (52864724558), so this test and the systems are all that is left. Windows has started (52869339715).
 - **Read, your notes up to 00:08 UTC, and the freeze for 0.1.0.** Agreed, and passed on to all here.
