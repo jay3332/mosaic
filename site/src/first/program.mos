@@ -1,49 +1,28 @@
-//! A program, what it does, and what can be said about it for sure.
+//! A program, and what it does.
 
 import first.invite.{InviteRow}
-import first.parts.{Caption, Paragraph, Says, Topic}
+import first.parts.{Beside, Caption, Dark, Paragraph, Says, Topic}
 import sizes.{sizes}
 import std.ui.{Base, BaseDark}
 import words.{CodeLine, Lines}
 
 export component TheProgram {
   property lines: List<CodeLine>
-  /// Whether the page is dark. The part itself always is.
-  property is_dark: bool
   consume sizes
 
   Topic {
-    Says(title: "This is all of it.") {
-      Text(
-        "What goes in and what comes out stands at the top, and below it what it looks like. No style sheet changes it from elsewhere. Space and colors come from a theme that knows light and dark.",
-        use Paragraph(sizes),
-      )
-    }
-    Lines(lines)
-    Column(gap: space.sm) {
-      Sample(is_dark: is_dark, max_width: 480px)
-      Caption("The same program, as it runs in this page")
-    }
-  }
-}
-
-export component ThePromise {
-  property lines: List<CodeLine>
-  /// Whether the page is dark. The part itself always is.
-  property is_dark: bool
-  consume sizes
-
-  Topic {
-    Says(title: "And this is a promise.") {
-      Text(
-        "Nothing sticks out of the row, at any width from 320 to 7680 pixels, for every name there is. The compiler proves it, or shows you a name for which it isn’t true. This part of it is being tested.",
-        use Paragraph(sizes),
-      )
-    }
-    Lines(lines)
-    Column(gap: space.sm) {
-      for width in [480px, 400px, 320px] { Sample(is_dark: is_dark, max_width: width) }
-      Caption("The program with less and less room")
+    Beside {
+      Says(title: "What you read is what you see.") {
+        Text(
+          "A component says what goes in, what comes out and what it looks like, in one place. Space and colors come from a theme that knows light and dark.",
+          use Paragraph(sizes),
+        )
+        Column(gap: space.sm, pad_top: raw 10px, width: .fill, max_width: 480px) {
+          Sample(is_dark: look.dark)
+          Caption("The same program, as it runs in this page")
+        }
+      }
+      Dark { Lines(lines) }
     }
   }
 }
@@ -55,6 +34,7 @@ component Sample {
     theme: if is_dark { BaseDark } else { Base },
     align: .stretch,
     background: color.surface,
+    border: Border(color.line),
     radius: radius.lg,
   ) {
     InviteRow(name: "Maximiliane von Hohenstein-Wittgenstein", on invite {})

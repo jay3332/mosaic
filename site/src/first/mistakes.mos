@@ -1,43 +1,26 @@
 //! What the command says about a program with a habit from another language.
 
 import content.{Words}
-import first.parts.{Dark, InCode, Paragraph, Says, Topic}
-import floor.{desk, tablet}
+import first.parts.{Beside, Dark, InCode, Lead, Paragraph, Says, Topic}
 import sizes.{sizes}
 import words.{Program}
 
 export component Mistakes {
   property answer: List<Words>
   consume sizes
-  computed is_wide = window.width >= desk
-  computed large = window.width * if is_wide { 2.8% } else if window.width >= tablet { 5% } else { 9.3% }
 
   Topic {
-    Grid(
-      columns: if is_wide { [4fr, 7fr] } else { 1 },
-      gap: max(40px, window.width * 5%),
-      line_gap: raw 24px,
-    ) {
+    Beside {
       Says(title: "Mistakes come with their fix.") {
         Text(use Paragraph(sizes)) {
           "Habits from other languages are recognized and translated. What is certain, "
           Span("mosaic\u{a0}fix", use InCode(sizes))
-          " changes by itself."
+          " changes by itself. That helps people, and the "
+          Span("coding agents", href: "/agents", use Lead)
+          " that work with them."
         }
       }
-      Column(gap: raw 20px) {
-        Column {
-          Text("onClick: save", use Habit(large), color: color.text_muted, strikethrough: true)
-          Text("on click => save()", use Habit(large), color: color.text_string)
-        }
-        Dark { Program(answer) }
-      }
+      Dark { Program(answer) }
     }
   }
-}
-
-/// A line of code that is as wide as a phone.
-template Habit(size: px) for Text {
-  set font = Font(look.code_font, size: size, line: size * 1.3, tracking: size * -0.05)
-  set wrap = .off
 }

@@ -56,6 +56,7 @@ export func part_of(place: string) -> string = place.split("#").get(1) ?? ""
 
 /// The names in the bar at the top, and where the pages are for which each stands.
 export const hubs: List<(string, List<string>)> = [
+  ("Install", ["/install"]),
   ("Guide", ["/guide"]),
   ("Tutorials", ["/tutorials"]),
   ("Reference", ["/reference", "/spec"]),

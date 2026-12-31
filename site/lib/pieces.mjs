@@ -25,9 +25,6 @@ export function mark(attributes = 'class=mark aria-hidden=true') {
   return `<svg ${attributes} viewBox="0 0 4 3.5">${byColor.join('')}<path class=seams d="${JOINTS}"/></svg>`;
 }
 
-/** The logo cut to a strip, as wide as a phone. */
-export const strip = () => `<svg class=strip viewBox="0 .72 4 1.15" preserveAspectRatio="xMidYMid slice" aria-hidden=true>${LOGO.map(([color, d]) => `<path class=${color} d="${d}"/>`).join('')}<path class=joint d="${JOINTS}"/></svg>`;
-
 // Cuts through a floor of large pieces: a band, a chevron, a corner. Each is drawn in a field of three by two and fills its tile.
 const CUTS = [
   (a, b) => [[a, 'M-1-2l5 5h-2l-5-5z']],

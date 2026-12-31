@@ -1,0 +1,58 @@
+//! How to begin, in three steps, and how to go on.
+
+import first.parts.{Lead, Paragraph, Says, Topic}
+import floor.{tablet}
+import go.{Go, GoSize}
+import place.{Place}
+import sizes.{sizes}
+
+export component Begin {
+  consume sizes
+  /// On a phone, each has a line of its own.
+  computed least = if window.width < 480px { window.width - sizes.tile * 2 } else { 0px }
+  computed size = if window.width < 480px { GoSize.wide } else { .usual }
+
+  Place(id: "today") {
+    Topic {
+      Says(title: "Begin in three steps.") {
+        Text(use Paragraph(sizes)) {
+          "Change the program while it runs, and it goes on where it was. Mosaic is new: "
+          Span("what works and what doesn’t", href: "/status", use Lead)
+          "."
+        }
+      }
+      Grid(role: .list, columns: if window.width >= tablet { 3 } else { 1 }, gap: raw 22px) {
+        Step("Install it") {
+          Text(use Paragraph(sizes)) {
+            "One command, for "
+            Span("macOS, Linux and Windows", href: "/install", use Lead)
+            "."
+          }
+        }
+        Step("Make a program") { Typed("mosaic new garden --template app") }
+        Step("Run it") { Typed("cd garden\nmosaic run") }
+      }
+      Flow(gap: raw 10px, line_gap: raw 10px) {
+        Go("Install Mosaic", to: "/install", size: size, min_width: least)
+        Go("Build something small", to: "/tutorials", quiet: true, size: size, min_width: least)
+        Go("See real programs", to: "/examples", quiet: true, size: size, min_width: least)
+      }
+    }
+  }
+}
+
+component Step {
+  property title: string
+  property children: View
+  consume sizes
+  Column(role: .list_item, gap: raw 4px, pad_top: raw 14px, border_top: Border(color.line)) {
+    Text(title, font: sizes.body_font.with(weight: 600), color: color.text)
+    children
+  }
+}
+
+component Typed {
+  property text: string
+  consume sizes
+  Text(text, font: sizes.inline_code_font, color: color.text_body, selectable: true)
+}

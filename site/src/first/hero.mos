@@ -1,93 +1,134 @@
-//! What Mosaic is, in letters that are as wide as the window.
+//! What Mosaic is, and the command that installs it.
 
 import address.{playground}
-import floor.{tablet}
-import go.{Go}
-import pieces.{Picture, Piece, Pieces, logo}
+import first.parts.{Lead, Topic}
+import floor.{laptop}
+import go.{Go, GoSize}
+import pieces.{Pieces, logo}
 import sizes.{sizes}
 import std.drawing.{Stroke}
-import theme.{letters}
+import std.ui.{Button}
+import theme.{ink, letters}
 
-/// The upper end of the logo's middle, where its bands meet. It goes on in all directions.
-const chevron: Picture = Picture(
-  columns: 2,
-  rows: 2.76,
-  start: (0, 0.24),
-  hold: (0.5, 1),
-  pieces: [
-    Piece(.green, [(-1, -1), (1, 1), (1, 2), (-1, 0)]),
-    Piece(.cyan, [(3, -1), (1, 1), (1, 2), (3, 0)]),
-    Piece(.cyan, [(-1, 0), (1, 2), (1, 3), (-1, 1)]),
-    Piece(.indigo, [(3, 0), (1, 2), (1, 3), (3, 1)]),
-  ],
-  joints: [
-    [(-1, -1), (1, 1), (3, -1)],
-    [(-1, 0), (1, 2), (3, 0)],
-    [(-1, 1), (1, 3), (3, 1)],
-    [(1, 1), (1, 3)],
-  ],
-)
-
-/// The logo cut to a strip, as wide as a phone.
-const strip: Picture = logo.with(rows: 1.15, start: (0, 0.72))
+const unix: string = "curl -fsSL https://raw.githubusercontent.com/jay3332/mosaic/main/tools/install.sh | sh"
+const powershell: string = "irm https://raw.githubusercontent.com/jay3332/mosaic/main/tools/install.ps1 | iex"
 
 export component Hero {
   consume sizes
-  computed is_wide = window.width >= tablet
-  computed word = window.width * if window.width >= 1024px { 15% } else if is_wide { 15.3% } else { 19.4% }
+  computed size = if window.width >= 900px { 80px } else if window.width >= 600px { 64px } else { 46px }
+  /// On a phone, each has a line of its own.
+  computed least = if window.width < 480px { window.width - sizes.tile * 2 } else { 0px }
+  computed ways = if window.width < 480px { GoSize.wide } else { .usual }
 
-  Grid(columns: if is_wide { [1fr, 3.4fr] } else { 1 }, background: color.surface) {
-    if is_wide { Cut(picture: chevron) }
-    Column(pad_top: raw 12px) {
-      Column(role: .heading, level: 1, label: "A language for user interfaces") {
-        Word("A language", size: word, back: -0.01)
-        Word("for user", size: word, back: 0.007)
-        Word("interfaces", size: word, back: 0.04)
-      }
-      Column(gap: raw 20px, align: .start, pad_x: sizes.tile, pad_top: raw 22px, pad_bottom: raw 28px) {
+  Topic {
+    Row(justify: .between, gap: raw 64px) {
+      Column(gap: raw 14px, fill: true) {
         Text(
-          "One program for the web, desktop, phones and terminals.",
-          font: sizes.say_font,
+          "A language for user interfaces",
+          role: .heading,
+          level: 1,
+          font: letters(size, 1.02, -0.038, 600),
           color: color.text,
-          max_width: sizes.say * 14,
+          wrap: .balance,
+          max_width: size * 8,
         )
-        if window.width >= 480px {
-          Flow(gap: raw 10px, line_gap: raw 10px) {
-            Go("Read the guide", to: "/guide")
-            Go("Try it in your browser", to: playground, quiet: true)
-            Go("Build something small", to: "/tutorials", quiet: true)
-          }
-        } else {
-          Column(gap: raw 10px, width: .fill) {
-            Go("Read the guide", to: "/guide", size: .wide)
-            Go("Try it in your browser", to: playground, quiet: true, size: .wide)
-            Go("Build something small", to: "/tutorials", quiet: true, size: .wide)
-          }
+        Text(
+          "Write one program. It runs in the browser, in a window and in a terminal.",
+          font: sizes.say_font,
+          color: color.text_muted,
+          max_width: sizes.say * 24,
+        )
+        Flow(gap: raw 10px, line_gap: raw 10px, pad_top: raw 14px) {
+          Go("Read the guide", to: "/guide", size: ways, min_width: least)
+          Go("Try it in your browser", to: playground, quiet: true, size: ways, min_width: least)
         }
       }
+      if window.width >= 900px {
+        Pieces(
+          picture: logo,
+          joint: Stroke(10px, color.surface),
+          width: 300px,
+          height: 262.5px,
+          clip: true,
+          hidden: true,
+        )
+      }
     }
-    if !is_wide { Cut(picture: strip, height: 112px) }
+    Install()
   }
 }
 
-/// A word of the title. Letters have some space at their left. In this size one sees it, so they move back by a part of their size.
-component Word {
-  property text: string
-  property size: px
-  property back: float
+/// The command for one system, which one chooses.
+component Install {
+  state is_windows = false
+  consume sizes
+  computed command = if is_windows { powershell } else { unix }
+
+  Column(role: .region, label: "Install Mosaic 0.1.0") {
+    Text("Install Mosaic 0.1.0", font: font.label.with(size: sizes.text, weight: 600), color: color.text)
+    Row(role: .tab_list, gap: raw 22px) {
+      System("macOS and Linux", is_open: !is_windows, on choose => is_windows = false)
+      System("Windows", is_open: is_windows, on choose => is_windows = true)
+    }
+    Column(pad_top: raw 10px) { Command(command) }
+    Text(font: font.small, color: color.text_muted, pad_top: raw 10px) {
+      if is_windows { "In PowerShell." } else { "In a terminal." }
+      " No administrator needed. "
+      Span("More about installing", href: "/install", use Lead)
+    }
+  }
+}
+
+component System {
+  property name: string
+  property is_open: bool
+  event choose()
   consume sizes
   Text(
-    text,
-    font: letters(size, 0.96, -0.037, 600),
-    color: color.text,
-    hidden: true,
-    pad_start: sizes.tile - size * back,
-    pad_bottom: size * 0.06,
+    name,
+    role: .tab,
+    selected: is_open,
+    font: font.label.with(size: sizes.text),
+    color: if is_open { color.text } else { color.text_muted },
+    pad_y: raw 10px,
+    border_bottom: Border(if is_open { color.text_accent } else { .clear }, 3px),
+    cursor: .pointer,
+    on click => choose(),
   )
 }
 
-component Cut {
-  property picture: Picture
-  consume sizes
-  Pieces(picture: picture, joint: Stroke(sizes.joint, color.line), clip: true, hidden: true)
+/// A command, and a button that copies it.
+component Command {
+  property command: string
+  consume clipboard, clock, sizes
+  state is_copied = false
+
+  Grid(
+    theme: ink(look.dark),
+    columns: if window.width >= laptop { [1fr, .hug] } else { 1 },
+    background: color.surface,
+    pad: raw 8px,
+    gap: raw 8px,
+    align: .center,
+  ) {
+    Text(command, font: sizes.code_font, color: color.text, selectable: true, pad: raw 12px)
+    Button(
+      width: .hug,
+      height: 44px,
+      radius: radius.full,
+      background: color.surface,
+      color: color.text,
+      border: Border(color.line_strong, 1.5px),
+      on click => copy(),
+    ) {
+      if is_copied { "Copied" } else { "Copy" }
+    }
+  }
+
+  async func copy() {
+    if !await clipboard.write_text(command) { return }
+    is_copied = true
+    await clock.sleep(1500ms)
+    is_copied = false
+  }
 }

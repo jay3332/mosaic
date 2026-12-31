@@ -85,6 +85,7 @@ export async function content({ root, command, cache }) {
 
   site.sections.push(await learn(), await reference(), examples(), agents());
   add({ path: '', kind: 'landing', title: 'Mosaic, a language for user interfaces', description: 'One program for the web, desktop, phones and terminals. What it promises is code that the compiler can check.', blocks: [], body: context => landing(context) });
+  document('site/pages/install.md', { path: 'install' });
   const status = document('site/pages/status.md', { path: 'status', base: 'README.md' });
   const readme = parse(read('README.md')).blocks;
   const from = readme.findIndex(b => b.id === 'where-things-stand');

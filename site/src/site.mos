@@ -22,6 +22,7 @@ app Website {
   route "/spec/*rest" => Document()
   route "/examples/*rest" => Document()
   route "/agents/*rest" => Document()
+  route "/install" => Document()
   route "/packages" => Document()
   route "/status" => Document()
   route "/*rest" => Missing()
@@ -40,7 +41,7 @@ component Around {
   provide sizes = if is_first { first_sizes(window.width) } else { page_sizes(window.width) } {
     provide catalog = pages.value ?? Catalog() {
       Box(
-        theme: page_theme(is_first, brightness.choice ?? dark),
+        theme: page_theme(brightness.choice ?? dark),
         background: color.line,
         color: color.text,
         on key(k) {

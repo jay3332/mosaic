@@ -12,24 +12,20 @@ export theme Site: Base {
     font = "Familjen Grotesk"
     code_font = "Reddit Mono"
     formula_font: string = "STIX Two Math"
-    /// Gray grounds between wide joints, as on the first page.
-    is_bold: bool = false
     /// How strong the words of the language are in a program.
     keyword_weight: int = 400
   }
 
   color {
     // The joints between the tiles are lines, and the tiles are the surface.
-    line = if look.is_bold { either(#ffffff, #05060c) } else { either(#dfe2eb, #262a3e) }
-    surface = if look.is_bold { either(#edeff4, #161826) } else { either(#ffffff, #11131f) }
+    line = either(#dfe2eb, #262a3e)
+    surface = either(#ffffff, #11131f)
     surface_raised = color.surface
-    /// The bar at the top and what is at the bottom, which are white on the first page too.
-    surface_bar: Color = if look.is_bold { either(#ffffff, #0b0c18) } else { color.surface }
 
     text = either(#10112a, #f1f2fa)
     /// Long texts, a little softer than titles.
     text_body: Color = either(#2a2c48, #c9cce0)
-    text_muted = if look.is_bold { either(#50546f, #a0a4c0) } else { either(#5a5e79, #9ca0bc) }
+    text_muted = either(#5a5e79, #9ca0bc)
     text_accent = either(#4042c4, #a9abff)
 
     // The words of a program
@@ -73,17 +69,9 @@ export theme SiteDark: Site {
   look { dark = true }
 }
 
-/// The first page: the same floor, with wide joints between large grounds.
-theme First: Site {
-  look { is_bold = true }
-}
-theme FirstDark: First {
-  look { dark = true }
-}
-
 /// Programs on the first page, which are dark in the light too.
 theme Ink: Site {
-  look { dark = true, is_bold = false }
+  look { dark = true }
   color {
     surface = #14152e
     text = #ffffff
@@ -99,7 +87,7 @@ theme InkDark: Ink {
 
 /// White on indigo, for what is promised.
 export theme Promise: Site {
-  look { dark = true, is_bold = false, keyword_weight = 700 }
+  look { dark = true, keyword_weight = 700 }
   color {
     surface = color.indigo
     // What is chosen or below the pointer, with white words on it too.
@@ -119,7 +107,6 @@ export theme Promise: Site {
 
 /// Dark on the color of the sky, for where programs run.
 export theme Sky: Site {
-  look { is_bold = false }
   color {
     surface = color.cyan
     text = #10112a
@@ -166,11 +153,7 @@ export func title_theme(path: string, is_dark: bool) -> Theme = match path.split
 }
 
 /// The theme of a whole page.
-export func page_theme(is_first: bool, is_dark: bool) -> Theme = if is_first {
-  if is_dark { FirstDark } else { First }
-} else {
-  if is_dark { SiteDark } else { Site }
-}
+export func page_theme(is_dark: bool) -> Theme = if is_dark { SiteDark } else { Site }
 
 /// The theme of a program on the first page.
 export func ink(is_dark: bool) -> Theme = if is_dark { InkDark } else { Ink }

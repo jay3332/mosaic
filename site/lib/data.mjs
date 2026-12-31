@@ -393,13 +393,9 @@ function first({ root, command, highlight }) {
     const parts = wrong ? ['', wrong[1], wrong[2]] : marks ? marks.slice(1) : [line, '', ''];
     return parts.map((text, i) => short({ text, kind: i === 1 ? 'wrong' : undefined })).filter(w => w.text);
   };
-  const themed = readFileSync(join(root, 'site/previews/src/base.mos'), 'utf8');
   return {
     program: color([...invite.slice(0, promised - 1), invite.at(-1)]),
-    promise: color(invite.slice(promised, -1).map(line => line.replace(/^ {2}/, ''))),
     answer: answer.split('\n\n')[0].split('\n').flatMap(line => [...message(line), { text: '\n' }]).slice(0, -1),
     dashboard: readFileSync(join(root, 'examples/dashboard.mos'), 'utf8').trimEnd().split('\n').length,
-    orchard: color(/^(?:export )?theme Orchard: Base \{\n[^]*?^\}$/m.exec(themed)[0].replace('export ', '').split('\n')),
-    looks: looks(join(root, 'site/files'), { name: 'base', looks: /^\/\/! themes (.*)$/m.exec(themed)[1].split(' ') }),
   };
 }
