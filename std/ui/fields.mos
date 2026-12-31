@@ -1039,7 +1039,8 @@ export component NumberField {
   /// How wide a digit is: 9px.
   computed digit = font.small.size * 9 / 14
   /// However narrow the place is, the number can be read.
-  computed least = max(digit * "$value".count + 2px, 24px)
+  // A longer number scrolls, so that there is room on a phone with text of twice the size.
+  computed least = (digit * "$value".count + 2px).clamp(24px, 186px)
 
   func read() -> int? = int.parse((draft ?? "$value").replace(" ", with: ""))
   func put(number: int) {
@@ -1067,7 +1068,7 @@ export component NumberField {
     named: true,
     width: if hide_label { .auto } else { .fill },
     // What stands beside it in a `Flow` goes to the next line before the number has no room.
-    min_width: if hide_label { .auto } else { space.md + space.xs + least + 2 * control.small + 3px },
+    min_width: if hide_label { .auto } else { space.md + space.xs + least + 2 * control.small + 5px },
     on label_click => focus.to("input"),
   ) {
     Column(

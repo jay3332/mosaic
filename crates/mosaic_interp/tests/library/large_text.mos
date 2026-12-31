@@ -2,7 +2,10 @@
 
 import std.locale.{Locale}
 import std.time.{Time}
-import std.ui.{Base, Button, Checkbox, ListRow, MenuButton, MenuItem, RadioGroup, Stat, TimeField}
+import std.ui.{
+  Base, Button, Checkbox, ListRow, MenuButton, MenuItem, NumberField, RadioGroup, SelectionBar, Stat,
+  TileList, TimeField,
+}
 
 theme Twice: Base {
   font {
@@ -103,4 +106,43 @@ test "a number of ten digits breaks only where the window has no room for it" {
       expect now.x + now.width <= narrow
     }
   }
+}
+
+component LargeParts {
+  property room: px
+  state value = -1000000000
+  state picked: Set<string> = ["a"]
+  Column(theme: Twice, width: room, gap: space.md) {
+    NumberField(label: "Balance", value: bind value, low: -2000000000)
+    SelectionBar(chosen: bind picked, all: ["a", "b"]) {}
+    TileList(
+      label: "Letters",
+      items: ["a", "b"],
+      key: n => n,
+      name: n => n,
+      least: 1px,
+      gap: 0px,
+      tile: _ => Box(height: 100px),
+      chosen: bind picked,
+    )
+  }
+}
+
+test "with large text, a long number ends before its buttons, also on the smallest phone" {
+  let view = render LargeParts(room: 320px)
+  let (number, less) = (view.find(.stepper, "Balance").bounds, view.find(.button, "Less").bounds)
+  expect number.x + number.width <= less.x
+  expect less.x + 2 * less.width <= 320px
+}
+
+test "with large text, the cross of a bar begins inside of it" {
+  let view = render LargeParts(room: 320px)
+  expect view.find(.button, "Clear").bounds.x >= 0px
+}
+
+test "with large text, the box in a tile has as much room behind it as before it" {
+  // Each of two tiles beside each other gets 56px here, which is less than a box needs, so they stand below each other.
+  let view = render LargeParts(room: 112px)
+  let (tile, box) = (view.find(.table_row, "a").bounds, view.find(.checkbox, "Choose a").bounds)
+  expect tile.x + tile.width - (box.x + box.width) >= box.x - tile.x
 }
