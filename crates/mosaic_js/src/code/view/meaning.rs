@@ -647,7 +647,6 @@ impl<'p> Gen<'p> {
         if !is_anchor {
             self.uses(runtime::Part::OPENS);
         }
-        let stops = host.element.stops_as_link.then_some(js::Expr::Bool(true));
         match found {
             Found::Constant(js::Expr::Str(href)) => {
                 let Some(place) = Address::read(href.as_str()) else {
@@ -669,7 +668,7 @@ impl<'p> Gen<'p> {
                     _ => {
                         self.views.sets_links = true;
                         let n = js::Expr::from(host.inner.var(&mut self.script.vars));
-                        let args = [n, js::Expr::Str(href)].into_iter().chain(stops).collect();
+                        let args = vec![n, js::Expr::Str(href)];
                         let set = self.call("setLink", args, Span::default());
                         self.once(vec![Stmt::expr(set)]);
                     }
@@ -683,7 +682,11 @@ impl<'p> Gen<'p> {
                 let value = js::Expr::binary(Binary::Else, value, js::Expr::str(""));
                 let n = js::Expr::from(host.inner.var(&mut self.script.vars));
                 self.views.sets_links = true;
+                // Without an address, nothing else lets it have the focus or says that it is a link.
+                let is_all = host.element.is_link_stop && host.element.picks == 0;
                 let set = self.of_runtime("setLink");
+                let has_role = element::has(style, PropId::Role) || host.role.is_some();
+                let stops = is_all.then(|| js::Expr::int(if has_role { 1 } else { 2 }));
                 self.set_when_new(stmts, value, bits, None, |value| {
                     let args = [n, value].into_iter().chain(stops).collect();
                     js::Expr::call(set, args, Span::default())

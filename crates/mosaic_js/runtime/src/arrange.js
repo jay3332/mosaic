@@ -67,8 +67,10 @@ export const arranging = (el, fixed, arrange) => {
   let width, height, sizes = new Map;
   const run = () => {
     if (!el.isConnected) return;
-    // To measure a child takes its height away for a moment, which leaves what scrolls in it at its start.
-    const scrolled = [...el.querySelectorAll('.Sy,.Sx,.Sb')].filter(n => n.scrollTop || n.scrollLeft).map(n => [n, n.scrollLeft, n.scrollTop]);
+    // To measure a child takes its height away for a moment, which leaves what scrolls in it at its start. What scrolls around it has less to scroll then.
+    const scrolls = [...el.querySelectorAll('.Sy,.Sx,.Sb')];
+    for (let n = el.parentElement; n; n = n.parentElement) scrolls.push(n);
+    const scrolled = scrolls.filter(n => n.scrollTop || n.scrollLeft).map(n => [n, n.scrollLeft, n.scrollTop]);
     const style = el.style, all = Array.from(el.children, childOf), widest = f => Math.max(0, ...all.map(f));
     const go = (w, h) => {
       for (const c of all) c._placed = false, c.$width = c.$height = 0;
@@ -102,14 +104,15 @@ export const arranging = (el, fixed, arrange) => {
     const [w, h] = sizeOf(child), [oldW, oldH] = sizes.get(child) || [];
     return Math.abs(oldW - w) > .1 || Math.abs(oldH - h) > .1;
   };
+  const hasOther = () => el.offsetWidth !== width || el.offsetHeight !== height;
   const observer = new ResizeObserver(entries => {
-    if (entries.some(({ target }) => target === el ? el.offsetWidth !== width || el.offsetHeight !== height : isOther(target))) turnInFrame(run);
+    if (entries.some(({ target }) => target === el ? hasOther() : isOther(target))) turnInFrame(run);
   });
   const observe = () => { for (const child of el.children) observer.observe(child) };
   observer.observe(el);
   const changes = new MutationObserver(() => { turn(run), observe() });
   // What the observers say in the end.                                                              //?LOOKED
-  el._arrange = () => (changes.takeRecords().length || [...el.children].some(isOther)) && (turn(run), observe(), true);   //?LOOKED
+  el._arrange = () => (changes.takeRecords().length || hasOther() || [...el.children].some(isOther)) && (turn(run), observe(), true);   //?LOOKED
   changes.observe(el, { subtree: true, childList: true, characterData: true, attributeFilter: ['class', 'dir'] });
   const again = () => now._first.push([0, run]);
   again();

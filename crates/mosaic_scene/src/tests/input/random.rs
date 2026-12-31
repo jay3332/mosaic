@@ -382,6 +382,8 @@ enum Told {
 /// Follows the events of all views.
 #[derive(Default)]
 struct Story {
+    /// Whether views are disabled in it.
+    disabling: bool,
     presses: HashMap<Claimed, Told>,
     /// Pointers that are down.
     down: Vec<(PointerKind, i32)>,
@@ -436,7 +438,14 @@ impl Story {
                     }
                     EventId::PointerMove => {
                         let rests = !self.down.contains(&(p.kind, p.id));
-                        (hears || rests).then_some(()).ok_or("moved after the end")
+                        // Where nobody hears of a press any more, the mouse is on what is under it, also with its button down. It ends for all when one is
+                        // disabled.
+                        let is_heard = self.presses.iter().any(|((_, kind, id), told)| {
+                            (*kind, *id) == (p.kind, p.id) && *told == Told::Down
+                        });
+                        (hears || rests || (told.is_none() || self.disabling) && !is_heard)
+                            .then_some(())
+                            .ok_or("moved after the end")
                     }
                     EventId::PointerUp => {
                         self.presses.insert(key, Told::Lifted);
@@ -580,7 +589,10 @@ fn run(seed: u64, disabling: bool) {
             }
         }
     }));
-    let mut story = Story::default();
+    let mut story = Story {
+        disabling,
+        ..Story::default()
+    };
     let mut last = Point::new(50.0, 50.0);
     let mut log: Vec<String> = Vec::new();
     for step in 0..150 {
@@ -600,8 +612,12 @@ fn run(seed: u64, disabling: bool) {
                         world.scene.dump(world.scene.root())
                     );
                 }
-                world.check();
+                let frame = world.check();
                 log.push(format!("{step}: a frame at {}", world.now));
+                if frame.next.is_some() {
+                    // What began to move is somewhere else than it was laid out, and only the next one looks for the pointer there.
+                    world.check();
+                }
                 check_state(&world, &log, seed);
             }
             _ => {

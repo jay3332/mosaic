@@ -114,7 +114,7 @@ impl Gen {
             5 => {
                 let on = self.near_type(2);
                 let value = self.alone_of(&on, d);
-                let arms = self.arms(&on, inner, &mut |g, d| {
+                let arms = self.arms(&value, &on, inner, &mut |g, d| {
                     let count = g.rng.below(2) + 1;
                     g.stmts(count, d)
                 });

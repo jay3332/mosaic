@@ -36,7 +36,7 @@ impl<'v, 'a> Body<'v, 'a> {
                 self.call(e, f, args, values, 0);
             }
             ExprKind::CallMut(func, args, place, values) => {
-                self.place(place);
+                self.place_as_base(place);
                 let f = &program.funcs[*func];
                 if !f.inout_self || f.params == 0 {
                     self.exprs(values);

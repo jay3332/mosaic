@@ -592,6 +592,20 @@ component Page { Column { Let(); Card { Computed() }; Default("a"); Frame("a"); 
 >> component.endless 15:38 `again()`: `again` always shows itself, so this never ends
 >>   note: show it in an `if`, or in a `for` over what is left to show
 
+## components that show nothing but each other
+component A { B() }
+component B { A() }
+component Before { One() }
+component One { Two() }
+component Two { Three() }
+component Three { One() }
+>> component.endless 1:15 `B()`: `A` always shows itself, so this never ends
+>>   note: `A` shows `B`, which shows `A`
+>>   note: show it in an `if`, or in a `for` over what is left to show
+>> component.endless 4:17 `Two()`: `One` always shows itself, so this never ends
+>>   note: `One` shows `Two`, which shows `Three`, which shows `One`
+>>   note: show it in an `if`, or in a `for` over what is left to show
+
 ## views that show themselves only sometimes
 component Card { property on: bool; property children: View; Row { if on { children } } }
 component Around { Card(on: false) { Around() } }

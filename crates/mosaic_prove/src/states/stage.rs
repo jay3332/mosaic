@@ -644,6 +644,7 @@ impl<'a> Run<'a> {
                     return Err(Failed::Untried("it needs an unusual selection".into()));
                 };
                 self.input(assist(AssistAction::Focus));
+                let [from, to] = [from, to].map(|at| self.scene().place_in_field(at));
                 self.input(Input::Select(from, to));
                 Ok(format!("select {from} to {to} in {name}"))
             }

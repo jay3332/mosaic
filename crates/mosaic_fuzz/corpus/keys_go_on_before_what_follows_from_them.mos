@@ -1,0 +1,61 @@
+import std.input.{NamedKey}
+import std.ui.{Button}
+
+// On a page, a view that a key goes through heard of `blur`, `focus` and `key_up` that a handler inside of it led to before it heard of the key.
+component App {
+  Column(on key(k) => print("around ${k.named.name}")) {
+    Ember()
+  }
+}
+
+component Ember {
+  consume focus
+  state is_there = true
+  state is_off = false
+  Column(on key(k) => k.is(.up), on key_up(k) => print("column up ${k.named.name}")) {
+    Button(id: "other", on click { is_there = true; is_off = false }, on focus => print("focus of other")) { "Other" }
+    if is_there {
+      Box(
+        label: "inner", role: .group, height: 24px, focusable: true, disabled: is_off,
+        on key(k) {
+          print("inner ${k.named.name}")
+          if k.is(.delete) { is_there = false }
+          if k.is(.end) { is_off = true }
+          if k.is(.home) { focus.to("other") }
+          return false
+        },
+        on blur => print("blur"),
+      )
+    }
+  }
+}
+
+test "script" {
+  let view = render App()
+  for key in [NamedKey.delete, .end, .home] {
+    view.find(.group, "inner").focus()
+    view.hold(.up)
+    view.press(key)
+    view.release(.up)
+    view.find(.button, "Other").click()
+  }
+}
+
+// prints "inner up"
+// prints "inner delete"
+// prints "around delete"
+// prints "column up up"
+// prints "focus of other"
+// prints "inner up"
+// prints "inner end"
+// prints "around end"
+// prints "blur"
+// prints "column up up"
+// prints "focus of other"
+// prints "inner up"
+// prints "inner home"
+// prints "around home"
+// prints "blur"
+// prints "focus of other"
+// prints "column up up"
+// ends

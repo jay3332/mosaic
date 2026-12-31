@@ -487,9 +487,13 @@ pub(crate) fn places_changed(scene: &mut Scene) {
 }
 
 /// Called when a frame doesn't look again, although the program changed something after the last time. What it took out
-/// of the tree and put back into it still has the pointer, a press or the focus.
+/// of the tree and put back into it still has the pointer, a press or the focus, unless it can't have the focus any longer.
 pub(crate) fn keep_states(scene: &mut Scene) {
     scene.update_pressed();
+    scene.check_focus();
+    if scene.is_carrying() {
+        scene.mark_again();
+    }
     let (hover, focus) = (&scene.input.hover, &scene.input.focus);
     let (hovered, focused) = (hover.chain.clone(), focus.chain.clone());
     let visible = focus.first().filter(|_| focus.visible);

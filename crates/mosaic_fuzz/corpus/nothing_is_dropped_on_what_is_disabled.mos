@@ -1,0 +1,23 @@
+import std.input.{DropItem}
+
+component App {
+  state count = 0
+  Column(on drop(all: List<DropItem>) => print("around ${all.count}")) {
+    Box(id: "inner", width: 80px, height: 40px, disabled: count == 2, on drop(all: List<DropItem>) if count < 2 {
+      print("inner ${all.count}")
+      count += 1
+    })
+    Box(id: "beside", height: 20px)
+  }
+}
+
+test "script" {
+  let view = render App()
+  for _ in 0..<3 { view.by_id("inner").drop([.text("a")]) }
+  view.by_id("beside").drop([.text("a"), .text("b")])
+}
+
+// prints "inner 1"
+// prints "inner 1"
+// prints "around 2"
+// ends

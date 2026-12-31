@@ -1,0 +1,19 @@
+import std.ui.{Button}
+
+component App {
+  consume window
+  watch window.full_screen { print("full ${window.full_screen}") }
+  Button(on click => print("set ${await window.set_full_screen(!window.full_screen)}")) { "go" }
+}
+
+test "script" {
+  let view = render App()
+  view.find(.button, "go").click()
+  view.find(.button, "go").click()
+}
+
+// prints "full true"
+// prints "set true"
+// prints "full false"
+// prints "set true"
+// ends

@@ -567,12 +567,8 @@ fn the_page_tells_what_is_around_the_program() {
             ")"
         )
     );
-    let names = between(
-        &program,
-        "page!(surroundings(all.as_mut_ptr()));\n    let [",
-        "] = all",
-    );
-    // Each has a line of its own when there are many, with a comma after the last one.
+    // The formatter puts them on one line or gives each its own, with a comma after the last one.
+    let names = between(&program, "surroundings(all.as_mut_ptr()));", "] = all");
     let names = names.split(',').filter(|name| !name.trim().is_empty());
     assert_eq!(room, names.count().to_string());
     let list = between(&page, "return [box.width, box.height", "];");

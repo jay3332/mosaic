@@ -1,0 +1,39 @@
+import std.ui.{Button}
+
+// A layer whose `modal` can change holds nothing back while it isn't modal.
+component App {
+  state open = 0
+  state strict = false
+  Column {
+    for n in [1, 2] key n {
+      Box(
+        label: "title $n",
+        role: .menu_item,
+        on click => open = n,
+        on hover(inside) => print("$n ${if inside { "in" } else { "out" }}"),
+      ) {
+        Text("title $n")
+        if open == n { Layer(anchor: .below, modal: strict, label: "layer", role: .group) { Text("in $n") } }
+      }
+    }
+    Button(on click => strict = !strict) { "strict" }
+  }
+}
+
+test "script" {
+  let view = render App()
+  view.find(.menu_item, "title 1").click()
+  print("clicked")
+  view.press(.tab)
+  view.find(.menu_item, "title 1").hover()
+  print("still there")
+  view.find(.button, "strict").click()
+  print("strict")
+}
+
+// prints "1 in"
+// prints "clicked"
+// prints "still there"
+// prints "1 out"
+// prints "strict"
+// ends

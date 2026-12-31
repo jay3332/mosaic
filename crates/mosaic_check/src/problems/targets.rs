@@ -231,14 +231,21 @@ fn size_name(prop: PropId) -> Option<&'static str> {
 
 /// Whether the outermost view of a component is something to press or change.
 pub(super) fn is_control(program: &Program, comp: CompId) -> bool {
-    let Some(root) = program.comps[comp].blocks.iter().next() else {
-        return false;
-    };
-    root.views.iter().any(|view| match view {
-        View::Node(node) => is_control_node(node),
-        View::Comp(usage) => usage.comp != comp && is_control(program, usage.comp),
-        _ => false,
-    })
+    // Components that always show each other are told of elsewhere.
+    let mut seen = vec![comp];
+    let mut next = 0;
+    while let Some(comp) = seen.get(next).copied() {
+        next += 1;
+        let root = program.comps[comp].blocks.iter().next();
+        for view in root.into_iter().flat_map(|root| &root.views) {
+            match view {
+                View::Node(node) if is_control_node(node) => return true,
+                View::Comp(usage) if !seen.contains(&usage.comp) => seen.push(usage.comp),
+                _ => {}
+            }
+        }
+    }
+    false
 }
 
 pub(super) fn is_control_node(node: &Node) -> bool {

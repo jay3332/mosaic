@@ -507,6 +507,14 @@ test('focus.to, focus.clear, autofocus', async () => {
   same(document.activeElement.id, 'e'), turn(() => m.focusTo(o, 'b')), same(document.activeElement.id, 'b'), turn(() => m.focusTo(o, 'c')), same(document.activeElement.id, 'in');
   turn(() => m.focusTo(o, 'nowhere')), same(document.activeElement.id, 'in'), turn(() => m.clearFocus()), same(document.activeElement, document.body);
 });
+test('focus.to scrolls as little as needed', () => {
+  listen();
+  let o, scroll;
+  const items = Array.from({ length: 20 }, (_, i) => `<button id=b${i} style="display:block;height:40px">${i}</button>`).join('');
+  page(`<div><div id=s style="height:100px;overflow:auto">${items}</div></div>`, (p, find) => { o = p, scroll = find('#s'), Array.from(scroll.children, el => { el._by = o }) });
+  const to = i => (turn(() => m.focusTo(o, 'b' + i)), scroll.scrollTop);
+  same([to(1), to(10), to(9), to(15), to(4)], [0, 340, 340, 540, 160]);
+});
 test('focus.to and autofocus leave out what a layer in the view shows', () => {
   listen();
   let o, layer;
@@ -654,6 +662,10 @@ test('drop', async () => {
   const go = (type, el) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
   go('dragenter', a), go('dragenter', a.firstChild), go('dragleave', a), same([a.hasAttribute('data-targeted'), go('dragover', a.firstChild)], [true, false]);
   go('drop', a.firstChild), await pause(50), same([taken(), a.hasAttribute('data-targeted')], [[[[0, 'some'], [1, 'a.txt']]], false]);
+  // Over something disabled in it, it takes nothing.
+  const isTargeted = () => a.hasAttribute('data-targeted'), b = a.firstChild;
+  b.ariaDisabled = 'true', go('dragenter', a), same(isTargeted(), true), go('dragenter', b), go('dragleave', a), same([isTargeted(), go('dragover', b), go('drop', b)], [false, true, true]);
+  go('dragenter', a), go('dragleave', b), same(isTargeted(), true), go('dragleave', a), await pause(50), same([isTargeted(), taken()], [false, []]);
 });
 test('paste', async () => {
   listen();

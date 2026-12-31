@@ -66,6 +66,11 @@ export const focusables = list => list.flatMap(el => [...el.matches(FOCUSABLE) ?
 /** Where Tab stops in some elements, which may be inside of each other: those with a `tab_index` above 0 come first. */
 export const stopsIn = list => [...new Set(focusables(list))].filter(el => el.tabIndex >= 0 && el.checkVisibility({ visibilityProperty: true }))
   .sort((a, b) => (a.tabIndex || 1 / 0) - (b.tabIndex || 1 / 0) || 0);
+/** Gives it the focus, and scrolls as little as needed to see it. By itself, Chromium puts what can't be seen in the middle. */
+export const focusNear = (el, options) => {
+  el.focus({ ...options, preventScroll: true });
+  if (document.activeElement === el) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+};
 /**
  * To an element, or the first one in it that takes it: in a focus group in there, the one that Tab goes to. What a layer in it shows is in front of it, and not in it.
  * Asking whether one can be seen would lay out the page once more.
@@ -78,7 +83,7 @@ export const giveFocus = el => {
   const group = list[0] && groupOf(list[0]);                                                                        //?GROUP
   if (group && el.contains(group)) list.unshift(...stopOf(group));                                                  //?GROUP
   return list.some(el => {
-    el.focus();
+    focusNear(el);
     return document.activeElement === el && (focusing._asked = el);
   });
 };
@@ -112,8 +117,7 @@ export const focusBack = o => {
     if (focusing._nodes[0] && !isInside(focusing._nodes[0])) return true;
     const el = focusing._past.findLast(el => !el || isHere(el) && !isInside(el) && focusables([el])[0] === el);
     if (el === null) return loseFocus();
-    el?.focus();
-    if (el) focusing._asked = el;
+    if (el) focusNear(el), focusing._asked = el;
     return !!el;
   };
 };
@@ -143,21 +147,27 @@ export const onKeyDown = e => {
   }
   const nodes = reached(at);
   const cell = groupInCell(at, e);                                                                                    //?GROUP
+  now._along = true;                                                                                                  //?ALONG
   if (nodes.some(n =>
     cell && !cell.contains(n) && moveInCell(cell, e) ||                                                               //?GROUP
     n._key && isHere(n) && turn(n._key, e, n) === true
     && holdKey(e, n)                                                                                                  //?RELEASE
-  ) || defaultKey(e)) e.preventDefault();
+  )
+    | endAlong()                                                                                                      //?ALONG
+    || defaultKey(e)) e.preventDefault();
 };
 
+/** All views have had the key. What follows from it comes now, such as `blur` and `key_up`. */
+export const endAlong = () => {
+  now._along = false;
+  turn(() => {});
+};
 /** `_all`: the keys that are down and that views with `key_up` have used, `{ _n, _at, _k }`: the view, the place on the keyboard, and the `Key` for the handler. `_waits`: `blur` and `focus` come first. */
 export const heldKeys = { _all: [], _waits: false };
 /** Remembers a key for the view that has used it. One that repeats is there already. */
 export const holdKey = (e, n) => {
   const at = e.code || e.key;
   if (n._release && !heldKeys._all.some(h => h._n === n && h._at === at)) heldKeys._all.push({ _n: n, _at: at, _k: { ...keyData(e), $repeated: false } });
-  // The handler may have taken the focus away.
-  checkKeys();
   return true;
 };
 /** Tells the views of some of these keys that they are let go, except for a view that was removed. */
@@ -281,7 +291,9 @@ const moveIn = (group, el, key) => {
   // 7 and 8 are up and down, 9 and 10 left and right, 11 and 12 the first and the last. In a field the last four move the caret.
   if (key < 7 || key > 12 || el.localName === 'textarea'
     || (key < 9 ? axis === 1 : key < 11 && !axis || el.localName === 'input' && el.type !== 'checkbox' && el.type !== 'radio')) return false;
-  const items = itemsOf(group), to = key > 10 ? 11 - key : items.indexOf(el) + (key % 2 ^ (key > 8 && isMirrored(group)) ? -1 : 1);
+  const items = itemsOf(group), at = items.indexOf(el);
+  // One that isn't an item, such as with `tab_index: -1`, is before the first and after the last.
+  const to = key > 10 ? 11 - key : key % 2 ^ (key > 8 && isMirrored(group)) ? Math.max(at, 0) - 1 : at + 1;
   if (!items.length || (to < 0 || to === items.length) && key < 11 && aroundCell(group)) return false;
   giveFocus(axis === 2 && key < 11 && nextByPlace(items, el, key) || items.at(to % items.length));
   return true;

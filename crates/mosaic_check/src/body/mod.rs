@@ -419,6 +419,8 @@ pub(crate) struct Body<'c, 'a> {
     assigning: Option<Span>,
     /// Each `raw` in a branch that is the value of an argument of a view.
     raws: Vec<Span>,
+    /// What a written conversion such as `float(…)` gets, or the branches of that. A division there may lose its rest.
+    converted: Vec<Span>,
     /// The members behind each `?.` of the chains around the code whose objects were evaluated, inner ones last.
     chain: Vec<behind::Link>,
     /// Calls that stand directly in a list or map that is written out.
@@ -498,6 +500,7 @@ impl<'c, 'a> Body<'c, 'a> {
             growing: None,
             assigning: None,
             raws: Vec::new(),
+            converted: Vec::new(),
             chain: Vec::new(),
             items: Set::default(),
             in_row: false,

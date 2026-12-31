@@ -320,6 +320,16 @@ fn set_other(limit: &mut Limit, extent: Extent) {
     }
 }
 
+/// Whether it is a limit that isn't a length. Those come after all other properties: only then it is known whether there is a length, which a
+/// stronger style can take away again.
+pub(crate) fn is_other_limit(prop: PropId) -> bool {
+    use PropId as P;
+    matches!(
+        prop,
+        P::MinWidthSize | P::MaxWidthSize | P::MinHeightSize | P::MaxHeightSize
+    )
+}
+
 /// Sets a property of a layout style to a value, or to its default if it is unset.
 pub(crate) fn set_layout(style: &mut LayoutStyle, prop: PropId, value: &Value) {
     use PropId as P;

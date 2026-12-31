@@ -6,7 +6,7 @@ use mosaic_abi::{Extent, Interaction, NodeKind, PropId, Sticky, Tristate};
 use mosaic_layout::{Edges, LayoutStyle, Limit};
 
 use crate::layer::Limits;
-use crate::look::{Inherited, Look, case, set_layout, yes};
+use crate::look::{Inherited, Look, case, is_other_limit, set_layout, yes};
 use crate::node::{Content, Flags, NIL, Node, bit, dirty};
 use crate::picture::{Shows, pictures_of};
 use crate::sheet::{Group, Holding, Rule, Stack};
@@ -320,7 +320,7 @@ impl Scene {
         crate::access::changed(self, ix);
         if self.in_cells() && matches!(self.nodes[ix].kind, NodeKind::Text | NodeKind::Span) {
             // Terminals open links themselves, so where one leads is a part of what is painted.
-            self.repaint_text(ix);
+            self.repaint_with_text(ix);
         }
         state
     }
@@ -389,16 +389,33 @@ impl Scene {
             let stack = self.sheets.stack_mut(node.stack);
             stack.shared_layout(node.theme, node.rules, |stack| {
                 let mut style = LayoutStyle::default();
+                let mut others = Vec::new();
                 for e in stack.applying(Group::Layout, &holding) {
-                    set_layout(&mut style, e.prop, e.source.read(slots, tokens));
+                    let value = e.source.read(slots, tokens);
+                    if is_other_limit(e.prop) {
+                        others.push((e.prop, value));
+                    } else {
+                        set_layout(&mut style, e.prop, value);
+                    }
+                }
+                for (prop, value) in others {
+                    set_layout(&mut style, prop, value);
                 }
                 style
             })
         } else {
             let mut style = LayoutStyle::default();
+            let mut others = Vec::new();
             self.build(ix, Group::Layout, |_, prop, value| {
-                set_layout(&mut style, prop, value);
+                if is_other_limit(prop) {
+                    others.push((prop, value.clone()));
+                } else {
+                    set_layout(&mut style, prop, value);
+                }
             });
+            for (prop, value) in &others {
+                set_layout(&mut style, *prop, value);
+            }
             Rc::new(style)
         };
         let style = self.fit_cells(ix, style);
@@ -552,7 +569,7 @@ impl Scene {
         self.mark_paint(ix, if moves { Flags::MOVED } else { Flags::REPAINT });
         if self.nodes[ix].kind == NodeKind::Span {
             // The text paints what is behind its letters.
-            self.repaint_text(ix);
+            self.repaint_with_text(ix);
         }
         // Something in it may have a layer attached.
         self.layers_stale |= moves && !self.layers.is_empty();
@@ -647,7 +664,7 @@ impl Scene {
                 if reshapes {
                     self.stale_text(ix);
                 } else if color {
-                    self.repaint_text(ix);
+                    self.repaint_with_text(ix);
                 }
             }
             NodeKind::Icon => {
@@ -662,7 +679,7 @@ impl Scene {
             _ => {}
         }
         if ring {
-            self.mark_paint(ix, Flags::REPAINT);
+            self.repaint_with_text(ix);
         }
         if turns {
             self.turn_round(ix);
@@ -718,7 +735,8 @@ impl Scene {
         node.set(Flags::STALE_TEXT);
     }
 
-    fn repaint_text(&mut self, ix: u32) {
+    /// Has a node painted again. A part of a text is painted with the text.
+    pub(crate) fn repaint_with_text(&mut self, ix: u32) {
         let ix = match self.nodes[ix].kind {
             NodeKind::Span => self.nodes.parent(ix).unwrap_or(ix),
             _ => ix,

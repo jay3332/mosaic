@@ -1,0 +1,30 @@
+service board {
+  state is_long = true
+  func cut() { is_long = false }
+}
+
+component App {
+  consume board
+  Column {
+    if board.is_long { Box(size: 100px) }
+    Box(id: "box", size: 40px, on hover(inside) => print("hover $inside"))
+  }
+}
+
+test "script" {
+  let board = board()
+  let view = render App() with { board }
+  view.by_id("box").hover()
+  board.cut()
+  print("cut")
+  print("${view.by_id("box").bounds.y}")
+  view.settle()
+  print("rest")
+}
+
+// prints "hover true"
+// prints "cut"
+// prints "hover false"
+// prints "0px"
+// prints "rest"
+// ends

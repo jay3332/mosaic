@@ -1,0 +1,32 @@
+// The call of `pear` gets the code of `daisy` before that turns out to be always true, as nobody writes `tulip`. The check of the optimizer took it for a call that
+// names what isn't among its inputs.
+
+import std.threads.{in_background}
+
+component App {
+  state tulip: List<uint8> = [0, 14]
+  computed daisy = tulip != [255, 127]
+  async func olive() -> Result<float, string> {
+    let n = await in_background(() => ".$daisy".count)
+    print("n $n")
+    return .error("no")
+  }
+  async computed pear = olive()
+  Column {
+    match pear {
+      case .loading => "loading"
+      case .failed(grape) => "$grape"
+      case .ready(yarrow2) => "$yarrow2"
+    }
+    "now $daisy"
+  }
+}
+
+test "script" {
+  let view = render App()
+  print(view.text)
+}
+
+// prints "n 5"
+// prints "no\nnow true"
+// ends

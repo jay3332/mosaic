@@ -54,4 +54,4 @@ dialog::backdrop { background: var(--scrim, transparent); }
 .lifted:not(#_) { position: fixed !important; inset: auto !important; left: var(--cx) !important; top: var(--cy) !important; box-sizing: border-box !important; width: var(--cw) !important; height: var(--ch) !important; min-width: 0 !important; max-width: none !important; min-height: 0 !important; max-height: none !important; margin: 0 !important; pointer-events: none !important; }
 .turned:not(#_) { rotate: none !important; scale: none !important; transform: var(--ct) !important; }
 .picture, .picture * { animation: none !important; transition: none !important; }
-.carrying * { cursor: grabbing !important; }
+.carrying * { cursor: grabbing !important; overflow-anchor: none; }

@@ -1,0 +1,35 @@
+import std.style.{Role}
+import std.ui.{Button, ListRow, RowList}
+
+component App {
+  state all = [1, 2]
+  state some: Set<string> = []
+  Column {
+    RowList(
+      label: "all",
+      items: all,
+      key: n => "$n",
+      row: n => ListRow("row $n") { Button(on click => print("b $n")) { "b $n" } },
+      chosen: some,
+      on chosen_change(all) => some = all,
+      name: n => "row $n",
+      on select(n) => print("select $n"),
+    )
+    Button(on click => print("last")) { "last" }
+  }
+}
+
+test "script" {
+  let view = render App()
+  print(view.text)
+  view.press(.tab)
+  view.press(.down)
+  view.press(.right)
+  for role in [Role.table_row, .list_item, .button] {
+    for found in view.find_all(role) { if found.focused { print("${role.name} ${found.label}") } }
+  }
+}
+
+// prints "row 1 b 1\nrow 2 b 2\nlast"
+// prints "table_row row 2 b 2"
+// ends

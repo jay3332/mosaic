@@ -135,7 +135,7 @@ pub(super) fn of_frame(scene: &Scene, program: &Program) -> Result<(), String> {
             check!(node.has(Flags::STICKY) == sticky, "{ix} sticks: {sticky}");
         }
         if let Some(scroll) = node.scroll() {
-            let clamped = scroll.clamped(scroll.offset, scene.rtl);
+            let clamped = scroll.clamped(scroll.offset, node.is_rtl());
             check!(clamped == scroll.offset, "{ix} is scrolled to {scroll:?}");
         }
     }
@@ -157,8 +157,9 @@ fn of_input(scene: &Scene, program: &Program) -> Result<(), String> {
             None => 0,
         };
         let found = node.state & mine;
+        // What was taken out and put back while pictures were asked for has it again in the next frame.
         check!(
-            found == wanted,
+            found == wanted || found == 0 && !scene.is_settled(),
             "state of {:?} is {found:b} and not {wanted:b}",
             scene.nodes.id(ix)
         );
@@ -317,9 +318,14 @@ pub(super) fn compare(scene: &Scene, new: &Scene, same: &[(NodeId, NodeId)]) -> 
         );
     }
     let (there, here) = (scene.dump(scene.root()), new.dump(new.root()));
-    if there != here {
+    // Rules about its size say something else of a closed layer that was open before.
+    let seen = |line: &str| match line.split_once(" closed") {
+        Some((layer, _)) => layer.to_owned(),
+        None => line.to_owned(),
+    };
+    if !there.lines().map(seen).eq(here.lines().map(seen)) {
         let mut lines = there.lines().zip(here.lines());
-        let (there, here) = lines.find(|(a, b)| a != b).unwrap_or_default();
+        let (there, here) = lines.find(|(a, b)| seen(a) != seen(b)).unwrap_or_default();
         return Err(format!("dump:\n{there}\nfrom scratch:\n{here}"));
     }
     let find = |node: NodeId| {
@@ -393,7 +399,17 @@ pub(super) fn first_difference(a: &str, b: &str) -> String {
 /// what is turned which part of it is painted, and for sizes in which order numbers are added.
 pub(super) fn is_enormous(scene: &Scene) -> bool {
     scene.nodes.alive().any(|ix| {
-        let r = scene.nodes[ix].rect();
-        [r.x, r.y, r.width, r.height].iter().any(|v| v.abs() > 1e6)
+        let node = &scene.nodes[ix];
+        let (r, scale) = (node.rect(), node.look.scale.abs());
+        [
+            r.x,
+            r.y,
+            r.width,
+            r.height,
+            r.width * scale,
+            r.height * scale,
+        ]
+        .iter()
+        .any(|v| v.abs() > 1e6)
     })
 }

@@ -1,7 +1,7 @@
 //! Scenes in a terminal.
 
 use mosaic_abi::{
-    Align, Axis, Blend, EventId, Extent, Justify, NodeKind, Overflow, PropId, TextAlign,
+    Align, Axis, Blend, EventId, Extent, Justify, NodeKind, Overflow, PropId, TextAlign, TextWrap,
 };
 use mosaic_paint::IRect;
 use mosaic_text::{Cells, FontDb};
@@ -33,7 +33,7 @@ fn terminal(columns: i32, lines: i32) -> World {
 }
 
 /// Notes what it is given.
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Notes {
     boxes: Vec<(CellsBox, u32)>,
     borders: Vec<(IRect, CellsLines)>,
@@ -79,7 +79,7 @@ impl CellPainter for Notes {
     }
 
     fn tint(&mut self, tint: &CellsTint) {
-        self.tints.push(tint.area);
+        self.tints.push(tint.area.intersect(&tint.clip));
         self.order.push("tint".into());
     }
 
@@ -234,6 +234,8 @@ fn thin_things_keep_what_they_mean() {
         block(160.0, 1.0, RED),
         block(3.0, 32.0, BLUE),
         block(160.0, 40.0, RED),
+        // As high as its least height, it isn't thin.
+        block(3.0, 3.0, BLUE).f(PropId::MinHeight, 32.0),
     ]));
     let notes = everything(&mut world);
     let seen: Vec<_> = notes
@@ -247,8 +249,61 @@ fn thin_things_keep_what_they_mean() {
             (cells(0, 0, 20, 1), [0.0, 1.0]),
             (cells(0, 1, 1, 3), [3.0, 0.0]),
             (cells(0, 3, 20, 6), [0.0, 0.0]),
+            (cells(0, 6, 1, 8), [3.0, 0.0]),
         ]
     );
+}
+
+/// Letters are there whatever the size of the font is, also beyond the box of their text.
+#[test]
+fn letters_of_no_size() {
+    let mut world = terminal(20, 6);
+    let font = crate::Font {
+        size: f32::NAN,
+        ..crate::Font::default()
+    };
+    let words = text("one two three").p(PropId::Font, Value::Font(std::rc::Rc::new(font)));
+    let node = world.add(column().with([words.size(40.0, 16.0)]));
+    world.frame();
+    world.scene.remove(world.child(node, 0));
+    let frame = world.frame();
+    assert!(frame.damage.iter().any(|d| d.bottom >= 48), "{frame:?}");
+}
+
+/// What was painted goes away with its view, also where it isn't in the cells of that.
+#[test]
+fn what_is_beyond_its_cells_goes_too() {
+    let mut world = terminal(20, 6);
+    world.host.draw = Some(Box::new(|_, canvas, _| {
+        let line = crate::Rect::new(0.0, 1.0, 40.0, 4.0);
+        canvas.fill_rect(line, &Paint::Solid(BLUE), 0.0);
+    }));
+    // Of its one and a half lines, the second has the drawing.
+    let drawing = view(NodeKind::Canvas)
+        .f(PropId::Width, 40.0)
+        .p(PropId::Height, Value::Extent(Extent::Ratio(0.25)))
+        .f(PropId::PadTop, 16.0);
+    // Spaces at the end of a line have no room there.
+    let spaces = text(" \t\t ")
+        .p(PropId::Width, px(0.0))
+        .p(PropId::Wrap, Value::Enum(TextWrap::Off as u8))
+        .p(PropId::Selectable, Value::Bool(true));
+    let node = world.add(column().size(160.0, 96.0).with([drawing, spaces]));
+    let [drawing, spaces] = [0, 1].map(|n| world.child(node, n));
+    world.frame();
+    world.scene.select(spaces, 0, 4);
+    world.frame();
+    let second = look_at(&world, IRect::new(0, 16, 160, 16));
+    assert!(second.order.contains(&"drawing".into()), "{second:?}");
+    // A text without a width covers what its letters can reach, and no more than that is marked.
+    let tints = look_at(&world, world.scene.window.pixels()).tints;
+    assert!(
+        !tints.is_empty() && tints.iter().all(|t| t.right <= 3),
+        "{tints:?}"
+    );
+    world.scene.remove(drawing);
+    let damage = world.frame().damage;
+    assert!(damage.iter().any(|d| d.bottom > 16), "{damage:?}");
 }
 
 /// The part of a bar that is done says that it is as high as the bar.
@@ -283,6 +338,37 @@ fn what_fills_something_thin_is_thin() {
             (cells(0, 6, 2, 7), [0.0, 0.0]),
         ]
     );
+}
+
+/// What is painted again when something thin gets as high as its cell, or what is in it no longer fills it.
+#[test]
+fn what_fills_something_thin_changes_with_it() {
+    let mut world = terminal(20, 6);
+    let px = |v: f32| Value::Extent(Extent::Px(v));
+    let all = Value::Extent(Extent::Ratio(1.0));
+    let inside = view(NodeKind::Box)
+        .p(PropId::Width, all.clone())
+        .slot(PropId::Height, 0)
+        .fill(BLUE);
+    let around = view(NodeKind::Box)
+        .p(PropId::Width, all.clone())
+        .slot(PropId::Height, 0)
+        .with([inside]);
+    let around = world.add(around);
+    let inside = world.child(around, 0);
+    world.set(inside, 0, all);
+    let there = cells(0, 0, 20, 1);
+    let mut now = |changed, value: Value| {
+        world.set(changed, 0, value);
+        let damage = world.frame().damage;
+        let window = world.scene.window.pixels();
+        let notes = look_at(&mut world, window);
+        (damage.len(), notes.boxes[0].0.edges, notes.boxes[0].0.meant)
+    };
+    assert_eq!(now(around, px(6.0)), (1, there, [0.0, 6.0]));
+    assert_eq!(now(around, px(16.0)), (1, there, [0.0, 0.0]));
+    assert_eq!(now(around, px(6.0)), (1, there, [0.0, 6.0]));
+    assert_eq!(now(inside, px(16.0)), (1, there, [0.0, 0.0]));
 }
 
 #[test]
@@ -524,6 +610,25 @@ fn a_scroll_moves_by_lines() {
         bar.from > 0.4 && bar.to < 2.1 && bar.to - bar.from > 0.5,
         "{bar:?}"
     );
+}
+
+/// What shows the focus is over what is in a view, and stays there when that moves.
+#[test]
+fn the_focus_does_not_move_with_what_scrolls() {
+    let mut world = terminal(20, 5);
+    let lines = (0..30).map(|n| text(&format!("Line {n}")));
+    let list = view(NodeKind::Scroll)
+        .size(160.0, 80.0)
+        .p(PropId::Focusable, Value::Bool(true))
+        .p(PropId::FocusRing, Value::Color(RED));
+    let list = world.add(list.with([column().with(lines)]));
+    world.frame();
+    world.scene.focus(Some(list), true);
+    world.frame();
+    world.scene.scroll_to(list, Point::new(0.0, 32.0));
+    let damage = world.frame().damage;
+    let is_new = |y: i32| damage.iter().any(|d| d.top <= y && d.bottom >= y + 16);
+    assert!((0..5).all(|line| is_new(line * 16)), "{damage:?}");
 }
 
 #[test]

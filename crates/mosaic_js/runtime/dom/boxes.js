@@ -78,6 +78,9 @@ const widthNow = (el, isLeast) => {
   if (isLeast && !/^(visible)?$/.test(v['overflow-x'] || '')) return low ?? 0;
   const parts = !isText(el) ? el.children.filter(c => !isOut(valuesOf(c))).map(c => ownWidth(c, isLeast))
     : [isLeast ? LETTER * Math.max(...el.textContent.split(/\s/).map(word => word.length)) : textSize(el, Infinity)[0]];
+  // A `layout` says so how wide it wants to be, and at least has to be.
+  const said = !parts.length && /^minmax\(([\d.]+)px,\s*([\d.]+)px\)$/.exec(v['grid-template-columns']);
+  if (said) parts.push(+said[isLeast ? 1 : 2]);
   const inside = isRow(v) ? sum(parts) + (px(v['column-gap']) || 0) * Math.max(parts.length - 1, 0) : Math.max(0, ...parts);
   return limited(inside + left + right, low, px(v['max-width']));
 };
@@ -124,7 +127,8 @@ const place = (el, x, y, width, height) => {
 /** What has its place by its distance from sides of the window, or of what it is in. */
 const outside = (el, v, x, y, width, height) => {
   const [left, top, right, bottom] = SIDES.map((side, i) => px(v[side], i % 2 ? height : width));
-  const w = left !== undefined && right !== undefined ? width - left - right : Math.min(width, px(v.width, width) ?? ownWidth(el));
+  const w = /^m(ax|in)-content$/.test(v.width) ? ownWidth(el, v.width === 'min-content')
+    : left !== undefined && right !== undefined ? width - left - right : Math.min(width, px(v.width, width) ?? ownWidth(el));
   const box = place(el, x, y, w, top !== undefined && bottom !== undefined ? height - top - bottom : undefined);
   shift(el, left ?? (right === undefined ? 0 : width - right - box.w), top ?? (bottom === undefined ? 0 : height - bottom - box.h));
 };
@@ -198,6 +202,8 @@ const inGrid = (flow, v, x, y, width, height) => {
   // The children of a `Box` have the same cell.
   const isBox = flow.length < 2 || flow.every(([, v]) => /^1\s*\/\s*1/.test(v['grid-area'] || ''));
   const columns = isBox ? [[x, width]] : columnsOf(v, x, width, px(v['column-gap']) || 0);
+  // A `layout` says so how high it is, and its children aren't in the flow.
+  const given = isBox ? px(v['grid-template-rows']) : undefined;
   let at = y, high = 0;
   flow.forEach(([c, own], i) => {
     const [left, w] = columns[i % columns.length], isHigh = isBox && /^(stretch|normal)$/.test(across(own, v));
@@ -207,5 +213,5 @@ const inGrid = (flow, v, x, y, width, height) => {
     high = Math.max(high, box.h);
   });
   if (isBox) for (const [c, own] of flow) shift(c, 0, start(across(own, v), Math.max(high, height || 0), boxes.get(c).h));
-  return [flow.length ? width : 0, at + high - y];
+  return [flow.length ? width : 0, given ?? at + high - y];
 };

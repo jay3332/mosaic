@@ -1,0 +1,37 @@
+import std.test.{TestClock}
+import std.ui.{Button}
+
+// The computed value names a state that the task writes, but only in a part that nobody asks for. So the optimizer takes the name out.
+component App {
+  state name = "a"
+  state base = 1
+  computed twice = base + (name, base).1
+  async func work() -> int {
+    let now = twice
+    name += "b"
+    await clock.sleep(10ms)
+    return now
+  }
+  consume clock
+  async computed result = work()
+  Column {
+    Text("$name ${result.value ?? -1}")
+    Button(on click => base += 1) { "more" }
+  }
+}
+
+test "script" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  print(view.text)
+  clock.advance(20ms)
+  print(view.text)
+  view.find(.button).click()
+  clock.advance(20ms)
+  print(view.text)
+}
+
+// prints "ab -1\nmore"
+// prints "ab 2\nmore"
+// prints "abb 4\nmore"
+// ends

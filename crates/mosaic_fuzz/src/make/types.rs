@@ -7,6 +7,7 @@ use super::own::own;
 use crate::ast::*;
 use crate::program::{LIBRARY, ORDER, REST, RESULT};
 use crate::value::Value;
+use crate::walk::uses;
 
 impl Gen {
     /// A type of values. Deeper ones have parts.
@@ -774,6 +775,7 @@ impl Gen {
     /// The expression, so that its type is found where none is expected.
     pub(crate) fn alone(&mut self, e: Expr) -> Expr {
         match own(&e) {
+            _ if self.is_matched(&e) => self.keep(e),
             super::own::Own::Fixed | super::own::Own::Flexible(true) => e,
             _ => self.keep(e),
         }
@@ -781,11 +783,20 @@ impl Gen {
 
     /// The expression, so that it has its type by itself and doesn't take on another one.
     pub(crate) fn fixed(&mut self, e: Expr) -> Expr {
-        if own(&e) == super::own::Own::Fixed {
+        if own(&e) == super::own::Own::Fixed && !self.is_matched(&e) {
             e
         } else {
             self.keep(e)
         }
+    }
+
+    /// Whether something in it may have another type here than where its name was made.
+    fn is_matched(&self, e: &Expr) -> bool {
+        if self.matched.is_empty() {
+            return false;
+        }
+        let all = uses(e);
+        self.matched.iter().any(|id| all.contains(id))
     }
 }
 

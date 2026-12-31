@@ -1,4 +1,4 @@
-//! Programs with an interface as pages, in Node with the small stand-in for a browser that [`mosaic_js`] has for this.
+//! Programs with an interface as pages: in Node with the small stand-in for a browser that [`mosaic_js`] has for this, or in Chromium.
 //!
 //! The test of the program does what its script says, and prints. So this compares what a program does, and not how it
 //! looks.
@@ -23,10 +23,15 @@ use super::{Backend, Job, Outcome};
 pub struct Page {
     folder: Folder,
     is_dev: bool,
+    /// In a real browser instead of the stand-in.
+    is_real: bool,
     checker: Checker,
 }
 
 impl Page {
+    /// What findings of a release in Chromium are called.
+    pub const CHROMIUM: &'static str = "page-chromium";
+
     /// What findings are called.
     pub fn name(is_dev: bool) -> &'static str {
         if is_dev { "page-dev" } else { "page" }
@@ -47,6 +52,24 @@ impl Page {
         Ok(Self {
             folder,
             is_dev,
+            is_real: false,
+            checker: Checker::default(),
+        })
+    }
+
+    /// A release in Chromium. Node has to find Playwright, with `NODE_PATH` for example.
+    ///
+    /// # Errors
+    /// If there is no room for its files.
+    pub fn in_chromium() -> Result<Self, String> {
+        let folder = Folder::new("page_chromium")?;
+        folder.write("report.mjs", REPORT)?;
+        folder.write("run.mjs", CHROMIUM_DRIVER)?;
+        folder.write("package.json", r#"{ "type": "module" }"#)?;
+        Ok(Self {
+            folder,
+            is_dev: false,
+            is_real: true,
             checker: Checker::default(),
         })
     }
@@ -89,6 +112,55 @@ for (let i = +process.argv[2]; i < +process.argv[3]; i++) {
   say(printed.join('') + end + '\n');
 }
 // Something may still wait.
+process.exit();
+"#;
+
+/// The same in Chromium. A page that doesn't answer any more can't be closed either, so everything ends then, and the
+/// next programs get another browser.
+const CHROMIUM_DRIVER: &str = r#"
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { endOf, quoted, say } from './report.mjs';
+const { chromium } = createRequire(import.meta.url)('playwright');
+const files = { '/app.css': 'text/css', '/app.js': 'text/javascript' };
+const css = readFileSync('app.css', 'utf8');
+const server = createServer(({ url }, answer) => {
+  const path = url.split('?')[0], kind = files[path];
+  answer.writeHead(200, { 'content-type': kind || 'text/html' });
+  answer.end(kind ? readFileSync(`.${path}`) : path === '/around' ? '<!doctype html><iframe src="/" style="position:fixed;top:0;left:0;border:0;width:1280px;height:800px"></iframe>'
+    : `<!doctype html><html lang="en"><meta charset="utf-8"><style>${css}</style><body></body>`);
+});
+await new Promise(done => server.listen(0, '127.0.0.1', done));
+const address = `http://127.0.0.1:${server.address().port}`, browser = await chromium.launch();
+for (let i = +process.argv[2]; i < +process.argv[3]; i++) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } }), problems = [];
+  page.on('pageerror', error => problems.push(error));
+  // In a frame, as `mosaic test` has it: its size is that of the window, which a test can change.
+  await page.goto(`${address}/around`);
+  const frame = page.frames()[1];
+  say(`=== ${i}\n`);
+  let timer;
+  const late = new Promise(done => { timer = setTimeout(done, 20000, 'late') });
+  const over = frame.evaluate(async i => {
+    const told = [];
+    console.log = text => { told.push(text) };
+    const { tests, runTest } = await import('/app.js');
+    const error = await runTest(tests[i][1], tests[i][2]).then(() => null, error => ({ message: String(error?.message ?? error), stack: error?.stack }));
+    return { told, error };
+  }, i).catch(error => ({ told: [], error }));
+  const end = await Promise.race([over, late]);
+  clearTimeout(timer);
+  if (end === 'late') {
+    say('takes too long\n');
+    await Promise.race([browser.close(), new Promise(done => setTimeout(done, 1000))]);
+    process.exit();
+  }
+  const { told, error } = end, wrong = error || problems[0];
+  say(told.map(text => `prints ${quoted(text)}\n`).join('') + (wrong ? endOf(wrong) : 'ends') + '\n');
+  await page.close();
+}
+await browser.close();
 process.exit();
 "#;
 
@@ -151,12 +223,16 @@ impl Batch for Page {
         node.current_dir(self.folder.path())
             .arg("run.mjs")
             .args([from, count].map(|n| n.to_string()));
-        process::run(&mut node, Duration::from_secs(120))
+        let limit = if self.is_real { 900 } else { 120 };
+        process::run(&mut node, Duration::from_secs(limit))
     }
 }
 
 impl Backend for Page {
     fn name(&self) -> &str {
+        if self.is_real {
+            return Self::CHROMIUM;
+        }
         Self::name(self.is_dev)
     }
 

@@ -111,6 +111,45 @@ scenarios.cancel_from_the_inside_out = () => {
     }()));
   }, () => { turn(type), clock.advance(500), turn(type), clock.advance(1000) });
 };
+scenarios.a_defer_that_stops = () => {
+  let isOpen = true;
+  return [up => column(up, (o, n) => {
+    n.append(push('close', () => { isOpen = false, mark(o, 1) }));
+    const Panel = up => column(up, o => {
+      const work = function* (name) {
+        try {
+          try {
+            try { yield* sleep(1000) } finally { if (!m.stopped._by) print(`${name}: third defer`) }
+          } finally {
+            if (!m.stopped._by) print(`${name}: second defer`), m.stop('program.panic', "it can't end");
+          }
+        } finally { if (!m.stopped._by) print(`${name}: first defer`) }
+      };
+      mount(o, () => { gone(o, () => print('the panel goes')), start(o, work('older')) });
+      mount(o, () => start(o, work('newer')));
+    });
+    const r = spot(o, undefined, n, [b => { b._n = Panel(b)._n }]);
+    (o._u = d => choose(r, isOpen ? 0 : 1, d))(-1);
+  }), () => click('close')];
+};
+scenarios.one_of_two_calls_stops_at_its_end = () => {
+  let query = '', type;
+  return watching({}, o => {
+    const wait = function* (name) {
+      print(`${name} waits`);
+      try { yield* sleep(1000) } finally {
+        if (!m.stopped._by) {
+          print(`${name} ends`);
+          if (name === 'right') m.stop('program.panic', "it can't end");
+        }
+      }
+    };
+    type = () => { query += 'r', mark(o, 1) };
+    watch(o, () => query, () => start(o, function* () {
+      try { yield* all([begin(o, wait('left')), begin(o, wait('right'))]) } finally { if (!m.stopped._by) print('the search ends') }
+    }()));
+  }, () => { turn(type), turn(type) });
+};
 scenarios.cancelled_while_it_waits_for_a_task = () => {
   let n = 1, next;
   return watching({}, o => {

@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use mosaic_base::{BitSet, Idx, Span};
-use mosaic_ir::{BlockId, CellId, CellKind, CompId, CompKind, View};
+use mosaic_ir::{BlockId, CellId, CellKind, CompId, CompKind, TyId, View};
 
 use super::html::{self, NodeRef, Part};
 use super::plan::What;
@@ -543,11 +543,13 @@ impl<'p> Gen<'p> {
                 self.body.cells.set_bits(*cell, bit);
             }
         }
-        let is_read = std::rc::Rc::new(std::cell::Cell::new(false));
-        for (cell, value) in bound.cells.iter().flatten() {
-            self.body
-                .cells
-                .bind_later(*cell, value.clone(), is_read.clone());
+        let mut is_read = Vec::with_capacity(bound.cells.len());
+        for names in &bound.cells {
+            let is_one_read = std::rc::Rc::new(std::cell::Cell::new(false));
+            for (cell, value) in names {
+                (self.body.cells).bind_later(*cell, value.clone(), is_one_read.clone());
+            }
+            is_read.push(is_one_read);
         }
         let (mut frame, template) = self.in_frame(id, b, next_bit, |g| views(g, b));
         let uses = frame.uses();
@@ -555,9 +557,18 @@ impl<'p> Gen<'p> {
         let mut first = Vec::new();
         let mut params = Vec::new();
         let mut args = Vec::new();
+        let mut held = Vec::new();
         if !bound.vars.is_empty() {
             let news: Vec<Var> = bound.vars.iter().map(|_| self.var("v")).collect();
-            for ((var, new), bit) in bound.vars.iter().zip(&news).zip(&bits) {
+            for (i, ((var, new), bit)) in bound.vars.iter().zip(&news).zip(&bits).enumerate() {
+                // A handler can read it after something has changed the list that it came from.
+                let is_held = is_read[i].get() && self.types.owns(bound.types[i]);
+                let mut value = js::Expr::from(*new);
+                if is_held {
+                    value = self.call("share", vec![value], Span::default());
+                    let own = self.call("share", vec![(*var).into()], Span::default());
+                    held.push(Stmt::expr(own));
+                }
                 let mut test = js::Expr::binary(Binary::Ne, (*var).into(), (*new).into());
                 if bound.in_place != 0 {
                     let d = js::Expr::from(frame.changed);
@@ -565,7 +576,7 @@ impl<'p> Gen<'p> {
                         js::Expr::binary(Binary::BitAnd, d, js::Expr::int(bound.in_place.into()));
                     test = js::Expr::binary(Binary::Or, test, is_in);
                 }
-                let mut then = vec![Stmt::expr(js::Expr::assign((*var).into(), (*new).into()))];
+                let mut then = vec![Stmt::expr(js::Expr::assign((*var).into(), value))];
                 if uses & bit != 0 {
                     then.push(Stmt::expr(js::Expr::Assign(
                         Some(Binary::BitOr),
@@ -578,11 +589,12 @@ impl<'p> Gen<'p> {
             args.push(bound.value());
         }
         // Handlers need the last values, even if no view shows them.
-        if uses & own == 0 && !is_read.get() {
+        if uses & own == 0 && !is_read.iter().any(|is_read| is_read.get()) {
             first.clear();
         }
         let update = self.updater(b, &mut frame, params, first, args);
-        let mut body = std::mem::take(&mut frame.first);
+        let mut body = held;
+        body.append(&mut frame.first);
         body.extend(template);
         body.append(&mut frame.make);
         body.extend(update);
@@ -623,6 +635,8 @@ impl<'p> Gen<'p> {
 pub(super) struct Bound {
     /// The variables that the block gets its values in.
     pub vars: Vec<Var>,
+    /// And the types of these values.
+    pub types: Vec<TyId>,
     /// For each of them, the cells that are read from it, and how.
     pub cells: Vec<Vec<(CellId, js::Expr)>>,
     /// How the values come.

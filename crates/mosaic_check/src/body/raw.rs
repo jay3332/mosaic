@@ -42,20 +42,31 @@ pub(super) fn has_raw(value: &ast::Expr) -> bool {
 
 /// The place of each `raw` that is what a branch of a value has.
 fn each_raw(e: &ast::Expr, found: &mut dyn FnMut(Span)) {
+    each_last(e, &mut |e| {
+        if matches!(&e.kind, ExprKind::Raw(value) if !matches!(value.kind, ExprKind::Str(_))) {
+            found(e.span);
+        }
+    });
+}
+
+/// What a value can be in the end: itself, or what its branches have, each with and without the brackets around it.
+pub(super) fn each_last(e: &ast::Expr, found: &mut dyn FnMut(&ast::Expr)) {
     let mut last = |block: &ast::Block| {
         if let Some(StmtKind::Expr(e)) = block.stmts.last().map(|s| &s.kind) {
-            each_raw(e, found);
+            each_last(e, found);
         }
     };
     match &e.kind {
-        ExprKind::Paren(inner) => each_raw(inner, found),
+        ExprKind::Paren(inner) => {
+            found(e);
+            each_last(inner, found);
+        }
         ExprKind::If(i) => {
             last(&i.then);
             i.or_else.iter().for_each(last);
         }
         ExprKind::Match(m) => m.arms.iter().for_each(|arm| last(&arm.body)),
         ExprKind::Block(block) => last(block),
-        ExprKind::Raw(value) if !matches!(value.kind, ExprKind::Str(_)) => found(e.span),
-        _ => {}
+        _ => found(e),
     }
 }

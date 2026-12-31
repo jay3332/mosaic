@@ -115,6 +115,13 @@ impl Scene {
         is_pointed.then_some(view)
     }
 
+    /// Whether a hint is there only because the pointer is on it. For tests.
+    #[cfg(test)]
+    pub(crate) fn hint_stays(&self) -> bool {
+        let anchor = self.anchor_of_pointed_hint();
+        anchor.is_some_and(|view| !self.input.hover.chain.contains(&view))
+    }
+
     /// The innermost view of a chain that has such a layer. All views of the chain have this state.
     fn anchor_in(&self, chain: &[NodeId], state: Interaction) -> Option<NodeId> {
         let hints = self.layers.iter().filter_map(|&ix| {

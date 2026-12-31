@@ -20,8 +20,6 @@ pub(super) struct Facts {
     /// Only the running program knows its level.
     level_changes: bool,
     has_href: bool,
-    /// The program computes the address, so it can be empty.
-    href_changes: bool,
     /// The arrow keys go through what is in it.
     is_focus_group: bool,
     /// It can always have the focus.
@@ -37,6 +35,8 @@ pub(super) struct Facts {
     pub takes_focus: bool,
     /// It can have the focus without `focusable` too.
     is_control: bool,
+    /// It could have the focus without an `href`. Where only some uses bring a `click`, the page asks.
+    is_otherwise_focused: bool,
     pub has_exit: bool,
     takes_text: bool,
     can_be_empty: bool,
@@ -204,8 +204,6 @@ impl Facts {
             has(style, PropId::Href)
                 && constant(style, PropId::Href).is_none_or(|e| text(e) != Some(""))
         });
-        let href_changes = styles()
-            .any(|style| has(style, PropId::Href) && constant(style, PropId::Href).is_none());
         let takes_text = node.kind == NodeKind::TextInput;
         let is_focusable = is_set(PropId::Focusable);
         Self {
@@ -216,7 +214,6 @@ impl Facts {
             level,
             level_changes: level.is_none() && styles().any(|style| has(style, PropId::Level)),
             has_href,
-            href_changes,
             is_focus_group: styles().any(|style| {
                 has(style, PropId::FocusGroup)
                     && constant(style, PropId::FocusGroup)
@@ -231,12 +228,18 @@ impl Facts {
             is_layer: node.kind == NodeKind::Layer && !is_set(PropId::HoverOnly),
             takes_focus: takes_text || is_focusable || has_href || events.contains(EventId::Click),
             is_control: takes_text || has_href || events.contains(EventId::Click),
+            is_otherwise_focused: takes_text || is_focusable || sure.click,
             has_exit: styles().any(|style| has(style, PropId::Exit) || has(style, PropId::Animate)),
             takes_text,
             can_be_empty: node.kind == NodeKind::Text && can_be_empty(program, node, layer, style),
             is_live: is_set(PropId::Live),
             events,
         }
+    }
+
+    /// Whether it can have the focus wherever its component is used, also without an `href`.
+    pub fn always_takes_focus(&self) -> bool {
+        self.takes_text || self.is_stop || self.clicks
     }
 
     fn is_pressed(&self) -> bool {
@@ -268,8 +271,8 @@ pub(in crate::code) struct Element {
     pub level: Option<i64>,
     /// It has `tabindex=0`, because it wouldn't take the focus by itself.
     pub is_stop: bool,
-    /// It is a link without an `<a>`, and can have the focus only while it leads somewhere.
-    pub stops_as_link: bool,
+    /// It has that only for its `href`.
+    pub is_link_stop: bool,
     /// Something in the program lets it have the focus. Others don't get it, whatever their `tab_index` says.
     takes_focus: bool,
     /// It can have the focus without `focusable` too, so `false` only leaves it out for Tab.
@@ -291,7 +294,7 @@ pub(in crate::code) struct Element {
     pub has_leaving: bool,
     /// It is a text that has no letters at times, and is a line high all the same.
     pub can_be_empty: bool,
-    /// Keys pick up something here: 1, or 2 if it only has the focus for that.
+    /// Keys pick up something here: 1, 2 if it only has the focus for that, or 3 if only some uses of its component let it have the focus.
     pub picks: u8,
     /// What is in it is read by itself, whatever name it has.
     is_read_apart: bool,
@@ -415,9 +418,8 @@ impl Element {
         }
         if facts.has_href {
             if inside.has_focus {
-                out.role = Some("link");
-                out.stops_as_link = facts.href_changes && !other_stop;
-                out.is_stop = !out.stops_as_link;
+                (out.role, out.is_stop) = (Some("link"), true);
+                out.is_link_stop = !facts.is_otherwise_focused;
             } else {
                 // Without an address it is none of the browser's links, but whatever else its role says.
                 out.is_stop = facts.role_changes && other_stop;

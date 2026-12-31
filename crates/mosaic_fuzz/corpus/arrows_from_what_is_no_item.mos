@@ -1,0 +1,48 @@
+import std.ui.{Button}
+
+// A view with `tab_index: -1` is no item of the focus group around it. From there, an arrow leads to the first item or the last.
+component App {
+  Column {
+    Column(focus_group: .vertical) {
+      Button(on click {}, on focus => print("a"), tab_index: -1) { "a" }
+      Button(on click {}, on focus => print("b")) { "b" }
+      Button(on click {}, on focus => print("c")) { "c" }
+      Button(on click {}, on focus => print("d")) { "d" }
+    }
+    Row(focus_group: .horizontal, direction: .right_to_left) {
+      Button(on click {}, on focus => print("e")) { "e" }
+      Button(on click {}, on focus => print("f")) { "f" }
+      Button(on click {}, on focus => print("g"), tab_index: -1) { "g" }
+    }
+  }
+}
+
+test "script" {
+  let view = render App()
+  view.find(.button, "a").click()
+  view.press(.up)
+  view.find(.button, "a").click()
+  view.press(.down)
+  view.find(.button, "a").click()
+  view.press(.home)
+  view.find(.button, "a").click()
+  view.press(.end)
+  view.find(.button, "g").click()
+  view.press(.left)
+  view.find(.button, "g").click()
+  view.press(.right)
+}
+
+// prints "a"
+// prints "d"
+// prints "a"
+// prints "b"
+// prints "a"
+// prints "b"
+// prints "a"
+// prints "d"
+// prints "g"
+// prints "e"
+// prints "g"
+// prints "f"
+// ends

@@ -1,0 +1,18 @@
+import std.ui.{ListRow, RowList}
+
+component App {
+  state list = [1, 2, 3]
+  state some: Set<string> = ["2"]
+  Column {
+    RowList(label: "list", items: list, key: n => "$n", row: n => ListRow("row $n"), chosen: some, on chosen_change(all) => some = all)
+    Text("end")
+  }
+}
+
+test "script" {
+  let view = render App()
+  print(view.text.lines().join(", "))
+}
+
+// prints "row 1, row 2, row 3, end"
+// ends

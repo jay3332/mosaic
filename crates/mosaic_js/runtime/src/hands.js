@@ -186,6 +186,15 @@ export const atRest = look => {
   all.forEach(([a, at]) => { a.currentTime = at });
   return seen;
 };
+/**
+ * No event of a test makes a view `:hover` or `:active` in a browser. So styles ask for `data-hover` and `data-active` there, which `markUnder` sets on what
+ * these would be true for.
+ */
+const marked = selector => selector.replace(/:(hover|active)(?![\w-])/g, '[data-$1]');
+const markUnder = (name, target) => {
+  document.querySelectorAll(`[${name}]`).forEach(n => n.contains(target) || n.removeAttribute(name));
+  for (let n = target; n?.setAttribute; n = n.parentNode) if (!n.hasAttribute(name)) n.setAttribute(name, '');
+};
 /** Media queries can't be told what a test has said about the device, so they get another condition: one that is always true, or never. */
 export const followMedia = () => {
   const said = [[/\(prefers-reduced-motion:\s*([\w-]+)\)/g, 'reduce', surroundings._less], [/\(hover:\s*([\w-]+)\)/g, 'hover', surroundings._hovers]];
@@ -197,6 +206,7 @@ export const followMedia = () => {
           : all.replace(query, (_, want) => want === yes === holds ? '(min-width:0)' : '(max-width:0)'), rule._media);
         if (rule.media.mediaText !== text) rule.media.mediaText = text;
       }
+      if (document.elementFromPoint && rule.selectorText && marked(rule.selectorText) !== rule.selectorText) rule.selectorText = marked(rule.selectorText);
       if (rule.cssRules) look(rule.cssRules);
     }
   };
@@ -212,6 +222,10 @@ export const prepareTest = () => {
     const said = query === '(prefers-reduced-motion:reduce)' ? surroundings._less : query === '(hover:hover)' ? surroundings._hovers : undefined;
     return said === undefined ? matchMedia(query) : { matches: said, addEventListener() {} };
   };
+  if (document.elementFromPoint) {
+    const { matches } = Element.prototype;
+    Element.prototype.matches = function (selector) { return matches.call(this, marked(selector)) };
+  }
   const still = ['', ' *', ' ::before', ' ::after'].map(part => '[data-still]' + part);
   document.head.insertAdjacentHTML('beforeend', `<style>html,body,${still}{transition:none!important;animation:none!important}</style>`);
   // What the browser tells later was told at once, by `rest`, `scrollWith` and `holdMotion`.
@@ -309,9 +323,14 @@ export const bringUp = view => {
   hints._left = view._focus;
   view._focus?.focus();
 };
+/** Everything that the program has done until now, also with the frames after it. Something else than the window that is used can have changed it, such as a service. */
+const catchUp = () => {
+  untilIdle();
+  if (!now._busy && hands._view && hasChanged()) rest();
+};
 /** Before something is done with a window. */
 export const using = view => {
-  untilIdle();
+  catchUp();
   bringUp(view);
   return view._el;
 };
@@ -323,7 +342,7 @@ export const windowOf = el => {
 /** Before something is asked about a view, or done with it: brings up its window. */
 export const viewOf = el => {
   if (!el.isConnected) stop('test.gone', 'this view has been removed');
-  untilIdle();
+  catchUp();
   if (!el.isConnected) stop('test.gone', 'this view has been removed');
   const view = windowOf(el)?._shows;
   view && bringUp(view);
@@ -531,7 +550,11 @@ export const reach = (el, spot) => {
   el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   rest();
   let { left, right, top, bottom } = el.getBoundingClientRect();
-  if (!document.elementFromPoint) return [...spot ? spotIn(el, spot) : [(left + right) / 2, (top + bottom) / 2], el];
+  if (!document.elementFromPoint) {
+    // Places are not exact there, but what is behind a modal layer is reached nowhere.
+    if (behind()(el)) unreachable(el, "is behind a modal layer, so it can't be reached");
+    return [...spot ? spotIn(el, spot) : [(left + right) / 2, (top + bottom) / 2], el];
+  }
   if (left >= right || top >= bottom) unreachable(el, 'has no size, so nothing of it can be reached');
   for (let n = el; n && n !== document.documentElement; n = n._layer ? null : n.parentElement) if (n !== el && getComputedStyle(n).overflow !== 'visible') {
     const r = n.getBoundingClientRect();
@@ -556,6 +579,11 @@ export const dispatch = (target, Kind, type, more) => {
   const e = new Kind(type, { bubbles: true, cancelable: true, composed: true, view: globalThis.window, ...more });
   // The speed of a pointer goes by the clock of the test.
   Object.defineProperty(e, 'timeStamp', { value: hands._time });
+  if (document.elementFromPoint) {
+    if (type === 'pointerover') markUnder('data-hover', target);
+    if (type === 'pointerdown') markUnder('data-active', target);
+    if (type === 'pointerup' || type === 'pointercancel') markUnder('data-active', null);
+  }
   return target.dispatchEvent(e);
 };
 /** The mouse: `at` is `[x, y, element]`. */
@@ -812,16 +840,19 @@ export const afterKey = (el, named, text, { $shift: shift, $alt: alt }, command)
     el.value = value.slice(0, a) + add + end;
     select(el.value.length - end.length);
     dispatch(el, globalThis.InputEvent, 'input', { inputType: add ? 'insertText' : 'deleteContentBackward', data: add || null });
-  }, before = () => graphemes(value.slice(0, from)).at(-1)?.length || 0, behind = () => graphemes(value.slice(to))[0]?.length || 0;
+  }, before = at => graphemes(value.slice(0, at)).at(-1)?.length || 0, behind = at => graphemes(value.slice(at))[0]?.length || 0;
+  // With Shift, only the end with the caret moves.
+  const [anchor, caret] = el.selectionDirection === 'backward' ? [to, from] : [from, to];
+  const go = at => shift && el.selectionStart !== null ? el.setSelectionRange(Math.min(anchor, at), Math.max(anchor, at), at < anchor ? 'backward' : 'forward') : select(at);
   const [a, b] = isAll ? [0, value.length] : [from, to];
   if (named === 1) el.localName === 'textarea' && change(a, b, '\n');
   else if (text && !alt) change(a, b, text);
-  else if (named === 5) change(a === b ? a - before() : a, b, '');
-  else if (named === 6) change(a, a === b ? b + behind() : b, '');
-  else if (named === 9) select(a === b ? a - before() : a);
-  else if (named === 10) select(a === b ? b + behind() : b);
-  else if (named === 7 || named === 11) select(0);
-  else if (named === 8 || named === 12) select(value.length);
+  else if (named === 5) change(a === b ? a - before(a) : a, b, '');
+  else if (named === 6) change(a, a === b ? b + behind(b) : b, '');
+  else if (named === 9) go(shift || a === b ? caret - before(caret) : a);
+  else if (named === 10) go(shift || a === b ? caret + behind(caret) : b);
+  else if (named === 7 || named === 11) go(0);
+  else if (named === 8 || named === 12) go(value.length);
 };
 /** Goes to the next view that can have the focus, or with `back` to the one before. */
 export const tab = back => {
@@ -830,6 +861,8 @@ export const tab = back => {
   const el = list.at((next - (back ? i < 0 ? 1 : 2 : 0)) % list.length), places = [];
   for (let n = el; n; n = n.parentElement) places.push([n, n.scrollLeft, n.scrollTop]);
   el?.focus();
+  // As browsers do with the text of a field, but not for a test.
+  if (el && isField(el)) el.select();
   // The browser has scrolled to it, and tells that only with the next frame.
   places.forEach(([n, x, y]) => { if (n.scrollLeft !== x || n.scrollTop !== y) n.dispatchEvent(new Event('scroll')) });
 };

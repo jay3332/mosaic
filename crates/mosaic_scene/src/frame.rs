@@ -224,6 +224,7 @@ impl Scene {
             && !self.layers_stale
             && !self.lazies_stale
             && !self.scroll_moved
+            && self.scrolls_ahead.is_empty()
     }
 
     /// Computes styles and layout until nothing changes anymore.
@@ -247,13 +248,17 @@ impl Scene {
             motion::start_enters(self);
             self.update_paragraphs();
             self.note_passed();
+            let ahead = std::mem::take(&mut self.scrolls_ahead);
             let laid_out = self.update_layout(host) || unknown;
+            for &ix in &ahead {
+                self.nodes[ix].set(Flags::SCROLL_CHECK);
+            }
             // Sizes that nothing had before, and that nothing has yet.
             unknown = laid_out && motion::measured(self);
             if unknown {
                 continue;
             }
-            let scrolled = std::mem::take(&mut self.scroll_moved);
+            let scrolled = std::mem::take(&mut self.scroll_moved) || !ahead.is_empty();
             // First, because it knows better than the end of a scroll where that has to go.
             if laid_out || self.lazies_stale {
                 self.learn_heights();

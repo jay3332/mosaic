@@ -144,7 +144,8 @@ impl<'a> Geometry<'a> {
 
     /// Whether a node isn't painted with what it is in.
     pub fn is_apart(&self, ix: u32) -> bool {
-        self.nodes[ix].is_apart() && self.still != ix
+        let node = &self.nodes[ix];
+        node.is_layer() || node.is_lifted() && self.still != ix
     }
 
     pub fn look(&self, ix: u32, when: When) -> &'a Look {
@@ -232,11 +233,7 @@ impl<'a> Geometry<'a> {
             pose.offset.y += at.y;
             pose.opacity *= fade;
         }
-        if let Some(layer) = node.layer() {
-            let at = old.map_or(layer.at, |old| old.layer.0);
-            pose.offset.x += at.x;
-            pose.offset.y += at.y;
-        } else if self.still != ix
+        if self.still != ix
             && node.is_lifted()
             && let Some(lift) = node.lift()
         {
@@ -245,6 +242,10 @@ impl<'a> Geometry<'a> {
             pose.offset.y += at.y - rect.y;
             pose.scale *= lift.scale;
             pose.rotate += lift.rotate;
+        } else if let Some(layer) = node.layer() {
+            let at = old.map_or(layer.at, |old| old.layer.0);
+            pose.offset.x += at.x;
+            pose.offset.y += at.y;
         }
         if self.grid.is_cells() {
             // Cells are upright and have one size, so nothing in them is turned or scaled.
@@ -520,6 +521,24 @@ impl<'a> Geometry<'a> {
         let top = b.top.max(0.0) + p.top.max(0.0);
         let bottom = b.bottom.max(0.0) + p.bottom.max(0.0);
         [top, right, bottom, left]
+    }
+
+    /// Where the content of a node starts, and its box without padding and border.
+    pub fn content_box(&self, node: &Node, place: Place) -> (Place, IRect) {
+        let s = self.scale;
+        let [top, right, bottom, mut left] = self.insets(node);
+        let rect = node.full_rect();
+        // One that ends where it starts, because it is too thin for a number, has no pixels. Its content has none either.
+        let size = |from: f32, size: f32| if from + size > from { size } else { 0.0 };
+        let (width, height) = (
+            (size(rect.x, rect.width) - left - right).max(0.0),
+            (size(rect.y, rect.height) - top - bottom).max(0.0),
+        );
+        left += rect.x - node.rect().x;
+        (
+            place.step(left * s, top * s),
+            place.edges(left * s, top * s, (left + width) * s, (top + height) * s),
+        )
     }
 
     /// The box with its rounded corners.

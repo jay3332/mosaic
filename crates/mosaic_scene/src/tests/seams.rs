@@ -4,10 +4,10 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use mosaic_abi::{EventId, Interaction, NodeKind, PropId, Repeat};
+use mosaic_abi::{EventId, Interaction, NodeKind, Overflow, PropId, Repeat};
 use mosaic_text::FontDb;
 
-use super::{Call, Spec, World, block, column, fonts, string, text, view};
+use super::{Call, Spec, World, block, column, fonts, px, string, text, view};
 use crate::look::Fill;
 use crate::node::Extra;
 use crate::{
@@ -218,6 +218,15 @@ fn a_field_loses_the_focus_in_another_window() {
     world.scene.select(node, 0, 4);
     world.check();
     world.scene.focus(None, false);
+    world.check();
+    // The same if it goes away with the focus.
+    let away = field("other words").p(PropId::Exit, fade(1600.0));
+    let away = world.add(away);
+    world.check();
+    world.scene.focus(Some(away), false);
+    world.scene.select(away, 0, 4);
+    world.check();
+    world.scene.remove(away);
     world.check();
     // Nothing would end what is composed there.
     world.scene.focus(Some(node), false);
@@ -873,6 +882,20 @@ fn whole_pixels_of_what_is_scaled() {
             world.check();
         }
     }
+}
+
+/// A text that is too thin to end somewhere else than it starts shows none of its letters, which would stay when it goes.
+#[test]
+fn a_text_without_a_pixel_shows_nothing() {
+    let mut world = World::new(140.0, 60.0);
+    let words = text("Tiny")
+        .p(PropId::Overflow, Value::Enum(Overflow::Clip as u8))
+        .p(PropId::Width, px(1e-7));
+    let node = world.add(column().size(140.0, 60.0).pad(5.0).with([words]));
+    world.check();
+    let words = world.child(node, 0);
+    world.scene.remove(words);
+    world.check();
 }
 
 /// A box is painted in whole pixels, and what it is rounded by is stretched with it.

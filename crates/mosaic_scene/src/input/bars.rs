@@ -63,6 +63,8 @@ pub(super) struct Shown {
     hover: Option<(Which, bool)>,
     held: Option<Held>,
     painted: Vec<Painted>,
+    /// Those of them that are where they were in the frame before, and look the same.
+    stayed: Vec<Painted>,
 }
 
 /// A bar that is dragged.
@@ -272,6 +274,7 @@ impl Scene {
         };
         self.drop_wish(ix);
         motion::hold(self, ix);
+        self.set_pull(ix, Point::default());
         press.claim = Some(Claim::Taken);
         self.input.bars.held = Some(Held {
             bar,
@@ -369,6 +372,8 @@ pub(crate) fn update_bars(scene: &mut Scene) {
         let pixels = scroll.pixels(scale);
         let seen = scroll.bars.seen.replace(pixels).unwrap_or(pixels);
         let moved = [seen.1 != pixels.1, seen.0 != pixels.0];
+        let looks = |bars: &[Bar; 2]| bars.map(|bar| (bar.opacity, bar.wide));
+        let looked = looks(&scroll.bars.each);
         for ((bar, moved), active) in scroll.bars.each.iter_mut().zip(moved).zip(active) {
             if moved || active {
                 bar.until = Some(now + LINGER);
@@ -384,6 +389,9 @@ pub(crate) fn update_bars(scene: &mut Scene) {
             }
         }
         let bars = scroll.bars.each;
+        if looks(&bars) != looked {
+            scene.damage_picture_of(ix);
+        }
         for sideways in [false, true] {
             let opacity = bars[usize::from(sideways)].opacity;
             if opacity == 0.0 {
@@ -421,6 +429,9 @@ pub(crate) fn update_bars(scene: &mut Scene) {
     for new in painted.iter().filter(|new| !before.contains(new)) {
         scene.damage.add(new.area);
     }
+    let mut stayed = before;
+    stayed.retain(|old| painted.contains(old));
+    scene.input.bars.stayed = stayed;
     scene.input.bars.painted = painted;
 }
 
@@ -432,6 +443,13 @@ pub(crate) fn over_scroll(scene: &Scene, ix: u32, out: &mut Vec<IRect>) {
         let mut around = std::iter::successors(Some(ix), |&at| scene.nodes.parent(at));
         if around.any(|at| scene.nodes.id(at) == painted.bar.scroll) {
             out.push(painted.area);
+        }
+    }
+    // One in the scroll moves with everything else there, but its own scroll may have moved it back just as far.
+    for stayed in &scene.input.bars.stayed {
+        let inner = scene.nodes.find_any(stayed.bar.scroll);
+        if inner.is_some_and(|inner| inner != ix && scene.contains(ix, inner)) {
+            out.push(stayed.area);
         }
     }
 }

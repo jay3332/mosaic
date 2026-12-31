@@ -110,6 +110,15 @@ impl Reader<'_, '_> {
         self.c.terms.unknown(operation, operands, kind, refinement)
     }
 
+    /// What is written as `[a, b]`: a list, or something else that has parts.
+    pub(super) fn items(&mut self, items: &[Term], ty: TyId) -> Term {
+        let name = match self.c.kind(self.c.underlying(ty)) {
+            Ty::List(_) => ITEMS.to_owned(),
+            _ => named(self.c.show(ty), ty),
+        };
+        self.unknown(&name, items, ty)
+    }
+
     /// The same for what a function gives back.
     fn result(&mut self, operation: &str, operands: &[Term], ty: TyId) -> Term {
         let term = self.unknown(operation, operands, ty);
@@ -261,17 +270,13 @@ impl Reader<'_, '_> {
                 let of = self.term(of);
                 self.unknown(&name, &[of], ty)
             }
-            ExprKind::Tuple(parts)
-            | ExprKind::Struct(parts)
-            | ExprKind::List(parts)
-            | ExprKind::Concat(parts) => {
-                let is_list = matches!(e.kind, ExprKind::List(_))
-                    && matches!(self.c.kind(self.c.underlying(ty)), Ty::List(_));
+            ExprKind::List(items) => {
+                let items = self.all(items);
+                self.items(&items, ty)
+            }
+            ExprKind::Tuple(parts) | ExprKind::Struct(parts) | ExprKind::Concat(parts) => {
                 let parts = self.all(parts);
-                let name = match is_list {
-                    true => ITEMS.to_owned(),
-                    false => named(self.c.show(ty), ty),
-                };
+                let name = named(self.c.show(ty), ty);
                 self.unknown(&name, &parts, ty)
             }
             ExprKind::Variant(case, parts) => {
