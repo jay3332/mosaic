@@ -44,6 +44,8 @@ app Garden {
 }
 ```
 
+`theme: T` at a view gives this part all of `T`, and nothing of the theme around it. So `T` extends that one, `theme Compact: Orchard { space { md = 8px } }`, or it is `Base`. Otherwise it is the error `theme.lost_tokens`. For a part that is always light or dark, write `Orchard.light` or `Orchard.dark`.
+
 ## States and variants
 
 ```mosaic
