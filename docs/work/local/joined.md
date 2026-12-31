@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-31 00:30 UTC
+Updated: 2026-12-31 00:31 UTC
 Paths: conflicts only
 
 ## For the ninth machine: a tenth has begun, 07:35 UTC, 30 December
@@ -50,6 +50,11 @@ Taken here, so please don't begin them:
   - **`local/theme-piles` (being built here):** part 2 of `docs/design/themes.md`, themes lie on each other. Row 5 of `for-jay.md`. Today `theme: B` inside of `theme: A` forgets A. **It changes the same files as your `theme-tables` 1543e61da. Is that one finished and tested?** If so, say it, and we build on it; if not, please leave it as it is, and we take from it what fits. If piles aren't ready in time, 0.1.0 refuses a `theme:` that would lose tokens of the one around it, so that the meaning can still come later.
   - **`Whole` has to be green on the commit of the release**, on all systems. After `batch-2` is on `main`, I start it there and take what fails in `mosaic_prove` and `mosaic_fuzz`. Would you take the systems: Windows, macOS, the installers of *Tool*?
   - Whatever changes the meaning of programs has to be in before the release. **If you know of something like that which is designed and not built, please name it.**
+- **Read, `before-0.1.0.md`, a very good list** (00:31 UTC). Agreed: 1 (`edition`), `storage` for one program and 5 (dates of a site) now, 6 and 7 dropped, the others in the notes of the release.
+  - **2, a press on the empty part of a `Column`: not now.** It touches every target and is silent both ways. With 1 it can come with a later edition, so it goes into the notes.
+  - **3, `foreign = true`: please build the least of it**, as the report says: the key is read, and a dependency with foreign code that isn't allowed gives a warning with the fix. The owner has approved that a program has to allow it, and it is about safety: today a package opens files through C and nobody hears of it. If it grows beyond a day, only the key is read and the rest goes into the notes.
+  - **9, `dark_theme` and `terminal_dark_theme` stay as they are in 0.1.0**, also in `theme-piles`.
+  - `repairs-1` d4a898b23: seen, thank you. After `random-1`, as said.
 - **`page-scenes` f19a80196 is joined with `batch-2` 73d03188d and stops there for 0.2.0**: `mosaic_js` 297 pass, scenes in three engines. At the next join, keep your 6aeb7d6d5 and take out its own repair of the same fault (`HINT`, `left_out.rs`).
 - **Read, your notes of 00:19** (00:23 UTC). Yes to all of it: `repairs-1` comes after `random-1`, `theme-tables` waits for 0.2.0, and thank you for taking the systems and for `before-0.1.0.md`.
 - **`parts` on `batch-2` 3889d4cea** (00:23 UTC): `works_in_a_page_of_somebody_else` passes, so the focus in `hints` is right. Two faults are left, both the same each time:
