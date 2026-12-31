@@ -42,6 +42,11 @@ type Names = HashMap<Symbol, Value>;
 impl<'a> Look<'a> {
     /// The theme that an app in the project uses, which is `Plain` if it names none. Without an app it is `Base`, which most apps extend.
     pub fn of(project: &'a Project) -> Self {
+        Self::with(project, None)
+    }
+
+    /// The same for the theme with this name, whichever the app uses.
+    pub fn with(project: &'a Project, theme: Option<Symbol>) -> Self {
         let mut themes: HashMap<Symbol, (&'a Theme, FileId)> = HashMap::new();
         let (plain, base) = (Symbol::new("Plain"), Symbol::new("Base"));
         let mut used = None;
@@ -64,7 +69,7 @@ impl<'a> Look<'a> {
             }
         }
         let mut chain = Vec::new();
-        let mut next = Some(used.unwrap_or(base));
+        let mut next = Some(theme.or(used).unwrap_or(base));
         while let Some(&(theme, file)) = next.and_then(|name| themes.get(&name)) {
             // A theme that extends itself is a mistake that others tell.
             if chain.len() > themes.len() {

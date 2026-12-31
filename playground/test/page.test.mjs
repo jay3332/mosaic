@@ -642,6 +642,7 @@ export component App {
     Link("<img src=x onerror=alert(1)>", href: "${address}/moved?with=words")
   }
 }
+import std.ui.{Link}
 `);
   // So it runs, and this is what it got.
   await printed(page, 'network: failed');

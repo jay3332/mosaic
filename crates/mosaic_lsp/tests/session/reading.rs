@@ -133,6 +133,29 @@ fn hovers_know_themes_templates_and_apps() {
 }
 
 #[test]
+fn hovers_show_colors_that_are_made_from_others() {
+    let program = "component A { Text(\"a\", color: color.danger) }\nimport std.ui.{Base}\n";
+    // An app without a theme has them from `Base` too.
+    for app in ["", "app Small { window Main { A() } }\n"] {
+        let mut session = Session::new(&format!("{program}{app}"));
+        let found = hover(&mut session, "color.dan‸ger");
+        assert!(found.contains("data:image/svg+xml"), "{app}: {found}");
+    }
+}
+
+#[test]
+fn hovers_know_the_library_before_it_is_imported() {
+    let mut session = Session::new("component A { Button(width: clamp(1px, 2px, 3px)) }");
+    for (part, wanted, from) in [
+        ("But‸ton(", "component Button", "*From `std.ui`*"),
+        ("cla‸mp(", "func clamp", "*From `std.num`*"),
+    ] {
+        let found = hover(&mut session, part);
+        assert!(found.contains(wanted) && found.contains(from), "{found}");
+    }
+}
+
+#[test]
 fn hovers_know_what_is_read_while_compiling() {
     let mut session = Session::new("const notes = asset.text(\"notes.md\")");
     let found = hover(&mut session, "asset.te‸xt");
