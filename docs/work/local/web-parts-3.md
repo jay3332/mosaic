@@ -1,7 +1,7 @@
 # Web components, step 3
 
-Status: working
-Updated: 2026-12-31 01:26 UTC
+Status: ready
+Updated: 2026-12-31 01:37 UTC
 Paths: `crates/mosaic_js/runtime/src/{part,layer,env,ruler}.js`, `crates/mosaic_js/runtime/{names.js,build.mjs}`, `crates/mosaic_js/runtime/tests/part.page.js`, `crates/mosaic_js/src/runtime.rs`, `crates/mosaic_js/src/code/view/{guest,start,special}.rs`, `crates/mosaic_js/tests/parts*`, `crates/mosaic_tools/src/build/web_library.rs`, `crates/mosaic_cli/tests/program/build.rs`, `docs/design/web-parts.md`, `docs/guide/18-other-languages.md`, `skills/mosaic/references/targets.md`
 
 What leaves the element: layers, the focus, tooltips, what is said, sizes of texts and lazy lists. With it, `Dialog`, `Menu`, `Popover`, `IconButton` and a `TextField` with an `error` work in pages of others. It begins at [web-parts-2.md](web-parts-2.md).
@@ -28,7 +28,8 @@ Each is a commit of its own, in this order.
 ## How it was tested
 
 - Run 52873614731 (58c65fcfd) passes with all of `mosaic_js`: the tests in `part.page.js` and `layer.page.js`, and `tests/parts` in a browser with a readable and a small build. That is a page that cuts off and scales, one with styles for everything, one without a `<!doctype>`, two open dialogs and two open menus of one package, a dialog of the page above one of the package, tooltips, and long lists in three kinds of pages.
-- Run 52876792579 passes the same in the browser with the repair of the height, which came after that. It has also tried `parts.js` in WebKit, which passes, and in Firefox, where only `sound` fails: that machine has no sound for Firefox. The run as a whole counts as failed because of it.
+- Run 52876792579 passes the same in the browser with the repair of the height, which came after that. It has also tried `parts.js` in WebKit, which passes, and in Firefox, where only `sound` fails: Firefox says `OnMediaSinkAudioError`, most likely because that machine has no sound. The run as a whole counts as failed because of it.
+- In run 52874841141 (d95a1a2db), `makes_elements_for_pages` of `mosaic_cli` passes, with the colors for more contrast and a program that uses the package. All tests of that run pass. It counts as failed because of a remark of clippy about `build/device/mod.rs`, which isn't from here.
 
 What the browser has shown, all of it repaired and with a test:
 - The generator also put other words into `part.js` itself, so what a build has inside found nothing of the page. The focus didn't go back to the page, and a tooltip went away when the pointer went to it.
