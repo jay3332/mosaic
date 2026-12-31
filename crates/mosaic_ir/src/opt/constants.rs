@@ -14,7 +14,8 @@ use super::value::{Value, from_expr, is_constant, size_of_text, to_expr};
 use super::{Budget, OptLevel, OptOptions, Sizes};
 use crate::{
     Attr, Code, Component, Const, Conversion, Expr, ExprKind, Func, FuncBody, FuncId, GlobalId,
-    Pattern, Program, Rule, Spec, Theme, Token, TokenId, TyId, guards, mono, print, stacks,
+    Pattern, Program, READ_BY_ITSELF, Rule, Spec, Theme, Token, TokenId, TyId, guards, mono, print,
+    stacks,
     visit::{Visitor, VisitorMut, read, write},
 };
 
@@ -534,17 +535,6 @@ fn contrast(program: &mut Program, sizes: bool) -> Option<TokenId> {
     *note = Some(begin as u32);
     Some(token)
 }
-
-/// The tokens that whoever runs a program reads by themselves, also if its code names none.
-const READ_BY_ITSELF: [&str; 7] = [
-    "color.surface",
-    "color.text",
-    "color.focus",
-    "font.body",
-    "motion.enter",
-    "motion.exit",
-    "motion.settle",
-];
 
 /// Whether a token can make a difference: the code of the program reads it, or a token that is made from it in a theme that can be in force. A theme has
 /// values for tokens that only other themes declare too, so what nobody reads doesn't count.

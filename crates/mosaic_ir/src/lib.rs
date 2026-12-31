@@ -428,6 +428,17 @@ impl Context {
     }
 }
 
+/// The tokens that whoever runs a program reads by themselves, also if its code names none.
+pub const READ_BY_ITSELF: [&str; 7] = [
+    "color.surface",
+    "color.text",
+    "color.focus",
+    "font.body",
+    "motion.enter",
+    "motion.exit",
+    "motion.settle",
+];
+
 /// A theme token, or a pure expression over tokens such as `color.accent.lighter(0.05)`.
 #[derive(Clone, Debug)]
 pub struct Token {

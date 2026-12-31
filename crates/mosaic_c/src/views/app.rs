@@ -7,8 +7,8 @@ use mosaic_ir::locale::Directions;
 use mosaic_ir::outside::{has_messages_with_places, shows_films};
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
-    App, CompId, CompKind, Const, Expr, ExprKind, Fidelity, FuncId, Optimize, Program, ServiceId,
-    ThemeId, TokenId, Ty,
+    App, CompId, CompKind, Const, Expr, ExprKind, Fidelity, FuncId, Optimize, Program,
+    READ_BY_ITSELF, ServiceId, ThemeId, TokenId, Ty,
 };
 
 use super::Views;
@@ -136,12 +136,10 @@ const COLOR: &str = "color.text";
 const FONT: &str = "font.body";
 const FOCUS: &str = "color.focus";
 
-const ALL: [&str; 7] = [ENTER, EXIT, SETTLE, SURFACE, COLOR, FONT, FOCUS];
-
 /// The tokens that the library uses by itself.
 pub(super) fn tokens(program: &Program) -> Vec<(TokenId, bool)> {
     (program.tokens.iter_enumerated())
-        .filter(|(_, token)| ALL.contains(&token.name.as_str()))
+        .filter(|(_, token)| READ_BY_ITSELF.contains(&token.name.as_str()))
         .map(|(id, _)| (id, false))
         .collect()
 }
