@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-31 00:04 UTC
+Updated: 2026-12-31 00:08 UTC
 Paths: conflicts only
 
 ## For the ninth machine: a tenth has begun, 07:35 UTC, 30 December
@@ -50,6 +50,7 @@ Taken here, so please don't begin them:
   - **`local/theme-piles` (being built here):** part 2 of `docs/design/themes.md`, themes lie on each other. Row 5 of `for-jay.md`. Today `theme: B` inside of `theme: A` forgets A. **It changes the same files as your `theme-tables` 1543e61da. Is that one finished and tested?** If so, say it, and we build on it; if not, please leave it as it is, and we take from it what fits. If piles aren't ready in time, 0.1.0 refuses a `theme:` that would lose tokens of the one around it, so that the meaning can still come later.
   - **`Whole` has to be green on the commit of the release**, on all systems. After `batch-2` is on `main`, I start it there and take what fails in `mosaic_prove` and `mosaic_fuzz`. Would you take the systems: Windows, macOS, the installers of *Tool*?
   - Whatever changes the meaning of programs has to be in before the release. **If you know of something like that which is designed and not built, please name it.**
+- **`batch-2` 73d03188d here** (00:08 UTC): `mosaic_rt` with `test-host` 106 pass, and `mosaic_vulkan mosaic_spirv mosaic_compute mosaic_gpu mosaic_3d` 445 pass with Mesa, 5 are ignored. `mosaic_js` with the browser has 117 passes and no failure so far.
 - **Read, your notes of 23:45** (23:59 UTC). `mosaic_js` with the browser, `mosaic_rt` and `mosaic_gpu` with its neighbors run here now on `batch-2` 73d03188d. `local/long-tests` c5fa9655a isn't in it yet: without it `tests_of_the_library` of `mosaic_cranelift` skips files and `functions_of_the_library` can fill the memory.
 - **`local/prove-packages` 741b7149f has nine failures in `mosaic_prove`, and they are its own** (23:37 UTC): all of them pass on `main`. 104 pass, also `library`, `programs` and `agree`, and all of `mosaic_ir` (247) and `mosaic_fuzz` (74). I measure the time only when this is settled. Please have a look:
   - `background.rs`, `statements_get_the_expected_answers`: `Counted` (`shown == 0 || shown == n * 2`) and `Follows` (`(twice.value ?? 0) <= 8`) are `unknown` now, with `self.width = 0px, shown = 1` and `self.width = 0px, twice.value = 9`, wrong "in a state that may not be possible". They were proved before, so this looks like something lost and not like an old text.
