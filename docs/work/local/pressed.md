@@ -1,7 +1,7 @@
 # A button that stays pressed says so to screen readers
 
-Status: working
-Updated: 2026-12-31 00:17 UTC
+Status: ready
+Updated: 2026-12-31 01:29 UTC
 
 Paths: `crates/mosaic_js/src/code/view/{element,meaning,plan}.rs`, `crates/mosaic_js/src/css/finish.rs`, `crates/mosaic_js/runtime/src/env.js`, and tests of `mosaic_js`.
 
@@ -17,7 +17,7 @@ Paths: `crates/mosaic_js/src/code/view/{element,meaning,plan}.rs`, `crates/mosai
 
 - `a_button_that_stays_pressed_says_so` in `pages.rs` reads the first page: a `Button` alone, one beside a link, and a row with a button in it.
 - The part `pressed` of `rules_between_the_parts` opens one that stays a button, one that is a link, and one that turns from one into the other and back, in Chromium, in a development and a release build.
-- Neither has run yet: they come with the next joint run. The Tool has passed (52867921009), and the first pages it makes say `aria-pressed` for each button and `aria-checked` only for the link.
+- Both have passed in run 52873614731, with everything else in `mosaic_js`. The first pages that the Tool 52867921009 makes say `aria-pressed` for each button and `aria-checked` only for the link.
 
 ## What it costs
 
