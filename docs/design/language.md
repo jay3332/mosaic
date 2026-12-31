@@ -803,6 +803,7 @@ component CartButton {
   of an address of any text, and `url.decode(text)` is the way back, `string?`.
 - What browsers allow only right after a press, `clipboard.write_text(s)` and `notifications.request()`, says whether it worked, as a `bool`. Nothing else may be awaited before it. `storage.problem` is `.full` or `.refused` while changes can't be kept, and views can read it.
 - `files.choose()`, `files.entries(folder)` and `on drop` give a `File` with `path`, `name`, `size`, `changed` and `is_folder`, and nothing is read. `files.read_part(path, from: a, to: b, whole_lines: true)` reads a part of a large one.
+- What `storage` and `files` keep belongs to the `id` of the app on every system, also on pages: all programs of a site have one storage in the browser, so each key and each path has the `id` in front of it there. Another `id` is another storage.
 - `await files.changed(path)` and `await storage.changed(key)` end with the next change by somebody else. What the program itself writes doesn't count, and nothing is lost between two calls.
 - JSON: `json.encode(x, names: .camel)` writes `tag_list` as `tagList` (also `.kebab`, `.pascal`), and `json.decode` reads it with the same argument. `Instant`, `Date` and `Time` are texts as in RFC 3339. `json.Json` is any value, and a `Json?` is the way to send a `null`. A field `rest: json.Rest = json.Rest()` gets all names that the struct doesn't know, and they are written again behind the fields. `data.read<Track>()` makes a value of a type of it, and `Json.of(track)` is the way back.
 

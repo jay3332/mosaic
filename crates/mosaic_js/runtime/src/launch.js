@@ -2,6 +2,7 @@
 // them, and only a program with one of these settings has this.
 import { putChosen } from './files.js';
 import { site } from './router.js';
+import { ownName } from './service.js';
 import { now, top, turn } from './tree.js';
 
 /** The place that one of the program's own addresses leads to, if it leads to one. The rule is `Address::of_program` in `mosaic_abi`. */
@@ -19,7 +20,7 @@ export const addressBehind = hash => {
 };
 /** A number for an address, so that nothing keeps the address itself. A server may have added a slash to its path. */
 export const launchMark = url => [...url.replace(/\/(?=[?#]|$)/, '')].reduce((mark, c) => Math.imul(mark, 31) + c.codePointAt() | 0, 0);
-const keptMark = 'mosaic launch';
+const keptMark = 'launch';
 /**
  * Tells the program what the browser opens with its page, with `go(o, place)` and `take(o, paths)`, if it has them. This comes before the program starts: it begins
  * as always, without the address that the page was loaded with, and shows that place right after its first turn, so there is a way back.
@@ -39,7 +40,7 @@ export const hearLaunches = (schemes, go, take) => {
     now._later.push([show, address]);
   } else if (performance.getEntriesByType('navigation')[0]?.type === 'reload') {
     // Some people let no page keep anything.
-    try { old = +(sessionStorage.getItem(keptMark) ?? old) } catch {}
+    try { old = +(sessionStorage.getItem(ownName(keptMark)) ?? old) } catch {}
   }
   // What waits there comes at once, and has to find the program.
   now._later.push([() => globalThis.launchQueue?.setConsumer(({ targetURL, files }) => {
@@ -47,7 +48,7 @@ export const hearLaunches = (schemes, go, take) => {
     if (!targetURL) return;
     const mark = launchMark(targetURL), isOld = mark === old;
     old = undefined;
-    try { sessionStorage.setItem(keptMark, mark) } catch {}
+    try { sessionStorage.setItem(ownName(keptMark), mark) } catch {}
     if (isOld) return;
     const { hash } = new URL(targetURL), address = addressBehind(hash);
     if (address != null) return turn(show, address);

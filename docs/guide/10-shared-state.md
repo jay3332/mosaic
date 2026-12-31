@@ -134,6 +134,7 @@ export component App {
 - What is kept outlives your program as it is today. If you give `Book` a new field, give the field a default, or the books from before don't fit any more. `load` gives `none` for what doesn't fit and prints why, and the next `save` keeps the old text under `"books.old"`.
 - `storage.set` and `storage.get` do the same with a text as it is. The text of a value is JSON, as `json.encode` writes it.
 - `watch books { … }` runs each time after `books` has changed. No matter which function changed it: it is kept.
+- What is kept belongs to the `id` of the app ([chapter 19](19-shipping.md)). Two programs on one site don't see each other's, and with another `id`, a program begins with nothing.
 - If the program runs twice, or the page is open twice, `await storage.changed("books")` waits until the other one has written something. Read the value again then.
 - `random.id()` gives a name that no other book has. Counting would give the same number twice after something was removed.
 
@@ -361,7 +362,7 @@ test "a note is opened" {
 - **Large files** are read in parts: `files.read_part(path, from: at, to: at + 4mb, whole_lines: true)`. No line is cut, and the next part begins at `at + 1b * part.count`. `files.append` writes at the end.
 - `await files.changed(path, since: file)` ends when the file isn't as it was then. With that and `read_part`, a program can follow a log that grows.
 
-On the web, a path belongs to a storage of the browser that only your site sees, except for what somebody has chosen. In a test, `TestFiles` is a disk in memory. `chosen` are the paths that somebody chooses in it.
+On the web, a path belongs to a storage of the browser that only your site sees, and there to your program, except for what somebody has chosen. In a test, `TestFiles` is a disk in memory. `chosen` are the paths that somebody chooses in it.
 
 ## A value for a part of the screen
 

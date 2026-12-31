@@ -25,7 +25,7 @@ Settings have the form `name = e`, with a constant expression, except for `text_
 #table(
   columns: (auto, auto, 1.1fr, 1.6fr),
   table.header[Setting][Type][Without it][Meaning],
-  [`id`], [`string`], [`"app."` and the name of the package], [Tells the app apart from others on a device: parts of letters, digits and `-`, joined by dots],
+  [`id`], [`string`], [`"app."` and the name of the package], [Tells the app apart from others on a device: parts of letters, digits and `-`, joined by dots. The texts of `storage` and the relative paths of `files` belong to it, also where several apps are on one site: another `id` begins with nothing],
   [`title`], [`string`], [the name of the `app`], [Its name for people],
   [`version`], [`string`], [that of the package], [Its version for people],
   [`icon`], [`string`], [a plain icon], [A PNG or SVG file, relative to the package],

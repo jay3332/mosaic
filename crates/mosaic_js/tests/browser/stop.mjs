@@ -9,6 +9,6 @@ await page.goto(address + '/');
 for (const name of ['Short', 'Long', 'Long']) await page.getByRole('button', { name }).click();
 await page.waitForTimeout(100);
 const [stored, text] = await page.evaluate(() => [{ ...localStorage }, document.querySelector('p').textContent]);
-console.log(JSON.stringify([stored.draft, stored.problem, text, problems.map(problem => problem.split('\n')[0])]));
+console.log(JSON.stringify([stored['app.stop:draft'], stored['app.stop:problem'], text, problems.map(problem => problem.split('\n')[0])]));
 await browser.close();
 close();
