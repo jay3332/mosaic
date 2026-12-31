@@ -4,6 +4,7 @@ key enter
 key tab
 key enter
 text_size 2
+contrast on
 dark on
 key shift+tab
 key enter
@@ -13,6 +14,8 @@ key enter
 key enter
 dark off
 text_size 1
+contrast off
+contrast on
 text_size 9
 key shift+tab
 key enter

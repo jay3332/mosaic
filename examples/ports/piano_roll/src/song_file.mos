@@ -7,6 +7,7 @@ import midi_read.{read_midi}
 import midi_write.{write_midi}
 import output_order.{messages, paired}
 import song.{Song, conductor_track, empty_song, empty_track}
+import std.binary.{Bytes}
 import track.{Note, Track, TrackColor, TrackEvent, last_tick}
 
 export func song_from_midi(data: Bytes) -> Result<Song, MidiError> {

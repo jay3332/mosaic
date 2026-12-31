@@ -1,3 +1,8 @@
+import std.ui.{
+  Badge, Button, Card, Chart, Link, ListRow, NavItem, Page, Section, Series, SidebarLayout, Stat, Table,
+  TableColumn, Tone,
+}
+
 struct Sale { id: int, who: string, items: int, total: float, state: SaleState }
 
 enum SaleState {

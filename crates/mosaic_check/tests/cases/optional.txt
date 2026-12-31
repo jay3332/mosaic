@@ -64,6 +64,7 @@ component A {
     Text("${last ?? 0} ${draft?.text ?? ""} ${draft?.next?.text ?? ""} ${draft?.lines.count ?? 0}")
   }
 }
+import std.ui.{Button}
 
 ## what stands before it must be able to change
 struct Counter {
@@ -195,6 +196,7 @@ component A {
     Button(on click => other?.title = "a") { "b" }
   }
 }
+import std.ui.{Button, TextField}
 >> bind.target 7:39 `page?.title`: there may be nothing before `?.`, and then nothing takes the new value
 >>   note: pass a value, and store the new one in a handler: `page?.title = …` does nothing if there is nothing to change
 >> component.assign_property 8:24 `given?.title`: `given` is a property, which only the parent changes
@@ -299,6 +301,7 @@ component App {
   async func own() { var mine: Page? = Page(); mine?.count += await load(); print("${mine?.count ?? 0}") }
   Button(on click { bad(); good(); better(); own() }) { "go" }
 }
+import std.ui.{Button}
 >> warning async.old_value 5:22 `page?.count`: `page?.count` is read here, before the `await`, so what changes it while this waits is lost
 >>   5:37 `await load()`: this waits
 >>   fix (likely): wait first, and then read `page?.count`: 5:22 `` -> `let result = await load(); `, 5:37 `await load()` -> `result`
@@ -359,6 +362,7 @@ component Page {
     Button("Open", on click => selected = Mail(title: "a", from: none))
   }
 }
+import std.ui.{Button}
 >> type.not_comparable 3:19 `a > 3`: values of type `int?` have no order, because it isn't `Comparable`
 >>   3:19 `a`: this can be `none`
 >>   3:6 `a != none`: this doesn't change the type of `a`
@@ -447,6 +451,7 @@ component Line {
 func state(of: Map<string, bool>) -> Tristate = of["a"]
 func number(n: int?) -> Tristate = n
 func twice(b: bool??) -> Tristate = b
+import std.style.{Tristate}
 >> type.mismatch 7:36 `n`: this is an `int?`, and a `Tristate` is expected
 >> type.optional 8:37 `b`: this is a `bool??`, which can be `none`, and a `Tristate` is expected
 >>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
@@ -507,6 +512,7 @@ component Shown {
     match longer { case none => "-", case _ => Button(on click { print(longer.upper()) }) { longer } }
   }
 }
+import std.ui.{Button}
 >> type.unknown_member 15:19 `len`: `string` has no member `len`
 >>   note: `count` is written without parentheses.
 
@@ -530,6 +536,7 @@ component Shown {
     match value { case none => Button(on click => value = "a") { "a" }, case _ => Text(value.upper()) }
   }
 }
+import std.ui.{Button}
 >> type.unknown_member 2:20 `len`: `string?` has no member `len`
 >> type.unknown_member 4:19 `len`: `string` has no member `len`
 >>   note: `count` is written without parentheses.
@@ -559,6 +566,7 @@ component Noted {
     } })(2)
   }
 }
+import std.ui.{Base}
 
 ## a mistake on the right side of `??` says nothing about the left side
 func a(n: int?, on: bool) -> int = n ?? (if on { 1 })

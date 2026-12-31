@@ -1,5 +1,7 @@
 //! Addresses of files and of pages on the web.
 
+import std.binary.{Bytes}
+
 /// `https:`, `mailto:` and the like at the start.
 export func has_scheme(url: string) -> bool {
   let end = url.index_of(":") ?? 0

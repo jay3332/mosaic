@@ -1,5 +1,7 @@
 // Chapter 8, "Binding": the parameter of the event is any `string`, which doesn't fit the state.
 
+import std.ui.{TextField}
+
 type Word = string where self.count >= 1
 
 component App {
@@ -7,4 +9,4 @@ component App {
   TextField("word", value: bind word)
 }
 
-// error bind.type in line 7
+// error bind.type in line 9

@@ -1,5 +1,9 @@
 //! Code in a view that is right only while a condition holds.
 
+import std.style.{linear}
+import std.test.{TestClock, TestView}
+import std.ui.{Button}
+
 type Some = int where self > 0
 func part(n: Some) -> px {
   print("part of $n")

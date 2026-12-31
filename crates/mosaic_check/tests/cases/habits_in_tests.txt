@@ -7,6 +7,7 @@ test "d" { let v = render Counter(); assert_eq(v.text, "0") }
 test "e" { let v = render Counter(); expect(v.text, "0") }
 test "f" { let v = render Counter(); expect(v.text).toEqual("0"); expect(1).to_equal(1) }
 test "h" { let v = render Counter(); expect(v.find(.button)).to_be_visible(); expect v.find(.button).is_visible() }
+import std.ui.{Button}
 >> type.unknown_member 2:53 `to_be`: `string` has no member `to_be`
 >>   note: `expect` takes a condition: `expect view.text == "3"`, `expect items.contains(x)`.
 >> type.unknown_member 3:53 `toBe`: `string` has no member `toBe`
@@ -33,6 +34,7 @@ component Page { state name = ""; Column { TextField(label: "Name", value: bind 
 test "a" { let v = render Page(); v.get_by_text("Save").click(); v.getByRole("button").click(); v.find_by_label("Name").type("x"); v.query("button"); v.find("button", "Save").click() }
 test "b" { let v = render Page(); v.find(.button, name: "Save").click(); v.find(.button, label: "Save").tap(); v.find(.text_field, "Name").fill("x"); v.find(.text_field).input("x"); v.find(.text_field).value; v.find(.text_field).set_value("x") }
 test "c" { let v = render Page(); v.find(.input, "Name").type("x"); v.find(.link).press(); v.find(.button).text(); v.find_all(.button).length; v.find_all(.button)[0].click(); v.wait(300ms); v.snapshot() }
+import std.ui.{Button, TextField}
 >> type.unknown_member 2:37 `get_by_text`: `TestView<Page.Event>` has no member `get_by_text`
 >>   note: A test looks for a view by its role, and by its label if there are several: `view.find(.button, "Save")`. `view.by_id("save")` goes by an `id`.
 >> type.unknown_member 2:68 `getByRole`: `TestView<Page.Event>` has no member `getByRole`
@@ -73,6 +75,7 @@ test "a" { let clock = TestClock(); let v = render Page() with { clock }; clock.
 test "b" { let v = render Page(); clock.advance(3s); expect v.text == "3" }
 test "c" { let v = render Page() with { clock: TestClock() }; v.advance(3s); expect v.text == "3" }
 test "d" { let clock = FakeClock(); let v = render Page() with { clock }; await clock.sleep(3s); sleep(3s) }
+import std.test.{TestClock}
 >> type.unknown_member 3:41 `advance`: the service `clock` has no member `advance`
 >>   note: Time stands still in a test, unless a clock of its own is advanced: `let clock = TestClock()`, then `render Page() with { clock }` and `clock.advance(1s)`.
 >> type.unknown_member 4:65 `advance`: `TestView<Page.Event>` has no member `advance`
@@ -95,6 +98,7 @@ test "g" { let v = render(Card2(title: "a")); expect v.events.count == 0 }
 test "h" { let v = render Button("a"); v.find(.button).click(); expect v.events == [.click] }
 test "i" { let v = mount(Card2(title: "a")); screen.find(.button) }
 test "j" { expect render Card2(title: "a").text == "a" }
+import std.ui.{Button}
 >> view.type 3:27 `Card2`: `render` shows a component, as in `render Counter()`
 >>   note: `Card2(…)` with what it needs makes one
 >> warning name.unused 4:16 `v`: nothing uses the name `v`

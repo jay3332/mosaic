@@ -340,13 +340,14 @@ export const behind = () => {
 export const isShown = el => el.getAttribute('aria-hidden') !== 'true' && !el.inert && (el.checkVisibility?.({ visibilityProperty: true }) ?? true);
 export const isField = el => /^(input|textarea)$/.test(el.localName);
 export const isControl = el => isField(el) || !!el._click || isLink(el);
-/** The generator marks the elements of `Text`, for tests only. */
+/** The generator marks the elements of `Text`, for tests only: with `role` if the program gives it one. */
 export const isText = el => el.hasAttribute('data-text');
 export const typed = el => el.type === 'password' ? '•'.repeat(count(el.value)) : el.value;
 export const ownLabel = el => el.getAttribute(el.localName === 'img' ? 'alt' : 'aria-label') || '';
 export const roleOf = el => {
   const word = el.getAttribute('role'), name = el.localName;
-  if (word) return WORDS[word] || word;
+  // Any other role of a text is only there because it has a name.
+  if (word && el.getAttribute('data-text') !== '') return WORDS[word] || word;
   if (name === 'input') return el.type === 'search' ? 'search_field' : 'text_field';
   if (name === 'a' && !el.hasAttribute('href')) return el._click ? 'button' : 'generic';
   if (TAGS[name]) return TAGS[name];
@@ -371,7 +372,7 @@ export const textsInside = el => {
 };
 /** A view as assistive technology sees it. */
 export const describe = el => {
-  const role = roleOf(el), state = name => el.getAttribute('aria-' + name), shown = state('valuenow'), told = state('valuetext'), more = state('description') || '';
+  const role = roleOf(el), state = name => el.getAttribute('aria-' + name), shown = state('valuenow'), told = el.getAttribute('data-value') ?? state('valuetext'), more = state('description') || '';
   return {
     _el: el,
     _role: role,

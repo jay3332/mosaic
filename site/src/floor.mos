@@ -1,6 +1,7 @@
 //! The floor that every page is laid on: twelve columns, one joint, and nothing outside of a tile.
 
 import sizes.{sizes}
+import std.style.{Justify}
 
 /// From this width on, two or three tiles lie beside each other.
 export const tablet: px = 600px

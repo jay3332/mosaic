@@ -1,3 +1,6 @@
+import std.input.{ScrollPosition}
+import std.ui.{Button}
+
 // Chapter 13, "Wheel and scrolling": a `Scroll` says where it is after its first layout, also when that is at the start.
 component App {
   state place: ScrollPosition = .start

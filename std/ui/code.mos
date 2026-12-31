@@ -4,8 +4,8 @@
 //! code in its own way:
 //!
 //! ```mosaic
-//! import code
-//! import code.{CodePart}
+//! import std.code
+//! import std.code.{CodePart}
 //!
 //! func comments(text: string) -> List<CodePart> = code.parts(text, "swift").filter(p => p.kind is .comment)
 //! ```

@@ -16,6 +16,8 @@ component Bar {
 }
 "#,
         r#"
+import std.ui.{Base}
+
 component Bar {
   Row(gap: space.sm) {
     Text("Hello")
@@ -93,12 +95,16 @@ func label(count: int) -> string {
         "Here stands a `=`",
         "Tokens of a theme, settings of an `app` and `set` give something a value, with `=`. A `:` stands before a type, and after the name of an argument.",
         r#"
-theme Sea {
+import std.ui.{Base}
+
+theme Sea: Base {
   space { md: 16px }
 }
 "#,
         r#"
-theme Sea {
+import std.ui.{Base}
+
+theme Sea: Base {
   space { md = 16px }
 }
 "#,
@@ -203,9 +209,13 @@ func sum(count: int) -> int {
         "Here stands `for`",
         "What a template or an implementation of a service is made for follows the word `for`.",
         r#"
+import std.ui.{Button}
+
 template Calm: Button { set opacity = 80% }
 "#,
         r#"
+import std.ui.{Button}
+
 template Calm for Button { set opacity = 80% }
 "#,
     ),
@@ -235,12 +245,16 @@ export func double(n: int) -> int = n * 2
         "Views aren't written as tags",
         "A view is written like a call, `Name(argument: value)`, with its children in braces. Texts are strings, and `if` and `for` stand between the views as they are.",
         r#"
+import std.ui.{Base}
+
 component Greeting {
   property name: string
   <Row gap={space.sm}>Hello, {name}</Row>
 }
 "#,
         r#"
+import std.ui.{Base}
+
 component Greeting {
   property name: string
   Row(gap: space.sm) { "Hello, $name" }
@@ -384,11 +398,15 @@ func count(names: List<string>) -> int = names.count
         "A look is set with `set`",
         "In a template and a `when`, `set name = value` gives an argument of the view a value.",
         r#"
+import std.ui.{Button}
+
 template Calm for Button {
   opacity = 80%
 }
 "#,
         r#"
+import std.ui.{Button}
+
 template Calm for Button {
   set opacity = 80%
 }

@@ -5,6 +5,8 @@ People use programs with a mouse, a finger, a keyboard, their voice, or a device
 ## A form
 
 ```mosaic
+import std.ui.{Button, Checkbox, NumberField, Select, TextField}
+
 struct Draft {
   title: string = ""
   author: string = ""
@@ -82,6 +84,8 @@ If views stand in each other, only the innermost one with an `on click` is click
 A `drag` begins with the press, and tells where the pointer is, also as a part of the view. That is enough for a slider of your own:
 
 ```mosaic
+import std.ui.{Base}
+
 component PageSlider {
   property page: int
   property pages: int
@@ -208,6 +212,8 @@ One view has the **focus**, and gets what is typed. Tab goes to the next one, in
 Mostly a handler is for some keys only. Then say which with `if`, as many times as you like. If the condition holds, the key is used, and there is no `true` to forget. If it doesn't, the next handler is asked:
 
 ```mosaic
+import std.input.{Key}
+
 export component Counter {
   state at = 0
   Box(focusable: true, on key(k) if k.is(.escape) => at = 0, on key(k) if let step = way(k) => at += step) {
@@ -220,6 +226,8 @@ export component Counter {
 A key that is held repeats. If something should go on for as long as a key is down, begin it in `on key` and end it in `on key_up`. The view that used the key gets `key_up` when the key is let go, and also when the window or the view loses the keyboard before that, so nothing goes on forever:
 
 ```mosaic
+import std.input.{Key}
+
 export component Horn {
   state is_loud = false
   Column(focusable: true, on key(k) => blow(k), on key_up(_) => is_loud = false) {
@@ -236,6 +244,8 @@ export component Horn {
 A game should also pause when nobody plays it. `window.active` says whether the window has the keyboard, and `window.visible` whether it can be seen: it isn't minimized, and not in a tab or an app in the background. Both work wherever `self.width` does, and in services:
 
 ```mosaic
+import std.ui.{Button}
+
 export component Game {
   state is_paused = false
   watch window.active {
@@ -255,6 +265,8 @@ On a phone, `window.visible` becomes false before the system stops your app. So 
 A game or a film also wants the whole screen, and a film that the screen doesn't go dark while nobody touches anything:
 
 ```mosaic
+import std.ui.{Button}
+
 export component Film {
   consume window
   state is_playing = false
@@ -288,6 +300,8 @@ component Awake {
 If nothing has the focus, the outermost view of the program gets the keys. So that is the place for shortcuts of the whole program:
 
 ```mosaic
+import std.ui.{Base}
+
 export component App {
   state books = ["Emma", "Dune", "Kindred"]
   state chosen = 0
@@ -331,6 +345,9 @@ export component App {
 Something that has a name, a button and a shortcut is a **command**. Write it once, and give it to the button. The button then has its text, runs it, hears its keys, and can't be pressed while the command is `disabled`:
 
 ```mosaic
+import std.input.{Command, Shortcut}
+import std.ui.{Button, TextField}
+
 export component Note {
   state text = ""
   state saved = ""
@@ -358,6 +375,9 @@ A field where people type, also a `CodeField`, keeps the keys that type and edit
 A text field keeps to itself what is selected in it. A program that works on that, as with a button for bold text, asks for it with `selection`:
 
 ```mosaic
+import std.input.{Command, Shortcut, TextRange}
+import std.ui.{Button, TextArea}
+
 export component Letter {
   state text = "Dear Ana"
   state selection = TextRange()
@@ -389,6 +409,7 @@ On a television, or on a computer beside it, somebody has a gamepad in the hands
 
 ```mosaic
 import std.gamepad.{gamepad}
+import std.ui.{Button}
 
 export component Films {
   consume gamepad
@@ -412,6 +433,7 @@ A game asks how the gamepad is held, once for each picture:
 
 ```mosaic
 import std.gamepad.{gamepad}
+import std.num.{float2}
 
 export component Ship {
   consume gamepad, clock
@@ -456,6 +478,10 @@ To hear what a person hears who can't see the screen, look at `view.spoken` in a
 `drag` and `long_press` are enough most of the time. For anything else, a `gesture` describes step by step what counts:
 
 ```mosaic
+import std.drawing.{Point}
+import std.input.{claim}
+import std.ui.{IconButton}
+
 gesture SwipeAway(distance: px = 80px) {
   event done()
   state from: Point = .zero
@@ -523,6 +549,8 @@ This shows how a gesture is made. For the rows of a list there is `SwipeRow`, wh
 A picture, a plan or a wide table that people want to see more closely goes into a `Zoomable`:
 
 ```mosaic
+import std.ui.{Zoomable}
+
 export component App {
   Column(pad: space.xl, max_width: 600px) {
     Zoomable(label: "Seats in the hall", height: 260px) {
@@ -543,6 +571,9 @@ Two fingers enlarge it, on a screen or a trackpad, and so do the wheel with Cont
 A map or a canvas that draws for itself takes the gesture behind it, `Pinch`, and keeps a `Zoom`:
 
 ```mosaic
+import std.drawing.{Canvas, Point, Size}
+import std.ui.{Button, Pinch, Zoom}
+
 const stars = [Point(80px, 60px), Point(130px, 90px), Point(190px, 70px), Point(230px, 120px)]
 
 draw Sky(zoom: Zoom, tint: Color) {

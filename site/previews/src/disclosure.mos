@@ -1,5 +1,7 @@
 //! paint 354 fit
 
+import std.ui.{Badge, Disclosure, RowGroup}
+
 export component Preview {
   RowGroup {
     Disclosure("Can I bring my dog?", start_open: true) {

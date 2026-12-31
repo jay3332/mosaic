@@ -1,5 +1,7 @@
 // The C compiler refused a `bool` that became a `bool?` and was written as JSON.
 
+import std.json
+
 func text(a: int) -> string {
   let small = a < 5
   print("$small")

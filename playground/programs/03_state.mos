@@ -1,5 +1,7 @@
 //! What a program remembers, and what follows from it.
 
+import std.ui.{Button}
+
 const pages = 387
 
 export component App {

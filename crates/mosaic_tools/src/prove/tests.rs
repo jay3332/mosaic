@@ -45,6 +45,7 @@ export component BookRow {
     assert forall t in self.texts { t.width >= t.natural_width || t.overflow is .ellipsis }
   }
 }
+import std.ui.{Button}
 ";
 
 #[test]
@@ -73,7 +74,7 @@ fn what_is_offered_is_proved() {
 #[test]
 fn a_scene_has_a_box_and_a_name() {
     let code = "\
-import scene3d.{Camera, Mesh, Scene3D}
+import std.scene3d.{Camera, Mesh, Scene3D}
 
 export component Towers {
   property zoom: float
@@ -94,7 +95,7 @@ export component Towers {
     assert self.descendants.count == 3
     assert no_dead_ends(self)
   }
-}
+}\nimport std.num.{float3}\nimport std.test.{fits, no_dead_ends}\nimport std.ui.{Button}
 ";
     let mut workspace = Workspace::in_memory("app");
     workspace.set_modules(&[("a.mos", code)]);

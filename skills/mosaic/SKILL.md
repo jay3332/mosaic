@@ -11,9 +11,9 @@ A language for user interfaces, with one source for the web, native windows and 
 
 If there is no command `mosaic`, ask whether you may install it: `curl -fsSL https://raw.githubusercontent.com/jay3332/mosaic/main/tools/install.sh | sh`, or on Windows `irm https://raw.githubusercontent.com/jay3332/mosaic/main/tools/install.ps1 | iex`.
 
-1. **Start from what works.** `mosaic new garden --template app` makes a package (or `phone`, `dashboard`, `site`, `terminal`, `tool`, `game`, `library`). For a whole screen, open the one below that is nearest to it, and change it. `mosaic outline` lists the components of a package with their properties and events.
+1. **Start from what works.** `mosaic new garden --template app` makes a package (or `phone`, `dashboard`, `site`, `terminal`, `tool`, `game`, `library`, and `bare` for a design of its own). For a whole screen, open the one below that is nearest to it, and change it. `mosaic outline` lists the components of a package with their properties and events.
 2. **Look it up.** `mosaic docs Button` shows an API, `mosaic docs draw` a word of the language with an example, `mosaic docs pick a date` searches, and `mosaic icons delete` finds icons by meaning.
-3. **Check after each edit**: `mosaic check`. `mosaic fix` makes the fixes that are certain, `mosaic explain <code>` says more about a message (if a warning is wrong in one place: `@allow(call.unnamed, "why")` in front of it), and `mosaic fmt` formats.
+3. **Check after each edit**: `mosaic check`. `mosaic fix` writes missing imports and makes the other fixes that are certain, `mosaic explain <code>` says more about a message (if a warning is wrong in one place: `@allow(call.unnamed, "why")` in front of it), and `mosaic fmt` formats.
 4. **See it**: `mosaic tree src/main.mos --size 390x844,1280x800 --dark both` prints each view with its words, place and size, and lists problems: what is cut off, can't be read, has no name or can't be reached with the keyboard. `src/main.mos:Ask --props '{"name": "Ana"}'` shows one component, and `--after 'click button "Delete"'` does something first, for what comes later, such as an open dialog.
    `mosaic render` takes the same options and makes a picture, `-o out.png`: look at it before you say that something looks good. With `--test "adds a row"`, both show what this test has on the screen at its end, or where it fails: the way to see a state that takes several steps.
    `mosaic try src/main.mos 'type "New item" "Milk"; press enter'` uses the program, and says what each action changed.
@@ -29,6 +29,8 @@ The server `mosaic mcp` has most of this as tools.
 ## The language in one example
 
 ```mosaic
+import std.ui.{Button, Checkbox, EmptyState, Heading, TextField}
+
 struct Item {
   id: int
   text: string
@@ -97,6 +99,7 @@ test "adds an item" {
 | `setTimeout` | `await clock.sleep(300ms)` with `consume clock`, so that tests control time |
 | `text-align: center` | `text_align: .center` on the `Text`. `align` is for the children of a container |
 
+- The plain views such as `Row`, `Text` and `Box` need no import, and everything else of the library does. Write the names, and `mosaic fix` writes the lines.
 - A component has one root view. A `Dialog` behind an `if` and `Toasts()` stand in it, as the last ones of a `Column`.
 - Nothing scrolls by itself, and what doesn't fit is cut off: `Scroll(width: .fill, height: 100%) { Page(title: …) { … } }`. Only in a `SidebarLayout` does `Page` scroll.
 - A block needs `return` to give a value, `= expression` doesn't.

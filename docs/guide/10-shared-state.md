@@ -5,6 +5,8 @@ So far each state belonged to a component. When it goes away, the state is lost.
 ## A service of your own
 
 ```mosaic
+import std.ui.{Badge, Button, Checkbox, Heading}
+
 struct Book {
   id: int
   title: string
@@ -66,6 +68,8 @@ A service has `state`, `computed` and functions, like a component, but shows not
 `storage` is a service that comes with Mosaic. It keeps values under a name, on this device, for the next start:
 
 ```mosaic
+import std.ui.{Button, Checkbox, IconButton, TextField}
+
 struct Book {
   id: string
   title: string
@@ -141,6 +145,7 @@ export component App {
 
 ```mosaic
 import std.secrets.{SecretError, secrets}
+import std.ui.{Button}
 
 service account {
   consume secrets
@@ -194,6 +199,9 @@ In a test, it is empty and works. `TestSecrets(fails: .unsupported)` of `std.tes
 `History<T>` is a value that can go back to what it was. Call `step()` before a change, and `undo()` brings back what was there:
 
 ```mosaic
+import std.input.{Command, History, Shortcut}
+import std.ui.{Button, Checkbox}
+
 struct Item {
   name: string
   is_done: bool = false
@@ -261,7 +269,7 @@ test "what was removed comes back" {
 | Service | For |
 |---|---|
 | `clock` | What time it is, the date of today, and waiting |
-| `random` | Chance, and names for new things |
+| `random` | Chance, and names for new things. For what nobody may guess, such as a key, there is `random.secret()` |
 | `http` | Talking to servers |
 | `storage`, `files` | Keeping things |
 | `secrets`, from `std.secrets` | Keeping a [token](#secrets), where the system keeps its own |
@@ -293,6 +301,8 @@ Everything that makes a program behave differently today than yesterday is a ser
 A function outside of a component says it with `needs`:
 
 ```mosaic
+import std.ui.{Base}
+
 func greeting() -> string needs { clock } {
   return match clock.time().hour {
     case 5..11 => "Good morning"
@@ -315,6 +325,9 @@ export component App {
 `files` reads and writes files. A program finds them by their paths, or somebody chooses them:
 
 ```mosaic
+import std.test.{TestFiles}
+import std.ui.{Button, Callout}
+
 component OpenNote {
   event open(name: string, text: string)
   consume files
@@ -355,6 +368,8 @@ On the web, a path belongs to a storage of the browser that only your site sees,
 Sometimes all views in one place should know something, but not the whole program: that they are in a narrow list, or which language is spoken here. You could hand it through every component on the way. A **context** saves you that:
 
 ```mosaic
+import std.ui.{Base}
+
 context compact: bool = false
 
 component BookLine {

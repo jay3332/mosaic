@@ -1,3 +1,5 @@
+import std.input.{ScrollPosition}
+
 // The content goes by what the `Scroll` tells.
 component App {
   state place: ScrollPosition = .start

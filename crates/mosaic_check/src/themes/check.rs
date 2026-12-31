@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use mosaic_abi::MORE_CONTRAST;
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span};
 use mosaic_ir::opt::evaluate::{Evaluator, Outcome, TokenValues, Why};
@@ -23,9 +24,7 @@ impl Checker<'_> {
     /// Finds out which themes the program uses, and gives each of them its values. All code must be checked by then.
     pub fn finish_themes(&mut self) {
         self.find_app_themes();
-        if self.is_strict() {
-            self.program.plain_theme = self.usual_theme();
-        }
+        self.program.plain_theme = self.usual_theme();
         self.asked_forms();
         self.own_forms();
         self.fill_themes();
@@ -356,6 +355,8 @@ impl Checker<'_> {
     fn evaluate_themes(&mut self, circles: &Map<ThemeId, BTreeSet<TokenId>>) {
         let mut stops: Vec<(Span, Diagnostic)> = Vec::new();
         let mut all = Vec::new();
+        // The same themes where the person wants more contrast.
+        let mut more = Vec::new();
         let mut usual = None;
         let stacks = Stacks::of(&self.program);
         let window = stacks.window(Window::default());
@@ -377,14 +378,24 @@ impl Checker<'_> {
                 if circles.contains_key(&theme) {
                     continue;
                 }
-                let is_dark = self.dark_token().and_then(|id| values.bool(id));
-                all.push(Colors {
+                let colors = |pile, values: TokenValues| Colors {
                     theme,
                     pile,
+                    is_dark: self
+                        .dark_token()
+                        .and_then(|id| values.bool(id))
+                        .unwrap_or(false),
                     values,
-                    is_dark: is_dark.unwrap_or(false),
                     within: self.in_tests(theme).cloned(),
-                });
+                };
+                all.push(colors(pile, values));
+                if self.has_contrast(theme) {
+                    let pile = stacks.sized(pile, MORE_CONTRAST);
+                    more.push(colors(
+                        pile,
+                        stacks.table(&self.program, &mut evaluator, pile),
+                    ));
+                }
             }
             // What tests show in another theme is shown in the usual one, too.
             if !all.is_empty() && all.iter().all(|colors: &Colors| colors.within.is_some()) {
@@ -392,9 +403,21 @@ impl Checker<'_> {
             }
         }
         self.diagnostics.extend(stops.into_iter().map(|(_, d)| d));
-        let low = self.contrasts(&stacks, &all);
+        let low = self.contrasts(&stacks, &all, false);
+        if low.is_empty() {
+            self.contrasts(&stacks, &more, true);
+        }
         self.check_shades(&all, &low);
+        self.check_asked(&all);
         self.problems(&all, usual.as_ref());
+    }
+
+    /// Whether a theme can be shown with more contrast, and the program has a say in what it looks like then. The themes of the library have a test.
+    fn has_contrast(&self, theme: ThemeId) -> bool {
+        let terminal = self.std_theme("TerminalTheme");
+        self.token_called("look", "high_contrast").is_some()
+            && self.is_own_theme(theme)
+            && self.theme_chain(theme).all(|id| Some(id) != terminal)
     }
 
     fn token_stops(

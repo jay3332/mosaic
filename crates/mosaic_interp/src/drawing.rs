@@ -162,6 +162,7 @@ pub(crate) fn font(value: &Value) -> Font {
         line: number(&parts[2]),
         weight: parts[3].as_int().clamp(1, 1000) as u16,
         tracking: number(&parts[4]),
+        words: 0.0,
         italic: parts[5].as_bool(),
         tabular: parts[6].as_bool(),
         ligatures: parts[7].as_bool(),

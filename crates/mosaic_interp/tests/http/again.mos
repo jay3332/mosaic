@@ -1,6 +1,7 @@
 //! Follows events over several connections, and sends something large, with a real server. `again.txt` is what it prints on every target.
 
-import std.http.{Body, HttpError, Request, Response, Transfer}
+import std.http.{Body, HttpError, Method, Request, Response, Transfer}
+import std.json
 
 const server = "http://server.example"
 

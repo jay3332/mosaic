@@ -1,5 +1,7 @@
 //! What a beat can say, and the moment it says it.
 
+import std.time.{Instant}
+
 /// The states in the order of the numbers that the original gives them: 0 to 3.
 export enum Status {
   case down

@@ -40,6 +40,9 @@ const nothing = asset.value<Json?>("null.json")
 const numbers = asset.value<Bytes>("numbers.json")
 const kind: Kind = asset.value("kind.toml")
 func titles() -> List<string> = articles.map(article => article.title)
+import std.binary.{Bytes}
+import std.json.{Json}
+import std.time.{Date, Instant, Time}
 // file: articles.json
 [
   { "title": "One", "price": 2.5 },
@@ -105,6 +108,7 @@ struct Article {
 type Size = (int, float)
 const articles: List<Article> = asset.value("articles.json")
 const others: List<Article> = asset.value("others.json")
+import std.time.{Date, Instant}
 // file: articles.json
 [
   { "title": "Longer", "price": "2.5", "count": 256 },
@@ -195,7 +199,7 @@ const others: List<Article> = asset.value("others.json")
 
 ## what a struct doesn't know
 // file: main.mos
-import json
+import std.json
 struct Dish { name: string; rest: json.Rest; price: float = 1 }
 struct Two { a: json.Rest; b: json.Rest }
 const dishes: List<Dish> = asset.value("dishes.json")
@@ -235,6 +239,7 @@ size.large = 2
 struct Dish { name: string; price: float; is_hot: bool = false }
 struct Menu { dishes: List<Dish>; opens: Time }
 const menu: Menu = asset.value("menu.toml")
+import std.time.{Time}
 // file: menu.toml
 opens = 25:00:00
 
@@ -484,6 +489,7 @@ struct Dish { name: string; emoji: string = "" }
 const dishes: List<Dish> = asset.value("dishes.json")
 const all: Map<string, int> = asset.value("names.json")
 const json: Json = asset.value("json.json")
+import std.json.{Json}
 // file: dishes.json
 [{ "name": "Soup \ud83c" }, { "name": "Tea \ud83c\udf75", "emoji": "\udf75" }]
 // file: names.json
@@ -560,6 +566,8 @@ struct Plain { photo: image; draw: () -> int }
 const a: Result<List<Dish>, JsonError> = json.decode("[]")
 const b = asset.value<List<Plain>>("dishes.json")
 const c = asset.value<Map<image, int>>("dishes.json")
+import std.json.{JsonError}
+import std.json
 // file: dishes.json
 []
 >> generic.bound 3:47 `decode`: `decode` needs a type with the trait `Codable` for `T`, and `List<Dish>` doesn't have it

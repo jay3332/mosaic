@@ -1,5 +1,9 @@
 //! Work in the background: what it reads, when it arrives, and what becomes of it when it is cancelled.
 
+import std.test.{TestClock}
+import std.threads.{in_background}
+import std.ui.{Button}
+
 /// `1 % 7 + 2 % 7 + …`
 func count_to(most: int) -> int {
   var sum = 0

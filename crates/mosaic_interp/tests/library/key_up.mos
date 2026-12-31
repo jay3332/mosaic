@@ -1,5 +1,8 @@
 //! Keys that are let go: by whoever holds them, or because the view that used them doesn't get keys any longer.
 
+import std.input.{Key, Modifiers}
+import std.ui.{Button}
+
 component Game {
   state speed = 0
   state is_off = false

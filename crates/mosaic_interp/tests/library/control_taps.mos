@@ -1,8 +1,9 @@
 // Taps that controls give to a finger by themselves: `control_taps` in `std.ui`. How far a row has to be pushed is in `components/looks.rs`, because here a finger only
 // goes up and down.
 
+import std.haptics.{haptics}
 import std.test.{TestHaptics}
-import std.ui.{PullToRefresh, Slider, Switch}
+import std.ui.{PullToRefresh, Slider, Switch, control_taps}
 
 service Phone for system {
   property name: string = "ios"

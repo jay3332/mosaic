@@ -1,5 +1,3 @@
-# small prelude
-
 ## a stroke of the library beside one of the package
 // file: main.mos
 func line(color: Color) -> LineCap = Stroke(width: 2px, color: color).cap

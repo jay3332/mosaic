@@ -178,6 +178,7 @@ mod tests {
     fn parts(views: &str) -> Vec<&'static str> {
         let text = format!(
             "import std.media.{{CameraView, Media, PlayerBar, Video, player}}\n\
+             import std.ui.{{Button}}\n\
              app Small {{ window Main(title: \"Small\") {{ Page() }} }}\n\
              component Page {{\n  consume player\n  Column {{\n    \
              Button(\"Play\", on click => player.play(Media.url(\"https://a.org/a.mp4\")))\n    {views}\n  }}\n}}\n"

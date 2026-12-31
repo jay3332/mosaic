@@ -1,5 +1,7 @@
 //! Whole numbers of every type as positions.
 
+import std.binary.{Bytes}
+
 func at(xs: List<string>, a: int64) -> string = xs[a]
 func at_unsigned(xs: List<string>, a: uint32) -> string = xs[a]
 func at_large(xs: List<string>, a: uint64) -> string = xs[a]

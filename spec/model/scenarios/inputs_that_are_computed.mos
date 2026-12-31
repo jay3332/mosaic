@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 /// A computed value is an input itself: with another space nothing is searched again, because `query` stays the same. The count of the searches is no
 /// input, though `next` is made from it, because the call writes it. What a function of the module names of a service is one. And the average of no
 /// marks stops the program only where somebody reads it.

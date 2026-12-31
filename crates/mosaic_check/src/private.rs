@@ -15,6 +15,15 @@ const JSON_KEYS: &str = "the keys of a map in JSON are strings, integers or enum
 const JSON_PAIRS: &str = "a list of pairs can have any keys: `map.entries` is one, and `Map.from(pairs)` makes a map of it again";
 
 impl<'a> Checker<'a> {
+    /// Who knows what is private in a module. The files of the library have no names that programs could use.
+    fn who_knows(&self, module: ModuleId) -> String {
+        let of = &self.modules[module];
+        match of.is_std {
+            true => "the standard library".to_owned(),
+            false => format!("the module `{}`", of.path),
+        }
+    }
+
     /// Says that a member that is used belongs to another module.
     pub fn private_member(
         &self,
@@ -23,12 +32,12 @@ impl<'a> Checker<'a> {
         declared: Span,
         module: ModuleId,
     ) -> Diagnostic {
-        let path = &self.modules[module].path;
+        let who = self.who_knows(module);
         Diagnostic::error(
             "export.private_member",
             name.span,
             format!(
-                "`{}` of `{of}` is private, so only the module `{path}` knows it",
+                "`{}` of `{of}` is private, so only {who} knows it",
                 name.name
             ),
         )
@@ -43,18 +52,18 @@ impl<'a> Checker<'a> {
         part: (&str, Ident),
         module: ModuleId,
     ) -> Diagnostic {
-        let path = &self.modules[module].path;
+        let who = self.who_knows(module);
         let (what, name) = part;
         Diagnostic::error(
             "export.private_member",
             at,
             format!(
-                "only the module `{path}` can make a `{of}`, because the {what} `{}` is private and has no default",
+                "only {who} can make a `{of}`, because the {what} `{}` is private and has no default",
                 name.name
             ),
         )
         .label(name.span, "declared here")
-        .note(format!("a function of `{path}` can make it for others"))
+        .note(format!("a function of {who} can make it for others"))
     }
 
     // Structs
@@ -145,13 +154,13 @@ impl<'a> Checker<'a> {
         let Some(field) = private.filter(|_| place.module != module) else {
             return false;
         };
-        let path = &self.modules[place.module].path;
+        let who = self.who_knows(place.module);
         self.report(
             Diagnostic::error(
                 "export.private_member",
                 at,
                 format!(
-                    "only the module `{path}` can say that `{shown}` is `Codable`, because the field `{}` is private",
+                    "only {who} can say that `{shown}` is `Codable`, because the field `{}` is private",
                     field.name.name
                 ),
             )
@@ -233,13 +242,13 @@ impl<'a> Checker<'a> {
         if let Some((declared, home)) = self.private_of_service(service, name.name)
             && home != module
         {
-            let path = &self.modules[home].path;
+            let who = self.who_knows(home);
             self.report(
                 Diagnostic::error(
                     "export.private_member",
                     name.span,
                     format!(
-                        "`{}` of `{of}` is private, so only an implementation in the module `{path}` can have its own",
+                        "`{}` of `{of}` is private, so only an implementation in {who} can have its own",
                         name.name
                     ),
                 )
@@ -295,13 +304,13 @@ impl<'a> Checker<'a> {
             return false;
         };
         let of = place.ast.name.name;
-        let path = &self.modules[place.module].path;
+        let who = self.who_knows(place.module);
         self.report(
             Diagnostic::error(
                 "export.private_member",
                 ast.name.span,
                 format!(
-                    "only the module `{path}` can implement `{of}`, because it leaves the private `{}` open",
+                    "only {who} can implement `{of}`, because it leaves the private `{}` open",
                     name.name
                 ),
             )

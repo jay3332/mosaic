@@ -1,3 +1,6 @@
+import std.json
+import std.ui.{Button}
+
 // A struct with one field is replaced as a whole when the field gets a value: nothing of it is read, but its position is checked all the same.
 struct Inner { names: Set<string> }
 struct Outer { inner: Inner }

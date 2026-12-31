@@ -1,5 +1,7 @@
 //! paint 240 212 --steps 'click button:Add; hover menu_item:Photo'
 
+import std.ui.{MenuButton, MenuItem}
+
 export component Preview {
   state entries = ["The ferry was late"]
   state newest_first = true

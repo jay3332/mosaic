@@ -28,6 +28,7 @@ test "counts" {
   let large = render Stepper(value: 1) at (300px, 200px)
   expect large.has(.button, "Less")
 }
+import std.ui.{Button}
 
 ## services for a component
 struct Failure {}
@@ -56,6 +57,8 @@ test "sends" {
   expect other.text == "Send"
   expect mailer.send("bo") == .ok(2)
 }
+import std.test.{TestClock}
+import std.ui.{Button}
 >> match.binds_nothing 16:58 `n`: nothing could use `n` after `is`
 >>   note: `if let … = …` tests a value and names its parts
 >>   fix (likely): take the value apart with `if let`: 16:32 `mailer.send("ana") is .ok(n)` -> `let .ok(n) = mailer.send("ana")`
@@ -79,6 +82,9 @@ test "in depth" with { depth: 2, clock: TestClock() } {
   expect other.text == "5"
 }
 test "with the default" { expect deep() == 1 }
+import std.test.{TestClock}
+import std.time.{Instant}
+import std.ui.{Base}
 
 ## time in a test
 test "waits" {
@@ -87,6 +93,7 @@ test "waits" {
   clock.advance(2s)
   expect clock.now() - before == 2s
 }
+import std.test.{TestClock}
 
 ## a component with type parameters
 component Picker<T: Hashable> {
@@ -102,6 +109,7 @@ test "picks" {
   view.find(.button, "Number 2").click()
   expect view.events == [.pick(2)]
 }
+import std.ui.{Button}
 
 ## anything that views can call
 component Card { property children: View; Box { children } }
@@ -119,6 +127,7 @@ test "shows" {
   button.find(.button).click()
   expect button.events.count == 1
 }
+import std.ui.{Button}
 
 ## the same name twice
 test "adds" { expect 1 + 1 == 2 }
@@ -151,6 +160,7 @@ test "greets" {
   let d = render Hello() with { TestClock: TestClock() }
   expect a.text == b.text && c.text == d.text
 }
+import std.test.{TestClock}
 >> test.with 4:33 `colour`: there is no service or context `colour`
 >> test.with 5:33 `User`: `User` is a type, and `with` gives services and contexts
 >> test.with 6:33 `clok`: there is no service or context `clok`
@@ -168,6 +178,7 @@ test "greets" {
   let c = render Hello() with { clock, clock: TestClock() }
   expect a.text == b.text && c.text == ""
 }
+import std.test.{TestClock}
 >> test.with 4:41 `clock`: `TestClock` implements the service `clock`, not `random`
 >> test.with 5:40 `3`: this is an `int`, not an implementation of the service `clock`
 >> test.with 5:49 `1`: `dark` is a `bool`, and this is an `int`
@@ -183,7 +194,7 @@ test "greets" {
   expect a.text == b.text
 }
 >> test.with 4:33 `clock`: `clock` alone is short for `clock: clock`, and nothing here has this name
->>   fix (likely): give the one for tests: 4:38 `` -> `: TestClock()`
+>>   fix (likely): give the one for tests: 4:38 `` -> `: TestClock()`, 1:1 `` -> `import std.test.{TestClock}\n\n`
 >> test.with 5:33 `depth`: `depth` alone is short for `depth: depth`, and nothing here has this name
 >>   note: make a value before, as in `let depth = …`, or give it here: `depth: …`
 
@@ -256,6 +267,8 @@ test "logs" {
   expect clock.at == Instant(3.0)
   clock.at = Instant(4.0)
 }
+import std.test.{TestClock, TestLog}
+import std.time.{Instant}
 >> type.unknown_member 5:14 `at`: `TestLog` has no member `at`
 >> assign.target 6:3 `log.lines`: this is a value of a service, which only the service changes, so nothing can be assigned to it
 >> type.unknown_member 7:7 `count`: `TestLog` has no member `count`
@@ -276,6 +289,7 @@ func passed(from: Instant, to: Instant) -> Duration = to - from
 func later(from: Instant) -> Instant = from + 3s - 1min
 func wrong(from: Instant) -> Instant = 3s + from
 func sum(from: Instant) -> Instant = from + from
+import std.time.{Instant}
 >> type.operator 3:40 `3s + from`: `+` doesn't work between a `Duration` and an `Instant`
 >> type.operator 4:38 `from + from`: `+` doesn't work on an `Instant`
 
@@ -310,6 +324,7 @@ test "bravo" with { clock: TestClock() } {
   a.settle()
 }
 test "charlie" with { motion: true } { expect true }
+import std.test.{TestClock}
 >> warning name.unused 4:7 `a`: nothing uses the name `a`
 >>   fix (likely): use `_` where a value isn't needed: 4:7 `a` -> `_`
 >> warning name.unused 5:7 `b`: nothing uses the name `b`
@@ -339,6 +354,7 @@ test "b" {
   let page = render Pages().first()
   expect page.text == all
 }
+import std.ui.{Button}
 >> view.type 3:36 `text`: `text` is read from `Counter(…)` here, and not from what `render` gives
 >>   fix (certain): render it first, in parentheses: 3:19 `` -> `(`, 3:35 `` -> `)`
 >> view.type 5:33 `find`: `find` is read from `Counter(…)` here, and not from what `render` gives
@@ -354,6 +370,7 @@ test "b" { let view = render Page() with { clokc, stre }; expect view.text == "a
 test "c" { let clock = TestClock(); let view = render Page() with { clck }; expect view.text == "a" }
 test "d" with { levl: 3, stroe } { expect true }
 test "e" with { clock } { expect true }
+import std.test.{TestClock}
 >> test.with 4:17 `clck`: there is no service or context `clck`
 >>   fix (likely): use `clock`: 4:17 `clck` -> `clock: TestClock()`
 >> test.with 5:44 `clokc`: there is no service or context `clokc`
@@ -377,6 +394,7 @@ test "a" {
   let view = render Page()
   expect view.has(.row, "Ana")
 }
+import std.test.{TestFiles, TestView}
 >> type.arguments 2:18 `TestView`: `TestView` needs 1 type in `< >`, as in `TestView<E>`
 >>   note: a view has the events of its component, so a function that takes any of them has a type parameter: `func save<E>(view: TestView<E>)`
 >> type.not_a_type 3:16 `TestFiles`: `TestFiles` is an implementation of a service, not a type
@@ -405,6 +423,7 @@ test "all of it" with { notes: Kept(), clock: TestClock() } {
 test "neither has it" with { clock: TestClock() } { clock.advanced(1s) }
 test "without one" { notes.last = "a"; print(notes.all) }
 test "another name" with { clock: TestClock() } { let clock = 3; print("$clock") }
+import std.test.{TestClock}
 >> type.unknown_member 18:59 `advanced`: the service `clock` has no member `advanced`
 >>   fix (likely): use `advance`: 18:59 `advanced` -> `advance`
 >> assign.target 19:22 `notes.last`: this is a value of a service, which only the service changes, so nothing can be assigned to it

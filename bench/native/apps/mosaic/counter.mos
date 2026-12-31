@@ -1,5 +1,7 @@
 //! A number, a button that takes one off and a button that adds one.
 
+import std.ui.{Button}
+
 app CounterApp {
   id = "dev.mosaic.bench.counter"
   title = "Counter"

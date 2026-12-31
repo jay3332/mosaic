@@ -414,6 +414,7 @@ fn options(play: &stage::Play) -> Options {
         fonts: Rc::new(fonts),
         step_limit: None,
         pixel_limit: None,
+        before_act: None,
         counts: None,
         traces: false,
         cancel: Arc::default(),

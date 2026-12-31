@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 /// The last line goes away in the same turn as its item. Its `watch` and its `async computed` are looked at before the views are updated, and what
 /// they name would stop the program. So they are put off, and then the line isn't there any more. The first `watch` of the app is put off too, until
 /// the second one has mended the choice. Without any item nothing can mend it, and the program stops.

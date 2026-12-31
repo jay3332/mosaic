@@ -10,7 +10,7 @@ use crate::{
     bidi,
     few::Few,
     font::{FontDb, FontId, GlyphFormat},
-    shape::{Glyph, Request, shape_cells, track},
+    shape::{Glyph, Request, part_words, shape_cells, track},
     style::{Direction, TextStyle},
     unicode::{Break, Graphemes, LineBreaker, Props, Script},
 };
@@ -909,6 +909,7 @@ impl FontDb {
             let range = range.start as usize..range.end as usize;
             font.shape_painted(chars, range, style, rtl, out);
             track(&mut out[first..], style.tracking, rtl);
+            part_words(&mut out[first..], chars, style.words, rtl);
             return false;
         }
         let cells = self.as_cells().copied();
@@ -927,7 +928,9 @@ impl FontDb {
             shape_cells(&cells, &request, out);
             return false;
         }
-        if shaper.shape(&request, out) {
+        let is_simple = shaper.shape(&request, out);
+        part_words(&mut out[first..], chars, style.words, rtl);
+        if is_simple {
             return true;
         }
         // A font may delete glyphs.

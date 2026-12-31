@@ -2,6 +2,7 @@
 //!
 //! ```mosaic
 //! import std.media.{player, sounds}
+//! import std.ui.{Button}
 //!
 //! component Page {
 //!   consume player, sounds
@@ -151,6 +152,7 @@ export service Sounds for sounds {}
 /// Remembers which sounds were played, in a test.
 ///
 /// ```mosaic
+/// import std.media.{sounds}
 /// import std.test.{TestSounds}
 ///
 /// test "a coin rings" {
@@ -563,6 +565,7 @@ export service Player for player {}
 /// This one can also fail, or need some time before it begins.
 ///
 /// ```mosaic
+/// import std.media.{player}
 /// import std.test.{TestPlayer}
 ///
 /// test "says when there is no connection" {
@@ -645,6 +648,7 @@ export enum MicrophoneError {
 ///
 /// ```mosaic
 /// import std.media.{Media, microphone}
+/// import std.ui.{Button}
 ///
 /// component Memo {
 ///   event recorded(memo: Media)
@@ -774,6 +778,7 @@ context microphone_reason: Words = ""
 /// is like that. This one can also fail, or show how loud somebody speaks.
 ///
 /// ```mosaic
+/// import std.media.{microphone}
 /// import std.test.{TestMicrophone}
 ///
 /// test "says what to do without a permission" {

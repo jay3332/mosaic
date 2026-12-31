@@ -2,6 +2,8 @@
 //! There are no pictures of real places here: each is put together from a few shapes and a number.
 
 import lights.{Light}
+import std.drawing.{Canvas, Path, Point, Rect, Size, Stroke}
+import std.style.{Stop}
 
 /// A number from 0 to 1 that looks like chance and is always the same.
 func chance(seed: int, i: int) -> float {

@@ -64,6 +64,12 @@ pub trait Platform: Any {
     /// A random number from 0 up to but not including 1.
     fn random(&mut self) -> f64;
 
+    /// A secret of so many random bytes, in the signs of an address. Nothing if this world has no good source, and then the program stops.
+    fn secret(&mut self, bytes: usize) -> Option<String> {
+        let _ = bytes;
+        None
+    }
+
     /// Starts something that takes time.
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap>;
 
@@ -110,6 +116,17 @@ pub trait Platform: Any {
     /// Shakes a gamepad for some time in ms, with its heavy and its light motor, each from 0 to 1.
     fn rumble(&mut self, pad: i32, strong: f64, weak: f64, time: f64) {
         let _ = (pad, strong, weak, time);
+    }
+
+    /// Opens a port of this computer for `path`, and gives its number. A browser that comes sees `text`. Nothing if that can't be.
+    fn open_door(&mut self, path: &str, language: &str, text: &str) -> Option<u16> {
+        let _ = (path, language, text);
+        None
+    }
+
+    /// Closes the port of [`open_door`](Self::open_door).
+    fn close_door(&mut self, port: i32) {
+        let _ = port;
     }
 
     /// Closes the connection of a [`Request::Http`] with this number, which means nothing any more.
@@ -462,6 +479,8 @@ pub enum Request {
     Photo(i32),
     /// Waits for what happens next to a gamepad. The answer is [`Answer::Pad`].
     Pad,
+    /// Waits for what a browser opens at the port of [`Platform::open_door`]. The answer is [`Answer::Text`], and nothing once it is closed.
+    Hear(i32),
     /// Something with a text that the system keeps for the program, under this name. What is asked for is done in this order. The answer is
     /// [`Answer::Secret`].
     Secret(Str, SecretAsk),
@@ -649,6 +668,12 @@ pub enum FileFailure {
     AlreadyExists,
     /// Anything else, for people.
     Other(String),
+}
+
+/// What only looks like a secret, for places where nobody has one: it is made of ordinary random numbers.
+pub fn made_up_secret(bytes: usize, mut random: impl FnMut() -> f64) -> String {
+    let data: Vec<u8> = (0..bytes).map(|_| (random() * 256.0) as u8).collect();
+    mosaic_secrets::in_address(&data)
 }
 
 /// Where a program runs that nobody sees. It has nothing outside: requests that need something stop the program.

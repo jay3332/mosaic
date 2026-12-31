@@ -20,6 +20,12 @@ use crate::stage::Stage;
 /// Within this time something appears or goes away again, in ms.
 const SOON: f64 = 1500.0;
 
+/// What has appeared is still there after this time, if nobody does anything.
+const LATER: f64 = 5000.0;
+
+/// Code that goes on more often than this has no end when time passes, so nobody waits [`LATER`] for it.
+const OFTEN: f64 = 100.0;
+
 /// So often a place in the source is tried. Not everything that it makes shows something.
 const TRIES: usize = 3;
 
@@ -28,6 +34,9 @@ const ESCAPE: &str = "Give the `Layer` an `on dismiss` that closes it.";
 const LAYER: &str = "Show it in a `Layer` with `hover_only: true`, which Escape closes and the pointer can go onto.";
 const HOVER: &str = "Close it a while after the pointer has left, and not while it is on what is in the layer. `Tooltip` does that for a \
                      few words, and a `Layer` with `hover_only: true` for anything else.";
+
+const STAY: &str =
+    "Keep it as long as the pointer or the focus is there. People need different times to read.";
 
 /// What makes something appear.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -40,10 +49,25 @@ pub(super) enum By {
 pub(super) type Tried = HashMap<(Span, Option<Span>, By), usize>;
 
 /// Puts the pointer on whatever may react to it, and gives the focus to what had it on the way with Tab. The window may be another one
-/// after that.
-pub(super) fn look(stage: &mut Stage, stops: &[NodeId], tried: &mut Tried, found: &mut Vec<Seen>) {
+/// after that. `settled` are the places of what appears as it should, or with neither of both.
+pub(super) fn look(
+    stage: &mut Stage,
+    stops: &[NodeId],
+    tried: &mut Tried,
+    found: &mut Vec<Seen>,
+    settled: &mut Vec<(&'static str, Span)>,
+) {
     let start = whereabouts(stage.session());
-    for (node, by) in what_may_show(stage.session().scene(), stops) {
+    let may_show = what_may_show(stage.session().scene(), stops);
+    if !open(stage.session()).is_empty() {
+        if leave(stage.session()).is_err() {
+            return;
+        }
+        for layer in open(stage.session()) {
+            settled.extend(place(stage, Some(layer)).map(|span| ("1.4.13", span)));
+        }
+    }
+    for (node, by) in may_show {
         if !stage.session().scene().is_placed(node) {
             continue;
         }
@@ -62,6 +86,8 @@ pub(super) fn look(stage: &mut Stage, stops: &[NodeId], tried: &mut Tried, found
                 *times = TRIES;
                 if let Some((message, change)) = wrong {
                     found.push(Seen::of("1.4.13", message, &change, span.or(Some(own))));
+                } else {
+                    settled.extend(span.map(|span| ("1.4.13", span)));
                 }
             }
             Err(_) => return,
@@ -110,6 +136,7 @@ fn try_one(stage: &mut Stage, node: NodeId, by: By) -> Result<Option<Came>, Trap
         return Ok(None);
     }
     let texts = shown_texts(stage.session().scene());
+    let never_rests = stage.session().goes_on_within(OFTEN);
     if !show(stage.session(), node, by)? {
         return Ok(None);
     }
@@ -128,6 +155,15 @@ fn try_one(stage: &mut Stage, node: NodeId, by: By) -> Result<Option<Came>, Trap
         };
     };
     let span = place(stage, Some(*first));
+    let mut fades = false;
+    if !never_rests {
+        stage.session().advance(LATER)?;
+        fades = new(stage.session()).is_empty();
+        if fades {
+            leave(stage.session())?;
+            show(stage.session(), node, by)?;
+        }
+    }
     let mut goes = false;
     if by == By::Pointer
         && let Some(at) = place_in(stage.session().scene(), *first)
@@ -143,16 +179,20 @@ fn try_one(stage: &mut Stage, node: NodeId, by: By) -> Result<Option<Came>, Trap
     if came.is_empty() {
         return Ok(None);
     }
+    let at = match by {
+        By::Pointer => "at the pointer",
+        By::Focus => "with the focus",
+    };
+    if fades {
+        let message = format!("what appears here {at} goes away by itself after a while");
+        return Ok(Some((span, Some((message, STAY.to_owned())))));
+    }
     let has_to_close = has_to_close(stage.session().scene(), &came);
     let mut stays = false;
     if has_to_close {
         press_escape(stage.session())?;
         stays = !new(stage.session()).is_empty();
     }
-    let at = match by {
-        By::Pointer => "at the pointer",
-        By::Focus => "with the focus",
-    };
     let (message, change) = match (goes, stays) {
         (true, true) => (
             "what appears here at the pointer covers something and isn't closed by Escape, and it goes away when the pointer moves onto it"
@@ -227,7 +267,7 @@ fn press_escape(session: &mut Session) -> Result<(), Trap> {
 }
 
 /// The texts that can be seen, without those in layers.
-fn shown_texts(scene: &Scene) -> Vec<NodeId> {
+pub(super) fn shown_texts(scene: &Scene) -> Vec<NodeId> {
     let layers: Vec<NodeId> = scene.open_layers().collect();
     let all = inside(scene, scene.root(), &layers).into_iter();
     all.filter(|node| scene.is_placed(*node) && !text(scene, *node).is_empty())
@@ -275,7 +315,7 @@ fn on_something(scene: &Scene, pointed: NodeId, before: &[NodeId]) -> Vec<NodeId
 }
 
 /// Whether a view is read out when it changes.
-fn is_message(scene: &Scene, node: NodeId) -> bool {
+pub(super) fn is_message(scene: &Scene, node: NodeId) -> bool {
     let is_live = match scene.prop(node, PropId::Live) {
         Value::Enum(live) => live != Live::Off as u8,
         _ => false,

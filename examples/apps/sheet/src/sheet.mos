@@ -1,6 +1,8 @@
 //! What stands in the cells, what comes out of it, and how it is changed and taken back.
 
 import formula.{Expr, Place, Problem, cells, evaluate, parse}
+import std.input.{History}
+import std.json
 
 /// How a number is written.
 export enum Format {

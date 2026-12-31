@@ -1,5 +1,7 @@
 // In a page, a `tab_index` made a view a stop of Tab that can't have the focus.
 
+import std.ui.{Button, Checkbox}
+
 component App {
   state on_ = false
   state at = 1

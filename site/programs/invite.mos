@@ -1,3 +1,5 @@
+import std.ui.{Avatar, Button}
+
 export component InviteRow {
   property name: string
   event invite()

@@ -35,11 +35,13 @@ fn at(text: &str) -> Looked {
     looked.expect("nobody stops it")
 }
 
-/// The choices that aren't from the library, as `name kind type`. Without groups of tokens, which are from the library but
+/// The choices that aren't from the library, imported or not, as `name kind type`. Without groups of tokens, which are from the library but
 /// come before the names of the module.
 fn own(looked: &Looked) -> Vec<String> {
     let all = looked.here.choices.iter();
-    let is_own = |c: &&Choice| c.origin != Origin::Library && c.kind != ChoiceKind::Group;
+    let is_own = |c: &&Choice| {
+        !matches!(c.origin, Origin::Library | Origin::Importable(_)) && c.kind != ChoiceKind::Group
+    };
     let all = all.filter(is_own);
     all.map(|choice| show(looked, choice)).collect()
 }
@@ -158,7 +160,7 @@ fn ready_values() {
             .iter()
             .all(|c| c.origin == Origin::Member)
     );
-    let looked = at("component A { Row(gap: «x») { } }");
+    let looked = at("import std.ui.{Base}\ncomponent A { Row(gap: «x») { } }");
     assert_eq!(wanted(&looked).as_deref(), Some("px"));
     let has = |group: &str, name: &str| {
         looked
@@ -561,11 +563,10 @@ fn how_files_are_imported() {
     assert_eq!(path(own, axis), None);
     let of_library = |path| project.find(path).expect("a file of the library");
     assert_eq!(path(of_library("std/core/style.mos"), own), None);
-    let markdown = path(of_library("std/ui/markdown.mos"), own);
-    assert_eq!(markdown.as_deref(), Some("markdown"));
-    assert_eq!(path(of_library("std/ui/markdown_blocks.mos"), own), None);
-    let icons = path(of_library("std/icons/all.mos"), own);
-    assert_eq!(icons.as_deref(), Some("std.icons.all"));
+    let markdown = of_library("std/ui/markdown.mos");
+    assert_eq!(path(markdown, own), None);
+    let of_markdown = |name| project.import_path(name, markdown, own);
+    assert_eq!(of_markdown("Document").as_deref(), Some("std.markdown"));
 }
 
 #[test]
@@ -586,7 +587,7 @@ fn what_a_test_can_give() {
 
 #[test]
 fn a_service_that_a_test_makes() {
-    let text = "test \"a\" { let clock = TestClock()\n clock.«x» }";
+    let text = "test \"a\" { let clock = TestClock()\n clock.«x» }\nimport std.test.{TestClock}";
     let found = own(&at(text));
     assert!(
         found.iter().any(|one| one.starts_with("advance func")),

@@ -68,8 +68,12 @@ export const surroundings = () => {
     around._on = true;
     lookAround();
     const again = () => turn(lookAround);
-    addEventListener('resize', again);
-    ['(prefers-color-scheme:dark)', '(prefers-reduced-motion:reduce)', '(hover:hover)'].forEach(q => matchMedia(q).addEventListener('change', again));
+    addEventListener('resize', again);                                                          //?$_width
+    addEventListener('resize', again);                                                          //?$_height
+    const hear = query => matchMedia(query).addEventListener('change', again);
+    hear('(prefers-color-scheme:dark)');
+    hear('(prefers-reduced-motion:reduce)');                                                    //?$_less
+    hear('(hover:hover)');                                                                      //?$_hovers
     new MutationObserver(again).observe(document.documentElement, { attributeFilter: ['dir', 'data-dark'] });
   }
   return around;
@@ -77,14 +81,15 @@ export const surroundings = () => {
 export const lookAround = () => {
   let changed = 0;
   Object.entries({
-    _width: innerWidth,
-    _height: innerHeight,
-    _dark: isDark(),
-    _less: surroundings._less ?? matchMedia('(prefers-reduced-motion:reduce)').matches,
-    _mirrored: +(document.dir === 'rtl'),   // the number of the case of `TextDirection`
-    _hovers: surroundings._hovers ?? matchMedia('(hover:hover)').matches,
-  }).forEach(([name, value], i) => {
-    if (around[name] !== value) around[name] = value, changed |= 1 << i;
+    _width: [1, innerWidth],                                                                    //?$_width
+    _height: [2, innerHeight],                                                                  //?$_height
+    _dark: [4, isDark()],
+    _less: [8, surroundings._less ?? matchMedia('(prefers-reduced-motion:reduce)').matches],    //?$_less
+    // The number of the case of `TextDirection`.
+    _mirrored: [16, +(document.dir === 'rtl')],                                                 //?$_mirrored
+    _hovers: [32, surroundings._hovers ?? matchMedia('(hover:hover)').matches],                 //?$_hovers
+  }).forEach(([name, [bit, value]]) => {
+    if (around[name] !== value) around[name] = value, changed |= bit;
   });
   notify(around, changed);
   if (ownTheme._of) setContext(ownTheme, ownTheme._of[+around._dark]);   //?THEME
@@ -213,6 +218,7 @@ export const announce = (el, urgent) => {
  */
 export const sayText = (words, urgent) => {
   setTimeout(() => {
+    if (!guests._all.size) return;                               //?GUEST
     const how = urgent ? 'assertive' : 'polite', place = document.activeElement?.closest('[aria-modal]:not([inert])') ?? document.body;
     let voice = [...place.children].find(el => el._says === how);
     if (!voice) {

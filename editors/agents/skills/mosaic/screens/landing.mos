@@ -1,4 +1,6 @@
-theme Furrow {
+import std.ui.{Avatar, Badge, Bar, Base, Button, Card, Checkbox, Disclosure, Heading, Link, RowGroup}
+
+theme Furrow: Base {
   look {
     hue = 110.0
     accent_hue = 150.0

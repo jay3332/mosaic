@@ -1,3 +1,6 @@
+import std.drawing.{Point}
+import std.input.{ScrollPosition}
+
 // Chapter 13: two `Scroll`s with one state. Each tells its own sizes, and neither goes on answering the other.
 component App {
   state place: ScrollPosition = .start

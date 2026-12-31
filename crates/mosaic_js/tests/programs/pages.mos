@@ -1,5 +1,7 @@
 //! Pages that have their first screen as HTML, and what decides whether they can keep it.
 
+import std.ui.{Button, Link}
+
 struct Bird { name: string, size: int }
 
 component Birds {

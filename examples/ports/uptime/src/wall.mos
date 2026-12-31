@@ -1,5 +1,6 @@
 //! The clock on the wall. Views can't ask a clock, because it has another answer each time, but they can look at this one.
 
+import std.time.{Date, Instant}
 import wording.{date_time}
 
 /// How far the clocks of a place were from UTC, and when they were changed. So a moment of last summer is shown with the time of last summer.

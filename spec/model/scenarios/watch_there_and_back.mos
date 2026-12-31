@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 /// A watch compares the value at the end of the turn with the one that it remembers. What was in between doesn't count.
 component App {
   state open = false

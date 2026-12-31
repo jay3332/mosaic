@@ -1,6 +1,7 @@
 //! The tests of the calculator, with the names and numbers of the original.
 
 import status.{Status}
+import std.time.{Date, Instant}
 import uptime_calculator.{Unit, UptimeCalculator, kept_days, kept_minutes}
 
 func utc(year: int, month: int, day: int, hour: int = 0, minute: int = 0, second: int = 0) -> Instant =

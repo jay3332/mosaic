@@ -44,6 +44,7 @@ component A {
     one ^= 255
   })
 }
+import std.ui.{Button}
 
 ## shifts that always stop
 func a(x: uint8, n: int) -> uint8 = x << 9 | x >> 8 | x << 7 | x << n

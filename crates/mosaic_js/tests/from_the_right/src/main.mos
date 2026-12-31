@@ -1,5 +1,8 @@
 //! A page that runs from right to left: what stands at the start is on the right, and the keys go the way that they point.
 
+import std.locale.{Words}
+import std.ui.{Button, Code, Pagination, Slider, Tabs, TextField, Tree, TreeItem}
+
 app Trips {
   window Main { Page() }
 }

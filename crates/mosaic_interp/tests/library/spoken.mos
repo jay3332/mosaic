@@ -2,7 +2,7 @@
 
 import std.speech.{speech}
 import std.tasks.{within}
-import std.test.{TestSpeech}
+import std.test.{TestClock, TestSpeech}
 import std.ui.{Button}
 
 component Recipe {

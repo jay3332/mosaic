@@ -133,7 +133,10 @@ impl Lower {
 
     /// The tokens of the first theme are those of all.
     pub fn theme(&mut self, theme: &ast::Theme, span: mosaic_base::Span) {
-        let base = theme.base.as_ref().map(|base| {
+        // The library isn't here: a theme that extends `Base` has only its own tokens.
+        let base = theme.base.as_ref();
+        let base = base.filter(|base| base.parts[0].name != "Base");
+        let base = base.map(|base| {
             let themes = &self.b.program.themes;
             themes
                 .iter()
@@ -305,6 +308,7 @@ impl Lower {
             terminal_dark_theme,
             follows_text_size: false,
             size_themes: 0,
+            contrast_themes: Some(0),
             fidelity: Default::default(),
             optimize: Default::default(),
             windows,

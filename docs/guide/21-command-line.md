@@ -118,8 +118,9 @@ Paths for `files` begin in the folder in which the program was started. `files.r
 
 A program can show a component between two of its lines, and wait for an answer:
 
-```mosaic src/pick.mos
-import std.cli.{cli}
+```mosaic
+import std.cli.{CliView, TestCli, cli}
+import std.ui.{Button}
 
 component Picker {
   property names: List<string>
@@ -131,14 +132,22 @@ component Picker {
 
 export async func pick(names: List<string>) -> string? needs { cli } =
   await cli.show<string>(answer => Picker(names, on choose(name) => answer(name)))
+
+test "the second one" with { cli: TestCli(at_terminal: true) } {
+  let view = render CliView()
+  let name = spawn pick(["Ada", "Bob"])
+  view.find(.button, "Bob").click()
+  expect await name == "Bob"
+}
 ```
 
 It takes as many lines as it needs, not the whole window, and stays there when the answer has come. If somebody presses Escape, the result is `none`. It is the same in a script that runs at night, where nobody can be asked, so say what happens then.
 
 A view that only shows something has no answer, so `cli.show` gets no type for one:
 
-```mosaic src/report.mos
+```mosaic
 import std.cli.{cli}
+import std.ui.{Button}
 
 component Report {
   property lines: List<string>
@@ -159,19 +168,7 @@ It stays until it calls `close()` or somebody presses Escape. The result is `fal
 
 The view doesn't get into the result: in `cd "$(pick)"`, the list is in the terminal and only the name goes to `cd`. [`pick.mos`](../../examples/command_line/pick.mos) picks one of the lines that it reads.
 
-In a test, `render CliView()` is what is shown at the moment. `TestCli(at_terminal: true)` is a command line where somebody can answer:
-
-```mosaic src/pick_test.mos
-import pick.{pick}
-import std.cli.{CliView, TestCli, cli}
-
-test "the second one" with { cli: TestCli(at_terminal: true) } {
-  let view = render CliView()
-  let name = spawn pick(["Ada", "Bob"])
-  view.find(.button, "Bob").click()
-  expect await name == "Bob"
-}
-```
+In a test, `render CliView()` is what is shown at the moment. `TestCli(at_terminal: true)` is a command line where somebody can answer.
 
 ## The end
 

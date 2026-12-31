@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use mosaic_base::Idx;
 
 use crate::{
-    Const, Expr, ExprKind, OpaqueId, Program, ThemeId, Ty, TypeTable, stacks,
+    App, Const, Expr, ExprKind, OpaqueId, Program, ThemeId, Ty, TypeTable, stacks,
     visit::{VisitorMut, write},
 };
 
@@ -18,8 +18,9 @@ pub(super) fn leave_out(program: &mut Program) {
 
 /// The same for the [`Program::hidden_themes`], when the program has nothing any more that it doesn't need: only parts of the library name them.
 pub(super) fn leave_out_hidden(program: &mut Program) {
-    // With a theme for each size of text, the numbers say which one belongs to which size.
-    if program.app.as_ref().is_some_and(|app| app.size_themes > 0) {
+    // With a theme for each size of text or for more contrast, the numbers say which one belongs to which.
+    let has_sizes = |app: &App| app.size_themes > 0;
+    if program.app.as_ref().is_some_and(has_sizes) || program.contrast_themes().is_some() {
         return;
     }
     let named = named(program);

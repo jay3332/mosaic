@@ -2,6 +2,8 @@
 //! wide 612 460
 //! window
 
+import std.ui.{Button, Photo, PhotoViewer}
+
 struct Place { name: string, words: string, sky: string, sun: string, far: string, near: string, height: int }
 
 const places = [

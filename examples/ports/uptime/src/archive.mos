@@ -1,9 +1,10 @@
 //! Where everything stays between two runs. The original has a database for this.
 
 import archive_text.{read_record, write_record}
-import json
 import record.{Record}
 import setup.{Setup}
+import std.json
+import std.time.{Instant}
 
 export service archive {
   func load_setup(now: Instant) -> Setup needs {}

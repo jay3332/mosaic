@@ -268,7 +268,7 @@ impl Sheet {
         self.show_parts(known, scene);
     }
 
-    /// Gives a scene the values of the themes of parts, for the size of text that the window has.
+    /// Gives a scene the values of the themes of parts, for the size of text and the contrast that the window has.
     fn show_parts(&mut self, known: &Known, scene: &mut Scene) {
         for &(theme, id) in &known.themes {
             let theme = self.in_size_of(theme, known.theme);
@@ -276,7 +276,7 @@ impl Sheet {
         }
     }
 
-    /// A theme that a part of a window has, with text of the size that it has in another theme, that of the window.
+    /// A theme that a part of a window has, with text of the size and the contrast that it has in another theme, that of the window.
     pub fn in_size_of(&self, theme: u8, window: u8) -> u8 {
         let size = window.checked_div(self.app.size_themes).unwrap_or(0);
         theme + size * self.app.size_themes

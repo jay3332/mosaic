@@ -1,7 +1,7 @@
 // Sound, as `tape` in std/core/media.mos asks for it. A player is a media element that nobody sees, and short sounds are Web Audio. What happens to a player
 // is the library's `News`, whose `what` is a case of `What`: 0 ready, 1 waits, 2 ended, 4 blocked, 5 offline, 6 not found, 7 unsupported, 8 failed, 10 pause,
 // 11 resume, 13 next, 14 previous, 15 seek, 16 stop.
-import { hushAtStop, stopped } from './stop.js';
+import { hushAtStop, resting, stopped } from './stop.js';
 import { wait } from './task.js';
 
 /** Recordings in memory, by the address that the next call has for them. */
@@ -54,7 +54,18 @@ const tapeFailed = async (tape, number, error) => {
   }
   if (number === tape._number) tape._runs = false, tellTape(tape, what, 0, 0, 0, error.message);
 };
+/** For a part, see `resting`. A player is only paused, as when somebody pulls out the headphones, because it belongs to the program. */
+export const restTapes = rests => {
+  resting._tapes = rests;
+  if (rests) tapes.forEach((tape, id) => {
+    tape._e.pause();
+    showNoTape(id);
+    // `leaveHome` has put it there.
+    if (tape._e.parentNode === document.head) tape._e.remove();
+  });
+};
 const playTape = tape => {
+  if (resting._tapes) return tape._runs = false, void setTimeout(tellTape, 0, tape, 10);   //?GUEST
   const number = tape._number;
   tape._e.play().catch(e => {
     // Everything else is an event, or something new has begun.
@@ -118,6 +129,7 @@ const shownTape = { _id: 0 };
 export const showTape = (id, title, artist, album, cover, length, place, speed, runs, hasNext) => {
   const session = navigator.mediaSession;
   if (!session) return;
+  if (resting._tapes) return;   //?GUEST
   const acts = (name, act) => { try { session.setActionHandler(name, act) } catch {} };
   const tell = (what, place) => { const tape = tapes.get(shownTape._id); tape && tellTape(tape, what, place) };
   shownTape._id = id;
@@ -160,6 +172,7 @@ const recordingAt = address => {
 };
 /** `moment` is by the clock of the page, or 0 for now. A late sound is left out: nobody wants to hear a click after a second. */
 export const beginSound = async (id, address, volume, speed, side, moment) => {
+  if (resting._sounds) return;   //?GUEST
   const s = sounding, asked = moment || Date.now(), sound = { _source: undefined, _gain: undefined, _start: 0 };
   s._playing.set(id, sound);
   if (!s._audio) {
@@ -225,6 +238,11 @@ export const endSound = (id, fade) => {
   gain.setValueAtTime(gain.value, now);
   gain.linearRampToValueAtTime(0, end);
   sound._source.stop(end);
+};
+/** For a part, see `resting`. */
+export const restSounds = rests => {
+  resting._sounds = rests;
+  if (rests) endSound(0, 0);
 };
 const hushSounds = () => { stopped._by && endSound(0, 0) };
 export const soundVolume = volume => {

@@ -13,15 +13,23 @@ const WITH_ENTRIES: [&str; 10] = [
 /// Rows can be in a part of these.
 const TABLES: [&str; 3] = ["grid", "table", "treegrid"];
 
-/// Makes a stop of each view in the page that only goes sideways, unless there is nothing in it.
+/// Makes a stop of each view in the page that only goes sideways, unless there is nothing in it or the program says something else about it.
 pub(super) fn add(dom: &mut Dom, page: Id) {
     for id in dom.inside(page) {
         let is_sideways = dom.classes(id).iter().any(|class| class == "Sx");
-        if !is_sideways
-            || dom.attribute(id, "tabindex").is_some()
-            || !has_contents(dom, id)
-            || dom.around(id).any(|id| is_hidden(dom, id))
-        {
+        if !is_sideways || !has_contents(dom, id) || dom.around(id).any(|id| is_hidden(dom, id)) {
+            continue;
+        }
+        let around = nearest_role(dom, id);
+        let table = around
+            .as_ref()
+            .filter(|(_, role)| TABLES.contains(&&**role));
+        let has_role = dom.attribute(id, "role").is_some();
+        if dom.attribute(id, "tabindex").is_some() {
+            // Between a table and its rows, what can have the focus is a part of the table.
+            if table.is_some() && !has_role && has_rows(dom, id) {
+                dom.set_attribute(id, "role", Some("rowgroup"));
+            }
             continue;
         }
         dom.set_attribute(id, "tabindex", Some("0"));
@@ -30,11 +38,6 @@ pub(super) fn add(dom: &mut Dom, page: Id) {
         if says_its_name(dom, outer(dom, id).unwrap_or(id)) {
             continue;
         }
-        let has_role = dom.attribute(id, "role").is_some();
-        let around = nearest_role(dom, id);
-        let table = around
-            .as_ref()
-            .filter(|(_, role)| TABLES.contains(&&**role));
         let name = name_of(dom, id).or_else(|| dom.attribute(table?.0, "aria-label"));
         let Some(name) = name.filter(|name| !name.is_empty()) else {
             continue;
@@ -42,9 +45,7 @@ pub(super) fn add(dom: &mut Dom, page: Id) {
         if !has_role {
             let role = match &around {
                 Some(_) if table.is_some() => {
-                    let mut inside = dom.inside(id).into_iter();
-                    let is_row = |id| dom.attribute(id, "role").as_deref() == Some("row");
-                    if !inside.any(is_row) {
+                    if !has_rows(dom, id) {
                         continue;
                     }
                     "rowgroup"
@@ -71,6 +72,11 @@ fn has_contents(dom: &Dom, id: Id) -> bool {
         }
     }
     elements > usize::from(!is_container)
+}
+
+fn has_rows(dom: &Dom, id: Id) -> bool {
+    let is_row = |id| dom.attribute(id, "role").as_deref() == Some("row");
+    dom.inside(id).into_iter().any(is_row)
 }
 
 /// Nobody gets to it, or assistive technology doesn't know it.
@@ -180,6 +186,10 @@ mod tests {
                 format!(
                     "<div role=table aria-label=a><div {stop} role=rowgroup aria-label=a {ring}><div role=row><p>1</p></div></div></div>"
                 ),
+            ),
+            (
+                "<div role=grid aria-label=a><div class=Sx tabindex=-1><div role=row><p>1</p></div></div></div>",
+                "<div role=grid aria-label=a><div class=Sx tabindex=-1 role=rowgroup><div role=row><p>1</p></div></div></div>".to_owned(),
             ),
             (
                 "<ul aria-label=a><div class=Sx aria-label=b><li>1</li></div></ul>",

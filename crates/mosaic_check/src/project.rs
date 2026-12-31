@@ -9,7 +9,7 @@ use mosaic_package::Standards;
 use mosaic_syntax::Parsed;
 
 use crate::assets::Elsewhere;
-use crate::library::{Home, Reach, home_of, is_small, reach};
+use crate::library::{Home, home_of};
 
 include!(concat!(env!("OUT_DIR"), "/std.rs"));
 
@@ -83,8 +83,6 @@ pub struct Project {
     pub(crate) listed: crate::assets::Listed,
     /// `[standards]` in the `mosaic.toml` of the package that is built.
     standards: Standards,
-    /// Files know only the names of [`crate::library::PRELUDE`] without an import, and not the whole library.
-    has_small_prelude: bool,
 }
 
 define_index! {
@@ -110,13 +108,6 @@ impl Project {
         ONLY_STD.clone()
     }
 
-    /// The same with one of the preludes.
-    pub(crate) fn with_prelude(is_small: bool) -> Self {
-        let mut project = Self::new();
-        project.has_small_prelude = is_small;
-        project
-    }
-
     fn with_std() -> Self {
         let mut project = Self {
             sources: SourceMap::new(),
@@ -124,7 +115,6 @@ impl Project {
             files: IndexVec::new(),
             listed: Default::default(),
             standards: Standards::default(),
-            has_small_prelude: is_small(),
         };
         project.packages.push(Package {
             name: "std".into(),
@@ -142,16 +132,6 @@ impl Project {
             project.add_file(STD_PACKAGE, path, *text);
         }
         project
-    }
-
-    /// Whether files know only a small part of the library without an import. `MOSAIC_PRELUDE=small` says it, until it is always so.
-    pub fn has_small_prelude(&self) -> bool {
-        self.has_small_prelude
-    }
-
-    /// Lets files know only a small part of the library without an import, whatever the environment says.
-    pub fn use_small_prelude(&mut self) {
-        self.has_small_prelude = true;
     }
 
     /// A project whose only package is a single file.
@@ -441,7 +421,7 @@ impl Project {
         }
     }
 
-    /// The same for a file as a whole, which is a module by itself. Of the library, only a few are.
+    /// The same for a file as a whole, which is a module by itself. No file of the library is.
     pub fn path_from(&self, file: FileId, from: FileId) -> Option<String> {
         if SourceMap::is_found(file) || SourceMap::is_found(from) {
             return None;
@@ -452,10 +432,7 @@ impl Project {
             return Some(path);
         }
         if to.package == STD_PACKAGE {
-            return match reach(&path) {
-                Reach::Import(name) => Some(name.to_owned()),
-                Reach::Everywhere | Reach::Inside => None,
-            };
+            return None;
         }
         let mut dependencies = self.packages[from.package].dependencies.iter();
         let (name, _) = dependencies.find(|(_, on)| *on == to.package)?;

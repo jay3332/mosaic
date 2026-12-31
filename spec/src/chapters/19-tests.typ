@@ -137,6 +137,8 @@ If two rendered components are given the same clock, its time passes in both, an
 
 #example[With the seed 1, which is the default, the first six calls of `random.int(1, 6)` give 4, 5, 6, 3, 3 and 5.]
 
+`secret` is made in the same way as outside of a test, of bytes that are the results of `int(0, 255)`.
+
 A `TestRandom` has all functions of `random`. Outside of tests, the struct `Random(seed: s)` gives the same numbers in the same order.
 
 == Rendering <tests-render>
@@ -157,6 +159,8 @@ After `render`, and after each function in this chapter that does something, the
 
 #example[
 ```mosaic
+import std.test.{TestClock}
+
 component Search {
   consume clock
   state query = ""

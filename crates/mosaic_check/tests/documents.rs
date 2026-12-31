@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use common::{check_all, sound};
-use mosaic_check::Project;
+use mosaic_check::{Project, imports_for};
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -210,8 +210,10 @@ fn the_skills() {
         for (line, _, _, code) in blocks(&text).into_iter().filter(|b| b.1 == "mosaic") {
             count += 1;
             // A block is a program, or what stands in a component, which may need something to show.
-            let inside = format!("component Example {{\n{code}}}\n");
-            let shown = format!("component Example {{\n{code}  Text(\"\")\n}}\n");
+            // Only a program can import what it uses.
+            let imports = imports_for(&code);
+            let inside = format!("component Example {{\n{code}}}\n{imports}");
+            let shown = format!("component Example {{\n{code}  Text(\"\")\n}}\n{imports}");
             let ways = [code, inside, shown];
             let answers = ways.map(|code| wrong(&vec![(String::new(), code)]));
             if answers.iter().all(|wrong| !wrong.is_empty()) {

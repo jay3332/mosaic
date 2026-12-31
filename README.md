@@ -6,6 +6,8 @@
 </p>
 
 ```mosaic
+import std.ui.{Avatar, Button}
+
 component InviteRow {
   property person: Person
   event invite()

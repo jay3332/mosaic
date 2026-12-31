@@ -1,9 +1,10 @@
 //! Ray Tracing in One Weekend, in a window: the picture gets better while one looks at it.
 
+import std.ui.{Base}
 import workshop.{Workshop}
 
 /// Nearly gray, so that nothing beside the picture changes how its colors look.
-theme Darkroom {
+theme Darkroom: Base {
   look {
     hue = 250.0
     accent_hue = 255.0

@@ -32,7 +32,7 @@ describe('mosaic lsp', { skip: missing }, () => {
       },
     });
     await connection.sendNotification('initialized', {});
-    const text = 'component Hello {\n  state name = "you"\n  Text("Hello $name", color: color.accent)\n}\n';
+    const text = 'component Hello {\n  state name = "you"\n  Text("Hello $name", color: color.accent)\n}\nimport std.ui.{Base}\n';
     const textDocument = { uri, languageId: 'mosaic', version: 1, text };
     await connection.sendNotification('textDocument/didOpen', { textDocument });
   });

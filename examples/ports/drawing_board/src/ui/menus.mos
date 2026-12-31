@@ -3,6 +3,9 @@
 import editor.commands_list.{Command, keys_of}
 import elements.colors.{canvas_picks}
 import elements.hits.{Boxing}
+import std.input.{Shortcut}
+import std.style.{IconData}
+import std.ui.{IconButton, Menu, MenuItem, MenuLine, Segments}
 import ui.desk.{Shade, desk}
 import ui.parts.{Island, Part}
 import ui.picker.{ColorField, PickerButton}

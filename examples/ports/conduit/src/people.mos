@@ -2,6 +2,8 @@
 
 import models.{Author, picture}
 import places.{Place}
+import std.time.{Instant}
+import std.ui.{Avatar, Link}
 import wire.{long_date}
 
 /// Who has written something, and when. The day is the one of the reader.

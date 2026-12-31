@@ -62,7 +62,9 @@ component App {
     }
     Button(on click { right = #00ff00 }) { \"Change\" }
   }
-}";
+}
+import std.drawing.{Point, Size}
+import std.ui.{Button}";
     let mut session = start(source, Some("App"));
     let colors = |session: &mut Session, places: [u32; 4]| {
         let picture = session.picture();
@@ -104,7 +106,9 @@ component App {
     Parts(count: 2, on: #ffffff, width: 40px, height: 20px)
     Parts(count: 2, width: 40px, height: 20px)
   }
-}";
+}
+import std.drawing.{Point, Size}
+import std.ui.{Base}";
     let mut session = start(source, None);
     let (white, red, green, blue) = (0xffff_ffff, 0xff00_00ff, 0xff00_ff00, 0xffff_0000);
     for (dark, accent) in [(false, red), (true, green), (false, red)] {
@@ -135,7 +139,9 @@ component App {
     Broken(parts: parts, width: 40px, height: 20px)
     Button(on click { parts = 3 }) { \"Change\" }
   }
-}";
+}
+import std.drawing.{Point, Size}
+import std.ui.{Button}";
     let mut session = start(source, Some("App"));
     let magenta = |session: &mut Session| {
         let picture = session.picture();
@@ -223,7 +229,8 @@ component App {{
     Pixels(width: 40px, height: 150px)
     Paints(width: 40px, height: 150px)
   }}
-}}",
+}}
+import std.drawing.{{Canvas, Point, Rect, Size}}",
         rows.join(", ")
     );
     let mut session = start(&source, Some("App"));
@@ -276,7 +283,8 @@ component App {
     Frames(rule: .even_odd, width: 40px, height: 24px)
     Frames(rule: .nonzero, width: 40px, height: 24px)
   }
-}";
+}
+import std.drawing.{Canvas, FillRule, Path, Point, Rect, Size}";
     let mut session = start(source, Some("App"));
     let picture = session.picture();
     // As `0xAABBGGRR`.
@@ -325,7 +333,9 @@ component App {
     Image(numbers, label: \"Numbers\", width: 40px, height: 10px)
     Button(on click { shift = 9.0 }) { \"Shift\" }
   }
-}";
+}
+import std.drawing.{Point, Size}
+import std.ui.{Button}";
     let mut session = start(source, None);
     let shown = session.picture();
     let gray = |v: u32| 0xff00_0000 | (v * 0x0001_0101);
@@ -354,7 +364,8 @@ draw Hills {
     return if high > 0 { #ff0000 } else { #0000ff }
   }
 }
-app Main { window Main() { Hills(width: 40px, height: 20px) } }";
+app Main { window Main() { Hills(width: 40px, height: 20px) } }
+import std.drawing.{Point, Size}";
     let unseen = |most: Option<u64>| {
         let options = Options {
             pixel_limit: most,

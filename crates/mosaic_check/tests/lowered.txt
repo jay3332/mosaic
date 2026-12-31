@@ -5,6 +5,7 @@ component Page {
   property tight: bool = false
   Box(size: 20px, height: 30px, pad: space.md, pad_x: space.sm, pad_start: 0px, border: color.line, border_top: .off, radius: radius.md)
 }
+import std.ui.{Base}
 =>
 component main.Page {
   property @tight: bool = false
@@ -38,6 +39,7 @@ component main.Page {
 
 ## the more specific argument wins, whatever the order
 component Page { Box(width: 10px, size: 20px, pad_top: raw 1px, pad_y: space.xs, pad: space.lg) }
+import std.ui.{Base}
 =>
 component main.Page {
   block 0() {
@@ -57,6 +59,8 @@ component Page {
   property big: bool
   Box(pad: if big { Insets.all(space.lg) } else { Insets() }, border: if big { Border(color.line, width: 2px) } else { .off })
 }
+import std.style.{Insets}
+import std.ui.{Base}
 =>
 component main.Page {
   property @big: bool
@@ -200,6 +204,7 @@ component Page {
     when window.width >= 300px && window.width < 600px { set gap = space.xs },
   ) { "x" }
 }
+import std.ui.{Base}
 =>
 component main.Page {
   property @open: bool
@@ -254,6 +259,7 @@ component Page {
     Field(value: bind text, size: 3, on done => text = "", on key => text = "k", pad: space.md, color: color.text, when hovered { set opacity = 50% })
   }
 }
+import std.ui.{Base}
 =>
 component main.Page {
   state @text: string = ""
@@ -328,6 +334,7 @@ component Page {
     TextInput(value: bind x, label: "f", input: if shown { .number } else { .decimal })
   }
 }
+import std.style.{InputKind}
 =>
 component main.Page {
   property @kind: InputKind
@@ -541,6 +548,7 @@ component Page {
 }
 context size: int = 1
 component Inner { "x" }
+import std.ui.{Base}
 =>
 component main.Page {
   property @big: bool
@@ -673,6 +681,7 @@ component Page {
   func item(name: string) -> View = tag(name + "!", strong: true)
   Column { tag("a"); item("b") }
 }
+import std.ui.{Base}
 =>
 component main.Page {
   slot @name: string in 1
@@ -726,6 +735,7 @@ component Page {
     Card(use Tight, pad: 0px, when on { set pad = space.xl })
   }
 }
+import std.ui.{Button}
 =>
 component main.Page {
   state @on: bool = false
@@ -792,6 +802,7 @@ component Page {
     Card(kind: now, use Kind)
   }
 }
+import std.ui.{Button}
 =>
 component main.Page {
   state @now: Kind2 = .good
@@ -840,6 +851,7 @@ component Page {
     Button("b", use Dim(10%), on click => {})
   }
 }
+import std.ui.{Button}
 =>
 component main.Page {
   block 0() {
@@ -881,6 +893,7 @@ component Page {
   }
 }
 app Main { theme = Soft; window Main { Page() } }
+import std.ui.{Base}
 =>
 component main.Page {
   block 0() {
@@ -930,6 +943,7 @@ component Page {
     Panel(title: "Three", use Narrow(limit), when limit > 300px { set opacity = 50% })
   }
 }
+import std.ui.{Button}
 =>
 component main.Page {
   state @limit: px = 200.0px
@@ -1031,6 +1045,7 @@ gesture Page(least: px = 40px) {
     }
   }
 }
+import std.input.{claim}
 =>
 component main.Page gesture {
   state @phase: int = 0
@@ -1108,6 +1123,7 @@ component Page {
     budget self.memory < 1mb
   }
 }
+import std.ui.{Button}
 =>
 component main.Page {
   property @most: int
@@ -1159,6 +1175,7 @@ component Page {
     Panel(title: "Four", loud: on, use Small)
   }
 }
+import std.ui.{Button}
 =>
 component main.Page {
   state @on: bool = false

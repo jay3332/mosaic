@@ -102,6 +102,7 @@ component Card {
   Row(pad: 12px, background: color.surface) { Text(name) }
 }
 component Mark { Box(width: 20px, height: 20px, background: color.accent) }
+import std.ui.{Base, Button}
 ";
 
 #[test]
@@ -173,7 +174,7 @@ fn what_people_can_do_is_tried() {
         "Text \"More of them\" view  → nothing"
     );
 
-    let sends = "component Choice {\n  event choose(at: int)\n  Button(\"Second\", on click => choose(1))\n}\n";
+    let sends = "component Choice {\n  event choose(at: int)\n  Button(\"Second\", on click => choose(1))\n}\nimport std.ui.{Button}\n";
     let diff = after(sends, "choose(1)", "choose(2)");
     assert_eq!(
         lines(thing(&diff, "Choice")),
@@ -284,6 +285,7 @@ component List {
     Button(\"Go\", on click {})
   }
 }
+import std.ui.{Button, Card}
 ";
     let one = |from: &str, to: &str| lines(thing(&after(main, from, to), "List"));
     assert_eq!(
@@ -364,7 +366,7 @@ fn a_picture_says_what_no_property_does() {
 
 #[test]
 fn a_function_for_each_pixel() {
-    let main = "component Sky {\n  Column { Text(\"Sky\"); Air(width: 40px, height: 40px) }\n}\ndraw Air() {\n  func pixel(at: Point, size: Size) -> Color {\n    return #2244aa\n  }\n}\n";
+    let main = "component Sky {\n  Column { Text(\"Sky\"); Air(width: 40px, height: 40px) }\n}\ndraw Air() {\n  func pixel(at: Point, size: Size) -> Color {\n    return #2244aa\n  }\n}\nimport std.drawing.{Point, Size}\n";
     let diff = after(main, "#2244aa", "#aa4422");
     let sky = thing(&diff, "Sky");
     assert_eq!(
@@ -403,6 +405,7 @@ export func twice(of: int) -> int = of * 2
 func half(of: int) -> int = of / 2
 export struct Point { x: int, y: int = twice(of: half(of: 2)) }
 export component Old { Text(\"Old\") }
+import std.ui.{IconButton}
 ";
     let folder = repository(main);
     let new = main
@@ -467,6 +470,7 @@ component Pages {
   let names = [\"One\", \"Two\"]
   Button(names[at], on click => at = 1)
 }
+import std.ui.{Button}
 ";
     let diff = after(main, "at = 1)", "at = 2)");
     let pages = thing(&diff, "Pages");
@@ -490,6 +494,7 @@ component Price {
     assert fits(self)
   }
 }
+import std.test.{fits}
 ";
     let folder = repository(main);
     folder.write("src/main.mos", main.replace("amount < 1000", "amount < 10"));
@@ -566,13 +571,13 @@ fn another_text_that_does_the_same() {
     folder.write(
         "src/main.mos",
         CARDS.replace(
-            &CARDS[CARDS.find("component Mark").expect("it is there")..],
+            "component Mark { Box(width: 20px, height: 20px, background: color.accent) }\n",
             "",
         ),
     );
     folder.write(
         "src/marks.mos",
-        "component Mark { Box(width: 20px, height: 20px, background: color.accent) }\n",
+        "component Mark { Box(width: 20px, height: 20px, background: color.accent) }\nimport std.ui.{Base}\n",
     );
     let moved = diff(&folder);
     assert!(

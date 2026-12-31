@@ -1,5 +1,8 @@
 //! `+`, `-`, `*`, `/` and a sign with `Point`, `float2`, `float3` and `float4`.
 
+import std.drawing.{Point}
+import std.num.{float2, float3, float4}
+
 const corner: Point = Point(4px, 2px) * 2 - Point(1px, 1px)
 const warm: float3 = float3(1, 0.5, 0.25) * 0.5
 

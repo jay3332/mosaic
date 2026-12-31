@@ -1,5 +1,6 @@
 // What `films.rs` sees: a video whose pictures are each brighter than the one before, and a camera that sees a bar.
 import std.media.{CameraView, Snapshot, camera, player}
+import std.ui.{Button}
 
 app Films {
   window Main(title: "Films") { Page() }

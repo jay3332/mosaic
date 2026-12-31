@@ -1,5 +1,9 @@
 //! Small parts that the panels are made of.
 
+import std.input.{Shortcut}
+import std.style.{IconData}
+import std.ui.{Tooltip}
+
 /// A panel that floats above the board.
 export component Island {
   property children: View

@@ -14,6 +14,8 @@ import sys
 import time
 from pathlib import Path
 
+import emulator
+
 ROOT = Path(__file__).resolve().parents[4]
 # With what a screen reader finds in it.
 PROGRAMS = [
@@ -102,12 +104,10 @@ def on_android(name, words, out, pictures):
         seen = dump.stdout.decode(errors="replace")
         if id in seen and (words is None or words in seen):
             break
+        emulator.close_launcher(seen)
     (pictures / f"android-{name}.png").write_bytes(run(adb, "exec-out", "screencap", "-p"))
-    log = run(adb, "logcat", "-d").decode(errors="replace")
-    (pictures / f"android-{name}.log").write_text(log)
-    if not subprocess.run([adb, "shell", "pidof", id], capture_output=True).stdout.strip():
-        lines = [line for line in log.splitlines() if "mosaic" in line or "AndroidRuntime" in line or "DEBUG" in line]
-        sys.exit("\n".join([f"{name} has ended by itself", *lines[-40:]]))
+    (pictures / f"android-{name}.log").write_bytes(run(adb, "logcat", "-d"))
+    emulator.check_program(id)
     if words and words not in seen:
         sys.exit(f"{name} doesn't say {words!r}:\n{seen[:3000]}")
     run(adb, "uninstall", id)

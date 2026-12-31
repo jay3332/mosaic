@@ -1,6 +1,9 @@
 //! The first page of a product. Behind its words, shapes turn slowly, and lean toward the pointer.
 
-import scene3d.{Camera, Material, Mesh, Scene3D, Shape}
+import std.num.{float3}
+import std.scene3d.{Camera, Material, Mesh, Scene3D, Shape}
+import std.style.{linear}
+import std.ui.{Button}
 
 export component Landing {
   event start()

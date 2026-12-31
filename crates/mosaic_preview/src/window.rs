@@ -159,7 +159,7 @@ struct Windows {
     /// What waits for a choice in menus, with its window.
     menus: Vec<(OperationId, u32, Menus)>,
     /// Those in the bar of the system, whether something is in front of what they belong to, and the number of their window.
-    shown_menus: (String, bool, u32),
+    shown_menus: (String, bool),
     is_awake: bool,
     /// What wants to know where the device is.
     locator: Locator<OperationId>,
@@ -323,8 +323,14 @@ impl Windows {
     /// What the person prefers, or what was asked for.
     fn look(&self, cx: &Shell) -> Look {
         let now = cx.appearance();
-        self.show
-            .look(now.dark, now.reduced_motion, now.can_hover, now.text_scale)
+        self.show.look(Look {
+            dark: now.dark,
+            reduced_motion: now.reduced_motion,
+            high_contrast: now.high_contrast,
+            can_hover: now.can_hover,
+            text_size: mosaic_abi::text_step(now.text_scale),
+            rtl: None,
+        })
     }
 
     /// Does what the program and its scenes want from the system, and plans what comes next.
@@ -387,14 +393,11 @@ impl Windows {
                 let is_there = shown.use_window(*number);
                 let mut view = menus.view.into_iter();
                 let behind = is_there && view.any(|view| !shown.hears_keys_at(view));
-                (menus.text.clone(), behind, *number)
+                (menus.text.clone(), behind)
             });
             let menus = menus.unwrap_or_default();
             if self.shown_menus != menus {
-                let mut views = self.views.iter();
-                let view = views.find(|view| view.number == menus.2);
-                let entries = mosaic_shell::MenuEntry::read(&menus.0, menus.1);
-                cx.set_menus(&entries, view.map(|view| view.window));
+                cx.set_menus(&mosaic_shell::MenuEntry::read(&menus.0, menus.1));
                 self.shown_menus = menus;
             }
         }

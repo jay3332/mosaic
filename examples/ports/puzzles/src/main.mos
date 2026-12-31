@@ -4,6 +4,7 @@ import look.{Cabinet}
 import net.net.{Net}
 import pattern.pattern.{Pattern}
 import shelf.{Shelf}
+import std.ui.{Toasts}
 import table.{GameTable}
 import tents.tents.{Tents}
 import untangle.untangle.{Untangle}

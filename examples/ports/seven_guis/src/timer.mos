@@ -1,5 +1,8 @@
 //! Task 4: time that runs up to a duration, which can be changed meanwhile. Both are in seconds.
 
+import std.test.{TestClock}
+import std.ui.{Button, Progress, Slider}
+
 export component Timer {
   consume clock
   state elapsed = 0.0

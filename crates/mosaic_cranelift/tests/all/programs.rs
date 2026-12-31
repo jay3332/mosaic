@@ -18,6 +18,7 @@ use crate::common::interp::expected;
 use crate::common::parts::in_components;
 use crate::common::show::{Refined, Rng, random};
 use crate::common::{Count, Ran, compile, run, setting};
+use crate::small::with_imports;
 use crate::{edges, ir, languages, owned};
 
 /// A call to compare: a function without parameters, and the name of what it calls.
@@ -108,7 +109,12 @@ pub fn plain_functions(
     let in_components = in_components(&program, &[]);
     let part = std::env::var("MOSAIC_ONLY").unwrap_or_default();
     // Filling the memory says nothing.
-    let left_out = ["int.padded", "string.pad_", "string.repeated"];
+    let left_out = [
+        "int.padded",
+        "string.pad_",
+        "string.repeated",
+        "List.filled",
+    ];
     let is_plain = |id: FuncId, f: &Func| {
         !f.is_async
             && f.owner.is_none()
@@ -215,7 +221,7 @@ fn at_least(count: &Count, functions: usize) {
     );
 }
 
-/// Another module with types that are called like those of `std.mos`, but are something else.
+/// Another module with types that are called like those of `of_std.mos`, but are something else.
 const SAME_NAMES: &str = r#"
 type Row = int where self >= -4 && self <= 92
 struct Even { row: Row, more: List<Row>, name: string }
@@ -230,8 +236,8 @@ func other_even(row: int, more: List<int>, name: string) -> string {
 pub fn library() -> Project {
     let mut project = Project::new();
     let app = project.add_package("app", "");
-    project.add_file(app, "main.mos", file("mosaic_c/tests/std.mos").as_str());
-    project.add_file(app, "same_names.mos", SAME_NAMES);
+    project.add_file(app, "main.mos", file("mosaic_c/tests/of_std.mos").as_str());
+    project.add_file(app, "same_names.mos", with_imports(SAME_NAMES));
     project
 }
 
@@ -305,7 +311,11 @@ fn tests_of_the_library() {
     {
         let mut source = String::new();
         let text = file(&format!("mosaic_interp/tests/library/{name}.mos"));
-        for line in text.replace("\n    && ", " && ").lines() {
+        // What the formatter has put on another line belongs to the condition.
+        let text = ["&&", "||", "==", "!="].iter().fold(text, |text, sign| {
+            text.replace(&format!("\n    {sign} "), &format!(" {sign} "))
+        });
+        for line in text.lines() {
             source += &match line.split_once("expect ") {
                 _ if line.starts_with("test \"") => format!("func {name}_{}() {{", source.len()),
                 Some((start, what)) if start.trim().is_empty() => stop_unless(what),
@@ -385,7 +395,7 @@ fn functions_about_numbers() {
     for source in [edges::integers(), edges::FRACTIONS.to_owned()] {
         let mut project = Project::new();
         let app = project.add_package("app", "");
-        let file = project.add_file(app, "main.mos", source);
+        let file = project.add_file(app, "main.mos", with_imports(&source));
         let new = functions(&project, |f| f == file, setting("MOSAIC_CASES", 4), true);
         count.add(new.unwrap_or_else(|error| panic!("{error}")));
     }
@@ -400,7 +410,7 @@ fn functions_with_owners() {
     for seed in start..start + setting("MOSAIC_PROGRAMS", 120).div_ceil(40) as u64 {
         let mut project = Project::new();
         let app = project.add_package("app", "");
-        let source = owned::program(seed, 40);
+        let source = with_imports(&owned::program(seed, 40));
         let file = project.add_file(app, "main.mos", source.as_str());
         if let Some(path) = std::env::var_os("MOSAIC_SOURCE") {
             std::fs::write(path, &source).expect("a place for the source");

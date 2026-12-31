@@ -3,6 +3,8 @@
 
 //! Short messages at the bottom of a page, one after the other.
 
+import std.style.{ease_out}
+
 export struct Message {
   /// The same text can come twice, and is then shown twice.
   id: int

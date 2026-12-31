@@ -1,3 +1,6 @@
+import std.test.{TestClock}
+import std.ui.{Button}
+
 /// The panel and its text are made and removed in one turn, so neither `mount` nor `appear` runs, and nothing ends.
 component App {
   state open = false

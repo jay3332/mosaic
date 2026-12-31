@@ -1,8 +1,10 @@
 //! The programs in `docs/design/websites.md` that are made of a folder of texts. What stands there and isn't here waits for its own step: `site`, a `for`
 //! around `route`, `Redirect`, `feed`, `facts` and `url`.
 
-import markdown
-import markdown.{Block, Markdown}
+import std.markdown
+import std.markdown.{Block, Markdown}
+import std.time.{Date}
+import std.ui.{Callout, Link, Page}
 
 // A blog
 
@@ -45,7 +47,7 @@ component Home {
 }
 
 component PostPage {
-  property post: markdown.File<Post>
+  property post: markdown.Document<Post>
   page(
     title: "${post.title} · Ana cooks",
     description: markdown.summary(post.text),
@@ -79,7 +81,7 @@ component Forecast {
 }
 
 component ChapterPage {
-  property chapter: markdown.File<Chapter>
+  property chapter: markdown.Document<Chapter>
   page(title: chapter.title, description: markdown.summary(chapter.text))
   Page(title: chapter.title) { Markdown(chapter.text, show: own_parts) }
 }

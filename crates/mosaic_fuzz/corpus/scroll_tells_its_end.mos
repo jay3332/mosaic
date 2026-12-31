@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 // Chapter 13: with `stick_to_end`, the first place that a `Scroll` tells is its end, and it tells once for content that is added.
 component App {
   state count = 10

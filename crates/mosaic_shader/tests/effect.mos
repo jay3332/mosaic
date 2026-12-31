@@ -1,5 +1,7 @@
 // Effects. The language has no `Layer` yet, so the tests put the one of shaders in the place of this struct.
 
+import std.drawing.{Point, Size}
+
 export struct Layer {
   unused: int
 

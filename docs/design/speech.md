@@ -24,6 +24,8 @@ component Word {
 ```
 
 ```mosaic
+import std.locale.{Words}
+
 export service speech {
   /// Reads a text aloud, and waits until its end.
   async func say(text: Words, language: string = "") -> Result<void, SpeechError>
@@ -60,6 +62,9 @@ export enum SpeechError {
 **In a test** nothing is heard, and `say` ends at once. `TestSpeech` writes down what was read, and can take its time:
 
 ```mosaic
+import std.speech.{speech}
+import std.test.{TestSpeech}
+
 test "a second press stops the voice" {
   let speech = TestSpeech(waits: true)
   let view = render Recipe() with { speech }

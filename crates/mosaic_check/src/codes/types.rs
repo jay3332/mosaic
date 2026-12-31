@@ -53,14 +53,14 @@ func has(names: List<string>, name: string) -> bool = names.contains(name)
         "Two fields would have the same name in JSON",
         "With `names`, a field such as `line_2` is written as `line2`. If the type has a field `line2` as well, nobody could tell them apart when the text is read. So rename one of them, or leave out `names`.",
         r#"
-import json
+import std.json
 
 struct Address { line2: string, line_2: string }
 
 func saved(address: Address) -> string = json.encode(address, names: .camel)
 "#,
         r#"
-import json
+import std.json
 
 struct Address { line2: string, line3: string }
 
@@ -72,14 +72,14 @@ func saved(address: Address) -> string = json.encode(address, names: .camel)
         "Two fields would get what a struct doesn't know",
         "A field with the type `json.Rest` gets every name of a JSON object that no other field has. With two of them, nobody could say which one gets a name. So a struct that is read or written has one at most.",
         r#"
-import json
+import std.json
 
 struct Settings { theme: string, rest: json.Rest, unknown: json.Rest }
 
 func saved(settings: Settings) -> string = json.encode(settings)
 "#,
         r#"
-import json
+import std.json
 
 struct Settings { theme: string, rest: json.Rest }
 
@@ -139,11 +139,15 @@ func done(part: int, all: int) -> Percent = (part * 100 / all).clamp(0, 100)
         "Neither the type nor the trait is from this package",
         "A package can give a type a trait if one of the two is its own. Otherwise two packages could do so in different ways. Put the value into a struct of your own.",
         r#"
+import std.drawing.{Point}
+
 extend Point: Describable {
   func describe() -> string = "$x, $y"
 }
 "#,
         r#"
+import std.drawing.{Point}
+
 struct Place { point: Point }
 
 extend Place: Describable {

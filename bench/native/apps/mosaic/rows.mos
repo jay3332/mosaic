@@ -1,5 +1,7 @@
 //! 10,000 rows with a filter.
 
+import std.ui.{TextField}
+
 app RowsApp {
   id = "dev.mosaic.bench.rows"
   title = "Rows"

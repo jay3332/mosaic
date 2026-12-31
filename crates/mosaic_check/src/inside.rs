@@ -58,20 +58,15 @@ impl Checker<'_> {
         self.library.get(&Symbol::new(name)).copied()
     }
 
-    /// Whether only the names of the small prelude are known without an import, and the rules that come with it hold.
-    pub fn is_strict(&self) -> bool {
-        self.project.has_small_prelude()
-    }
-
     /// Whether something in a type isn't known, so that a mistake there would only follow from another one. With many imports missing,
     /// that happens all the time.
     pub fn is_unclear(&mut self, ty: TyId) -> bool {
-        self.is_strict() && self.has_error(ty)
+        self.has_error(ty)
     }
 
     /// What a module knows without an import.
     pub fn known_in(&self, module: ModuleId) -> &Map<Symbol, Entry> {
-        match self.modules[module].is_std || !self.is_strict() {
+        match self.modules[module].is_std {
             true => &self.library,
             false => &self.prelude,
         }

@@ -1,5 +1,7 @@
 //! Bytes as text, and text from bytes that may be wrong.
 
+import std.binary.{Bytes}
+
 const digits = "0123456789ABCDEF".chars()
 
 /// Two digits for each byte, as `hex()` in SQL.

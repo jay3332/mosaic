@@ -1,5 +1,9 @@
 //! Works in the background beside other things that take time, and those that nobody waits for any more. Every target runs it.
 
+import std.test.{TestClock}
+import std.threads.{in_background}
+import std.ui.{Button}
+
 func count_to(most: int) -> int {
   var sum = 0
   for i in 1..most { sum += i % 7 }

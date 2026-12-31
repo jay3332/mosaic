@@ -2,7 +2,7 @@
 //!
 //! A view with commands listens to [`EventId::Shortcut`], and answers whether one of them has the key. The nearest to the focus is asked first.
 
-use mosaic_abi::{EventId, PropId};
+use mosaic_abi::{EventId, PropId, Role};
 
 use crate::look::yes;
 use crate::sheet::Group;
@@ -30,15 +30,50 @@ impl Scene {
 
     /// Offers a key to the commands, those nearest to the focus first. True if one of them has it, also if it can't be done now.
     pub(super) fn offer_to_commands(&mut self, key: &Key, host: &mut dyn Host) -> bool {
+        self.offer_to(Self::views_with_commands, key, host)
+    }
+
+    /// Whether a key that nothing in this window has used is for the menus of the program's first window: this one has no menus itself, and nobody
+    /// types with the key here.
+    pub fn leaves_to_menus(&self, key: &Key) -> bool {
+        let is_typed = self.is_typing() && is_typed(key, self.system);
+        let mut views = self.input.commands.iter();
+        !is_typed && !views.any(|&id| self.is_menu_bar(id))
+    }
+
+    /// Offers a key from another window to the commands of the menu bars here, and to nothing else.
+    pub fn key_for_menus(&mut self, key: &Key, host: &mut dyn Host) -> bool {
+        let is_done = self.offer_to(Self::menu_bars, key, host);
+        self.follow_input(host);
+        is_done
+    }
+
+    fn is_menu_bar(&self, view: NodeId) -> bool {
+        let ix = self.there(view);
+        ix.is_some_and(|ix| self.has_role(ix, Role::MenuBar))
+    }
+
+    fn menu_bars(&self) -> Vec<NodeId> {
+        let mut views = self.views_with_commands();
+        views.retain(|&id| self.is_menu_bar(id));
+        views
+    }
+
+    fn offer_to(
+        &mut self,
+        views: fn(&Self) -> Vec<NodeId>,
+        key: &Key,
+        host: &mut dyn Host,
+    ) -> bool {
         if self.input.commands.is_empty() {
             return false;
         }
-        let mut asked = self.views_with_commands();
+        let mut asked = views(self);
         let data = EventData::Key(key.clone());
         let field = self.text_input().filter(|&ix| self.commits(ix));
         if let Some(field) = field.map(|ix| self.nodes.id(ix)) {
-            let mut views = asked.iter().copied();
-            let found = views.find(|&id| self.tell_with(id, EventId::HasShortcut, &data, host));
+            let mut each = asked.iter().copied();
+            let found = each.find(|&id| self.tell_with(id, EventId::HasShortcut, &data, host));
             let (Some(owner), Some(ix)) = (found.and_then(|id| self.there(id)), self.there(field))
             else {
                 return false;
@@ -49,7 +84,7 @@ impl Scene {
             self.deliver(host);
             // That can have changed what is there and what can be done. Without the field, nothing says any longer which ones are near.
             match self.focused() == Some(field) {
-                true => asked = self.views_with_commands(),
+                true => asked = views(self),
                 false => {
                     let modal = self.front_modal();
                     let is_open = |id: &NodeId| {

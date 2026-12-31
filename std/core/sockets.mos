@@ -2,6 +2,7 @@
 //!
 //! ```mosaic
 //! import std.sockets.{Socket, socket}
+//! import std.ui.{Button}
 //!
 //! component Page {
 //!   provide socket = Socket("wss://chat.example/rooms/5") { Room() }

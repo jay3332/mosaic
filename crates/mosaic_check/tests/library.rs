@@ -53,7 +53,7 @@ fn what_only_an_app_uses_has_its_code() {
         "app A { route \"/\" => Main(); window B { Router() } }",
         "app A { window B { Main() } }",
         "app A { window B { Main() }; on stop(p) { storage.set(\"last\", p.message) } }",
-        "app A { window B { Main() }; theme = Base }",
+        "app A { window B { Main() }; theme = Base }\nimport std.ui.{Base}",
         "app A { window B { Main() }; on stop(p) { storage.set(\"last\", router.path) } }",
         "app A { window B { Main() }; on stop(p) { keep() } }\nfunc keep() needs { storage } { storage.set(\"at\", \"b\") }",
     ] {
@@ -70,7 +70,7 @@ fn what_only_an_app_uses_has_its_code() {
 /// What isn't there in JSON gets its default, also in a type of the library that no other code makes.
 #[test]
 fn types_of_the_library_have_their_defaults_for_json() {
-    let main = "import scene3d.{ModelData}\ncomponent Main { async computed read = ModelData.read([]); Text(\"${read.value?.triangles ?? 0}\") }\n";
+    let main = "import std.scene3d.{ModelData}\ncomponent Main { async computed read = ModelData.read([]); Text(\"${read.value?.triangles ?? 0}\") }\n";
     let checked = mosaic_check::check_for(&Project::single("main.mos", main), &[]);
     let wrong: Vec<_> = checked
         .diagnostics
@@ -386,7 +386,7 @@ fn a_default_is_wrong_where_a_text_is_decoded() {
     let main = project.add_package("main", "main/");
     let lights = project.add_package("lights", "lights/");
     project.add_dependency(main, "lights", lights);
-    let own = "import json\nimport lights\n\
+    let own = "import std.json\nimport lights\n\
                component Main { property text: string; Text(match json.decode<lights.Seen>(text) { case ok(seen) => seen.name; case error(_) => \"bad\" }) }\n";
     project.add_file(main, "main.mos", own);
     let below = "const plain: image = image.pixels([0, 0, 0, 255], width: 1)\n\

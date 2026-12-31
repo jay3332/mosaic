@@ -1,6 +1,6 @@
 //! `std.num`: generic code that asks for signs, and types that have them.
 
-import std.num.{Add, Divide, Multiply, Subtract, Summable}
+import std.num.{Add, Divide, Multiply, Subtract, Summable, float2}
 
 func mixed<T: Add + Subtract + Multiply<float, Output = T>>(a: T, b: T, by: float) -> T = a + (b - a) * by
 func scaled<By, T: Multiply<By>>(items: List<T>, by: By) -> List<T.Output> = items.map(x => x * by)

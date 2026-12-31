@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 // What an event gives is computed also if nobody listens.
 service counter {
   state n = 0

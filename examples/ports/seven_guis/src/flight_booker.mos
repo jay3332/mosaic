@@ -1,5 +1,8 @@
 //! Task 3: a flight there, and maybe one back, which can't be earlier.
 
+import std.time.{Date}
+import std.ui.{Button, Select, TextField, Toasts, toasts}
+
 /// The day that `27.3.2014` means, or `none` when there is no such day.
 func day(text: string) -> Date? {
   let parts = text.split(".").map(int.parse)
