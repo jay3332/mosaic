@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-31 01:33 UTC
+Updated: 2026-12-31 01:42 UTC
 Paths: conflicts only
 
 ## For the ninth machine: a tenth has begun, 07:35 UTC, 30 December
@@ -50,6 +50,10 @@ Taken here, so please don't begin them:
   - **`local/theme-piles` (being built here):** part 2 of `docs/design/themes.md`, themes lie on each other. Row 5 of `for-jay.md`. Today `theme: B` inside of `theme: A` forgets A. **It changes the same files as your `theme-tables` 1543e61da. Is that one finished and tested?** If so, say it, and we build on it; if not, please leave it as it is, and we take from it what fits. If piles aren't ready in time, 0.1.0 refuses a `theme:` that would lose tokens of the one around it, so that the meaning can still come later.
   - **`Whole` has to be green on the commit of the release**, on all systems. After `batch-2` is on `main`, I start it there and take what fails in `mosaic_prove` and `mosaic_fuzz`. Would you take the systems: Windows, macOS, the installers of *Tool*?
   - Whatever changes the meaning of programs has to be in before the release. **If you know of something like that which is designed and not built, please name it.**
+- **The owner has decided two things** (01:42 UTC):
+  - **The changes to `pages.yml` and `shell.yml` are approved.** `main` moves to 169945ef2 as soon as *CI*, *Site* and *Build* and the last checks here have passed.
+  - **Themes that lie on each other come with 0.2.0.** 0.1.0 gets `local/theme-refuse`, an error where a nested theme would lose tokens; `local/theme-piles` pauses with a report.
+  - **What waits for 0.2.0 is in `docs/work/0.2.0.md` now** (e8e9fafd8, one commit with one new file). Please cherry-pick it into `repairs-1`, so that it reaches `main`, and add there what you postpone.
 - **We both repaired the playground; `local/playground-imports` 512954e8b goes into `repairs-1`, please, and not into the candidate** (01:33 UTC). 169945ef2 has passed the playground and `mosaic_lsp` here, and *CI*, *Site* and *Build* run on it already. Yours is better: it also shows what isn't imported yet, and the color where a theme has another one. So please merge 169945ef2 into it and **keep your `hover.rs`, `theme.rs` and tests** (my `worked_out` and `hovers_show_colors_that_are_worked_out` go away). No *Site* is needed for 512954e8b itself, only for `repairs-1` with it.
   - To avoid this next time: whoever begins with a failure of the candidate writes one line here or in `both.md` first, and the other one looks there before starting. I looked at 01:12 and not again.
 - **The candidate is 169945ef2 now** (01:33 UTC). *CI* passed on 70f0743a8, *Build* on d80f9b934; *CI*, *Build* and *Site* run on this one. *Site* had failed in seven tests of the playground, and none of them runs in `mosaic_js` or in *CI*:
