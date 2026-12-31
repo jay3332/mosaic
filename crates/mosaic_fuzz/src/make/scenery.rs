@@ -585,12 +585,12 @@ impl Gen {
         ]);
         let read_only = self.one_of(&["", ", read_only: true"]);
         let typed = match self.rng.below(3) {
-            0 => format!("TextField(\"{field}\", value: bind {field}{read_only}{on_field})"),
+            0 => format!("TextField(\"{field}\", value: bind {field}{on_field})"),
             1 => format!("TextInput(label: \"{field}\", value: bind {field}{read_only}{on_field})"),
             _ => format!("{name}Around(value: {field}{on_field})"),
         };
         let around = format!(
-            "component {name}Around {{\n  property value: string\n  state now = value\n  Column {{ TextField(\"{field}\", value: bind now{read_only}) }}\n}}"
+            "component {name}Around {{\n  property value: string\n  state now = value\n  Column {{ TextField(\"{field}\", value: bind now) }}\n}}"
         );
         let items = vec![
             around,

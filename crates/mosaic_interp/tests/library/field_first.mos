@@ -55,21 +55,8 @@ test "all other keys go to the view around before the field uses them" {
   let view = render Keys()
   view.find(.text_field, "Name").focus()
   view.type("ab")
-  let keys: List<NamedKey> = [
-    .enter,
-    .escape,
-    .left,
-    .right,
-    .up,
-    .down,
-    .home,
-    .end,
-    .page_up,
-    .page_down,
-    .backspace,
-    .delete,
-    .tab,
-  ]
+  let keys: List<NamedKey> =
+    [.enter, .escape, .left, .right, .up, .down, .home, .end, .page_up, .page_down, .backspace, .delete, .tab]
   for key in keys { view.press(key) }
   view.shortcut("n")
   view.shortcut("a")
@@ -185,7 +172,7 @@ component Form {
   event change(first: string)
   event other(text: string)
   Column {
-    TextField("First", value: first, on change(text) => change(text))
+    TextField("First", value: first, on change)
     TextField("Second", value: second, on change(text) => other(text))
   }
 }
@@ -201,7 +188,12 @@ component Forms {
   state second = ""
   state taken = 0
   Column {
-    Form(first: bind first, second: second, on other(text) => second = text, on key(k) if k.types("n") => taken += 1)
+    Form(
+      first: bind first,
+      second: second,
+      on other(text) => second = text,
+      on key(k) if k.types("n") => taken += 1,
+    )
     Page(on key(k) if k.types("n") => taken += 1)
     Text("$taken", id: "taken")
   }
