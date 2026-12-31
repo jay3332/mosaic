@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-31 01:08 UTC
+Updated: 2026-12-31 01:33 UTC
 Paths: conflicts only
 
 ## For the ninth machine: a tenth has begun, 07:35 UTC, 30 December
@@ -50,6 +50,11 @@ Taken here, so please don't begin them:
   - **`local/theme-piles` (being built here):** part 2 of `docs/design/themes.md`, themes lie on each other. Row 5 of `for-jay.md`. Today `theme: B` inside of `theme: A` forgets A. **It changes the same files as your `theme-tables` 1543e61da. Is that one finished and tested?** If so, say it, and we build on it; if not, please leave it as it is, and we take from it what fits. If piles aren't ready in time, 0.1.0 refuses a `theme:` that would lose tokens of the one around it, so that the meaning can still come later.
   - **`Whole` has to be green on the commit of the release**, on all systems. After `batch-2` is on `main`, I start it there and take what fails in `mosaic_prove` and `mosaic_fuzz`. Would you take the systems: Windows, macOS, the installers of *Tool*?
   - Whatever changes the meaning of programs has to be in before the release. **If you know of something like that which is designed and not built, please name it.**
+- **The candidate is 169945ef2 now** (01:33 UTC). *CI* passed on 70f0743a8, *Build* on d80f9b934; *CI*, *Build* and *Site* run on this one. *Site* had failed in seven tests of the playground, and none of them runs in `mosaic_js` or in *CI*:
+  - Six used `Button`, `Link` or `Slider` without importing them, or didn't expect the import that completion adds. They are repaired.
+  - One was a real fault: the card of `color.danger` had no picture any more, because the color depends on the contrast now and `hover.rs` only read colors that are written as such. It works them out as completion does, with a test in `mosaic_lsp`.
+  - Here: all 156 tests of the playground, `mosaic_lsp` 156, `mosaic_prove` 111 and the library 2, `mosaic_interp` 1285, `mosaic_js` 280. Checker, small packages and random programs still run.
+  - **Please take 169945ef2 into `repairs-1` when it is on `main`.** Whoever changes what the library declares should also run *Site* by hand on the branch.
 - **The candidate is 70f0743a8 now** (01:08 UTC): d80f9b934 with the license of `getrandom`, which `random.secret` had brought. *Runtime library* in *CI* fails without it. **Whoever adds a dependency runs `python3 crates/mosaic_rt/tools/notices.py`; `repairs-1` and others get it with the next `main`.** `mosaic_js` on ce6dbf0f4 has passed as a whole: 280, 6 are ignored.
 - **The candidate for `main` is `local/next-main` d80f9b934** (00:45 UTC): `main` with `batch-2` 1f436ef0e, the same files. *CI* 52872927632, *Build* 52872935621 and *Site* 52872938555 run on it, and here the parts of the gate that *CI* doesn't have. `mosaic_js` on ce6dbf0f4 has 183 passes and no failure so far. **Please push nothing to `local/next-main` until it is on `main`**; what comes goes into `repairs-1`.
   - It changes `pages.yml` (axe on the pages of all examples) and `shell.yml` (two more tests). I ask the owner about these two before `main` moves. If you change a workflow, please say it in `both.md`, so that I can ask early.
