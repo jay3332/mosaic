@@ -109,6 +109,8 @@ pub struct Runtime {
     pub(crate) ticks: u32,
     pub(crate) steps: u64,
     pub(crate) step_limit: Option<u64>,
+    pixel_limit: Option<u64>,
+    before_act: Option<BeforeAct>,
     /// Counts where steps are taken, if somebody wants to know. Then each one is a tick.
     pub(crate) counter: Option<Box<Counter>>,
     pub(crate) cancel: Arc<AtomicBool>,
@@ -279,6 +281,9 @@ pub struct Runtime {
 /// Makes words for Vulkan of both texts for OpenGL.
 pub type Translate = fn([&str; 2]) -> Result<[Vec<u32>; 2], String>;
 
+/// Gets the number of a window and its scene.
+pub type BeforeAct = Rc<dyn Fn(u32, &Scene)>;
+
 /// Settings of a [`Runtime`].
 #[derive(Clone)]
 pub struct Options {
@@ -286,6 +291,11 @@ pub struct Options {
     pub fonts: Rc<dyn Fn() -> FontDb>,
     /// The program stops after about so many steps of its code, for running programs that may never end.
     pub step_limit: Option<u64>,
+    /// A drawing whose function `pixel` would take more steps than this for all of its pixels isn't painted, for whoever
+    /// measures what is around it and hasn't the time: see [`PixelFunction::Unseen`](mosaic_scene::PixelFunction::Unseen).
+    pub pixel_limit: Option<u64>,
+    /// Is called with a window of a test each time before the test does something with it, for whoever wants to know what came in between.
+    pub before_act: Option<BeforeAct>,
     /// Counts the steps, for [`Runtime::take_spent`]. The function says which places are in the program and not in the library.
     pub counts: Option<IsOwn>,
     /// Notes every turn from the start, as after [`Runtime::trace`]. Only so is it known of the first change of each view whether it is one.
@@ -320,6 +330,8 @@ impl Default for Options {
             places: None,
             fonts: Rc::new(FontDb::bundled),
             step_limit: None,
+            pixel_limit: None,
+            before_act: None,
             counts: None,
             traces: false,
             cancel: Arc::default(),
@@ -401,6 +413,8 @@ impl Runtime {
             steps: 0,
             joined: String::new(),
             step_limit: options.step_limit,
+            pixel_limit: options.pixel_limit,
+            before_act: options.before_act,
             counter: options.counts.map(|is_own| Box::new(Counter::new(is_own))),
             cancel: options.cancel,
             most_calls: options.most_calls,

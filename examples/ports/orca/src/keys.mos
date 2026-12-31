@@ -3,6 +3,7 @@
 import client.{Client, opened}
 import cursor.{Cursor, way}
 import palette.{Palette}
+import std.input.{Key, Modifiers, NamedKey}
 
 export extend Client {
   /// Says whether the key did something.

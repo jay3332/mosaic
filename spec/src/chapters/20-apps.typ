@@ -25,12 +25,12 @@ Settings have the form `name = e`, with a constant expression, except for `text_
 #table(
   columns: (auto, auto, 1.1fr, 1.6fr),
   table.header[Setting][Type][Without it][Meaning],
-  [`id`], [`string`], [`"app."` and the name of the package], [Tells the app apart from others on a device: parts of letters, digits and `-`, joined by dots],
+  [`id`], [`string`], [`"app."` and the name of the package], [Tells the app apart from others on a device: parts of letters, digits and `-`, joined by dots. The texts of `storage` and the relative paths of `files` belong to it, also where several apps are on one site: another `id` begins with nothing],
   [`title`], [`string`], [the name of the `app`], [Its name for people],
   [`version`], [`string`], [that of the package], [Its version for people],
   [`icon`], [`string`], [a plain icon], [A PNG or SVG file, relative to the package],
   [`site`], [`string`], [none], [Where the app is on the web, such as `https://ana.example` or `https://example.com/notes`. See `url.full` in #sec("apps-files")],
-  [`theme`], [`Theme`], [`Base`], [See #sec("style-themes")],
+  [`theme`], [`Theme`], [`Plain`], [See #sec("style-themes")],
   [`dark_theme`], [`Theme`], [made from `theme`], [See #sec("style-themes")],
   [`terminal_theme`], [`Theme`], [`TerminalTheme`], [The theme for the target `terminal`],
   [`terminal_dark_theme`], [`Theme`], [made from `terminal_theme`], [The same for terminals that say that their background is dark. `dark` says there what the terminal says, and is true if it says nothing],
@@ -143,6 +143,9 @@ route "/*rest" => NotFound()
 If the expression after `=>` is no call of a component, the route is a #term[file] of the program: a constant expression with a `string` or `Bytes`. In a `for` there is one for each item.
 
 ```mosaic
+import std.json
+import std.url
+
 struct Post { name: string, title: string, text: string }
 const posts = [Post("rice", "Rice", "Wash it first.")]
 component PostPage { property post: Post; Text(post.text) }
@@ -192,6 +195,13 @@ When the system opens an address of the app, `arrivals.arrive(p)` is called with
 - If calls of `arrivals.place(q)` wait, and the parts of $p$ and $q$ before the first `?` or `#` are the same, the one of them that has waited longest ends with $p$, and nothing else happens. The next address goes to the next one.
 - Otherwise it calls `router.push(p)`, so a call of `router.leaving()` can keep the page.
 
+`arrivals.listen(q, w)` is for an answer that comes through a browser on the same computer. It opens a port that the platform chooses, which only this computer can reach, and calls the function $w$ with the address `http://127.0.0.1:`$n$$q'$, where $n$ is the port and $q'$ the part of $q$ before the first `?` or `#`. The call gives what $w$ gives, and the port is closed when $w$ has ended or is cancelled. Meanwhile:
+
+- If a browser asks for a place with the part $q'$ with `GET`, it gets a page that says that people can go back to the app, with nothing of the place in it and `Cache-Control: no-store`. If a call of `arrivals.place` waits for $q'$, it ends with the place, as above. Otherwise the place is forgotten, and `router` never gets it.
+- Everything else is answered with 404 or not at all, and the port stays open.
+
+#choice[A connection has 10 seconds and 64 KiB to say what it wants, and 16 can be open at once.] On `web`, `ios` and `android`, and where no port can be opened, the call gives `none` and never calls $w$. In a test the port is 51004, nothing is opened, and `arrivals.arrive(p)` or `v.open(s)` takes the place of the browser.
+
 `FileType(name, endings, mime, is_own)` is a kind of file, with at least one ending of letters and digits. `is_own` says that the program has invented it. When the system opens files with the program, `arrivals.arrive_files(paths)` is called once for those that were opened together. `arrivals.opened()` waits for such a group and gives its files, as `files.entry` gives them, without those that aren't there. If none of them is, it waits for the next group. Groups wait until somebody asks, in their order. At most 100 wait: when another one comes, the oldest is forgotten.
 
 With `once`, whoever starts the program on `linux` or `windows` while it runs already for the same user gets the one that runs, with the addresses and files that the second start was for, and the second one ends before it has done anything. #choice[If the one that runs doesn't answer soon, the second one goes on as if it were alone.] The other systems start a program only once anyway.
@@ -233,6 +243,8 @@ An app without a `window` has one with `Router()` as its content.
 `window.open(which: AppWindow)` opens a window of the app, or brings it to the front if it is open. A value of `AppWindow` is one of the windows that the `app` of the package declares. `.settings` is `window Settings`, and `.note_list` is `window NoteList`: the name of the value is that of the window with small letters, and with `_` where a new word begins. Such a value can be kept, compared and given on.
 
 ```mosaic
+import std.ui.{Button}
+
 app Notes {
   window Main { App() }
   window Settings(width: 480px, height: 560px) { SettingsPage() }
@@ -413,6 +425,8 @@ A page contains the first screen as HTML, so that it can be seen before the scri
 There is one page for each pattern of a route without names, also for each item of a `for`, and one for all other places, for which `router.path` is unknown. Its name is `404.html`, because servers give a file of this name for addresses that they don't know.
 
 *What stands in the head* of a page are the facts of #sec("components-page"): the title, the description, `listed: false` for search engines, `about` as `application/ld+json`, and a link for each address of `also`. With the setting `site`, there are also the address of the page as the only one that counts (`<link rel=canonical>`), and what is shown where people link to it, with whole addresses. A fact that needs an unknown value isn't in the page.
+
+*The language.* In a program with `site` and one language, `locale` on a page is this language, for every visitor. Without `site`, and in a program with several languages, it is the nearest one for the visitor, with the visitor's region.
 
 *With `site`* the build also writes `sitemap.xml`, with the addresses of all pages but those with `listed: false`, and `robots.txt`, which says where that is, if the site has no folder in its address. A route that is a file with one of these three names takes the place of what the build would write.
 

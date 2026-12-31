@@ -6,7 +6,7 @@ use mosaic_base::json::Json;
 use mosaic_interp::platform::{
     Answer, Chosen, FileFailure, Heard, HttpFailure, Located, NoLocation, NotAwake, OperationId,
     PadNews, Platform, Request, Scheduled, SecretTold, Seen, Sense, Sharing, Shot, Sight, Silence,
-    SocketCall, SocketNews, Spoken, TapeCall,
+    SocketCall, SocketNews, Spoken, TapeCall, made_up_secret,
 };
 use mosaic_interp::{Str, Trap};
 
@@ -92,6 +92,11 @@ impl Platform for Outside {
         ((bits ^ (bits >> 31)) >> 11) as f64 / (1u64 << 53) as f64
     }
 
+    /// Nothing leaves the playground, so nobody needs a good one here.
+    fn secret(&mut self, bytes: usize) -> Option<String> {
+        Some(made_up_secret(bytes, || self.random()))
+    }
+
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
         if let Some(stage) = &mut self.stage {
             return stage.start(id, request);
@@ -143,9 +148,10 @@ impl Platform for Outside {
             Request::Secret(..) => Answer::Secret(SecretTold::Unsupported),
             Request::Picture(call) => Answer::Converted(call.work()),
             Request::ReadPicture => Answer::Bytes(Err(FileFailure::NotFound)),
-            Request::ReadClipboard | Request::ReadInput | Request::MenuChoice { .. } => {
-                Answer::Text(None)
-            }
+            Request::ReadClipboard
+            | Request::ReadInput
+            | Request::MenuChoice { .. }
+            | Request::Hear(_) => Answer::Text(None),
             Request::Foreign { function, .. } => {
                 Answer::Foreign(Err(function.missing(mosaic_interp::Code::Unsupported)))
             }

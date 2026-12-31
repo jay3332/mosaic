@@ -367,6 +367,7 @@ impl Runtime {
                         | Request::StoredChanged(_)
                         | Request::Socket(SocketCall::Receive(_) | SocketCall::Online)
                         | Request::Pad
+                        | Request::Hear(_)
                         // It only has an answer if it can't.
                         | Request::KeepAwake { .. }
                 );

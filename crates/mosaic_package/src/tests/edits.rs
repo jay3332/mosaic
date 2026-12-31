@@ -509,6 +509,28 @@ fn assert_comments_stay(before: &str, after: &str, name: &str) {
     assert!(after.contains("\n[link.x]\nstatic = true # yes\n"));
 }
 
+/// It was allowed for this package, and not for another one that gets its name.
+#[test]
+fn foreign_code_stays_allowed() {
+    let charts = |rest: &str| {
+        format!("[dependencies]\ncharts = {{ git = \"https://a.b/charts\", version = {rest} }}\n")
+    };
+    let before = charts("\"2.1\", foreign = true");
+    let newer = git("https://a.b/charts", "3.0");
+    let after = charts("\"3.0\", foreign = true");
+    assert_set(&before, "charts", &newer, &after);
+    let other = "[dependencies]\ncharts = { git = \"https://c.d/charts\", version = \"2.1\" }\n";
+    let source = git("https://c.d/charts", "2.1");
+    assert_set(&before, "charts", &source, other);
+    let folder = "[dependencies]\ncharts = { path = \"../charts\" }\n";
+    assert_set(&before, "charts", &path("../charts"), folder);
+    // Under a header of its own, too.
+    let before = "[dependencies.charts]\npath = \"../a\"\nforeign = true\n";
+    let changed = set(&format!("{TOP}{before}"), "charts", &path("../b").0, "").unwrap();
+    assert!(!changed.contains("foreign"), "{changed}");
+    assert!(changed.contains("../b"), "{changed}");
+}
+
 #[test]
 fn how_versions_are_written() {
     for (version, written) in [

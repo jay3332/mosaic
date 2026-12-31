@@ -23,6 +23,7 @@ component App {
     if taken > 0 { Text(\"$taken taken\", id: \"count\") }
   }
 }
+import std.ui.{Button}
 ";
 
 fn git(folder: &Folder, words: &[&str]) {
@@ -103,7 +104,7 @@ fn says_what_behaves_differently() {
 
 #[test]
 fn compares_pages_of_any_size() {
-    let main = "app Small {\n  window Main { Hello() }\n}\ncomponent Hello {\n  state count = 0\n  Button(\"a {count}\", on click => count += 1)\n}\n";
+    let main = "app Small {\n  window Main { Hello() }\n}\ncomponent Hello {\n  state count = 0\n  Button(\"a {count}\", on click => count += 1)\n}\nimport std.ui.{Button}\n";
     let folder = Folder::package(main);
     // This is about what is shipped.
     folder.write("mosaic.toml", format!("{MANIFEST}max_script = 0\n"));

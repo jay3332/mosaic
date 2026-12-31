@@ -445,13 +445,20 @@ impl<'p> Gen<'p> {
             return Err(self.missing);
         }
         self.runtime.cuts_all = self.options.workers == crate::Workers::Cut;
+        self.runtime.id = match (&self.program.app, &self.options.entry) {
+            (Some(app), _) => Some(app.id.clone()),
+            // As the usual one of an app.
+            (None, Entry::Parts(parts)) => Some(format!("app.{}", parts.package)),
+            _ => None,
+        };
         self.add_languages();
         // Other constants can be made of themes.
         self.script.items.splice(0..0, self.views.take_themes());
         if self.options.is_dev {
             self.runtime.parts.add(runtime::Part::DEV);
         }
-        if turned::has_turned(self.program) {
+        // A page can turn and scale whatever it likes.
+        if turned::has_turned(self.program) || matches!(self.options.entry, Entry::Parts(_)) {
             self.runtime.parts.add(runtime::Part::TURNED);
         }
         Ok((self.script, self.runtime, self.works))

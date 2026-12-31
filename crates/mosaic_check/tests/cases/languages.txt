@@ -14,7 +14,7 @@ app A { window Main { Shown() } }
 >> warning language.plain 2:40 `"Hello"`: this text is shown, but it isn't translated
 >>   1:27 `title`: `title` is a `string`
 >>   note: write `raw` before a text that is the same in every language
->>   fix (likely): make `title` a `Words`: 1:34 `string` -> `Words`
+>>   fix (likely): make `title` a `Words`: 1:34 `string` -> `Words`, 1:1 `` -> `import std.locale.{Words}\n\n`
 
 ## forms in the only language of the program
 # file: main.mos
@@ -55,41 +55,42 @@ component Shown {
   }
 }
 app A { window Main { Shown() } }
+import std.ui.{Button}
 # file: languages/de.toml
 >> warning language.plain 5:57 `"Address"`: this text is shown, but it isn't translated
 >>   5:84 `"Payment"`: this one too
 >>   5:12 `title`: `title` is a `string`
 >>   note: write `raw` before a text that is the same in every language
->>   fix (likely): make `title` a `Words`: 5:19 `string` -> `Words`
+>>   fix (likely): make `title` a `Words`: 5:19 `string` -> `Words`, 26:23 `` -> `\nimport std.locale.{Words}`
 >> warning language.plain 7:20 `"First"`: this text is shown, but it isn't translated
 >>   7:29 `"Second"`: this one too
 >>   7:7 `tab_names`: `tab_names` is a `List<string>`
 >>   note: write `raw` before a text that is the same in every language
->>   fix (likely): make `tab_names` a `List<Words>`: 7:16 `` -> `: List<Words>`
+>>   fix (likely): make `tab_names` a `List<Words>`: 7:16 `` -> `: List<Words>`, 26:23 `` -> `\nimport std.locale.{Words}`
 >> warning language.plain 9:26 `"Hello"`: this text is shown, but it isn't translated
 >>   10:10 `"Hello, $name"`: this one too
 >>   8:6 `greeting`: `greeting` gives a `string`
 >>   note: write `raw` before a text that is the same in every language
->>   fix (likely): let `greeting` give a `Words`: 8:32 `string` -> `Words`
+>>   fix (likely): let `greeting` give a `Words`: 8:32 `string` -> `Words`, 26:23 `` -> `\nimport std.locale.{Words}`
 >> warning language.plain 12:41 `"One"`: this text is shown, but it isn't translated
 >>   12:53 `"Two"`: this one too
 >>   12:6 `pairs`: `pairs` gives a `List<(string, int)>`
 >>   note: write `raw` before a text that is the same in every language
->>   fix (likely): let `pairs` give a `List<(Words, int)>`: 12:23 `string` -> `Words`
+>>   fix (likely): let `pairs` give a `List<(Words, int)>`: 12:23 `string` -> `Words`, 26:23 `` -> `\nimport std.locale.{Words}`
 >> warning language.plain 14:18 `"Nothing"`: this text is shown, but it isn't translated
 >>   20:61 `"Clicked"`: this one too
 >>   14:9 `chosen`: `chosen` is a `string`
 >>   note: write `raw` before a text that is the same in every language
->>   fix (likely): make `chosen` a `Words`: 14:15 `` -> `: Words`
+>>   fix (likely): make `chosen` a `Words`: 14:15 `` -> `: Words`, 26:23 `` -> `\nimport std.locale.{Words}`
 >> warning language.plain 15:35 `"Files"`: this text is shown, but it isn't translated
 >>   15:60 `"Mail"`: this one too
 >>   1:26 `name`: `name` is a `string`
 >>   note: write `raw` before a text that is the same in every language
->>   fix (likely): make `name` a `Words`: 1:32 `string` -> `Words`
+>>   fix (likely): make `name` a `Words`: 1:32 `string` -> `Words`, 26:23 `` -> `\nimport std.locale.{Words}`
 >> warning language.plain 18:19 `"Ada"`: this text is shown, but it isn't translated
 >>   8:15 `name`: `name` is a `string`
 >>   note: write `raw` before a text that is the same in every language
->>   fix (likely): make `name` a `Words`: 8:21 `string` -> `Words`
+>>   fix (likely): make `name` a `Words`: 8:21 `string` -> `Words`, 26:23 `` -> `\nimport std.locale.{Words}`
 
 ## what isn't shown isn't said
 # file: main.mos
@@ -103,6 +104,7 @@ component Shown {
   }
 }
 app A { window Main { Shown() } }
+import std.locale.{Words}
 # file: languages/de.toml
 "Files" = "Dateien"
 
@@ -158,6 +160,7 @@ component Shown {
   }
 }
 app A { window Main { Shown() } }
+import std.ui.{Base}
 # file: languages/de.toml
 "Read the <1>terms</1> before you order" = "Vor dem Bestellen bitte die <1>Bedingungen lesen"
 "Hello" = "Hallo"
@@ -184,6 +187,7 @@ component Shown {
   }
 }
 app A { window Main { Shown() } }
+import std.time.{Date}
 # file: languages/de.toml
 "$price kg" = "$price kg"
 "Due ${day}" = "Fällig am ${day}"
@@ -210,6 +214,7 @@ func a(name: string, who: Gender, is_new: bool) -> Words =
   if is_new { "$name came".by(who) } else { "$name was here".by(is_new) }
 func b(count: int, shape: Shape, text: Words) -> List<Words> =
   ["$count files".by(count), "A shape".by(shape), text.by(true), "Fine".by(who: true)]
+import std.locale.{Words}
 >> language.by 6:19 `by`: a text can't have a form for each `int`
 >>   note: translations have forms for the numbers in a text anyway: `"$count files"`
 >> language.by 6:40 `by`: a text can't have a form for each `Shape`
@@ -289,6 +294,7 @@ export component Shown {
     Text("Cancel")
   }
 }
+import std.ui.{Button}
 # file: languages/de.toml
 "Save" = "Sichern"
 "Search" = "Suchen"
@@ -302,6 +308,7 @@ export component Shown {
   state query = ""
   SearchField(bind query)
 }
+import std.ui.{SearchField}
 # file: languages/de.toml
 "Search" = "Suchen"
 
@@ -315,6 +322,7 @@ test "a" {
   let v = render Text("Only here")
   expect v.text == "Only here"
 }
+import std.locale.{Words}
 # file: languages/de.toml
 "Save" = "Sichern"
 "Heading" = "Titel"
@@ -342,7 +350,7 @@ app Demo { window Main { Page() } }
 >>   3:45 `"many"`: this one too
 >>   3:7 `name`: `name` is a `string`
 >>   note: write `raw` before a text that is the same in every language
->>   fix (likely): make `name` a `Words`: 3:11 `` -> `: Words`
+>>   fix (likely): make `name` a `Words`: 3:11 `` -> `: Words`, 1:1 `` -> `import std.locale.{Words}\n\n`
 >> warning language.missing 6:46 `"$count files"`: 3 of 4 texts aren't in German
 >>   8:11 `"a"`: this one too
 >>   8:16 `"b"`: this one too

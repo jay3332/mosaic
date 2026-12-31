@@ -85,6 +85,8 @@ pub(crate) struct Appearance {
     pub can_hover: bool,
     /// The size of text that the user wants, a step of [`mosaic_abi::TEXT_SIZES`]. A program with `text_scale = 1` doesn't follow it.
     pub text_size: u8,
+    /// The user wants more contrast.
+    pub high_contrast: bool,
 }
 
 impl Default for Appearance {
@@ -95,6 +97,7 @@ impl Default for Appearance {
             right_to_left: false,
             can_hover: true,
             text_size: 0,
+            high_contrast: false,
         }
     }
 }
@@ -134,7 +137,11 @@ fn open_one(number: u16, mut scene: Scene, size: Input, appearance: Appearance) 
     };
     scene.set_system(system());
     let around = with(|rt| {
-        let theme = rt.theme_for(appearance.dark, appearance.text_size);
+        let theme = rt.theme_for(
+            appearance.dark,
+            appearance.text_size,
+            appearance.high_contrast,
+        );
         Surroundings {
             window_width: content.width.into(),
             window_height: content.height.into(),
@@ -161,7 +168,7 @@ fn open_one(number: u16, mut scene: Scene, size: Input, appearance: Appearance) 
 #[cfg(feature = "command-line")]
 pub(crate) fn open_unseen() {
     let around = with(|rt| {
-        let theme = rt.theme_for(false, 0);
+        let theme = rt.theme_for(false, 0, false);
         Surroundings {
             window_width: 0.0,
             window_height: 0.0,
@@ -280,7 +287,7 @@ fn tell_around(frame: *mut abi::Frame, around: &Surroundings) {
 pub(crate) fn appearance(new: Appearance) {
     for window in 0..with(|rt| rt.windows.len()) {
         let (theme, dark) = with(|rt| {
-            let theme = rt.theme_for(new.dark, new.text_size);
+            let theme = rt.theme_for(new.dark, new.text_size, new.high_contrast);
             (theme, rt.sheet.is_dark(theme))
         });
         let changed = with(|rt| {
@@ -437,6 +444,16 @@ pub(crate) fn input(window: usize, input: Input) -> bool {
         _ => {}
     }
     act(window, |scene, program| scene.input(input, program))
+}
+
+/// A key that nothing in a window has used, for the menus of the first one: see [`Scene::leaves_to_menus`].
+#[cfg(feature = "desktop")]
+pub(crate) fn key_for_menus(window: usize, key: &mosaic_scene::Key) -> bool {
+    window != 0
+        && is_open(window)
+        && is_open(0)
+        && at_work(window, |scene| scene.leaves_to_menus(key))
+        && act(0, |scene, program| scene.key_for_menus(key, program))
 }
 
 /// Does something with a scene, which can call the program, and then follows the links that this has pressed.

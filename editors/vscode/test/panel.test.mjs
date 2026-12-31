@@ -52,6 +52,7 @@ const COUNTER = `export component Counter {
 export component Other {
   Button(on click { print("other") }, width: 300px, height: 100px) { "Other" }
 }
+import std.ui.{Button}
 `;
 
 test('a changed program goes on where it was', options, async () => {
@@ -227,7 +228,7 @@ test('sizes and colors', options, async () => {
 
 test('the pointer hits what is under it, also when the picture is smaller', options, async () => {
   page = await editor.open({ start: { chosen: { size: 'own', own: [2000, 1000] } } });
-  await say(page, { 'main.mos': `component A {\n  Column {\n    Button(on click => print("one"), width: 2000px, height: 500px) { "One" }\n    Button(on click => print("two"), width: 2000px, height: 500px) { "Two" }\n  }\n}\n` });
+  await say(page, { 'main.mos': `component A {\n  Column {\n    Button(on click => print("one"), width: 2000px, height: 500px) { "One" }\n    Button(on click => print("two"), width: 2000px, height: 500px) { "Two" }\n  }\n}\nimport std.ui.{Button}\n` });
   await shows('main.A');
   await page.waitForTimeout(200);
   const { x, y, width, height } = await page.locator('#window').boundingBox();
@@ -240,7 +241,7 @@ test('the pointer hits what is under it, also when the picture is smaller', opti
 
 test('a program that stops says why, and where', options, async () => {
   page = await editor.open();
-  const text = 'component A {\n  state list = [1]\n  state at = 0\n  Button(on click { at = 5 }, width: 300px, height: 100px) { "${list[at]}" }\n}\n';
+  const text = 'component A {\n  state list = [1]\n  state at = 0\n  Button(on click { at = 5 }, width: 300px, height: 100px) { "${list[at]}" }\n}\nimport std.ui.{Button}\n';
   await say(page, { 'main.mos': text });
   await shows('main.A');
   await page.mouse.click(100, 80);
@@ -281,6 +282,7 @@ test("a program is somebody else's text, and only ever text", options, async () 
     Button(on click => window.open_url("https://bank.example@evil.example/<b>"), width: 100px, height: 100px) { "b" }
   }
 }
+import std.ui.{Button}
 ` });
   await printed('<img');
   await page.mouse.click(50, 80);
@@ -323,7 +325,7 @@ export enum Size {
   case large
 }
 
-theme Wood { color { accent = #0a5f7a } }
+theme Wood: Base { color { accent = #0a5f7a } }
 
 component Row {
   property name: string
@@ -343,6 +345,7 @@ export component Card {
     Button(on click { pressed += 1; print("$title $count $loud \${size == .large}, pressed $pressed") }, width: 200px, height: 50px) { "Press" }
   }
 }
+import std.ui.{Base, Button}
 `;
 
 test('properties and theme can be chosen, and the program goes on', options, async () => {

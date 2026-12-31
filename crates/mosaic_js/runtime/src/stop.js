@@ -5,6 +5,9 @@ export const stop = (code, message) => { throw stopped._by = Error(code + ': ' +
 /** The exception, once there is one. A `finally` of generated code does nothing then. */
 export const stopped = { _by: undefined };
 
+/** In parts of other pages: what has to be silent, because none is shown that has to do with it. */
+export const resting = { _tapes: false, _sounds: false, _microphone: false, _camera: false, _speech: false };
+
 /** Has `f` called when something has stopped the program: for what would be heard on. The same `f` is only called once each time. */
 export const hushAtStop = f => ['error', 'unhandledrejection'].forEach(type => addEventListener(type, f));
 

@@ -117,6 +117,9 @@ They follow the rules of [`on stop`](../../spec/src/chapters/14-execution.typ), 
 | `router.leave(way)` | Goes there. Nobody is asked |
 
 ```mosaic
+import std.app.{Leaving}
+import std.ui.{Button, Dialog}
+
 component Holder {
   consume router, window
   state asks = false
@@ -159,6 +162,10 @@ The library has this with its question: `UnsavedChanges(when: changed, on save =
 **Being built** on `local/answers`.
 
 ```mosaic
+import std.app.{Scheduled}
+import std.locale.{Words}
+import std.time.{Instant}
+
 /// What became of a message.
 export enum MessageAnswer {
   case opened
@@ -225,6 +232,8 @@ service notifications {
 **In tests**, `TestNotifications` answers in one line:
 
 ```mosaic
+import std.test.{TestNotifications}
+
 test "starts the timer again" {
   let notifications = TestNotifications()
   let view = render Timers() with { notifications }
@@ -245,6 +254,8 @@ test "starts the timer again" {
 **Being built** on `local/arriving`.
 
 ```mosaic
+import std.app.{FileType}
+
 app Todo {
   id = "com.example.todo"
   schemes = ["todo"]
@@ -261,6 +272,7 @@ app Todo {
 | `once: bool` | Setting: starting the program again shows the one that runs. Without it, `true` if there are `schemes`, and otherwise `false`, also with `file_types` |
 | `await arrivals.opened() -> List<File>` | Waits for files, and gives all that were opened together. They wait too, until somebody asks |
 | `await arrivals.place("/signed-in") -> string` | Waits for an address of the program with this path and gives the whole place, with what is behind the `?`. The router stays where it is |
+| `await arrivals.listen("/signed-in", work) -> string?` | Has an address on this computer while `work` runs, for `mosaic run` and for services that take no scheme: see [`sign-in.md`](sign-in.md). `none` on pages and phones |
 | `view.open("todo:/lists/7") -> bool` | In tests: the system opens this address. `false` if it leads nowhere |
 | `view.open_files(["/a.todo"])` | In tests: the same for files, by their paths. `files` of the test has them |
 
@@ -439,6 +451,8 @@ component Here {
 ## Several forms on the clipboard
 
 ```mosaic
+import std.binary.{Bytes}
+
 export enum Clip { case text(string), case html(string), case picture(Bytes), case files(List<string>), case other(type: string, data: Bytes) }
 
 service clipboard {

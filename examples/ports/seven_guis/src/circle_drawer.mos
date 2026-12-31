@@ -1,5 +1,8 @@
 //! Task 6: circles that can be drawn, resized and taken back.
 
+import std.drawing.{Point}
+import std.ui.{Button, Card, Menu, MenuItem, Slider}
+
 struct Circle {
   center: Point
   diameter: float = 30.0

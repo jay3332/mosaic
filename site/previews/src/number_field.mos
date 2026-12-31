@@ -1,5 +1,7 @@
 //! paint 354 fit
 
+import std.ui.{NumberField}
+
 export component Preview {
   state adults = 2
   state children = 0

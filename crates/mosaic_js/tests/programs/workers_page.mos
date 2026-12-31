@@ -1,5 +1,8 @@
 //! Works in the background of a page, for `browser/workers.mjs`: with the values of states, computed values and properties.
 
+import std.threads.{in_background}
+import std.ui.{Button, Link}
+
 struct Row { id: int, name: string, tags: List<string>, price: float }
 
 func made(count: int) -> List<Row> = (0..<count).map(i => Row(id: i, name: "row $i", tags: ["t${i % 9}"], price: float(i) / 7.0))

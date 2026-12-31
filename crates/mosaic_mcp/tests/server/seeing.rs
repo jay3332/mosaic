@@ -27,6 +27,7 @@ export component Cells {
     for i in 0..<900 { \"cell $i\" }
   }
 }
+import std.ui.{Button}
 ";
 
 const MAIN: &str = "\
@@ -425,7 +426,7 @@ test \"logs in\" {
   view.find(.text_field, \"Password\").type(\"hunter2\")
   view.find(.button, \"Log in\").click()
   expect view.text == \"nothing\"
-}
+}\nimport std.ui.{Button, TextField}
 ";
     let folder = package();
     folder.write("src/login.mos", login);

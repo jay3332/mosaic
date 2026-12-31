@@ -1,5 +1,7 @@
 //! What takes time: while it loads, when it is there, and when it fails.
 
+import std.ui.{Button, ErrorNote, Skeleton}
+
 enum Trouble {
   case asleep
 }

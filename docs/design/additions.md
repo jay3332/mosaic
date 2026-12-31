@@ -102,6 +102,8 @@ Built. The warning says nothing where an `id` in the component is computed. Then
 - **Test.** `expect view.find(.text_field, "Email").focused`
 
 ```mosaic
+import std.ui.{Button, TextField}
+
 component SignIn {
   event done(email: string)
   consume focus
@@ -182,6 +184,9 @@ Built in the library: `today` is worked out from what `time_zone` tells of a new
 **What for.** `board` reads the date once, and after midnight marks cards by the date of yesterday. `calendar` has a loop for it. `Calendar` in the library has the mistake too.
 
 ```mosaic
+import std.time.{Date}
+import std.ui.{Base}
+
 component Due {
   property day: Date
   consume clock
@@ -281,6 +286,9 @@ Today it depends on the last character of the first statement, which nobody can 
 **What for.** A calendar opens at eight o'clock, a chat goes to the message that was quoted, a list keeps the chosen entry in sight, a page is where it was when one comes back.
 
 ```mosaic
+import std.input.{ScrollPosition}
+import std.ui.{Button}
+
 component Thread {
   property messages: List<Message>
   /// Loads older messages.
@@ -444,6 +452,8 @@ export component Option {
 A view says what it carries, another says what it takes, and the runtime does everything between. **Drag** stays a press that moves (`on drag`). **Carry** is new: a view brings a value to a place, by mouse, finger, pen, keys or a click.
 
 ```mosaic
+import std.ui.{Grip, Heading}
+
 service board {
   state tasks: List<Task> = []
   func place(task: Task, stage: Stage, before: Task?) {
@@ -487,7 +497,7 @@ component StageColumn {
 | `Grip(label: "Move")` | An icon with `grip: true` in std/ui |
 | `list.place(item, before: before, by: t => t.id)` | `mutating func place<K: Equatable>(item: T, before: T?, by: (T) -> K)`. Takes out every item with the same `by`, and puts `item` before the one with that of `before`, or at the end if there is none. If `before` is the item itself, it stays in its place |
 
-`by` is always written: without it, a card that has changed isn't equal to the old one, and would be there twice. `List.move(from:, to:)` goes away: only two tests use it, `mosaic_c/tests/std.mos` and `mosaic_js/tests/programs/library.mos`.
+`by` is always written: without it, a card that has changed isn't equal to the old one, and would be there twice. `List.move(from:, to:)` goes away: only two tests use it, `mosaic_c/tests/of_std.mos` and `mosaic_js/tests/programs/library.mos`.
 
 **Picking up.**
 
@@ -602,6 +612,8 @@ component Game {
 **A player is an instance of a service.** So it has state that everybody can follow, functions, and `provide` for one of its own. No new syntax, no kind of view, no object to close.
 
 ```mosaic
+import std.ui.{IconButton}
+
 component SongRow {
   property song: Song
   property songs: List<Song>
@@ -823,6 +835,8 @@ One program is now the web site of Mosaic itself, with 77 previews and five tuto
 - **Parts of a text** (65, L 15). A component whose outermost view is a `Span` can stand in a `Text`: `Code("ls")`, `Link("guide", href: …)`, or one's own. And a property of the type `TextPart` takes what a `Text` takes, so that a paragraph of one's own is written like this:
 
   ```mosaic
+  import std.ui.{Base}
+
   component Paragraph {
     property children: TextPart
     Text(color: color.text_muted) { children }
@@ -857,7 +871,7 @@ One program is now the web site of Mosaic itself, with 77 previews and five tuto
 
 ## 20 What four more programs asked for
 
-*Missing* of the rules: what can be hit (146), and `blur` before the view with the focus goes (169). Of the events: everything for `Wheel` but `modifiers` (170), all for `Drag`, and the `Pointer` of a `Button` (171). Of the library: `sounds.play` (166), `rest` (167). Not shown by a program: the speed (178, 179) and what `mosaic docs` says (177, 180).
+*Missing* of the rules: what can be hit (146). Dropped: `blur` before the view with the focus goes (169). Of the events: everything for `Wheel` but `modifiers` (170), all for `Drag`, and the `Pointer` of a `Button` (171). Of the library: `sounds.play` (166), `rest` (167). Not shown by a program: the speed (178, 179) and what `mosaic docs` says (177, 180).
 
 A simulation of smoke, an editor for music, a drawing board and a program that watches servers ([`local/ports-4.md`](../work/local/ports-4.md), entries 146 to 180). They are larger than the programs before them, and three of them are editors, so most of this is about surfaces that one works on.
 
@@ -866,7 +880,7 @@ A simulation of smoke, an editor for music, a drawing board and a program that w
 | | Rule | Why |
 | --- | --- | --- |
 | What can be hit (146, L 22) | A view that paints nothing and hears nothing isn't hit: a press on the empty part of a `Column` goes to what lies below. A view is hit if it has a background, a border, a shadow, a handler, a `cursor`, a `tooltip`, a role that can be pressed, or a look for `hovered` or `pressed`. A `Text`, a picture and a `Canvas` paint. `hit: .children` lets presses through a view that paints, such as a fade over the edge of a table, and `hit: .all` stops them at one that paints nothing | Panels over a map, a game or a drawing are written as a `Column` with a `Spacer` by everybody. SwiftUI and Flutter do the same. On the web it is `pointer-events`, and only where views can lie on top of each other |
-| Focus that goes away (169) | A view that is removed with the focus in it gets `blur` first, if the component with the handler stays. Views around it that stay get none, as decided for 76 in [19](#19-what-the-web-site-and-a-second-look-at-the-library-asked-for). The question behind both is answered by `focus.is_typing`: whether the focus is in something that takes text, with a value that can be read in views | Shortcuts of an editor must neither fire while somebody types nor stay dead when the field is gone |
+| Focus that goes away (169) | A view that is removed with the focus in it gets no `blur`: many fields store their value there, and one that goes away because somebody pressed Escape would store what they didn't want. Views around it that stay get none either, as decided for 76 in [19](#19-what-the-web-site-and-a-second-look-at-the-library-asked-for). The question behind both is answered by `focus.is_typing`: whether the focus is in something that takes text, with a value that can be read in views | Shortcuts of an editor must neither fire while somebody types nor stay dead when the field is gone |
 | Extensions and names (147, question 1 of `hunt`) | Without `self.`, a function in an `extend` finds the members that the type itself has, and those of extensions that its own module can see. Everything else needs `self.`. An extension in a program never changes what a call in the library or in another package means | A trait with a function `times` gave `3.0.pow(2.5) == 1` |
 | `-x` for a `uint8` (question 2 of `hunt`) | An error of the checker, as it is. T-Neg in chapter 5 is only for types with negative numbers | Found while writing instead of while running |
 | Functions of a service without a body (152) | One that gives a value has no effects, unless it says `needs { … }` or `async`. Then no implementation can have any. One that gives no value has them, as before | It is the rule for 20, for the case where nobody has said anything |
@@ -1076,6 +1090,7 @@ A list that opens below its field has little room on a phone: the field is often
 
 ```mosaic
 import std.media.{Media, MicrophoneError, microphone}
+import std.ui.{Button, Progress}
 
 component Memo {
   event recorded(memo: Media)

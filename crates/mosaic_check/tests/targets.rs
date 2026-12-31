@@ -45,6 +45,7 @@ component Page {
 app Example {
   window Main { Page() }
 }
+import std.ui.{Button}
 "#;
 
 fn made_for(source: &str, target: Option<&str>) -> Program {

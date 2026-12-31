@@ -1,5 +1,7 @@
 //! paint 240 fit
 
+import std.ui.{NavItem}
+
 export component Preview {
   Column(role: .navigation, label: "Bike shop", gap: space.xxs) {
     NavItem("Repairs", href: "/", icon: .wrench, count: 3)

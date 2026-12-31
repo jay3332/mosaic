@@ -11,15 +11,23 @@ use mosaic_syntax::token::TokenKind as T;
 use super::{Home, homes};
 use crate::project::Project;
 
-/// Names in lower case that are used without being called.
-const NEVER_CALLED: [&str; 6] = [
+/// Names in lower case that are used without being called: `consume toasts`, `at: float3`.
+const NEVER_CALLED: [&str; 11] = [
+    "arrivals",
     "card_pad",
     "cli",
     "control_taps",
+    "float2",
+    "float3",
+    "float4",
     "icons",
     "in_row_group",
+    "socket",
     "toasts",
 ];
+
+/// Templates of the library for any view. The others come with their component.
+const FOR_ANY: [&str; 2] = ["FocusInside", "Outline"];
 
 /// The imports that a piece of a program needs, a line for each module, by the names in it that live in one module of the library. Nothing is
 /// imported for a name behind a dot, or that the piece declares or imports itself.
@@ -34,6 +42,8 @@ const NEVER_CALLED: [&str; 6] = [
 /// assert_eq!(imports_for("Box(pad: space.md) { Text(\"Hi\") }"), "import std.ui.{Base}\n");
 /// assert_eq!(imports_for("Row { Text(json.encode(3)) }"), "import std.json\n");
 /// assert_eq!(imports_for("struct Button { width: px }\nconst one = Button(3px)"), "");
+/// assert_eq!(imports_for("struct Pair<Anchor> { first: Anchor }"), "");
+/// assert_eq!(imports_for("import std.ui.{Card}\nBox(pad: space.md)"), "");
 /// ```
 pub fn imports_for(code: &str) -> String {
     let words = words(code);
@@ -60,12 +70,13 @@ pub fn imports_for(code: &str) -> String {
         }
         let is_used = word.is_called
             || word.text.starts_with(char::is_uppercase)
+            || word.is_service
             || NEVER_CALLED.contains(&word.text);
         if let [Home::Module(module)] = homes(word.text)[..]
             && is_used
         {
             let into = match word.place {
-                Place::Use => &mut templates,
+                Place::Use if !FOR_ANY.contains(&word.text) => &mut templates,
                 _ => &mut found,
             };
             into.entry(module).or_default().insert(word.text);
@@ -74,7 +85,8 @@ pub fn imports_for(code: &str) -> String {
     for (module, names) in templates {
         found.entry(module).or_insert(names);
     }
-    if has_tokens {
+    // Any import of the module brings them.
+    if has_tokens && !code.contains("import std.ui") {
         found
             .entry("ui")
             .or_insert_with(|| BTreeSet::from(["Base"]));
@@ -101,9 +113,13 @@ enum Place {
 
 struct Word<'a> {
     text: &'a str,
+    /// Where it ends in the text.
+    end: u32,
     place: Place,
     is_declared: bool,
     is_called: bool,
+    /// Behind `consume` or in `needs { … }`. A name such as `location` can be a variable elsewhere.
+    is_service: bool,
     /// The name behind the dot that follows.
     member: Option<&'a str>,
 }
@@ -119,6 +135,9 @@ fn words(code: &str) -> Vec<Word<'_>> {
     };
     let mut words = Vec::new();
     let mut in_import = false;
+    let mut in_services = false;
+    // How many `<` are open behind a name that is declared, or behind `extend`: `struct Pair<A, B>`.
+    let mut in_params = 0;
     for (i, token) in tokens.iter().enumerate() {
         in_import = match kind(i) {
             T::Import => true,
@@ -126,6 +145,29 @@ fn words(code: &str) -> Vec<Word<'_>> {
             _ => in_import && !(token.newline_before && kind(i - 1).is_name()),
         };
         let before = i.checked_sub(1).map_or(T::Eof, kind);
+        in_services = match kind(i) {
+            T::Consume | T::Needs => true,
+            T::LBrace => before == T::Needs,
+            T::Comma => in_services,
+            kind if kind.is_name() => {
+                in_services && matches!(before, T::Consume | T::LBrace | T::Comma)
+            }
+            _ => false,
+        };
+        in_params = match kind(i) {
+            T::Lt if in_params > 0 => in_params + 1,
+            T::Lt if before == T::Extend => 1,
+            T::Lt
+                if words.last().is_some_and(|word: &Word<'_>| {
+                    word.is_declared && !in_import && tokens[i].span.start == word.end
+                }) =>
+            {
+                1
+            }
+            T::Gt if in_params > 0 => in_params - 1,
+            T::LBrace => 0,
+            _ => in_params,
+        };
         let is_behind_dot = matches!(before, T::Dot | T::QuestionDot);
         if !kind(i).is_name() || is_behind_dot && !in_import {
             continue;
@@ -138,10 +180,12 @@ fn words(code: &str) -> Vec<Word<'_>> {
             T::Draw | T::Platform | T::Kernel | T::App | T::As => true,
             // `for x in xs`, but `template Tall for Button`.
             T::For => is_lower,
+            T::Lt | T::Comma if in_params == 1 => true,
             _ => in_import,
         };
         words.push(Word {
             text: text(i),
+            end: token.span.end,
             place: match (before, kind(i + 1)) {
                 (T::Use, _) => Place::Use,
                 (_, T::Colon) => Place::Label,
@@ -149,6 +193,7 @@ fn words(code: &str) -> Vec<Word<'_>> {
             },
             is_declared,
             is_called: kind(i + 1) == T::LParen,
+            is_service: in_services,
             member: (kind(i + 1) == T::Dot && kind(i + 2).is_word()).then(|| text(i + 2)),
         });
     }
@@ -198,6 +243,15 @@ mod tests {
             ("let a = parts(text)", ""),
             ("consume files", ""),
             ("consume toasts", "import std.ui.{toasts}\n"),
+            (
+                "consume clock, location\nlet speech = 1",
+                "import std.location.{location}\n",
+            ),
+            (
+                "func a() needs { secrets, haptics } { haptics.tap(.light) }",
+                "import std.haptics.{haptics}\nimport std.secrets.{secrets}\n",
+            ),
+            ("func a(location: string) -> string = location.trim()", ""),
             ("let days: List<Date> = []", "import std.time.{Date}\n"),
             // Its own.
             ("import std.time.{Date}\nconst day = Date(2026, 1, 1)", ""),
@@ -212,9 +266,12 @@ mod tests {
             ("let search = 3\nlet b = search + 1", ""),
             ("Text(\"$clamp\")", ""),
             ("Text(\"${clamp(3, 1, 2)}\")", "import std.num.{clamp}\n"),
+            ("const middle = float3.zero", "import std.num.{float3}\n"),
             // Templates come with their component.
             ("Button(\"a\", use Quiet)", "import std.ui.{Button}\n"),
             ("Box(use Outline) { }", "import std.ui.{Outline}\n"),
+            ("Card(use Outline) { }", "import std.ui.{Card, Outline}\n"),
+            ("extend<Role: Codable, Anchor> Pair<Role, Anchor> { }", ""),
             (
                 "template Tall for Button { height = 9px }",
                 "import std.ui.{Button}\n",

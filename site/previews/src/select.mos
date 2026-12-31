@@ -1,5 +1,7 @@
 //! paint 354 252 --click 'Your voice'
 
+import std.ui.{Select}
+
 enum Voice {
   case soprano
   case alto

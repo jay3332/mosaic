@@ -105,7 +105,8 @@ fn a_password_with_a_selection() {
             done,
             &format!("{done}  state chosen: TextRange? = TextRange()\n"),
         )
-        .replace(".password, ", ".password, selection: bind chosen, ");
+        .replace(".password, ", ".password, selection: bind chosen, ")
+        + "\nimport std.input.{TextRange}\n";
     assert_eq!(program.matches("chosen").count(), 2);
     let folder = Folder::new("secret-selection", &program);
     let mut open = Open::new(&folder);

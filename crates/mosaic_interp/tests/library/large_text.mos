@@ -1,9 +1,17 @@
 //! Controls of the library with a text of 200 %, and what is beside them. The library has no such theme itself: it would count as one of each program.
 
+import std.locale.{Locale}
+import std.time.{Time}
+import std.ui.{
+  Base, Button, Checkbox, ListRow, MenuButton, MenuItem, NumberField, RadioGroup, SelectionBar, Stat,
+  TileList, TimeField,
+}
+
 theme Twice: Base {
   font {
     small = Font(look.font, size: 28px, line: 40px)
     label = Font(look.font, size: 28px, line: 40px, weight: 500)
+    title = Font(look.font, size: 56px, line: 68px, weight: 600)
   }
   control { small = 56px, height = 72px, large = 88px, icon = 32px, target = 48px }
 }
@@ -60,4 +68,81 @@ test "a menu button is as high as a button, also with large text" {
   let view = render LargeButtons()
   expect view.find(.button, "Save").bounds.height == 72px
   expect view.find(.button, "More").bounds.height == 72px
+}
+
+component Amount {
+  property wide: px
+  property large: bool
+  property kind: int
+  state on = false
+  state picked = "1,234,567,890"
+  Row(width: wide, gap: space.sm, theme: if large { Twice } else { Base }) {
+    if kind == 0 {
+      Stat("Visitors", value: "1,234,567,890")
+    } else if kind == 1 {
+      Checkbox("1,234,567,890", value: bind on)
+    } else {
+      RadioGroup(label: "Price", options: ["1,234,567,890"], name: o => o, value: bind picked)
+    }
+    Text("A long sentence stands beside it and wants as much room as it can get, as in a table of settings")
+  }
+}
+
+test "a number of ten digits breaks only where the window has no room for it" {
+  for large in [false, true] {
+    for kind in 0..<3 {
+      let whole = (render Amount(wide: 2000px, large: large, kind: kind)).find(.text, "1,234,567,890").bounds
+      // What is before it in a `Checkbox` and a `RadioGroup`, and the little after it.
+      let around = whole.x + 8px
+      for more in [0px, 10px, 60px, 200px, 500px] {
+        let wide = whole.width.ceil() + around + more
+        let now = (render Amount(wide: wide, large: large, kind: kind)).find(.text, "1,234,567,890").bounds
+        expect now.width == whole.width
+        expect now.height == whole.height
+      }
+      let narrow = whole.width - 20px
+      let now = (render Amount(wide: narrow, large: large, kind: kind)).find(.text, "1,234,567,890").bounds
+      expect now.height > whole.height
+      expect now.x + now.width <= narrow
+    }
+  }
+}
+
+component LargeParts {
+  property room: px
+  state value = -1000000000
+  state picked: Set<string> = ["a"]
+  Column(theme: Twice, width: room, gap: space.md) {
+    NumberField(label: "Balance", value: bind value, low: -2000000000)
+    SelectionBar(chosen: bind picked, all: ["a", "b"]) {}
+    TileList(
+      label: "Letters",
+      items: ["a", "b"],
+      key: n => n,
+      name: n => n,
+      least: 1px,
+      gap: 0px,
+      tile: _ => Box(height: 100px),
+      chosen: bind picked,
+    )
+  }
+}
+
+test "with large text, a long number ends before its buttons, also on the smallest phone" {
+  let view = render LargeParts(room: 320px)
+  let (number, less) = (view.find(.stepper, "Balance").bounds, view.find(.button, "Less").bounds)
+  expect number.x + number.width <= less.x
+  expect less.x + 2 * less.width <= 320px
+}
+
+test "with large text, the cross of a bar begins inside of it" {
+  let view = render LargeParts(room: 320px)
+  expect view.find(.button, "Clear").bounds.x >= 0px
+}
+
+test "with large text, the box in a tile has as much room behind it as before it" {
+  // Each of two tiles beside each other gets 56px here, which is less than a box needs, so they stand below each other.
+  let view = render LargeParts(room: 112px)
+  let (tile, box) = (view.find(.table_row, "a").bounds, view.find(.checkbox, "Choose a").bounds)
+  expect tile.x + tile.width - (box.x + box.width) >= box.x - tile.x
 }

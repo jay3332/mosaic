@@ -108,6 +108,7 @@ func f(from: List<uint8>, to: List<uint8>) -> List<uint8> = mix.over(to, from)
 func g(act: (int, int) -> int, from: int, to: int) -> int = act(to, from)
 func h(from: int, to: int) -> List<Span> = [Span(to, from)]
 func i(from: int, to: int) -> int needs { } = line(to, from)
+import std.ui.{Button}
 >> warning call.swapped 15:40 `to, from`: `to` goes to `from`, and `from` to `to`
 >>   fix (likely): swap them: 15:44 `from` -> `to`, 15:40 `to` -> `from`
 >>   fix (likely): write the names, if it is meant: 15:40 `` -> `from: `, 15:44 `` -> `to: `

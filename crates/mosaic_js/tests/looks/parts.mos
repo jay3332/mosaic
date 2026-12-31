@@ -1,5 +1,8 @@
 //! Themes for a part of the window, inside of each other and in layers, and what comes from around: colors, edges, the ring, room. There is no text.
 
+import std.style.{linear}
+import std.ui.{Base}
+
 theme Day: Base {
   color { surface = #ffece9, text = #402020, line = #cc8877, accent = #aa0000 }
   motion { quick = linear(200ms) }

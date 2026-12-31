@@ -1,5 +1,7 @@
 //! Many things: show them, add some, take them away.
 
+import std.ui.{IconButton, TextField}
+
 struct Item {
   id: int
   text: string

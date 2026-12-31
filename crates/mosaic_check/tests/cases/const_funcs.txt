@@ -60,6 +60,7 @@ export component Card {
     for i in 1..share(1) { Text("$i", on click { one = share(0) + i }) }
   }
 }
+import std.ui.{Button}
 >> const.stops 3:25 `share(0)`: this call can't be computed, because it divides by zero
 >>   1:36 `100 / of`: it stops here
 >>   note: `share` is a `const` function, so it is called when the program is checked if all arguments are constant
@@ -248,6 +249,7 @@ func shows(text: string) { print(text) }
 const func e(text: string) -> int { shows(text)
   return 1 }
 const func f() -> () -> void = () => { }
+import std.ui.{Base}
 >> function.modifier 1:26 `needs { random }`: a `const` function can't have `needs`, because there are no services before the program runs
 >> const.not_pure 1:52 `id`: `random.id` has effects, so a `const` function can't use it
 >>   note: constants are evaluated while compiling
@@ -294,6 +296,7 @@ func sum() -> int = def + pure + static
 func a(text: string) -> bool = Regex.of("a(b").matches(text)
 func b(text: string) -> bool = Regex.of("a(b)").matches(text)
 func c(text: string, pattern: string) -> bool = Regex.of(pattern).matches(text)
+import std.regex.{Regex}
 >> const.stops 1:32 `Regex.of("a(b")`: this call can't be computed, because it panics with "the pattern “a(b” is wrong at character 2: This “(” is never closed. For the character itself, write “\(”."
 >>   note: `Regex.of` is a `const` function, so it is called when the program is checked if all arguments are constant
 
@@ -304,6 +307,7 @@ func c(text: string) -> bool = Regex.of("(?i)é").matches(text)
 func d(text: string) -> bool = Regex.of("(?i)Σµა(").matches(text)
 func e(text: string) -> bool = Regex.of("(?i)[α-ω").matches(text)
 func f(text: string) -> bool = Regex.of("(?i)[α-ω]+").matches(text)
+import std.regex.{Regex}
 >> const.stops 1:32 `Regex.of("(?i)é(")`: this call can't be computed, because it panics with "the pattern “(?i)é(” is wrong at character 6: This “(” is never closed. For the character itself, write “\(”."
 >>   note: `Regex.of` is a `const` function, so it is called when the program is checked if all arguments are constant
 >> const.stops 2:32 `Regex.of("(?i)ж(")`: this call can't be computed, because it panics with "the pattern “(?i)ж(” is wrong at character 6: This “(” is never closed. For the character itself, write “\(”."
@@ -342,6 +346,7 @@ func g(n: int) -> string {
   for base in 2..36 { out += n.text(base: base) }
   return out
 }
+import std.num.{NumberBase}
 >> refine.unproved 1:41 `40`: `40` isn't a `NumberBase`, which is only for `self >= 2 && self <= 36`
 >> refine.unproved 2:54 `1`: `1` isn't a `NumberBase`, which is only for `self >= 2 && self <= 36`
 >> refine.unproved 3:52 `base`: nothing here shows that this is a `NumberBase`, which is only for `self >= 2 && self <= 36`

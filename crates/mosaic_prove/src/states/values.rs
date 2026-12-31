@@ -1,5 +1,7 @@
 //! Values that are known completely: those of an example, and those of the interpreter.
 
+use std::rc::Rc;
+
 use mosaic_interp::value as interp;
 use mosaic_ir::{IntTy, Program, Ty, TyId};
 use mosaic_solver::{Formula, Model, Rational, Term};
@@ -318,6 +320,11 @@ impl Fixed {
                     Some((k.to_interp(program, *key)?, v.to_interp(program, *item)?))
                 });
                 V::Map(entries.collect::<Option<Vec<_>>>()?.into_iter().collect())
+            }
+            // One that hasn't come yet. It can still have any size later, which is what the model says, and nobody is told about it before.
+            (Self::Other, Ty::Opaque(id)) if program.opaques[*id].name.as_str() == "image" => {
+                let url = "https://example.com/picture.png".into();
+                V::Image(Rc::new(interp::Image::Url(url)))
             }
             _ => return None,
         })

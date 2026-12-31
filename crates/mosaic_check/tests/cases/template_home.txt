@@ -1,5 +1,3 @@
-# small prelude
-
 ## a template is known with its component
 import std.ui.{Button}
 

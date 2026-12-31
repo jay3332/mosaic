@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use mosaic_base::{Diagnostic, FileId};
 
-use super::manifest::{Source, Standards, Wcag, read_manifest, read_size};
+use super::manifest::{EDITIONS, Source, Standards, Wcag, read_manifest, read_size};
 use super::resolve::{Wanted, choose};
 use super::toml::{Kind, Value};
 use super::{lock, names, sha256, store, toml, version::Version};
@@ -638,7 +638,7 @@ fn mistakes_in_manifests() {
         (
             "edition = \"2028\"",
             "\"2028\"",
-            "there is no edition `2028`",
+            "edition `2028` needs a newer `mosaic`",
             None,
         ),
         (
@@ -910,10 +910,22 @@ fn mistakes_in_manifests() {
             None,
         ),
         (
+            "dependencies.charts = { path = \"../charts\", foreign = \"c\" }",
+            "\"c\"",
+            "this should be `true` or `false`, but it is a string",
+            None,
+        ),
+        (
             "dependencies.My-Charts = { path = \"../charts\" }",
             "My-Charts",
             "imports can't use the name `My-Charts`",
             Some("dependencies.my_charts = { path = \"../charts\" }"),
+        ),
+        (
+            "dependencies.std = { path = \"../std\" }",
+            "std",
+            "a dependency can't be called `std`, which is the standard library",
+            None,
         ),
         (
             "dependencies.x = { path = \"../x\", git = \"https://a.b/c\" }",
@@ -1374,9 +1386,30 @@ fn editions_of_the_language() {
         assert!(errors.is_empty(), "{errors:?}");
         assert_eq!(manifest.edition, "2027");
     }
-    let (_, errors) = read("edition = \"2028\"\n");
-    let note = "This Mosaic knows `\"2027\"`. A newer Mosaic may know more.";
-    assert_eq!(errors[0].notes, [note]);
+    // It stays the one of packages that name none when there are others.
+    assert_eq!(EDITIONS[0], "2027");
+    let version = env!("CARGO_PKG_VERSION");
+    for (edition, message, note) in [
+        (
+            "2028",
+            "edition `2028` needs a newer `mosaic`",
+            format!("This is {version}, which knows `\"2027\"`."),
+        ),
+        (
+            "2026",
+            "there is no edition `2026`",
+            "This Mosaic knows `\"2027\"`.".to_owned(),
+        ),
+        (
+            "new",
+            "there is no edition `new`",
+            "This Mosaic knows `\"2027\"`.".to_owned(),
+        ),
+    ] {
+        let (_, errors) = read(&format!("edition = \"{edition}\"\n"));
+        assert_eq!(errors[0].message, message);
+        assert_eq!(errors[0].notes, [note]);
+    }
 }
 
 #[test]

@@ -66,7 +66,7 @@ impl<'a> Body<'_, 'a> {
 
     /// Adds to a message about a call which function its name hides.
     pub(super) fn with_hidden(&mut self, diagnostic: Diagnostic, name: Ident) -> Diagnostic {
-        if is_reserved(name.name, self.c.is_strict()) {
+        if is_reserved(name.name) {
             return self.with_member_of_type_name(diagnostic, name);
         }
         let Some((what, of)) = self.member_named(name, Written::Alone) else {
@@ -136,7 +136,7 @@ impl<'a> Body<'_, 'a> {
             name: Symbol::new(name),
             span: Span::new(call.file, call.start, end),
         };
-        if !is_reserved(name.name, self.c.is_strict()) {
+        if !is_reserved(name.name) {
             return None;
         }
         let (what, _) = self.member_named(name, Written::Dotted)?;

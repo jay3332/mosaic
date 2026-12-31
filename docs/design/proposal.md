@@ -117,7 +117,7 @@ extern c {
 - **`Memory`** is the one thing like a pointer. It knows its size, each access is checked, and it can't outlive what it points at.
 - **What only C can do** is written in C, in the same file.
 
-`unsafe` helps where a language has operations that nobody can check. Here all of them are in foreign code. A dependency with foreign code must be allowed once, with `foreign = true` in `mosaic.toml`. In your own package it is shown by `mosaic check` and `mosaic diff`, and not stopped: whoever could open such a gate could also write the C.
+`unsafe` helps where a language has operations that nobody can check. Here all of them are in foreign code. A dependency with foreign code must be allowed once, with `foreign = true` in `mosaic.toml`. (So far a warning asks for it, `package.foreign`.) In your own package it is shown by `mosaic check` and `mosaic diff`, and not stopped: whoever could open such a gate could also write the C.
 
 **Would proofs be enough for raw pointers?** No. For 48 small functions, the solver could show 1% of the accesses to be right with plain addresses, 46% when the size is known, and 92% when the function also says what it expects. Good enough to make checks go away, not to do without them. Details: [guarded-memory.md](guarded-memory.md).
 
@@ -154,6 +154,8 @@ struct Vec {
 **With traits, for generic code.** `std.num` has `Add`, `Subtract`, `Multiply<By = Self>`, `Divide<By = Self>` and `Summable`:
 
 ```mosaic
+import std.num.{Add}
+
 extend Vec: Add { }                       // it has `+` already, so nothing to write
 
 func total<T: Add>(items: List<T>, start: T) -> T = items.fold(start, (sum, x) => sum + x)

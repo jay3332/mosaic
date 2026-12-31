@@ -117,6 +117,11 @@ finish() {
   adb logcat -d -v raw -s Tests:I > "$out/tests.log" || true
   adb pull /data/local/tmp/mosaic/. "$out" > /dev/null || true
   grep -E "AndroidRuntime|DEBUG|mosaic  *:" "$out/system.txt" | tail -60 > "$out/crashes.log" || true
+  # `emulator.sh` turns off the dialogs that would say so on the screen.
+  if grep -E "ANR in org\.mosaic\.|AndroidRuntime: Process: org\.mosaic\.|>>> org\.mosaic\.[a-z.]+ <<<" "$out/system.txt"; then
+    echo "one of our programs has crashed, or didn't answer"
+    [ $status != 0 ] || status=1
+  fi
   exit $status
 }
 trap finish EXIT

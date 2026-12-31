@@ -13,6 +13,9 @@ New words are `Motions`, `loop`, `Loop`, `stagger`, `runs`, `numbers`, `landing`
 A toast comes from below the edge. Its place is slow, its opacity quick, and it can be thrown away.
 
 ```mosaic
+import std.style.{Motions}
+import std.ui.{Base}
+
 component ToastCard {
   property text: string
   /// 0 is in front.
@@ -59,6 +62,8 @@ Today this takes two boxes inside each other, a state `arrived` with `await cloc
 ### A card that becomes a page
 
 ```mosaic
+import std.ui.{Photo}
+
 component PhotoCard {
   property photo: Photo
   consume router
@@ -94,6 +99,10 @@ The card leaves its list, so the scroll doesn't cut it. The picture is cropped a
 ### A ring and a number that count up
 
 ```mosaic
+import std.drawing.{Canvas, Size, Stroke}
+import std.style.{spring}
+import std.ui.{Base}
+
 const from_zero = Transition(numbers: 0%, motion: spring(60.0, 20.0), runs: .in_sight)
 
 draw Ring(share: Ratio, ink: Color, track: Color) {
@@ -125,6 +134,9 @@ Both start at 0 when somebody sees them, and move on when `steps` changes. There
 ### A row pushed out of a list
 
 ```mosaic
+import std.style.{Motions}
+import std.ui.{Base}
+
 component CartRow {
   property name: string
   event remove()
@@ -163,6 +175,9 @@ Let go, the row flies on as fast as the finger was. 150ms later the others close
 ### A page that shows itself bit by bit
 
 ```mosaic
+import std.style.{linear}
+import std.ui.{Card}
+
 const glow = gradient([#ff5f6d, #ffc371, #47cacc, #ff5f6d], angle: 90deg, repeats: .forever)
 
 component Landing {
@@ -280,6 +295,8 @@ Row(loop: Loop(offset_x: [0%, -50%], motion: linear(30s), paused: self.hovered |
 ```
 
 ```mosaic
+import std.style.{Motion}
+
 export struct Loop {
   /// How each value gets to the next one.
   motion: Motion
@@ -324,6 +341,8 @@ export struct Loop {
 `Transition` loses `repeats` and `with_parent`, gets two fields, and `Distance` and `Motions` as types:
 
 ```mosaic
+import std.style.{Motions}
+
 export struct Transition {
   opacity: Ratio = 100%
   offset_x: Distance = 0px
@@ -407,6 +426,8 @@ If something changes in the middle, everything turns around from where it is. A 
 **`time`, for what never stops.** `paint` and `pixel` can take one more parameter, the last:
 
 ```mosaic
+import std.drawing.{Point, Size}
+
 draw Aurora(low: Color, high: Color) {
   func pixel(at: Point, size: Size, time: Duration) -> Color {
     let x = at.x / size.width
@@ -576,6 +597,9 @@ That the opacity of a loop goes on is new: until now nothing repeated. Then a `S
 As today, motion takes no time in a test, and loops stand at the view's own look. A test that wants to see it says so. `Cart` shows the rows of the fourth program in a list:
 
 ```mosaic
+import std.drawing.{Point}
+import std.test.{TestClock}
+
 test "a row that is thrown flies on" {
   let clock = TestClock()
   let view = render Cart() with { clock, motion: true } at (390px, 844px)
@@ -814,7 +838,7 @@ Each is decided as written above. These change what people feel, or are hard to 
 2. **Four parts and no names of properties** ([1](#1-a-motion-for-each-part)). *Recommended.* The one place where somebody may want more is `scale` apart from `offset`. A fifth part could be added later without breaking anything.
 3. **`%` in a transition is of the view itself** ([3](#3-coming-and-going)). Built, and `offset_x: 50%` of a view means the same ([additions.md](additions.md) 4).
 4. **`stagger` also plays when its container comes** ([4](#4-one-after-another)), against the rule that a new screen doesn't move, **and nobody waits longer than 1s**. *Recommended*: without the first, everybody would search for the reason why nothing happens; without the second, a long page is empty for seconds.
-5. **The older of two views with one `shared` name isn't painted and can't be used while the newer is there**, except for constant names of one place in the program ([7](#7-shared-views-on-their-way)). *Recommended.* A computed name that is used twice by mistake hides a view; `motion.shared_twice` catches the usual case, a list.
+5. **The older of two views with one `shared` name isn't painted and can't be used while the newer is there**, except for constant names of one place in the program ([7](#7-shared-views-on-their-way)). *Recommended.* Not built, and chapter 9 says that it isn't settled. A computed name that is used twice by mistake hides a view; `motion.shared_twice` catches the usual case, a list.
 6. **What leaves a scroll passes over bars** at the edge of the window, as on phones ([7](#7-shared-views-on-their-way)). *Recommended.* Compose has a function to lift a bar above it; here a bar that must stay in front is a `Layer`.
 7. **A gradient colors one text or one icon and is never inherited** ([9](#9-colors-that-run)). *Recommended.* It could be allowed for more later, but not taken back.
 8. **Loops of opacity go on with less motion** ([10](#10-less-motion)). *Recommended*, as phones do it. The strict rule makes every loading sign look stuck.

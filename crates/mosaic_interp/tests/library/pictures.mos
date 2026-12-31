@@ -1,5 +1,6 @@
 //! `image.decode` and `png`. In a page the browser does the first, so these need one.
 
+import std.binary.{Bytes}
 import std.style.{ImageError, Pixels}
 import std.tasks.{until}
 

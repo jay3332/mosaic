@@ -445,6 +445,10 @@ fn adding_folders() {
         "the package is called `match`, which imports can't use, so it needs another name"
     );
     assert_eq!(
+        why(folder.add(place, Some("std"))),
+        "`std` is the standard library, so this one needs another name"
+    );
+    assert_eq!(
         show(folder.add(place, Some("shared"))),
         ["shared - → ../libs/shared"]
     );

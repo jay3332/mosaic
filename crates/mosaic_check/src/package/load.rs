@@ -8,9 +8,10 @@ use mosaic_base::source::{is_code, is_code_at, without_ending};
 use mosaic_base::{Diagnostic, FileId, FixStatus, Span};
 use mosaic_package::toml::CODE;
 use mosaic_package::{
-    AssetFolder, Here, Link, Lock, Package, Publish, Resolver, Sources, Store, Version, canonical,
-    default_cache, default_files, read_manifest,
+    AssetFolder, Here, Link, Lock, Package, Publish, Resolver, Sources, Store, Version,
+    allow_foreign, canonical, default_cache, default_files, read_manifest,
 };
+use mosaic_syntax::ast::ItemKind;
 
 use super::files;
 use crate::project::{PackageId, Project};
@@ -322,6 +323,79 @@ impl Loading {
                 self.out.project.set_language(id, tag, *span);
             }
             self.translations(id, &package.folder);
+        }
+        self.foreign(&found.list);
+    }
+
+    /// Warns about each dependency of the program that brings foreign code, itself or through others, and isn't allowed to.
+    fn foreign(&mut self, packages: &[Package]) {
+        let Some(root) = packages.first() else {
+            return;
+        };
+        let Some(manifest) = root.file else {
+            return;
+        };
+        // The first one of each package.
+        let mut blocks: Vec<Option<String>> = vec![None; packages.len()];
+        for file in self.out.project.files() {
+            let id = self.out.project.package_of(file);
+            let Some(at) = self.out.packages.iter().position(|one| one.id == id) else {
+                continue;
+            };
+            let text = &self.out.project.sources().file(file).text;
+            // Reading takes time, and nearly no module has any.
+            if at == 0
+                || blocks[at].is_some()
+                || !(text.contains("extern") || text.contains("platform"))
+            {
+                continue;
+            }
+            let items = &self.out.project.parsed(file).module.items;
+            blocks[at] = items.iter().find_map(|item| match &item.kind {
+                ItemKind::Extern(block) => Some(format!(
+                    "extern {} \"{}\"",
+                    block.lang.name, block.source.value
+                )),
+                ItemKind::Platform(view) => Some(format!("platform {}", view.name.name)),
+                _ => None,
+            });
+        }
+        for (name, first) in &root.dependencies {
+            let mut dependencies = root.manifest.dependencies.iter();
+            let Some(written) = dependencies.find(|one| one.name == *name && !one.foreign) else {
+                continue;
+            };
+            let mut reached = vec![*first];
+            let mut next = 0;
+            while let Some(&at) = reached.get(next) {
+                next += 1;
+                for (_, on) in &packages[at].dependencies {
+                    if !reached.contains(on) {
+                        reached.push(*on);
+                    }
+                }
+            }
+            let mut found = reached.into_iter();
+            let Some((at, block)) = found.find_map(|at| Some((at, blocks[at].as_ref()?))) else {
+                continue;
+            };
+            let who = if at == *first {
+                "It".to_owned()
+            } else {
+                format!("It needs `{}`, which", packages[at].manifest.name)
+            };
+            let message =
+                format!("`{name}` brings foreign code, and `mosaic.toml` doesn't allow it");
+            let mut warning = Diagnostic::warning("package.foreign", written.span, message)
+                .note(format!("{who} has `{block}`."))
+                .note("Mosaic can't check such code. It can do more than `needs` says, and break the program without a message.")
+                .note("If you trust it, write `foreign = true` here. A later version will need that.");
+            let text = &self.out.project.sources().file(manifest).text;
+            if let Some((place, text)) = allow_foreign(manifest, text, name) {
+                // Whom to trust is for a person to say.
+                warning = warning.fix(FixStatus::Likely, "allow it", place, text);
+            }
+            self.out.diagnostics.push(warning);
         }
     }
 

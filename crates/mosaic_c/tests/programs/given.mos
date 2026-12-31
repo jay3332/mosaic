@@ -1,5 +1,7 @@
 //! What a component gives to views that others show: numbers that change, and views in a list that `focus.to` finds.
 
+import std.ui.{Button}
+
 component Labels {
   property all: List<string>
   property children: View

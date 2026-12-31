@@ -1,7 +1,7 @@
 # Files in Swift and Kotlin
 
 Status: working
-Updated: 2026-12-31 01:13 UTC
+Updated: 2026-12-31 01:18 UTC
 Paths: .github/workflows/shell.yml, packages/unlock, crates/mosaic_cli/tests, crates/mosaic_base/src/progress.rs, crates/mosaic_c, crates/mosaic_check/src/apps, crates/mosaic_check/src/lib.rs, crates/mosaic_tools/src/build, docs/guide/18-other-languages.md, spec/src/chapters/18-interop.typ, skills/mosaic/references/targets.md, editors/agents, docs/work/local/swift-files.md
 
 Step 0 is finished in 084e42e05 and can be taken alone. Step 1 is written: a program for macOS or iOS can call functions in Swift. The first half of step 2 is written, too: `packages/unlock`, and programs that use it on a Mac and in the simulator. Steps 3 to 5 aren't begun.

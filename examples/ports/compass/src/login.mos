@@ -5,6 +5,8 @@ import languages.{texts}
 import pieces.{Margins}
 import scenery.{Picture, Scene, scene_of_continent}
 import session.{session}
+import std.style.{gradient}
+import std.ui.{Button, TextField, toasts}
 
 export component LoginScreen {
   consume session, texts, toasts

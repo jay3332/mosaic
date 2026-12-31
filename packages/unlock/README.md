@@ -3,6 +3,7 @@
 Asks for the face or the finger of the person who has the device: Face ID and Touch ID on iPhones, iPads and Macs. Everywhere else it answers `.not_here`.
 
 ```mosaic
+import std.ui.{Button}
 import unlock.{unlock}
 
 component Diary {
@@ -16,6 +17,12 @@ component Diary {
     Text(said)
   }
 }
+```
+
+The file in Swift is foreign code, which Mosaic can't check. So a program has to allow it in its `mosaic.toml`, and `mosaic check` warns until it does:
+
+```toml
+unlock = { path = "…/packages/unlock", foreign = true }
 ```
 
 `unlock.state()` says before whether the device can ask, and shows nothing. Tests take `FakeUnlock(answer: .yes)` in the place of `unlock`.

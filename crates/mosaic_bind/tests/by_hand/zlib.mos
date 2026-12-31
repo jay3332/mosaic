@@ -1,6 +1,8 @@
 //! What a Mosaic program can use of zlib without a file in C: checksums, and files that are compressed.
 //! `compress` and `uncompress` write into memory of the caller, which no declaration can say.
 
+import std.binary.{Bytes}
+
 export extern c "zlib.h" link "z" {
   /// An open file.
   type GzFile = "gzFile" close: gzclose

@@ -1,5 +1,7 @@
 //! What is said in MIDI: to one of 16 channels, about a song, or to a certain device.
 
+import std.binary.{Bytes}
+
 /// Numbers of controllers that this program knows by name.
 export const bank_msb: int = 0
 export const modulation: int = 1

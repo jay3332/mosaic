@@ -37,6 +37,7 @@ pub const NOT_COVERED: &[(&str, &str)] = &[
         "asset.kind",
         "the right program needs a file in its package",
     ),
+    ("asset.media", "it needs a damaged file in its package"),
     (
         "asset.model",
         "the right program needs the file of a model in its package",
@@ -86,6 +87,7 @@ pub const NOT_COVERED: &[(&str, &str)] = &[
         "package.file",
         "it is about `mosaic.toml`, not about a program",
     ),
+    ("package.foreign", "it needs packages in several folders"),
     ("package.refused", "it needs a repository of versions"),
     ("package.version", "it needs a repository of versions"),
     (

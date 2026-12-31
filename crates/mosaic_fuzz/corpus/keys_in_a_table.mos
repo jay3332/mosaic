@@ -1,3 +1,8 @@
+import std.input.{Modifiers, NamedKey}
+import std.style.{Role}
+import std.test.{TestView}
+import std.ui.{Badge, Button, Table, TableColumn, TextField}
+
 // The keyboard in a `Table` with a button, a field and a menu in each row: Tab stops once, and each other key leads to the same cell everywhere.
 component App {
   property opens: bool = false

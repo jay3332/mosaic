@@ -380,12 +380,12 @@ test('http: closing an answer closes its connection', async () => {
   same([await last(), parts], ['closed', 2]);
 });
 test('storage', async () => {
-  m.setKept('k', 'v'), same([m.getKept('k'), m.getKept('nothing'), localStorage.getItem('k')], ['v', undefined, 'v']), m.removeKept('k'), same(m.getKept('k'), undefined);
+  m.setKept('k', 'v'), same([m.getKept('k'), m.getKept('nothing'), localStorage.getItem('app.main:k')], ['v', undefined, 'v']), m.removeKept('k'), same(m.getKept('k'), undefined);
   // Many changes are written once: soon, when something is read, or when the page is left.
   const real = Storage.prototype.setItem, writes = [];
   Storage.prototype.setItem = function (...a) { writes.push(a.join('=')), real.apply(this, a) };
-  m.setKept('k', '1'), m.setKept('j', '1'), m.setKept('k', '2'), same(writes, []), await pause(20), same([writes.splice(0), localStorage.getItem('k'), m.kept.size], [['j=1', 'k=2'], '2', 0]);
-  m.setKept('k', '3'), dispatchEvent(new Event('pagehide')), same(localStorage.getItem('k'), '3'), m.removeKept('k'), same(localStorage.getItem('k'), '3'), await pause(20), same([localStorage.getItem('k'), writes.length], [null, 1]);
+  m.setKept('k', '1'), m.setKept('j', '1'), m.setKept('k', '2'), same(writes, []), await pause(20), same([writes.splice(0), localStorage.getItem('app.main:k'), m.kept.size], [['app.main:j=1', 'app.main:k=2'], '2', 0]);
+  m.setKept('k', '3'), dispatchEvent(new Event('pagehide')), same(localStorage.getItem('app.main:k'), '3'), m.removeKept('k'), same(localStorage.getItem('app.main:k'), '3'), await pause(20), same([localStorage.getItem('app.main:k'), writes.length], [null, 1]);
   // What doesn't fit is ignored, and that can be read at once.
   Storage.prototype.setItem = real, m.setKept('j', 'x'.repeat(2e7)), same(m.getKept('j'), '1'), m.removeKept('j'), same([m.getKept('j'), m.kept.size], [undefined, 0]);
   // A browser that forbids it.
@@ -421,7 +421,7 @@ test('files', async () => {
 /** Names in a folder, and a private file system without something. */
 const names = async path => (await result(() => m.fileEntries(path)))._0.map?.(file => file.$name);
 const clean = async (...all) => {
-  const folder = await navigator.storage.getDirectory();
+  const folder = await m.homeFolder();
   for (const name of all) await folder.removeEntry(name, { recursive: true }).catch(() => {});
 };
 const tagOf = async make => { const r = await result(make); return r._tag ? r._0._tag : 'ok' };
@@ -468,14 +468,14 @@ test('a file that is different', async () => {
   await pause(400), same(over, false), await go(() => m.writeFile('q', 'more', true)), await waits, await clean('q');
 });
 test('files and values that other pages change', async () => {
-  const seen = [], other = document.body.appendChild(document.createElement('iframe')).contentWindow, told = new BroadcastChannel('files');
+  const seen = [], other = document.body.appendChild(document.createElement('iframe')).contentWindow, told = new BroadcastChannel(m.ownName('files'));
   let o;
   program(up => { o = child(up), o._n = document.createElement('div'); return o });
   const go = steps => new Promise(done => turn(() => start(o, function* () { done(yield* steps()) }())));
   const wait = name => { go(function* () { yield* name.includes('/') ? m.fileChanged(name) : m.keptChanged(name), seen.push(name) }) };
   // As another page writes: the file, and then the word about it.
   const write = async (name, text) => {
-    const file = await (await (await (await navigator.storage.getDirectory()).getDirectoryHandle('w', { create: true })).getFileHandle(name, { create: true })).createWritable();
+    const file = await (await (await (await m.homeFolder()).getDirectoryHandle('w', { create: true })).getFileHandle(name, { create: true })).createWritable();
     await file.write(text), await file.close(), told.postMessage('w/' + name);
   };
   await go(() => m.writeFile('w/a', 'mine', true)), wait('w/a'), await pause(100), await go(() => m.writeFile('/w/./a', 'mine again', true)), await go(() => m.readText('w/a')), await pause(100), same(seen, []);
@@ -485,8 +485,10 @@ test('files and values that other pages change', async () => {
   await write('a', 'most'), await pause(100), await go(() => m.readText('w/a')), wait('w/a'), await pause(200), same(seen.length, 2);
   told.postMessage('w'), await pause(200), same(seen.length, 3);
   m.setKept('k', 'mine'), wait('k'), await pause(50), m.setKept('k', 'mine again'), await pause(100), same(seen.length, 3);
-  other.localStorage.setItem('l', '1'), other.localStorage.setItem('k', 'others'), await pause(200), same([seen.length, m.getKept('k')], [4, 'others']);
-  other.localStorage.setItem('k', 'more'), await pause(100), wait('k'), await pause(100), same([seen.length, m.getKept('k')], [5, 'more']);
+  // Another program of the site has the same names for something else.
+  other.localStorage.setItem('app.other:k', 'theirs'), await pause(100), same([seen.length, m.getKept('k')], [3, 'mine again']), other.localStorage.removeItem('app.other:k');
+  other.localStorage.setItem('app.main:l', '1'), other.localStorage.setItem('app.main:k', 'others'), await pause(200), same([seen.length, m.getKept('k')], [4, 'others']);
+  other.localStorage.setItem('app.main:k', 'more'), await pause(100), wait('k'), await pause(100), same([seen.length, m.getKept('k')], [5, 'more']);
   wait('k'), await pause(50), other.localStorage.clear(), await pause(200), same([seen.length, m.getKept('k')], [6, undefined]);
   // It wasn't there when it was read.
   await go(() => m.readText('w/c')), await write('c', 'x'), await pause(100), wait('w/c'), await pause(200), same(seen.length, 7);
@@ -513,9 +515,9 @@ test('why nothing is stored', async () => {
   m.setKept('k', 'w'), await pause(20), m.setKept('k', 'v'), await pause(20), same([seen.splice(0), said.splice(0), m.getKept('k')], [[1], ['storage.refused'], 'v']);
   // It may still let the page read.
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: key => own.getItem(key), setItem() { throw new DOMException('no', 'SecurityError') } } });
-  m.setKept('j', 'new'), same([m.getKept('j'), m.getKept('k'), own.getItem('j')], ['new', 'v', 'too']);
+  m.setKept('j', 'new'), same([m.getKept('j'), m.getKept('k'), own.getItem('app.main:j')], ['new', 'v', 'too']);
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: own });
-  m.removeKept('j'), await pause(20), same([seen, said, own.getItem('k'), own.getItem('j')], [[undefined], [], 'v', null]), m.removeKept('k'), await pause(20);
+  m.removeKept('j'), await pause(20), same([seen, said, own.getItem('app.main:k'), own.getItem('app.main:j')], [[undefined], [], 'v', null]), m.removeKept('k'), await pause(20);
   console.warn = real;
 });
 /** One pixel. */
@@ -716,6 +718,8 @@ test('the title of the page', () => {
 });
 test('small things of the system', () => {
   same([m.platform(), typeof m.language(), m.utcOffset(0) % 900000 + 0, m.utcOffset(NaN), m.utcOffset(1e18), m.randomFloat() < 1], ['web', 'string', 0, 0, 0, true]);
+  same([m.randomSecret(32), m.randomSecret(1024)].map(secret => [/^[\w-]+$/.test(secret), secret.length]), [[true, 43], [true, 1366]]);
+  same(m.randomSecret(32) === m.randomSecret(32), false);
   same([m.imageFrom([137, 80]), m.imageFrom([60, 255])], ['data:image/png;base64,iVA=', 'data:image/svg+xml;base64,PP8=']);
   same(m.imageFrom(new Uint8Array(20000).fill(1)), `data:image/png;base64,${btoa('\x01'.repeat(20000))}`);
 });
@@ -850,7 +854,7 @@ test('choosing files', async () => {
   same([folder.$is_folder, folder.$name, entries.map(f => [f.$path.slice(folder.$path.length), f.$is_folder]), await result(() => m.readText(folder.$path + '/in/two'))], [true, 'all', [['/in', true], ['/one', false]], { _tag: 0, _0: '22' }]);
   same([await tagOf(() => m.writeFile(folder.$path + '/new', 'x', true)), await tagOf(() => m.alterFiles(0, folder.$path + '/new', ''))], [1, 1]);
   // Handles of the browser can do everything. Those of the private file system are the same as the ones of its dialogs.
-  const place = await navigator.storage.getDirectory(), closed = async () => { throw new DOMException('closed', 'AbortError') };
+  const place = await m.homeFolder(), closed = async () => { throw new DOMException('closed', 'AbortError') };
   globalThis.showSaveFilePicker = async () => place.getFileHandle('kept.txt', { create: true }), globalThis.showDirectoryPicker = async () => place.getDirectoryHandle('g'), globalThis.showOpenFilePicker = closed;
   const [kept] = await result(() => m.pickPlace('kept.txt', false)), [own] = await result(() => m.pickPlace('', true));
   same([kept.$name, kept.$size, await tagOf(() => m.writeFile(kept.$path, 'saved', true)), await result(() => m.readText('kept.txt')), await result(() => m.openFiles([], true))], ['kept.txt', 0n, 'ok', { _tag: 0, _0: 'saved' }, []]);

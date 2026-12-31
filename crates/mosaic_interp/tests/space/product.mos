@@ -1,6 +1,9 @@
 //! A chair to turn around, in three fabrics, with notes on its parts.
 
-import scene3d.{Camera, Mesh, Model, Pin, Scene3D}
+import std.drawing.{Point}
+import std.num.{float3}
+import std.scene3d.{Camera, Mesh, Model, Pin, Scene3D}
+import std.ui.{Button, Callout, IconButton, Page, Segments}
 
 struct Fabric { name: string, dye: Color }
 struct Note { name: string, at: float3, text: string }

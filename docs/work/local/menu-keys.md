@@ -1,7 +1,7 @@
 # The keyboard in the menu bar
 
-Status: working: the command is built and tried, the tests in Rust and the code for macOS and iPads are not compiled yet
-Updated: 2026-12-30 08:28 UTC
+Status: ready
+Updated: 2026-12-30 21:07 UTC
 Paths: std/ui/overlays.mos, crates/mosaic_scene/src/input/menu_bar.rs, crates/mosaic_scene/src/input/focus.rs, crates/mosaic_rt/src/front, crates/mosaic_preview/src/window.rs, crates/mosaic_shell/src/menus.rs, crates/mosaic_shell/src/apple, crates/mosaic_js/runtime/src/focus.js, docs/design/menus.md
 
 The open points of [menus](menus.md), and what using a `MenuBar` with only a keyboard, with large text and at 320 px showed. The rules, and what Windows, GTK, Qt and the ARIA practices do, are in [the design](../../design/menus.md#the-keyboard-in-the-row).
@@ -25,6 +25,7 @@ What else was found, and is repaired:
 
 ## How it was tested
 
+- [Run 52835274709](https://github.com/jay3332/mosaic/actions/runs/52835274709) on 17b856c1d has the code for macOS and iPads: a key from the menu of another window reaches the menu bar, and the window in front doesn't hear it. ⌘C still goes to the window. The test uses the menus of a window that isn't there; no program was tried with its settings window in front.
 - [Run 52709224683](https://github.com/jay3332/mosaic/actions/runs/52709224683) built the command for Linux at 7f72caa38. With it, in `mosaic try` at 320 px: F10, Escape, F10 twice, Alt+E, Escape twice, and F10 and Alt+F behind a dialog. Each went where the design says. The tests in `crates/mosaic_interp/tests/library/focus.mos` pass, and a page built with it has `aria-haspopup=menu` on titles.
 - The 16 tests of the menus in `std/ui/overlays.mos` pass, run from a copy with an older command.
 - Pictures looked at: 320 and 900 px, text in usual and double size, dark, and from right to left. `mosaic audit` found nothing, before the last changes.

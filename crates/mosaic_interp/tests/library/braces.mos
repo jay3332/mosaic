@@ -1,5 +1,7 @@
 //! Braces for arguments that take a `View`.
 
+import std.ui.{Button}
+
 component Panel {
   property title: string
   property actions: View

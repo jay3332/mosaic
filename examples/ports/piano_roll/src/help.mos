@@ -2,6 +2,7 @@
 
 import desk.{desk}
 import shortcuts.{shortcut_help}
+import std.ui.{Dialog, Keys}
 
 export component Help {
   consume desk

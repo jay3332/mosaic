@@ -1,5 +1,7 @@
 //! Whatever is passed in.
 
+import std.test.{fits}
+
 component Panel {
   property children: View
   Column(pad: 16px, gap: 8px) {

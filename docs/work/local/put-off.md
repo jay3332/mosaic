@@ -97,4 +97,3 @@ How the rule works together with what others have added. This was only read, but
 - `run.py` of the runtime compares `turns` in WebAssembly too, if `ziglang` is there. `put_off` can't pass there, since nothing catches a stop.
 - `whole.yml` tests `mosaic_fuzz` without the features `js` and `c`, so no run on GitHub compares random programs with pages or native programs unless it is asked to.
 - `computed_paths` of `mosaic_js` fails with `Maximum call stack size exceeded` in a function that calls itself 8226 times. It does so in the logs of other branches too.
-- Pages say "division by 0" where the interpreter and native programs say "division by zero".

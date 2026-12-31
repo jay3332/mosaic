@@ -1,5 +1,8 @@
 //! Where a program wants a scroll to be, and what it is told about it.
 
+import std.drawing.{Point, Size}
+import std.input.{ScrollPosition}
+
 /// Rows of 20px, of which there are more when "more" is clicked, in a scroll of 60px.
 component Rows {
   property place: ScrollPosition = .start

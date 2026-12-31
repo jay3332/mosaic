@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 /// Values whose code would stop the program now, and that nobody reads any more. Whether they have changed is asked all the same, by what names
 /// them in its text: each of these programs goes on.
 

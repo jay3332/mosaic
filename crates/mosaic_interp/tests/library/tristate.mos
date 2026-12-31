@@ -1,5 +1,7 @@
 //! A `bool?` where a `Tristate` is expected.
 
+import std.style.{Tristate}
+
 struct Line {
   is_open: bool?
 }

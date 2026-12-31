@@ -1,8 +1,10 @@
 //! Scroll bars that also make the view larger and smaller.
 
+import std.input.{Pointer}
+import std.style.{Axis, IconData}
 import thumb.{Thumb}
 
-export const bar_width: px = 17px
+export const bar_width: px = 25px
 
 const step: float = 20.0
 
@@ -137,8 +139,8 @@ component BarTrack {
       Box(
         width: if across { 1px * thumb.size } else { 9px },
         height: if across { 9px } else { 1px * thumb.size },
-        offset_x: if across { 1px * thumb.start } else { 3.5px },
-        offset_y: if across { 3.5px } else { 1px * thumb.start },
+        offset_x: if across { 1px * thumb.start } else { 7.5px },
+        offset_y: if across { 7.5px } else { 1px * thumb.start },
         radius: radius.full,
         background: color.text_muted.faded(if grabbed != none { 65% } else { 35% }),
         when hovered { set background = color.text_muted.faded(65%) },

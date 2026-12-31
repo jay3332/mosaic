@@ -1,5 +1,8 @@
 //! Clicks at a place in a view, the secondary button, and keys that are told by what they type.
 
+import std.drawing.{Point}
+import std.input.{Modifiers}
+
 component Board {
   state log = ""
   Column(align: .start) {

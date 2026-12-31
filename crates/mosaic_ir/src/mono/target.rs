@@ -22,6 +22,8 @@ pub(super) fn settle(program: &mut Program, target: Symbol, with_tests: bool) {
     if let Some(app) = &mut program.app {
         settle_themes(app, target);
         app.follows_text_size &= mosaic_abi::has_text_sizes(target.as_str());
+        app.contrast_themes =
+            (app.contrast_themes).filter(|_| mosaic_abi::has_contrast(target.as_str()));
         if target != "web" {
             // Elsewhere nobody asks for them from outside.
             app.files.clear();

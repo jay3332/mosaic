@@ -113,6 +113,90 @@ const checks = {
     await page.evaluate(() => document.getElementById('asleep').getBoundingClientRect()).then(() => page.mouse.click(10, 70));
     same(await page.evaluate(() => document.getElementById('asleep').textContent), 'used 10');
   },
+  async forced(page) {
+    // The colors in a line across the middle of a view, from left to right, each with how many pixels it goes on.
+    const line = async (role, name, least = 3) => {
+      const picture = (await page.getByRole(role, { name, exact: true }).screenshot({ animations: 'disabled' })).toString('base64');
+      return page.evaluate(async ([picture, least]) => {
+        const image = Object.assign(new Image(), { src: 'data:image/png;base64,' + picture }), canvas = document.createElement('canvas'), runs = [];
+        await image.decode(), canvas.width = image.width, canvas.height = image.height;
+        const paint = canvas.getContext('2d');
+        paint.drawImage(image, 0, 0);
+        const { data } = paint.getImageData(0, image.height >> 1, image.width, 1);
+        for (let i = 0; i < data.length; i += 4) {
+          const color = data.slice(i, i + 3).join();
+          if (runs.at(-1)?.[0] === color) runs.at(-1)[1]++;
+          else runs.push([color, 1]);
+        }
+        return runs.filter(run => run[1] >= least);
+      }, [picture, least]);
+    };
+    const light = color => color.split(',').map(c => (c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0.05);
+    /** There are so many parts, and each can be told from the next. */
+    const parts = (runs, count) => {
+      same(runs.length, count, JSON.stringify(runs));
+      runs.slice(1).forEach(([color], i) => { const [a, b] = [light(color), light(runs[i][0])]; assert(Math.max(a, b) / Math.min(a, b) >= 3, JSON.stringify(runs)) });
+    };
+    /** The color of the edge inside of what is chosen, which is so wide. */
+    const edge = async (role, name, width = 2) => {
+      const [first, next] = await line(role, name, 1);
+      same(first[1], width, `the edge of ${name} is ${first} and ${next}`), parts([first, next], 2);
+      return first[0];
+    };
+    const chosen = async (role, name, other) => assert.notStrictEqual(await edge(role, name), (await line(role, other, 1))[0][0]);
+    const choose = name => page.getByRole('radio', { name, exact: true }).click(), views = {
+      async switch() {
+        const press = () => page.getByRole('switch').click(), off = await line('switch', 'Sounds');
+        await press();
+        const on = await line('switch', 'Sounds');
+        await press(), parts(off, 2), parts(on, 2), assert.notDeepStrictEqual(on, off);
+      },
+      progress: async () => parts(await line('progressbar', 'Loading'), 2),
+      // What is done, the thumb, and the rest.
+      slider: async () => parts(await line('slider', 'Volume'), 3),
+      async segments() {
+        await chosen('radio', '2', '3'), await choose('3'), await chosen('radio', '3', '2');
+        await page.keyboard.press('ArrowLeft'), await edge('radio', '2', 4);
+        await page.evaluate(() => document.activeElement.blur());
+      },
+      tabs: () => chosen('tab', 'One', 'Two'),
+      pressed: () => chosen('button', 'Bold', 'Italic'),
+      current: () => chosen('button', 'Here', 'There'),
+      divider: async () => parts([(await line('progressbar', 'Loading')).at(-1), (await line('separator'))[0]], 2),
+      // They are what is chosen from, and stay as they are.
+      async colors() {
+        await page.getByRole('button', { name: 'Tint', exact: true }).click();
+        const has = async (name, color) => assert((await line('radio', name)).some(run => run[0] === color), name);
+        await has('Red', '220,38,38'), await has('Blue', '37,99,235');
+        assert(new Set((await line('slider', 'Hue', 1)).map(run => run[0])).size > 50, 'the hues');
+        await page.keyboard.press('Escape');
+      },
+    };
+    for (const colorScheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme, forcedColors: 'active' });
+      for (const view of Object.values(views)) await view();
+    }
+    // Without the rules for it, each of them is seen to be wrong.
+    await page.evaluate(() => {
+      const clean = of => [...of.cssRules].forEach((rule, i) => { /forced-colors/.test(rule.conditionText) ? of.deleteRule(i) : rule.cssRules && clean(rule) });
+      [...document.styleSheets].forEach(clean);
+    });
+    for (const view of Object.values(views)) await assert.rejects(view, assert.AssertionError);
+  },
+  // A button says that it stays pressed in another way than a link, and can become one.
+  async pressed(page) {
+    const said = name => page.evaluate(name => {
+      const el = [...document.querySelectorAll('[aria-pressed],[aria-checked]')].find(el => el.textContent.trim() === name);
+      return [el.ariaPressed, el.ariaChecked];
+    }, name);
+    const press = name => page.getByText(name, { exact: true }).click();
+    const all = async () => [await said('Bold'), await said('Page'), await said('Both')], link = [null, 'true'];
+    same(await all(), [['true', null], link, ['true', null]]);
+    await press('Turn'), same(await all(), [['false', null], link, ['false', null]]);
+    await press('Lead'), same(await all(), [['false', null], link, [null, 'false']]);
+    await press('Turn'), same(await said('Both'), link);
+    await press('Lead'), same(await said('Both'), ['true', null]);
+  },
   async links(page) {
     const written = /<a[^>]*href="?([^" >]*)/g, html = fs.readFileSync('index.html', 'utf8');
     for (const [, href] of html.matchAll(written)) assert(/^(https:|mailto:|\/(?!\/))/.test(href), href);

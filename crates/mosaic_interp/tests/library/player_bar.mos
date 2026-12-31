@@ -1,7 +1,8 @@
 //! `PlayerBar`: its controls, what they are called, and how it gets narrow.
 
 import std.media.{Media, PlayerBar, player}
-import std.test.{TestPlayer}
+import std.test.{TestClock, TestPlayer}
+import std.ui.{Button}
 
 component Shelf {
   property count: int = 2

@@ -26,6 +26,7 @@ app Places {
   title = "Places"
   window Main(width: 400px, height: 600px) { Main() }
 }
+import std.ui.{Button}
 "#;
 
 /// Nothing in it asks for the router: only links and routes use it.
@@ -50,6 +51,9 @@ app Routes {
 
 /// A page that asks before it is left, until its button is pressed.
 const ASKS: &str = r#"
+import std.app.{Leaving}
+import std.ui.{Button}
+
 component Home { Column { Text("home"); Text("write", role: .link, href: "/write") } }
 component Write {
   consume router
@@ -84,6 +88,8 @@ app Asks {
 
 /// Two lists below each other, each with a head that stays.
 const HEADS: &str = r#"
+import std.ui.{Button}
+
 component Part {
   property name: string
   state clicks = 0
@@ -104,6 +110,8 @@ app Heads {
 "#;
 
 const LONG: &str = r#"
+import std.ui.{Button}
+
 component Main {
   state clicks = 0
   Scroll(id: "box", height: 100%) {
@@ -136,6 +144,7 @@ app LongWithLayouts {
   title = "Long, with layouts"
   window Main(width: 400px, height: 300px) { Main() }
 }
+import std.drawing.{Children, Limits, Size}
 "#;
 
 /// Only its links do something, so browsers can do all of it by themselves.
@@ -166,6 +175,7 @@ app Site {
   route "/about" => About()
   route "/about/team" => Team()
 }
+import std.ui.{Button, Link}
 "#;
 
 /// What the browser opens with it. Without the settings, nothing in it would need a script.
@@ -191,6 +201,7 @@ app Todo {
   route "/" => Home()
   route "/lists/:id" => One(id: route.id)
 }
+import std.app.{FileType, arrivals}
 "#;
 
 /// Makes the page of an app, and gives the folder in which it is.
@@ -340,6 +351,21 @@ fn a_site_works_without_a_script() {
         let folder = page(STILL, "still", "/", is_dev);
         assert_eq!(folder.join("app.js").exists(), is_dev);
         common::node(&folder, script, &[&is_dev.to_string()]);
+    }
+}
+
+/// A site in one language shows everybody the same, so its dates are in the HTML for all visitors.
+#[test]
+fn dates_of_a_site_are_in_the_page() {
+    for (site, is_site) in [("", false), ("site = \"https://shop.example\"", true)] {
+        let shown = "Text(Date(2026, 11, 2).text())";
+        let source = format!(
+            "import std.time.{{Date}}\n\napp Shop {{\n  {site}\n  window Main {{ {shown} }}\n}}\n"
+        );
+        let folder = page(&source, &format!("dates_{is_site}"), "/", false);
+        let html = std::fs::read_to_string(folder.join("index.html")).expect("a page");
+        assert!(html.contains("2026"), "{html}");
+        assert_eq!(!html.contains("languages"), is_site, "{html}");
     }
 }
 

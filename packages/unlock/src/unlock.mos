@@ -1,5 +1,7 @@
 //! Asks for the face or the finger of the person who has the device.
 
+import std.ui.{Button}
+
 extern swift "./unlock.swift" {
   func ready() -> int
   async func ask(reason: string) -> int

@@ -1,3 +1,6 @@
+import std.test.{TestClock}
+import std.ui.{Button}
+
 /// `reload()` only asks. Asking twice in a turn gives one new run, and the value that was ready stays.
 component App {
   consume clock

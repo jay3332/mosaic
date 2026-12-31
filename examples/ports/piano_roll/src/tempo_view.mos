@@ -6,6 +6,7 @@ import lane_graph.{LaneGraph, tempo_levels}
 import lane_pane.{LaneAxis}
 import roll_view.{TimeBar}
 import ruler.{Ruler, ruler_height}
+import std.ui.{Heading}
 import tool_picker.{FollowButton, SnapPicker, ToolPicker}
 
 export component TempoView {

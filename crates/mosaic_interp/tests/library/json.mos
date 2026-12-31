@@ -1,5 +1,8 @@
 //! JSON of the types of a program.
 
+import std.json
+import std.time.{Date, Instant, Time}
+
 enum Shape {
   case dot
   case circle(radius: float)
@@ -342,8 +345,10 @@ func kept_back(picks: List<(int, int)>, other: string, value: json.Json, names: 
   let values = ["\"a\"", "1", "null", "\"\\ud83d\"", "[{\"rest\":{},\"2\":2,\"1\":1}]", "{\"x\":[null]}", json.encode(value)]
   let entries = picks.map(p => json.encode(keys[p.0.modulo(keys.count)]) + ":" + values[p.1.modulo(values.count)])
   let text = "{" + entries.join(",") + "}"
-  return match json.decode<Kept>(text, names: names) { case ok(x) => json.encode(x, names: names), case error(e) => "${e.path}: ${e.message}" }
+  return match json.decode<Kept>(text, names: names) { case ok(x) => json.encode(x, names: names), case error(e) => "${e.path}: ${without_the_number(e.message)}" }
 }
+/// Pages don't name the number that doesn't fit.
+func without_the_number(message: string) -> string = if message.ends_with("a whole number that fits") { "too large" } else { message }
 func rest_back(rests: List<json.Rest>, one: json.Rest?) -> bool = json.decode<(List<json.Rest>, json.Rest?)>(json.encode((rests, one))) == .ok((rests, one))
 func any_json(all: List<json.Json>) -> string = json.encode(all)
 func any_back(all: List<json.Json>) -> string = match json.decode<json.Json>(json.encode(all)) { case ok(x) => json.encode(x), case error(e) => "${e.message} ${e.path}" }

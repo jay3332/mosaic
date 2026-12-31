@@ -1,5 +1,7 @@
 //! Handlers that only pass an event on to the component around: `on open` alone.
 
+import std.ui.{Button}
+
 component Choice {
   property name: string
   event choose(name: string, at: int)

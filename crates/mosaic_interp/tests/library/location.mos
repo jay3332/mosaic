@@ -1,5 +1,6 @@
 import std.location.{LocationError, Place, Precision, location}
 import std.test.{TestLocation}
+import std.time.{Instant}
 import std.ui.{Button}
 
 component Once {

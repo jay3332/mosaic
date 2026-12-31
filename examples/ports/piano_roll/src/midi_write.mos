@@ -3,6 +3,7 @@
 import bytes.{long_bytes, low_byte, three_bytes, to_latin, variable_bytes, word_bytes}
 import midi.{ChannelMessage, Message, MetaMessage, MidiEvent, MidiFile, SmpteOffset, TextKind, TimeSignature}
 import midi_read.{frame_rates, read_event, read_midi}
+import std.binary.{Bytes}
 
 /// A whole file of format 1, in which each track is a part of its own.
 export func write_midi(tracks: List<List<MidiEvent>>, timebase: int = 480) -> Bytes {

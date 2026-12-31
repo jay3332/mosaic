@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 // Views far inside of others in one component.
 component App {
   state n = 2

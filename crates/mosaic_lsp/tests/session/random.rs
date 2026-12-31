@@ -37,6 +37,7 @@ test "it rains" {
   view.find(.button, "Rain").click()
   expect view.text.contains("2.5")
 }
+import std.ui.{Button}
 "#;
 
 /// What is put in: pieces that people type, and some that nobody would.

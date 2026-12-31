@@ -15,6 +15,7 @@ pub(super) struct Facts {
     pub role: Option<Role>,
     /// It can have others.
     role_changes: bool,
+    is_checked: bool,
     level: Option<i64>,
     /// Only the running program knows its level.
     level_changes: bool,
@@ -39,6 +40,7 @@ pub(super) struct Facts {
     pub has_exit: bool,
     takes_text: bool,
     can_be_empty: bool,
+    is_live: bool,
 }
 
 /// What is in a view, whatever is between them.
@@ -210,6 +212,7 @@ impl Facts {
             kind: node.kind,
             role: role.filter(|role| *role != Role::None && !role_changes),
             role_changes,
+            is_checked: is_set(PropId::Checked),
             level,
             level_changes: level.is_none() && styles().any(|style| has(style, PropId::Level)),
             has_href,
@@ -231,6 +234,7 @@ impl Facts {
             has_exit: styles().any(|style| has(style, PropId::Exit) || has(style, PropId::Animate)),
             takes_text,
             can_be_empty: node.kind == NodeKind::Text && can_be_empty(program, node, layer, style),
+            is_live: is_set(PropId::Live),
             events,
         }
     }
@@ -276,6 +280,8 @@ pub(in crate::code) struct Element {
     is_grid: bool,
     /// Only some calls of its component give it a handler for clicks, and those make it a button.
     pub sets_click: bool,
+    /// It is `checked`, and only the running program knows whether it is a button, which says so in another attribute.
+    pub asks_role: bool,
     /// `disabled` is an attribute.
     pub has_disabled: bool,
     pub is_multiline: bool,
@@ -287,6 +293,8 @@ pub(in crate::code) struct Element {
     pub can_be_empty: bool,
     /// Keys pick up something here: 1, or 2 if it only has the focus for that.
     pub picks: u8,
+    /// What is in it is read by itself, whatever name it has.
+    is_read_apart: bool,
     /// It is an `Image` whose picture can move.
     pub is_live: bool,
     is_pressed: bool,
@@ -334,6 +342,20 @@ impl Element {
         words.collect()
     }
 
+    /// The role of a view that has a name and none of its own, because ARIA forbids a name for a plain element. That of a text stands for its words, as it does for
+    /// a picture.
+    pub fn role_with_name(&self, kind: NodeKind) -> Option<&'static str> {
+        use NodeKind as K;
+        let has_own = self.role.is_some() || self.sets_role || self.sets_click;
+        match kind {
+            _ if has_own || !matches!(self.tag, "" | "div") => None,
+            K::Text if !self.is_read_apart => Some("img"),
+            K::Span | K::TextInput | K::Image | K::Icon => None,
+            K::Canvas | K::Platform | K::SceneView => None,
+            _ => Some("group"),
+        }
+    }
+
     /// Whether it can ever have the focus.
     pub fn can_have_focus(&self) -> bool {
         self.takes_focus || self.is_stop || matches!(self.tag, "a" | "button")
@@ -358,6 +380,10 @@ impl Element {
             sets_role: facts.role_changes,
             is_grid: facts.is_focus_group,
             sets_click: facts.events.contains(EventId::Click) && !has_click,
+            asks_role: facts.is_checked
+                && (facts.role_changes
+                    || facts.events.contains(EventId::Click) && !has_click && role.is_none()),
+            is_read_apart: facts.is_live || inside.has_focus,
             ..Self::default()
         };
         let is_grid = facts.is_focus_group;
@@ -533,9 +559,13 @@ impl Element {
         names
     }
 
+    /// Whether it is a button and nothing else, if that is always the same.
+    pub fn is_button(&self) -> bool {
+        self.role == Some("button") || self.tag == "button" && self.role.is_none()
+    }
+
     /// What the HTML says about the state of the view.
     pub fn meaning(&self, node: &Node) -> Meaning {
-        let is_button = self.tag == "button" && self.role.is_none();
         Meaning {
             has_disabled: self.has_disabled,
             disabled_around: self.disabled_around,
@@ -544,7 +574,9 @@ impl Element {
             has_theme: has_theme(node),
             has_leaving: self.has_leaving,
             is_live: self.is_live,
-            checked: if is_button {
+            checked: if self.asks_role {
+                ":is([aria-checked=true],[aria-pressed=true])"
+            } else if self.is_button() {
                 "[aria-pressed=true]"
             } else {
                 "[aria-checked=true]"
@@ -569,7 +601,7 @@ impl Element {
 fn has_selected(role: Option<&str>) -> bool {
     matches!(
         role,
-        Some("option" | "tab" | "row" | "gridcell" | "columnheader" | "treeitem" | "cell")
+        Some("option" | "tab" | "row" | "gridcell" | "columnheader" | "treeitem")
     )
 }
 

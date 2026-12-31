@@ -6,7 +6,7 @@ use super::Intrinsic::{Later, Now};
 use super::{Finish, Table, Wait};
 use crate::platform::{Alteration, Answer, FileEntry, FileFailure, HttpFailure, Request};
 use crate::runtime::FocusWish;
-use crate::{Cx, Map, Str, Trap, Value};
+use crate::{Code, Cx, Map, Str, Trap, Value};
 
 type Result<T = Value> = std::result::Result<T, Trap>;
 
@@ -58,6 +58,22 @@ pub(super) const TABLE: &Table = &[
     (
         "clipboard.write_text",
         Later(|cx, a| Ok(Wait::Done(cx.platform().copy_text(a[0].as_str()).into()))),
+    ),
+    (
+        "doorway.close",
+        act!(|cx, a| cx.platform().close_door(a[0].as_int() as i32)),
+    ),
+    (
+        "doorway.hear",
+        Later(|_, a| wait(Request::Hear(a[0].as_int() as i32), text)),
+    ),
+    (
+        "doorway.open",
+        Now(|cx, a| {
+            let (path, language, text) = (a[0].as_str(), a[1].as_str(), a[2].as_str());
+            let port = cx.platform().open_door(path, language, text);
+            Ok(i64::from(port.unwrap_or(0)).into())
+        }),
     ),
     ("files.alter", Later(alter)),
     ("files.append", Later(append)),
@@ -189,6 +205,7 @@ pub(super) const TABLE: &Table = &[
         "random.float",
         Now(|cx, _| Ok(cx.platform().random().into())),
     ),
+    ("random.fresh", Now(fresh)),
     ("share.send", Later(share)),
     (
         "speech.utter",
@@ -296,6 +313,15 @@ fn path(args: &[Value]) -> Str {
 
 fn bytes(value: &Value) -> Vec<u8> {
     value.as_list().to_bytes().into_owned()
+}
+
+fn fresh(cx: &mut Cx<'_>, args: &mut [Value]) -> Result {
+    let bytes = usize::try_from(args[0].as_int()).unwrap_or(0);
+    let secret = cx.platform().secret(bytes);
+    let secret =
+        secret.ok_or_else(|| Trap::new(Code::Panic, "the system gives no random numbers"))?;
+    cx.runtime.keep_secret(&secret);
+    Ok(secret.as_str().into())
 }
 
 /// Something answered another question than the one that was asked.

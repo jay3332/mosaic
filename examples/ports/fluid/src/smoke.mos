@@ -6,6 +6,12 @@ import fluid.{Fluid}
 import inputs.{Dice, Inputs}
 import png.{png}
 import settings.{Settings}
+import std.binary.{Bytes}
+import std.drawing.{Canvas, Point, Rect, Size}
+import std.input.{Pointer}
+import std.style.{rgb}
+import std.test.{TestClock, TestRandom}
+import std.ui.{Button, Disclosure, Field, Heading, IconButton, Link, Segments, Select, Slider, Switch}
 
 export component Smoke {
   property start: Settings = Settings()

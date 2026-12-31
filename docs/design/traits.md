@@ -217,6 +217,8 @@ What should change is the message: for a list or a field it should name the enum
 **`examples/ports/puzzles`** is the only program with a trait that has type parameters. Its trait and everything that uses it were rewritten:
 
 ```mosaic
+import std.num.{Random}
+
 /// One position of a game.
 export trait Puzzle {
   /// How big and how hard.
@@ -313,6 +315,8 @@ extend Money: Divide<Money> {
 ```
 
 ```mosaic
+import std.num.{Add, Multiply}
+
 struct Vector { items: List<float> }
 
 extend Vector: Add {

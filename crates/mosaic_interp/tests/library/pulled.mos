@@ -1,5 +1,7 @@
 // A finger pulls a list down beyond its start, and lets go of it.
 
+import std.drawing.{Point}
+
 component News {
   property rows: int
   state pulled = 0px

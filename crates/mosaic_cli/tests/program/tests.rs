@@ -18,6 +18,7 @@ test \"adds one\" {
   view.find(.button, \"More\").click()
   expect view.has(.text, \"Count: 1\")
 }
+import std.ui.{Button}
 ";
 
 const WRONG: &str = "
@@ -61,7 +62,7 @@ fn a_failure_says_what_was_seen() {
     for part in [
         "failed: adds two\n",
         "error[test.expect]: this isn't true\n",
-        "--> src/main.mos:19:",
+        "--> src/main.mos:20:",
         "expect view.find_all(.text).count == 5\n",
         "  right: 5\n",
         "  printed:\n    before the click\n",
@@ -83,7 +84,7 @@ fn a_failure_says_what_was_seen() {
     assert_eq!(text(failure, "test"), "adds two");
     assert_eq!(text(failure, "code"), "test.expect");
     assert_eq!(text(failure, "file"), "src/main.mos");
-    assert_eq!(number(failure, "line"), 19);
+    assert_eq!(number(failure, "line"), 20);
     assert_eq!(text(failure, "right"), "5");
     assert!(
         failure.at("screens").and_then(Json::as_arr).unwrap()[0]

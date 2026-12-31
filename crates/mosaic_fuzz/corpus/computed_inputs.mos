@@ -1,3 +1,6 @@
+import std.test.{TestClock}
+import std.ui.{Button}
+
 // Inputs of an `async computed` that a function computes each time they are read, also those that aren't one number.
 struct Place { x: int, y: float }
 

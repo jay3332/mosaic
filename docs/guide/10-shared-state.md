@@ -5,6 +5,8 @@ So far each state belonged to a component. When it goes away, the state is lost.
 ## A service of your own
 
 ```mosaic
+import std.ui.{Badge, Button, Checkbox, Heading}
+
 struct Book {
   id: int
   title: string
@@ -66,6 +68,8 @@ A service has `state`, `computed` and functions, like a component, but shows not
 `storage` is a service that comes with Mosaic. It keeps values under a name, on this device, for the next start:
 
 ```mosaic
+import std.ui.{Button, Checkbox, IconButton, TextField}
+
 struct Book {
   id: string
   title: string
@@ -130,6 +134,7 @@ export component App {
 - What is kept outlives your program as it is today. If you give `Book` a new field, give the field a default, or the books from before don't fit any more. `load` gives `none` for what doesn't fit and prints why, and the next `save` keeps the old text under `"books.old"`.
 - `storage.set` and `storage.get` do the same with a text as it is. The text of a value is JSON, as `json.encode` writes it.
 - `watch books { … }` runs each time after `books` has changed. No matter which function changed it: it is kept.
+- What is kept belongs to the `id` of the app ([chapter 19](19-shipping.md)). Two programs on one site don't see each other's, and with another `id`, a program begins with nothing.
 - If the program runs twice, or the page is open twice, `await storage.changed("books")` waits until the other one has written something. Read the value again then.
 - `random.id()` gives a name that no other book has. Counting would give the same number twice after something was removed.
 
@@ -141,6 +146,7 @@ export component App {
 
 ```mosaic
 import std.secrets.{SecretError, secrets}
+import std.ui.{Button}
 
 service account {
   consume secrets
@@ -194,6 +200,9 @@ In a test, it is empty and works. `TestSecrets(fails: .unsupported)` of `std.tes
 `History<T>` is a value that can go back to what it was. Call `step()` before a change, and `undo()` brings back what was there:
 
 ```mosaic
+import std.input.{Command, History, Shortcut}
+import std.ui.{Button, Checkbox}
+
 struct Item {
   name: string
   is_done: bool = false
@@ -261,7 +270,7 @@ test "what was removed comes back" {
 | Service | For |
 |---|---|
 | `clock` | What time it is, the date of today, and waiting |
-| `random` | Chance, and names for new things |
+| `random` | Chance, and names for new things. For what nobody may guess, such as a key, there is `random.secret()` |
 | `http` | Talking to servers |
 | `storage`, `files` | Keeping things |
 | `secrets`, from `std.secrets` | Keeping a [token](#secrets), where the system keeps its own |
@@ -293,6 +302,8 @@ Everything that makes a program behave differently today than yesterday is a ser
 A function outside of a component says it with `needs`:
 
 ```mosaic
+import std.ui.{Base}
+
 func greeting() -> string needs { clock } {
   return match clock.time().hour {
     case 5..11 => "Good morning"
@@ -315,6 +326,9 @@ export component App {
 `files` reads and writes files. A program finds them by their paths, or somebody chooses them:
 
 ```mosaic
+import std.test.{TestFiles}
+import std.ui.{Button, Callout}
+
 component OpenNote {
   event open(name: string, text: string)
   consume files
@@ -348,13 +362,15 @@ test "a note is opened" {
 - **Large files** are read in parts: `files.read_part(path, from: at, to: at + 4mb, whole_lines: true)`. No line is cut, and the next part begins at `at + 1b * part.count`. `files.append` writes at the end.
 - `await files.changed(path, since: file)` ends when the file isn't as it was then. With that and `read_part`, a program can follow a log that grows.
 
-On the web, a path belongs to a storage of the browser that only your site sees, except for what somebody has chosen. In a test, `TestFiles` is a disk in memory. `chosen` are the paths that somebody chooses in it.
+On the web, a path belongs to a storage of the browser that only your site sees, and there to your program, except for what somebody has chosen. In a test, `TestFiles` is a disk in memory. `chosen` are the paths that somebody chooses in it.
 
 ## A value for a part of the screen
 
 Sometimes all views in one place should know something, but not the whole program: that they are in a narrow list, or which language is spoken here. You could hand it through every component on the way. A **context** saves you that:
 
 ```mosaic
+import std.ui.{Base}
+
 context compact: bool = false
 
 component BookLine {

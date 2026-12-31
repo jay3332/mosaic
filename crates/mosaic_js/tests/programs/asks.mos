@@ -1,5 +1,7 @@
 //! Asks what pressed, and whether anything can be stored.
 
+import std.input.{PointerKind}
+
 export component App {
   consume storage
   state last: PointerKind = .mouse

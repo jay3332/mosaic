@@ -1,6 +1,10 @@
 //! What the sources of the tests can use besides the types of the scene.
 
-theme Light {
+import std.style.{IconData}
+import std.test.{Component}
+import std.ui.{Base}
+
+theme Light: Base {
   look { dark = false }
   color {
     text = #14161a

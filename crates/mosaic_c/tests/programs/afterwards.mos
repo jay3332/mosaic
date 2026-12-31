@@ -1,5 +1,8 @@
 //! What is around a component still answers when that is gone: at the end of a task, `on disappear`, and in functions that others have kept.
 
+import std.test.{TestClock}
+import std.ui.{Button}
+
 service diary {
   func note(text: string) { print("default: $text") }
 }

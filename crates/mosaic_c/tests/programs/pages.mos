@@ -1,5 +1,8 @@
 //! The parts of `std/ui` that a whole program has around everything: pages with addresses, their list at the side, and menus.
 
+import std.test.{TestClock}
+import std.ui.{Button, Code, Divider, Field, MenuButton, MenuItem, NavItem, NumberField, Page, Section, SidebarLayout, Switch}
+
 app Trips {
   title = "Trips"
   window Main(width: 900px, height: 640px) { Everything() }

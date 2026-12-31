@@ -1,6 +1,9 @@
 //! paint 354 fit
 //! wide 612 fit
 
+import std.style.{gradient, oklch}
+import std.ui.{TileList}
+
 struct Photo { title: string, sky: float, water: float }
 
 const photos = [

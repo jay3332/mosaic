@@ -2,6 +2,7 @@
 
 import std.media.{CameraView, Snapshot, camera}
 import std.test.{TestCamera}
+import std.ui.{Button, EmptyState, Heading}
 
 export component App {
   state receipts: List<Snapshot> = []
@@ -43,7 +44,7 @@ component Taking {
 
   Column(gap: space.md, pad: space.lg, width: .fill, align: .center) {
     if let why = camera.problem {
-      Text(why.message, color: color.danger, live: .polite)
+      Text(why.message, color: color.text_danger, live: .polite)
     } else {
       Box(width: .fill, max_width: 640px, radius: radius.lg, clip: true) {
         CameraView(label: "What the camera sees")

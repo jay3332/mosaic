@@ -59,6 +59,8 @@ export enum Json {
 /// into the same object, after the fields.
 ///
 /// ```mosaic
+/// import std.json
+///
 /// struct Settings {
 ///   theme: string = "light"
 ///   rest: json.Rest = json.Rest()

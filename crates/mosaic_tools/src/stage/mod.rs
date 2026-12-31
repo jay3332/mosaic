@@ -102,8 +102,8 @@ pub use notes::Notes;
 pub(crate) use notes::stop_text;
 pub use offstage::Offstage;
 pub use render::{File, Film, Picture, Place, Rendered, SIDE, Shot, Shots};
-pub(crate) use script::Script;
 pub use script::{Play, is_only_in_cells};
+pub(crate) use script::{Ready, Script, Watcher};
 pub use seen::{Seen, Sight};
 pub use states::States;
 pub use subject::{Subject, components, open, stand_ins, themes};
@@ -282,6 +282,7 @@ impl Stage {
                 can_hover: !around.touch,
                 // `larger_text` makes it larger, also in programs that don't follow the person.
                 text_size: 0,
+                high_contrast: false,
             });
             // From its own ones, and not from those that are larger already.
             if !self.session.setup().tokens.is_empty() {
@@ -843,6 +844,8 @@ fn start(play: &Play) -> Result<Session, Failure> {
     });
     let options = Options {
         step_limit: Some(STEPS),
+        pixel_limit: play.pixel_limit,
+        before_act: play.before_act.clone().map(|watcher| watcher.0),
         counts,
         traces: play.traces,
         stack_limit: STACK_LIMIT,

@@ -1,5 +1,7 @@
 //! States that a page lends to functions.
 
+import std.ui.{Button}
+
 func twice(mutating n: int) { n *= 2 }
 func add_all(from: List<int>, mutating into: List<int>) { for x in from { into.push(x) } }
 func fill(mutating items: List<int>, with: int) { for i in items.indices { items[i] = with + i } }

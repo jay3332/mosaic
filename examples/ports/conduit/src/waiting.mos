@@ -1,5 +1,8 @@
 //! What a screen shows while it doesn't have what it wants to show.
 
+import std.test.{TestClock}
+import std.ui.{ErrorNote, Skeleton}
+
 /// Shows what is inside of it only after half a second. Most answers are here by then, and a sign that flashes up is worse than none.
 export component Slowly {
   property children: View

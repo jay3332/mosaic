@@ -111,6 +111,7 @@ Now somebody should see the entries. A third file, `src/viewer.mos`, says how th
 //! What one sees of a log: its entries, and all of the chosen one.
 
 import log.{Entry, Level}
+import std.ui.{Badge, Heading}
 
 /// The entries of a log.
 export component Viewer {
@@ -193,7 +194,7 @@ The filter is one string of state, and the list follows from it. In `Viewer`, be
   computed shown = entries.filter(entry => entry.contains(query))
 ```
 
-The row at the top gets a field, the list shows `shown`, and there is a new row at the bottom. This is everything in the outer `Column`:
+The row at the top gets a field, the list shows `shown`, and there is a new row at the bottom. This is everything in the outer `Column`. The editor or `mosaic fix` writes the `import` for what is new in it, here and in the next steps:
 
 ```mos
     Row(pad: space.sm, gap: space.sm, border_bottom: color.line) {
@@ -314,6 +315,8 @@ test "a line without a level belongs to the entry above it" {
 //! What one sees of a log: its entries, and all of the chosen one.
 
 import log.{Entry, Level}
+import std.input.{Key}
+import std.ui.{Badge, Button, EmptyState, Heading, SearchField}
 
 /// The entries of a log, with a filter, and keys to move among them.
 export component Viewer {
@@ -778,6 +781,8 @@ test "a line without a level belongs to the entry above it" {
 //! What one sees of a log: its entries, and all of the chosen one.
 
 import log.{Entry, Level, read_log}
+import std.input.{Key}
+import std.ui.{Badge, Button, EmptyState, Heading, IconButton, SearchField}
 
 /// The entries of a log, with a filter, and keys to move among them.
 export component Viewer {
@@ -986,9 +991,11 @@ test "makes only the rows that can be seen, and the chosen one is among them" {
 //! A viewer for log files.
 
 import log.{Entry, read_log}
+import std.test.{TestFiles}
+import std.ui.{Base, Button, Heading, TextField}
 import viewer.{Viewer}
 
-theme Console {
+theme Console: Base {
   look { hue = 220.0, accent_hue = 200.0, roundness = 0.6, density = 0.85 }
 }
 

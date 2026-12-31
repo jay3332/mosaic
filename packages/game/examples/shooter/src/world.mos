@@ -2,6 +2,9 @@
 
 import game.{Input, Playable, mixed}
 import game.shapes.{Circle, around, kept_inside, touches}
+import std.drawing.{Canvas, Path, Point, Rect, Size}
+import std.num.{Random}
+import std.ui.{Base}
 
 export enum Move {
   case left

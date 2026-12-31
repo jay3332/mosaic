@@ -35,6 +35,7 @@ component App {
     }
   }
 }
+import std.ui.{Button, Dialog}
 ";
 
 /// What an answer says after each action, without places, and without the heading and what follows the last action.
@@ -210,6 +211,7 @@ component Films {
     Text(\"${gamepad.pads.count} here, chosen: $chosen\")
   }
 }
+import std.ui.{Button}
 ",
     );
     let actions = "pad down; pad down; pad south; pad left_shoulder; pad north";

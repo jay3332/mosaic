@@ -69,7 +69,7 @@ fn give(op: *mut Op, (what, pad, code, name, can_rumble): (u8, i32, i32, String,
 
 /// Whether nobody plays, as in a test or while a script does: then there are no gamepads, and none ever comes.
 #[cfg(not(target_family = "wasm"))]
-fn is_alone() -> bool {
+pub(super) fn is_alone() -> bool {
     #[cfg(feature = "test")]
     if crate::testing::is_running() {
         return true;

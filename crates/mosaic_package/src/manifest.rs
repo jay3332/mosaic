@@ -7,7 +7,7 @@ use mosaic_base::{Ask, Diagnostic, FileId, FixStatus, Span};
 
 use super::edit::after_blanks;
 use super::git::without_password;
-use super::names::{is_module_name, is_package_name, snake_case};
+use super::names::{LIBRARY, is_module_name, is_package_name, snake_case};
 use super::toml::{self, CODE, Entry, Table, Value, quote};
 use super::version::Version;
 
@@ -27,7 +27,8 @@ pub struct Manifest {
     pub source: String,
     /// The value of `source` if it is written, and otherwise the start of the file.
     pub source_span: Span,
-    /// `edition`: one of [`EDITIONS`], for the rules of the language that the package is written with. The newest if it isn't there.
+    /// `edition`: one of [`EDITIONS`], for the rules of the language that the package is written with. The first if it isn't there, also
+    /// when there are others.
     pub edition: &'static str,
     /// `language`: the one that the texts of the package are written in, with its place. English if it isn't there.
     pub language: Option<(String, Span)>,
@@ -157,7 +158,8 @@ pub fn read_size(text: &str) -> Option<u64> {
     Some((number * unit).round() as u64)
 }
 
-/// The editions of the language, the newest last.
+/// The editions of the language, the newest last. The first is the one of every package that names none, for good: otherwise a newer Mosaic would read it by
+/// other rules.
 pub const EDITIONS: &[&str] = &["2027"];
 
 /// What a program with a window is painted with: the graphics card, or the processor alone.
@@ -203,6 +205,8 @@ pub struct Dependency {
     pub span: Span,
     /// Where the package is.
     pub source: Source,
+    /// Whether it may bring code in another language, such as C, itself or through others.
+    pub foreign: bool,
 }
 
 /// Where a package comes from.
@@ -304,6 +308,25 @@ pub fn read_manifest(file: FileId, text: &str) -> (Manifest, Vec<Diagnostic>) {
     (manifest, reader.errors)
 }
 
+/// Where to write that a dependency may bring foreign code, and the text for it. Nothing if it has no simple place.
+pub fn allow_foreign(file: FileId, text: &str, name: &str) -> Option<(Span, String)> {
+    let (root, errors) = toml::read(file, text);
+    let dependencies = root.get("dependencies")?.as_table()?;
+    let entry = dependencies
+        .entries
+        .iter()
+        .find(|entry| entry.key == name)?;
+    let parts = entry.value.as_table()?;
+    if let Some(value) = parts.get("foreign") {
+        return Some((value.span, "true".to_owned()));
+    }
+    let last = parts
+        .entries
+        .iter()
+        .max_by_key(|part| part.value.span.end)?;
+    Reader { text, errors }.after(entry, last.span, last.value.span, "foreign = true")
+}
+
 /// Where `targets = …` stands, with a list over several lines.
 fn written_targets(text: &str) -> Option<Range<usize>> {
     let mut at = 0;
@@ -367,7 +390,7 @@ impl Reader<'_> {
             version: Version::default(),
             source: "src".into(),
             source_span: start,
-            edition: newest_edition(),
+            edition: EDITIONS[0],
             language: None,
             renderer: None,
             max_script: None,
@@ -594,6 +617,13 @@ impl Reader<'_> {
             self.errors.push(error);
             return None;
         }
+        if name == LIBRARY {
+            let message =
+                format!("a dependency can't be called `{name}`, which is the standard library");
+            let error = Diagnostic::error(CODE, entry.span, message);
+            self.errors.push(error.note("give it another name"));
+            return None;
+        }
         let Some(table) = entry.value.as_table() else {
             let message = format!("`{name}` needs a `path`, or `git` and `version`");
             let mut error = Diagnostic::error(CODE, entry.value.span, message).note(
@@ -610,6 +640,7 @@ impl Reader<'_> {
         };
         let count = self.errors.len();
         let (mut path, mut git, mut version) = (None, None, None);
+        let mut foreign = false;
         let mut key = entry.span;
         for part in &table.entries {
             match &*part.key {
@@ -628,7 +659,11 @@ impl Reader<'_> {
                         .note("The version names a tag, and `mosaic.lock` keeps its commit.");
                     self.errors.push(error);
                 }
-                _ => self.unknown(part, &["path", "git", "version"]),
+                "foreign" => match part.value.kind {
+                    toml::Kind::Bool(value) => foreign = value,
+                    _ => self.wrong(&part.value, "`true` or `false`"),
+                },
+                _ => self.unknown(part, &["path", "git", "version", "foreign"]),
             }
         }
         if self.errors.len() > count {
@@ -704,6 +739,7 @@ impl Reader<'_> {
             name: name.clone(),
             span: entry.span,
             source,
+            foreign,
         })
     }
 
@@ -974,12 +1010,22 @@ impl Reader<'_> {
                 .iter()
                 .map(|name| format!("`\"{name}\"`"))
                 .collect();
-            let message = format!("there is no edition `{text}`");
+            let known = known.join(", ");
+            let is_year = text.len() == 4 && text.bytes().all(|b| b.is_ascii_digit());
+            let (message, note) = if is_year && EDITIONS.iter().all(|edition| *edition < text) {
+                (
+                    format!("edition `{text}` needs a newer `mosaic`"),
+                    format!(
+                        "This is {}, which knows {known}.",
+                        env!("CARGO_PKG_VERSION")
+                    ),
+                )
+            } else {
+                let message = format!("there is no edition `{text}`");
+                (message, format!("This Mosaic knows {known}."))
+            };
             self.errors
-                .push(Diagnostic::error(CODE, value.span, message).note(format!(
-                    "This Mosaic knows {}. A newer Mosaic may know more.",
-                    known.join(", ")
-                )));
+                .push(Diagnostic::error(CODE, value.span, message).note(note));
         }
         found.copied()
     }
@@ -1098,11 +1144,6 @@ impl Reader<'_> {
         }
         self.errors.push(error);
     }
-}
-
-/// The one that a package has if it doesn't say another.
-fn newest_edition() -> &'static str {
-    EDITIONS.last().expect("there is at least one edition")
 }
 
 /// `"2027"` or `2027`, which is no language that people speak.

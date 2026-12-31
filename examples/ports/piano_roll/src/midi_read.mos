@@ -2,6 +2,7 @@
 
 import bytes.{MidiError, Reader, low_byte}
 import midi.{ChannelMessage, Message, MetaMessage, MidiEvent, MidiFile, SmpteOffset, TextKind, TimeSignature}
+import std.binary.{Bytes}
 
 /// Reads events one after another. A status byte may be left out when it is that of the channel message before,
 /// and as in the original that also goes over the end of a track.

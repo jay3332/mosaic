@@ -1,5 +1,7 @@
 // Chapter 10, "Conditions in styles": while a component has no root view, `self.hovered` is false. It hears of that in a turn of its own.
 
+import std.ui.{Button}
+
 component Going {
   property shown: bool
   property name: string

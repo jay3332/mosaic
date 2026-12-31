@@ -229,7 +229,8 @@ fn mistakes_in_the_manifest_are_shown_there() {
 
 #[test]
 fn mistakes_in_translations_are_shown_there() {
-    let program = "export func hello(name: string) -> Words = \"Hello $name\"";
+    let program =
+        "export func hello(name: string) -> Words = \"Hello $name\"\nimport std.locale.{Words}";
     let folder = Folder::package(&[("main.mos", program)]);
     let german = folder.uri("languages/de.toml");
     folder.write("languages/de.toml", "\"Hello $name\" = \"Hallo $nmae\"\n");
@@ -362,7 +363,7 @@ fn mistakes_in_files_with_data() {
 /// The same for the head of a text, and for a text that is new in its folder.
 #[test]
 fn mistakes_in_texts() {
-    let code = "import markdown\nexport struct Post { order: int }\nexport const posts = markdown.files<Post>(\"posts\")\n";
+    let code = "import std.markdown\nexport struct Post { order: int }\nexport const posts = markdown.files<Post>(\"posts\")\n";
     let folder = Folder::package(&[("main.mos", code)]);
     folder.write("posts/a.md", "---\norder: first\n---\n");
     let mut client = Client::new(&[&folder]);
@@ -428,4 +429,25 @@ fn files_outside_of_the_package_are_watched() {
     let params = obj! { "changes" => Json::Arr(changes) };
     client.notify("workspace/didChangeWatchedFiles", params);
     client.until("its end", |client| shown(client, &main).is_empty());
+}
+
+/// Whoever waits for a version hears of it, even if its text is the one that was checked before.
+#[test]
+fn a_version_without_a_change_is_told_about() {
+    let right = "component Home { \"hello\" }\n";
+    let folder = Folder::package(&[("wrong.mos", "const a: int = \"b\"\n"), ("main.mos", right)]);
+    let mut client = Client::new(&[&folder]);
+    // The folder is checked before anything is open.
+    let wrong = folder.uri("src/wrong.mos");
+    client.until("the first check", |client| {
+        client.diagnostics.contains_key(&wrong)
+    });
+    let main = folder.uri("src/main.mos");
+    client.open(&main, right);
+    assert!(client.codes(&main).is_empty());
+    client.replace(&main, right);
+    assert!(client.codes(&main).is_empty());
+    client.close(&main);
+    client.open(&main, right);
+    assert!(client.codes(&main).is_empty());
 }

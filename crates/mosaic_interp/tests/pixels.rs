@@ -10,24 +10,28 @@ use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_scene::Size;
 
 fn start(source: &str, component: Option<&str>) -> Session {
+    start_with(source, component, Options::default())
+}
+
+fn start_with(source: &str, component: Option<&str>, options: Options) -> Session {
     let project = Project::single("main.mos", source);
     let checked = mosaic_check::check(&project);
     if let Some(found) = checked.diagnostics.iter().find(|d| d.is_error()) {
         let shown = mosaic_base::render::text(project.sources(), found, false);
         panic!("{shown}");
     }
-    let options = MonoOptions {
+    let mono = MonoOptions {
         keep_all: true,
         ..MonoOptions::default()
     };
-    let program = Rc::new(mono_with(checked.program, &options).expect("a program that ends"));
+    let program = Rc::new(mono_with(checked.program, &mono).expect("a program that ends"));
     let setup = Setup {
         component: component.map(str::to_owned),
         size: Size::new(300.0, 400.0),
         ..Setup::default()
     };
     let platform = Box::new(Memory::default());
-    let session = Session::start(program, platform, setup, Options::default());
+    let session = Session::start(program, platform, setup, options);
     let session = session.expect("the setup is right");
     assert_eq!(session.stopped(), None);
     session
@@ -58,7 +62,9 @@ component App {
     }
     Button(on click { right = #00ff00 }) { \"Change\" }
   }
-}";
+}
+import std.drawing.{Point, Size}
+import std.ui.{Button}";
     let mut session = start(source, Some("App"));
     let colors = |session: &mut Session, places: [u32; 4]| {
         let picture = session.picture();
@@ -100,7 +106,9 @@ component App {
     Parts(count: 2, on: #ffffff, width: 40px, height: 20px)
     Parts(count: 2, width: 40px, height: 20px)
   }
-}";
+}
+import std.drawing.{Point, Size}
+import std.ui.{Base}";
     let mut session = start(source, None);
     let (white, red, green, blue) = (0xffff_ffff, 0xff00_00ff, 0xff00_ff00, 0xffff_0000);
     for (dark, accent) in [(false, red), (true, green), (false, red)] {
@@ -131,7 +139,9 @@ component App {
     Broken(parts: parts, width: 40px, height: 20px)
     Button(on click { parts = 3 }) { \"Change\" }
   }
-}";
+}
+import std.drawing.{Point, Size}
+import std.ui.{Button}";
     let mut session = start(source, Some("App"));
     let magenta = |session: &mut Session| {
         let picture = session.picture();
@@ -219,7 +229,8 @@ component App {{
     Pixels(width: 40px, height: 150px)
     Paints(width: 40px, height: 150px)
   }}
-}}",
+}}
+import std.drawing.{{Canvas, Point, Rect, Size}}",
         rows.join(", ")
     );
     let mut session = start(&source, Some("App"));
@@ -272,7 +283,8 @@ component App {
     Frames(rule: .even_odd, width: 40px, height: 24px)
     Frames(rule: .nonzero, width: 40px, height: 24px)
   }
-}";
+}
+import std.drawing.{Canvas, FillRule, Path, Point, Rect, Size}";
     let mut session = start(source, Some("App"));
     let picture = session.picture();
     // As `0xAABBGGRR`.
@@ -321,7 +333,9 @@ component App {
     Image(numbers, label: \"Numbers\", width: 40px, height: 10px)
     Button(on click { shift = 9.0 }) { \"Shift\" }
   }
-}";
+}
+import std.drawing.{Point, Size}
+import std.ui.{Button}";
     let mut session = start(source, None);
     let shown = session.picture();
     let gray = |v: u32| 0xff00_0000 | (v * 0x0001_0101);
@@ -337,4 +351,34 @@ component App {
     assert_eq!(shown.get(35, 35), gray(0));
     act(&mut session, "click \"Shift\"");
     assert_eq!(session.picture().get(25, 15), blue);
+}
+
+/// Whoever only measures a window doesn't wait for it.
+#[test]
+fn a_drawing_may_take_only_so_many_steps() {
+    let source = "
+draw Hills {
+  func pixel(at: Point, size: Size) -> Color {
+    var high = 0
+    for i in 0..<50 { high += i }
+    return if high > 0 { #ff0000 } else { #0000ff }
+  }
+}
+app Main { window Main() { Hills(width: 40px, height: 20px) } }
+import std.drawing.{Point, Size}";
+    let unseen = |most: Option<u64>| {
+        let options = Options {
+            pixel_limit: most,
+            ..Options::default()
+        };
+        let mut session = start_with(source, None, options);
+        let is_red = session.picture().get(10, 10) == 0xff00_00ff;
+        let count = session.scene().unseen_pictures().len();
+        assert_eq!(is_red, count == 0);
+        count
+    };
+    // There are 800 pixels, and each takes some 50 steps.
+    assert_eq!(unseen(None), 0);
+    assert_eq!(unseen(Some(1_000_000)), 0);
+    assert_eq!(unseen(Some(10_000)), 1);
 }

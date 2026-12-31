@@ -1,6 +1,7 @@
 //! Gamepads, which the tests hold themselves.
 
 import std.gamepad.{Pad, PadButton, PadPress, gamepad}
+import std.num.{float2}
 import std.test.{Rumble, TestClock, TestGamepad}
 import std.ui.{Button, Slider, TextField}
 

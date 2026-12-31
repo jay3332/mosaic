@@ -148,6 +148,7 @@ Values cross as for `extern js`: the table in [Values across the border](../../s
 - **One sheet for all.** `new CSSStyleSheet()` is made once and put into `adoptedStyleSheets` of each root ([Chrome 73, Firefox 101, Safari 16.4](https://web.dev/articles/constructable-stylesheets)). The styles are a text in `index.js`.
 - **Fonts.** `@font-face` in shadow roots is not reliable ([interop](https://wiki.csswg.org/spec/css-scoping)). The bundle adds its fonts with `document.fonts.add(new FontFace(…))`, under names that begin with that of the package.
 - **Dark mode.** Dark text on a dark page is the worst that can happen here. A part doesn't ask the system, as a window does, but the page: `color-scheme` as it is computed for the element. `dark` is dark, `light dark` follows the system, everything else is light. A page can also say it with `<meta name="color-scheme">`. Then the computed value is `normal` in all engines, so the runtime reads the tag as well. The runtime sets `data-dark` on `m-body`, for which `sets_dark` in `css/theme.rs` writes the rules already. Attributes `theme="dark"` and `theme="light"` win, for pages that don't use `color-scheme`. The ground of a part is transparent, unlike that of a window.
+- **More contrast, and forced colors.** These are up to the person and not to the page, so a part asks the system with `@media`, as a window does. The rules are in the sheet of the root, and `data-dark` still says which of the two dark or light ones count. The optimizer makes the themes for more contrast only for windows by itself; `mosaic build --lib --target web` asks for them with `contrast_themes` in `Usual`.
 - **Focus.** `document.activeElement` is the element, and the view inside is `shadowRoot.activeElement`. `delegatesFocus` isn't used: a click on any text would give the focus to the first field. The class has its own `focus()`.
 - **Labels.** A `<label for>` or `aria-labelledby` of the page can't reach a view inside. A field in Mosaic has a `label` of its own. [Reference targets](https://groups.google.com/a/chromium.org/g/blink-dev/c/eBx3sXIfJnw) are meant for this. Chromium intended to ship them in 2026, and I found no proof that any browser has.
 - **Forms.** `FormData` and `form.submit()` don't see fields in a shadow root. A component with a property `value` and an event `change` becomes a field itself: `static formAssociated = true` and `setFormValue`, in [all browsers since March 2023](https://developer.mozilla.org/docs/Web/API/ElementInternals/setFormValue). It has a `name`, takes part in `reset` and is disabled by a `<fieldset>`. That is step 5.
@@ -164,24 +165,27 @@ The state of the runtime is in objects of its modules: `top`, `now`, `focusing`,
 | The end of a press outside | `onPointerMove`, `onPointerUp`, `onPointerCancel` | **Shared**, on the document, only for events that went through no root of the bundle. Otherwise a button stays pressed |
 | `e.target` after the event | `p._from.target` in `event.js` | **Changed**: the browser replaces it by the element or by `null` when the event is over, so the press keeps its own |
 | Which view has the focus | `focusing` in `focus.js`; `document.activeElement` in 20 places | **Shared**, since a page has one focus. `activeHere()` goes into the roots of the bundle and gives `document.body` if none has it, which the code takes for "no focus" already |
-| `focus.back`, and the focus after a layer | `focusBack`, `openLayer` | **Shared.** A layer also remembers the element of the page that had the focus, such as the button in React that opened it |
+| `focus.back`, and the focus after a layer | `focusBack`, `openLayer` | **Shared.** Both also go to the view of the page that had the focus, such as the button in React that opened a dialog. A layer that goes away leaves the focus alone if somebody has moved it to the page meanwhile |
 | `focus.to(id)`, Tab in groups | `focusTo`, `prepareTab` | **Per instance**: looks in the root |
 | Layers | `layers`, `orderLayers` | **Shared** list. `popover` is above everything from inside of a shadow root too, so `placeLayer` stays |
-| Modal layers | `addWall` puts a wall into `document.body`, `keepInside` | The wall goes into the root. While one is open, `focusin` is heard on the document as well, and the page behind it doesn't scroll |
-| A click outside of a layer | `onPointed`, `onClickOutside` | **Shared**, on the document, with `e.composedPath()[0]` in place of `e.target` |
-| Live regions | `announce` in `env.js`, `id="say-polite"` in `document.body` | **Per instance**: in the root, where the class `away` exists. In the page, a modal `<dialog>` of the page would silence it. `window.announce` comes with it |
-| Ruler | `makeRuler`, `layText` | **Shared**: it moves into the root of any instance that is there |
+| Modal layers | `addWall` puts a wall into `document.body`, `keepInside` | The wall goes into the root. `focusin` is heard on the window as well: what is behind can't have the focus, and what the page shows above it can, such as a dialog of its own. The page doesn't scroll behind it: a sheet in `document.adoptedStyleSheets` says `overflow: hidden` for `<html>`, which goes together with other packages and with styles of the page |
+| A click outside of a layer | `onPointed`, `onClickOutside` | **Shared**, on the window before all others, with `e.composedPath()[0]` in place of `e.target`. While a layer is modal, a press on something of the page is in front of it, and closes nothing |
+| Escape | `defaultKey` | Heard on the window before all others while a layer is open, wherever the focus is: the layer in front gets it, and the page hears nothing. If something of the page or of another package is above the layer, it isn't for us |
+| `hover_only` | `onHint` | **Shared.** A tooltip lies over the page, which has the events of the pointer there, so the window hears those too, as long as there is one. A focus that the page gives with `focus()` shows none |
+| What happens in a layer | `chain` ends at the layer | Presses, the wheel and keys without Control stay in the root, also those on the wall. So a card of the page that can be clicked isn't clicked by a dialog that a part in it shows. A press beside a layer that isn't modal closes it and is one on the page all the same, as in a page of Mosaic |
+| Live regions, `window.announce` | `announce` and `sayText` in `env.js`, in `document.body` | **Per instance**: both in the root of the view that it is about, or else where the focus is, or in an element that is seen. In the page, a modal `<dialog>` of the page would silence it. What an element has when it opens isn't said |
+| Ruler | `makeRuler`, `layText` | **Shared**, in a root of its own: `<m-ruler>` beside `<body>`, while an element is shown. An element with a component can be hidden, as in a tab that isn't chosen, and then nothing in it has a size. Answers are kept, so wrong ones would stay |
 | Size of the window, `reduced_motion`, `can_hover` | `around` in `env.js` | **Shared**, unchanged. `window` is the window around everything, by the specification |
 | `dark`, `direction`, theme for code | `around`, `ownTheme`, `isDark` reads `<html>` | **Per instance**, through the scope, as `sightOf` does it for windows of tests |
 | Language | `localeHere`, `startPage` sets `lang` and `dir` of `<html>` | The nearest `lang` around the element, or else that of the browser. `lang` and `dir` are set on `m-body` |
 | Title, `page(…)` | `sayTitle`, `titles` | **Off.** The build notes it |
 | Router, history, links | `router.js` | **Off**: a link is a link of the page. See [section 7](#7-services) |
-| Scrolling | `scrollerOf`, `scrollingElement`, `turned` | Go on through the edge of the root, so that a lazy list finds the box of the page that scrolls |
+| Scrolling | `scrollerOf`, `scrollingElement`, `turned` | A lazy list looks through the edge of the root for what scrolls it. In a page, many a view has `overflow: auto` and never scrolls, so the list is very high for a moment, and the first view that scrolls then is the one. The page keeps its `overflow-anchor`, and `scroll-behavior: smooth` has no say when the list is put right. `turned` goes on through the edge as well, so a position in a view is right where the page scales the element |
 | Shortcuts and keys | `onKeyDown`, `onScrollKey` | **Per instance**, only while the focus is inside. A key that types into a field doesn't leave the root: shortcuts of pages look at `e.target`, and would run while somebody writes. The keys of a `command`, and what is pasted, are heard there too, and only the commands of the instance with the focus are asked |
 | `selectionchange` of a field | `onSelect` | **Shared**: heard on each root, and on the document, which older browsers tell instead |
 | Full screen | `fillScreen`, `window.full_screen` | **Refused**: it would be the page around that fills the screen |
 | `shared` | `shareView` in `motion.js` | **Per instance**: two instances have the same names and would fly into each other |
-| Kept values | `localStorage`, private files, `BroadcastChannel('files')` | **Shared**, with the name of the package in front of each key. `files` is refused until it has one |
+| Kept values | `localStorage`, private files, `BroadcastChannel('files')` | **Shared**, with the `id` of the app in front of each key, or `app.` and the name of the package without an `app`. `files` has a folder with this name, and is still refused |
 | Canvases | `document.querySelectorAll('canvas')` | All roots of the bundle |
 | `pixel` over what is behind | `effect.js` walks over the document | **Refused.** It would have to paint a page that it doesn't know |
 | A stop | `now._busy`, `atStop` | **Shared**: see [section 6](#6-the-life-of-an-instance) |
@@ -195,10 +199,13 @@ The state of the runtime is in objects of its modules: `top`, `now`, `focusing`,
 | `document.addEventListener(type, ` | `hear(type, `, which listens on each root |
 | `e.relatedTarget` | `goesTo(e)`: nothing, if the pointer or the focus leaves the root |
 | `p._from.target` | `p._target` |
-| `document.dir ===`, `_dark: isDark()` | what the bundle knows about its language and the page |
+| `document.dir ===`, `_dark: [4, isDark()]` | what the bundle knows about its language and the page |
 | `document.elementFromPoint(` | `atPoint(`: nothing, if it isn't in a root |
 | `document.addEventListener('pointer`, `new MutationObserver(ask).observe(document, ` | `hear('pointer`, `watchRoots(ask, `, for a mouse under which views move |
-| `document.body.append(` | `append(homeOf(el), `, with step 3 |
+| `document.body.append(wall)` | `appendWall(el, wall)`, into the root. A new layer isn't there yet, so `openLayer` does it again |
+| `document.body.append(box)` for the ruler | `appendRuler(box)`, into `<m-ruler>` |
+| `focusables([el])[0] === el` | also a view of the page, for `focus.back` |
+| `document.documentElement` for the size of the window | `seenBox()`: without a `<!doctype>`, `<body>` has it |
 
 `names.js` and `build.mjs` need the same table for the tests of the runtime, as they have the same list of parts today.
 
@@ -231,11 +238,11 @@ created ─ all values there and connected ─▶ shown ─ disconnected, and no
 
 - **Put in.** `connectedCallback` takes over fields that were set before the class was there, and makes the instance in one turn, if nothing is missing. So it is there before the browser paints.
 - **Changed.** A setter checks at once. The new values are given together in a microtask, as one cause: `o._p(…)`. If a turn is running, because the page answers an event, they are given right after it.
-- **Moved.** Browsers call `disconnectedCallback` and then `connectedCallback`. The end waits for a microtask and looks whether the element is connected again, as Vue does. So state and tasks survive when React changes the order of a list. The focus and what is scrolled are lost, as in every element that moves, and the browser closes open layers, so the runtime shows them again (step 3). An empty `connectedMoveCallback` keeps everything for `moveBefore`, which [Chrome 133 and Firefox 144](https://caniuse.com/wf-move-before) have, and Safari not.
+- **Moved.** Browsers call `disconnectedCallback` and then `connectedCallback`. The end waits for a microtask and looks whether the element is connected again, as Vue does. So state and tasks survive when React changes the order of a list. The focus and what is scrolled are lost, as in every element that moves, and the browser closes open layers, so the runtime shows them again (`showMoved`). An empty `connectedMoveCallback` keeps everything for `moveBefore`, which [Chrome 133 and Firefox 144](https://caniuse.com/wf-move-before) have, and Safari not.
 - **Taken out.** `kill(o)` in a turn, without exit transitions: tasks are cancelled, `disappear` runs, timers and `fetch` end, layers close, and the last listener of the document goes with the last instance. The values stay in the element. Put in again, it is a new instance with these values and a fresh `state`. The specification says that already; only the microtask has to be added to it.
 - **Strict mode** of React runs each effect [once more with its cleanup](https://react.dev/reference/react/StrictMode), but doesn't take the element out of the page. So Mosaic sees nothing of it, if `react.js` keeps two rules: its effects only set values and listeners, and never make or end an instance.
 - **`<Activity>` and `Suspense`** hide with `display: none`. The element stays, and so do its tasks, as [React says](https://react.dev/reference/react/Activity) of all DOM. A component that shouldn't go on gets a property for that.
-- **A stop** (`panic`, a wrong index) ends the whole bundle: `now._busy` stays set, and all of its parts keep the last picture. The page goes on. Each element of the bundle gets an event `error` with code and message, so that a page can put something else there. `on stop` of the `app` works as today.
+- **A stop** (`panic`, a wrong index) ends the whole bundle: `now._busy` stays set, and all of its parts keep the last picture, without the layers, which nobody could close. The page goes on. Each element of the bundle gets an event `error` with code and message, so that a page can put something else there. `on stop` of the `app` works as today.
 
 **Text that is typed.** `onInput` in `field.js` undoes what the program hasn't taken when the handler returns. If the value goes through React, it comes back later: React gives updates from events with unknown names [the usual priority](https://github.com/facebook/react/blob/main/packages/react-dom-bindings/src/events/ReactDOMEventListener.js), not that of typing. The field would show the old text for a moment, and could lose a key. So for events that come from typing, `react.js` calls the handler in [`flushSync`](https://react.dev/reference/react-dom/flushSync). The new value is there in the same turn then, before anything is undone. That belongs to step 5. Until then, the guide says to keep the text in a `state`, and to tell the page.
 
@@ -249,6 +256,7 @@ The services of a bundle are made once, when the first part needs them, and belo
 | `http` | works. An address that begins with `/` is one of the page. Routes of the `app` that are files aren't there |
 | `storage` | works, with the name of the package before each key |
 | `files` | refused in step 1. It needs the same name in front of each path |
+| `player`, `sounds`, `microphone`, `camera`, `speech` | work. They belong to the program, which goes on without an element, so they rest while no element is in the page that uses them: a player is paused, the rest ends. The keys for media are given back too |
 | `focus`, `window` | work. `window.close()` does nothing |
 | `router` | not without one from outside: ``export.service`: `Shelf` uses `router`, and a part has no address of its own`` |
 
@@ -276,7 +284,7 @@ Lines are estimates from the size of similar code, with tests apart.
 |---|---|---:|---:|
 | 1, built | An element with values and events in any page, also in React 19, Vue and Svelte | 1,250 lines Rust, 225 JavaScript | 900 |
 | 2 | `books/react` with types, children and slots | 450 Rust, 60 JavaScript | 300 |
-| 3 | Dialogs, menus, tooltips, `focus.back`, messages, `Font.measure`, lazy lists | 100 Rust, 150 JavaScript | 400 |
+| 3, built | Dialogs, menus, tooltips, `focus.back`, messages, `Font.measure`, lazy lists | 100 Rust, 150 JavaScript | 400 |
 | 4 | Dark and light, themes, direction and language of each part; pictures and fonts | 350 Rust, 120 JavaScript | 300 |
 | 5 | Fields in forms of the page, and text that belongs to React | 100 Rust, 90 JavaScript | 200 |
 | 6 | `provide` for `http`, `storage` and `router` | 250 Rust, 80 JavaScript | 200 |
@@ -294,7 +302,7 @@ Lines are estimates from the size of similar code, with tests apart.
 
 **Step 2, React.** `react.js` and both `.d.ts` files are texts from one list of properties and events. `<slot>` is a new form of the view `children` of an outermost component in `code/view/plan`. If the program shows `children` in a `for`, the build refuses it, because a slot shows its nodes only once. Exported functions become typed exports of `index.js` through `Entry::Functions`, nearly for free. *Tests:* `embedded.py react` builds the guide with Vite today; it gets the same component as a part, in strict mode, with children that change, a list in a new order and `tsc --noEmit` over a file with right and wrong uses. The guide then begins with the part and keeps the frame as the second way.
 
-**Step 3, what leaves the root.** The rows about layers, focus, live regions, ruler and scrolling in section 4. *Tests:* `layer.page.js` and `ruler.page.js` run a second time inside of a root, by a switch in `run.mjs`; so do the tests of the library that open layers. A dialog of the page with a part in it, and a part with a dialog over a page that scrolls.
+**Step 3, what leaves the root.** The rows about layers, focus, live regions, ruler and scrolling in section 4. *Tests:* I had planned to run `layer.page.js` and `ruler.page.js` a second time inside of a root. But they ask `document` for everything, and what differs in a part is the page around it, which they don't have. So `part.page.js` has tests of its own for that, and `tests/parts/layers.mos` is a package with the dialogs, menus and tooltips of the library, in a page that cuts off, that has styles for everything, that has no `<!doctype>`, and that shows dialogs of its own.
 
 **Step 4, surroundings.** `dark`, `direction` and the theme in the scope of the instance, `theme=` on the element. Addresses of pictures are `new URL("assets/…", import.meta.url)` with the text written out: bundlers only [take files along that they find so](https://vite.dev/guide/assets). In the sheet they are put in when it is made, because Chrome doesn't know `baseURL` for such sheets. *Tests:* pictures of the same component in a page that is light, dark, from right to left and both at once, compared with the page of today.
 

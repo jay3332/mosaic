@@ -9,6 +9,8 @@ This program has two files. `src/books.mos` knows what a book is and how it look
 ```mosaic src/books.mos
 //! Books, and how they look in a list.
 
+import std.ui.{Base}
+
 /// A book on the shelf.
 export struct Book {
   title: string
@@ -36,6 +38,7 @@ func size(book: Book) -> string = if book.pages > 500 { "long" } else { "short" 
 
 ```mosaic src/main.mos
 import books.{Book, BookLine}
+import std.ui.{Page}
 
 const shelf = [
   Book(title: "Emma", author: "Jane Austen", pages: 474),
@@ -68,7 +71,7 @@ version = "1.0.0"
 - A file only shows others what it `export`s. `size` stays in its file, so you can change it without looking anywhere else.
 - `import books.{Book, BookLine}` takes two things out of `src/books.mos`. For a file in a folder, `import lists.books.{Book}` reads `src/lists/books.mos`.
 - `import books` takes the file as a whole, and then you write `books.Book`. With `import books.{Book as Volume}` something gets another name.
-- The library of Mosaic needs no `import`.
+- What you use from the library is imported in the same way: `import std.time.{Date}`. Its modules all begin with `std`, and `mosaic docs std` lists them. You don't have to look them up: write the names, and `mosaic fix` writes the lines.
 - `///` before something describes it for people who use it: `mosaic docs BookLine` shows that. `//!` at the top describes the file, and `//` is a note to yourself.
 
 `mosaic outline` prints what is in all files of a package in a few lines. That is a good start in a program that you don't know.
@@ -117,6 +120,8 @@ A desert, two moons, and a boy who learns to ride a worm.
 And `src/notes.mos` shows all of them, also those that you write tomorrow:
 
 ```mosaic src/notes.mos
+import std.ui.{Base}
+
 const names = asset.names("notes")
 
 export component Notes {
@@ -166,8 +171,10 @@ Nobody in it means any harm, and that is what makes it so funny.
 What stands between the two lines `---` is the **head** of a file. Your program says what can be in it, with a struct. `src/reviews.mos` shows a list of all reviews, and a page for each:
 
 ```mosaic src/reviews.mos
-import markdown
-import markdown.{File, Markdown}
+import std.markdown
+import std.markdown.{Document, Markdown}
+import std.time.{Date}
+import std.ui.{Link, Page}
 
 /// What stands at the top of a review.
 struct Head {
@@ -175,7 +182,7 @@ struct Head {
   stars: int = 3
 }
 
-const reviews: List<File<Head>> = markdown.files("reviews", at: name => "/reviews/$name")
+const reviews: List<Document<Head>> = markdown.files("reviews", at: name => "/reviews/$name")
 
 export component Reviews {
   Page(title: "Reviews") {
@@ -232,7 +239,7 @@ covers = { git = "https://github.com/ana/covers", version = "2.1" }
 shared = { path = "../shared" }
 ```
 
-`edition` is the year of the rules of Mosaic that the package is written with. `mosaic new` writes it, so that a later Mosaic knows which ones you mean. So far there is only this one.
+`edition` is the year of the rules of Mosaic that the package is written with. `mosaic new` writes it, so that a later Mosaic knows which ones you mean. So far there is only this one, and it is also what a package without the line has, today and later.
 
 Then `import covers.{Cover}` works like a file of your own. Packages don't have to be registered anywhere: any repository in Git is good, and its versions are tags such as `v2.1.0`.
 
@@ -248,6 +255,14 @@ mosaic remove covers
 ```
 
 `mosaic search` looks in a list of packages, which is also on [a page of its own](https://jay3332.github.io/mosaic/packages). What it finds can be added by its name alone, as in `mosaic add covers`. The address is what gets into `mosaic.toml`, so your program doesn't need the list. Somebody has looked at a package before it got into the list, but nobody has read all of its code: look at the repository before you use it.
+
+A package can call C or another language, which [the next chapter](18-other-languages.md) is about. Mosaic can't check such code: it can do more than `needs` says. So `mosaic check` and `mosaic build` warn when a dependency has some, or needs a package that has. If you have looked at it and trust it, say so with `foreign = true`:
+
+```toml
+covers = { git = "https://github.com/ana/covers", version = "2.1", foreign = true }
+```
+
+`mosaic add` doesn't write this for you, and `mosaic fix` only with `--likely`. A later version will not build without it.
 
 `mosaic update` takes the newest versions that still fit. It also says when there is one that doesn't, and `--newest` takes that one.
 

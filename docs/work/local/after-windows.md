@@ -1,7 +1,7 @@
 # After the windows
 
-Status: working
-Updated: 2026-12-30 17:06 UTC
+Status: ready
+Updated: 2026-12-30 21:05 UTC
 Paths: `crates/mosaic_shell/src/apple/macos/`, `crates/mosaic_media/src/apple.rs`, `crates/mosaic_bundle/src/macos/ios.rs`, `crates/mosaic_tools/src/stage/`, `crates/mosaic_rt/android/java/dev/mosaic/`
 
 `local/seven-together` (`d8521546c`) with `local/all-next` (`9064f38a6`), and three small things on top. Then `local/six-together` (`48714cafe`) and `local/video` (`27ff85cfd`).
@@ -57,15 +57,19 @@ What each needs:
 ## How it was tested
 
 - *Tool* 52781350198 on `9b1db086d`, and 52787440752 on `71481ffe6` with video and `local/six-together`: the command builds on Linux.
-- *Shell* 52793927832 (`apple`) on `d65180843` has failed at two tests, and both mistakes were in the tests:
-  - On macOS, ⌘J of another window's menu has reached the bar. Then the test took the ⌘ key for the ⌘C that it was waiting for.
-  - `only_what_is_used_is_there_in_java` expected no `Media.java` for the microphone, see above.
-- What has passed in that run: the tests on the iPhone and the iPad. The names in packages for iOS, where only the program with sound has `mach_absolute_time`, and its privacy file has the entry. The test in a bundle on macOS whose `Info.plist` has no text for the microphone. All tests of `mosaic_bundle`, and that of `mosaic try`.
+- *Tool* 52802396204 (`local/all-next`) and *Shell* 52835274709 (`apple`), both of `17b856c1d`, have passed:
+  - In the test on macOS, ⌘J of another window's menu reaches the bar, and the window in front doesn't hear it. ⌘C still goes to the window.
+  - Names in packages for macOS and iOS: a program with a text has none, and each other one has its own. For iOS, only the program with sound has `mach_absolute_time` and the entry in the privacy file.
+  - A program in a bundle on macOS whose `Info.plist` has no text for the microphone knows it before it asks.
+  - The tests on the iPhone and the iPad, those of `mosaic_bundle`, and those of `mosaic_tools` for what a program uses and for `mosaic try`.
+  - `knows_its_stack_after_a_call_of_c`: the repair of `mos_thread_begins` works on a Mac.
+- *Shell* 52793927832 (`apple`), of `d65180843`, failed at two mistakes in tests, which are repaired.
 - With the first one: `mosaic try x.mos:First` says the sentence after each of two clicks, and with the whole `app` the second window opens as before.
 
 ## Not confirmed
 
-- Both repaired tests haven't run again, and the names in packages for macOS were not looked at, because the job ended before. That takes one more run of `part=apple`.
+- The keys were tested with the menus of a window that isn't there, not in a program with settings in front of its first window.
+- That libraries for Android get `Asking.java` is only tested as a list of files, not in an app.
 - A shortcut that only the settings window handles itself, and that is also in the first window's menus, now goes to the menus.
 - Android's side of the table is only read in the source: nobody has started a program without the permission on a device.
 
@@ -75,4 +79,4 @@ None.
 
 ## For others
 
-- An `.xcframework` has no privacy file. An app with a Mosaic library that plays something has to put `35F9.1` into its own. `mosaic build` could say so, as it does for usage texts.
+- What is under *Not confirmed*, and the missing privacy file of an `.xcframework`, went on in [the window in front](front-window.md).

@@ -419,6 +419,7 @@ impl<W: Write> Server<W> {
                 };
                 self.answers.packages.open(&document);
                 self.answers.documents.insert(uri.to_owned(), document);
+                self.tell_of_version(uri)?;
             }
             "textDocument/didChange" => {
                 let Ok(uri) = uri_of(params) else {
@@ -438,6 +439,7 @@ impl<W: Write> Server<W> {
                 let version = params.at("textDocument.version").and_then(Json::as_i64);
                 document.version = version.unwrap_or(document.version + 1);
                 self.answers.packages.change(document);
+                self.tell_of_version(uri)?;
             }
             "textDocument/didClose" => {
                 if let Some(document) = uri_of(params)
@@ -478,6 +480,23 @@ impl<W: Write> Server<W> {
             _ => {}
         }
         Ok(())
+    }
+
+    /// A new version of a document can have the text that is checked already. Then no check is due that would tell about it.
+    fn tell_of_version(&mut self, uri: &str) -> io::Result<()> {
+        let packages = &self.answers.packages;
+        let document = self.answers.documents.get(uri);
+        let number = document.and_then(|document| packages.number_of(document));
+        let checked = number.filter(|number| {
+            let package = packages.with_number(*number);
+            package.is_some_and(|package| package.full().is_some())
+        });
+        let Some(number) = checked else {
+            return Ok(());
+        };
+        let (documents, client) = (&self.answers.documents, &self.answers.client);
+        let messages = (self.published).update(packages, number, documents, client);
+        self.publish(messages)
     }
 
     /// Ends what is going on for packages that are closed, and takes their problems off the screen.

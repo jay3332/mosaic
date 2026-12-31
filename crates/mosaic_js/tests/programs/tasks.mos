@@ -1,5 +1,7 @@
 //! Tasks without a window: what runs when, what a cancelled one still does, and time that only moves by hand.
 
+import std.test.{TestClock}
+
 async func slow(sleep: async (Duration) -> void, name: string, time: Duration) -> string needs { } {
   print("$name begins")
   defer { print("$name is over") }

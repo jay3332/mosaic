@@ -245,7 +245,7 @@ mod tests {
         let right = r#"{"file": "HERE/src/right.mos"}"#;
         assert!(package.told(right).contains("wrong.mos:2:"));
         // The theme has a token for this distance.
-        let warned = "export component A {\n  Column(pad: 16px) { \"a\" }\n}\n";
+        let warned = "import std.ui.{Base}\n\nexport component A {\n  Column(pad: 16px, gap: space.md) { \"a\" }\n}\n";
         fs::write(package.0.join("src/wrong.mos"), warned).unwrap();
         assert_eq!(package.told(right), "");
         let own = package.told(r#"{"file": "HERE/src/wrong.mos"}"#);

@@ -1,5 +1,7 @@
 //! Views that change by themselves, with curves and springs, while nothing comes or goes beside them. There is no text.
 
+import std.style.{Motion, linear, spring}
+
 component Press {
   property name: string
   event click()

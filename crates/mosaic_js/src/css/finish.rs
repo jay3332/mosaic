@@ -15,13 +15,13 @@ use super::motion::Transition;
 use super::names::{Names, PROPERTIES};
 use super::print::{self, Writer, sides_at_once};
 use super::rules::{self, Classes, Decl, Used};
-use super::selector::{GroupMeaning, Selectors};
+use super::selector::{GroupMeaning, MORE_CONTRAST, Selectors};
 use super::setting::{queries, settings, turns, usual_motion};
 use super::sheet::{Entries, SetBy, marked, symbol_of, with_unit};
 use super::slot::{Format, Part, Reading};
 use super::state::{Reader, Val};
 use super::symbol::{Owner, Symbol, Symbols};
-use super::theme::{Place, named_token};
+use super::theme::{Mode, Place, named_token};
 use super::value::{bare, token_in};
 use super::view::{Blocks, ViewId};
 use super::web::{AsksItself, Child, Count, Web};
@@ -48,6 +48,68 @@ const EMPTY_PART: &str = ".ep:empty{line-height:0!important}";
 /// The element for a gradient that goes outward, which can be asked for its size.
 const GRADIENT: &str = ".g{position:absolute;inset:0;z-index:-1;border-radius:inherit;overflow:clip;container-type:size}\
 .g::before{content:\"\";position:absolute;inset:0;background:var(--paint)}";
+/// A box that is empty and alone in another: the knob of a switch, and the circle of a radio button.
+macro_rules! knob {
+    () => {
+        ":is(div,span)>:is(div,span):empty:only-child:not(.e)"
+    };
+}
+/// What says of itself that it is chosen, without the lines of a `RadioGroup`, where the circle shows it.
+macro_rules! chosen {
+    () => {
+        concat!(
+            ":is([aria-selected=true],[aria-current],[aria-pressed=true],[role=radio][aria-checked=true]:not(:has(",
+            knob!(),
+            ")))"
+        )
+    };
+}
+/// Where the system forces its own colors on a page, grounds and shadows are gone, and with them what some views show. By what a program has: what brings
+/// it back, in colors of the system. `chosen` is everything that can be `selected`, or pressed and stay so.
+const FORCED: [(&[&str], &str); 6] = [
+    (
+        &["switch"],
+        concat!(
+            "[role=switch] :is(div,span):has(>:is(div,span):empty:only-child:not(.e)){outline:1px solid ButtonText;outline-offset:-1px}\
+[role=switch][aria-checked=true] :is(div,span):has(>:is(div,span):empty:only-child:not(.e)){background:Highlight!important}\
+[role=switch][aria-checked=false] ",
+            knob!(),
+            "{background:ButtonText!important}"
+        ),
+    ),
+    (
+        &["progressbar"],
+        "[role=progressbar]{outline:1px solid ButtonText;outline-offset:-1px}\
+[role=progressbar]>:is(div,span):empty{background:Highlight!important}",
+    ),
+    // One with nothing but room around its thumb shows what it means in its own ground, such as the colors to choose from.
+    (
+        &["slider"],
+        "[role=slider]>:is(div,span):empty{background:ButtonText!important}\
+[role=slider]>:is(div,span):empty:first-child{background:Highlight!important}\
+[role=slider]:has(>:empty+:empty+:empty){forced-color-adjust:none}\
+[role=slider]:has(>:empty+:empty+:empty)>:is(div,span):empty{background:none!important}",
+    ),
+    // So does a choice without words.
+    (
+        &["radio"],
+        "[role=radio]:empty,[role=radio]:has(>svg:only-child){forced-color-adjust:none}",
+    ),
+    (
+        &["separator"],
+        "[role=separator]:empty,[role=separator]>:is(div,span):empty{background:CanvasText!important}",
+    ),
+    // The ring of the focus takes the place of this edge, and is thicker.
+    (
+        &["radio", "chosen"],
+        concat!(
+            chosen!(),
+            "{outline:2px solid Highlight!important;outline-offset:-2px!important}",
+            chosen!(),
+            ":focus-visible{outline-width:4px!important;outline-offset:-4px!important}"
+        ),
+    ),
+];
 /// It also reaches under the border.
 const EDGES: &str = ".g{inset-block:var(--edge-y);inset-inline:var(--edge-x)}";
 
@@ -526,6 +588,14 @@ impl Page<'_, '_, '_> {
             }
             out.rule(&rule.selector, &rule.decls);
         }
+        let is_there =
+            |names: &&(&[&str], &str)| names.0.iter().any(|name| self.css.elements.contains(*name));
+        for (_, css) in FORCED.iter().filter(is_there) {
+            out.inside(&["@layer".into(), "@media(forced-colors:active)".into()]);
+            for rule in rules::parse(css) {
+                out.rule(&rule.selector, &rule.decls);
+            }
+        }
         out.inside(&[]);
         self.write_tokens(&mut out, defaults, names, &has);
         let mut text = out.finish();
@@ -742,7 +812,18 @@ impl Page<'_, '_, '_> {
         }
         let is_part = self.css.options.is_part;
         out.rule(self.css.options.root(), &root);
-        for (i, mode) in themes.modes.iter().enumerate() {
+        // What the page says for more contrast comes before what is said in a part of it, which can be all of the page.
+        let mut order: Vec<usize> = (0..themes.modes.len()).collect();
+        order.sort_by_key(|i| {
+            let mode = &themes.modes[*i];
+            (mode.place == Place::Part, mode.has_contrast)
+        });
+        for i in order {
+            let mode = &themes.modes[i];
+            if let Some(usual) = themes.without_contrast(mode) {
+                self.write_contrast(out, mode, &tokens, [i, usual]);
+                continue;
+            }
             match mode.place {
                 Place::Page => {}
                 Place::Dark => {
@@ -828,6 +909,64 @@ impl Page<'_, '_, '_> {
             );
             out.inside(&[]);
         }
+    }
+
+    /// The tokens that are something else for people who want more contrast. `at` is the number of the mode, and that of the one in whose place it is.
+    fn write_contrast(
+        &self,
+        out: &mut Writer,
+        mode: &Mode,
+        tokens: &dyn Fn(usize) -> Vec<(String, String)>,
+        at: [usize; 2],
+    ) {
+        let themes = &self.css.read.themes;
+        let others = |[now, before]: [usize; 2]| -> Vec<(String, String)> {
+            let both = tokens(now).into_iter().zip(tokens(before));
+            let others = both.filter(|(now, before)| now != before);
+            others.map(|(now, _)| now).collect()
+        };
+        let mut decls = others(at);
+        if mode.place == Place::Dark {
+            // The light ones hold in the dark too, unless it says something itself.
+            let light = others([themes.modes.len() / 2, 0]);
+            for (name, text) in tokens(at[0]) {
+                let is_in = |all: &[(String, String)]| all.iter().any(|(n, _)| *n == name);
+                if is_in(&light) && !is_in(&decls) {
+                    decls.push((name, text));
+                }
+            }
+        }
+        if decls.is_empty() {
+            return;
+        }
+        let more = format!("@media{MORE_CONTRAST}");
+        let (root, is_part) = (self.css.options.root(), self.css.options.is_part);
+        match mode.place {
+            Place::Page => {
+                out.inside(&[more]);
+                out.rule(root, &decls);
+            }
+            Place::Dark => {
+                let dark = format!("{more} and (prefers-color-scheme:dark)");
+                if !themes.sets_dark() && !is_part {
+                    out.inside(&[dark]);
+                    out.rule(root, &decls);
+                } else {
+                    // In a shadow root, the attribute is always there.
+                    if !is_part {
+                        out.inside(&[dark]);
+                        out.rule(":root:where(:not([data-dark=\"0\"]))", &decls);
+                    }
+                    out.inside(&[more]);
+                    out.rule("[data-dark=\"1\"]", &decls);
+                }
+            }
+            Place::Part => {
+                out.inside(&[more]);
+                out.rule(&themes.attribute(mode.theme), &decls);
+            }
+        }
+        out.inside(&[]);
     }
 
     /// Whether a size that isn't a number can move to one that is, or a view that comes makes room for itself.

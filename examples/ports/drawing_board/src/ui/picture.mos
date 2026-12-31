@@ -6,6 +6,8 @@ import elements.element.{Element}
 import elements.marks.{Ink, Mark, marks_of}
 import elements.text.{Family}
 import sloppy.sketcher.{Op}
+import std.drawing.{Canvas, Path, Point, Rect, Size, Stroke}
+import std.style.{TextAlign}
 import vec.{Bounds, Vec}
 
 export func point(place: Vec) -> Point = Point(1px * place.x, 1px * place.y)

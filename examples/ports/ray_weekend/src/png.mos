@@ -1,6 +1,8 @@
 //! A picture for the screen. Numbers can't be shown as they are, so they go into a file of a kind that every target can read: a PNG that
 //! isn't packed. The original has nothing like it.
 
+import std.binary.{Bytes}
+
 /// `bytes` has red, green and blue of each pixel, from left to right and from top to bottom.
 export func png(width: int, height: int, bytes: Bytes) -> image = image.bytes(png_file(width, height, bytes))
 

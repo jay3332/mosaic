@@ -46,7 +46,7 @@ unsafe extern "C" {
     fn offset(at: f64) -> f64;
     /// The same for the clocks of a place, or NaN.
     fn offset_in(zone: *const u8, length: usize, at: f64) -> f64;
-    /// Width, height, pixels per px, dark, less motion, and whether the pointer can hover.
+    /// Width, height, pixels per px, dark, less motion, whether the pointer can hover, and more contrast.
     fn surroundings(to: *mut f64);
     fn ask_frame();
     /// Infinity is never.
@@ -326,12 +326,20 @@ pub(crate) fn zone_offset(zone: &str, at: f64) -> f64 {
     page!(offset_in(zone.as_ptr(), zone.len(), at))
 }
 
+/// What the browser calls a text of this program. All pages of a site have one storage, and `ownName` in service.js of mosaic_js says the same.
+fn own_name(key: &str) -> String {
+    // SAFETY: the program has a C string there, or null.
+    format!("{}:{key}", with(|rt| unsafe { abi::c_text(rt.app.id) }))
+}
+
 pub(crate) fn storage_get(key: &str) -> Option<String> {
+    let key = own_name(key);
     let length = page!(stored(key.as_ptr(), key.len()));
     usize::try_from(length).ok().map(read_text)
 }
 
 pub(crate) fn storage_set(key: &str, text: &str) -> Problem {
+    let key = own_name(key);
     problem(page!(store(
         key.as_ptr(),
         key.len(),
@@ -341,6 +349,7 @@ pub(crate) fn storage_set(key: &str, text: &str) -> Problem {
 }
 
 pub(crate) fn storage_remove(key: &str) -> Problem {
+    let key = own_name(key);
     problem(page!(forget(key.as_ptr(), key.len())))
 }
 
@@ -353,6 +362,7 @@ fn problem(number: u32) -> Problem {
 }
 
 pub(crate) fn storage_changed(op: *mut crate::abi::Op, key: &str) {
+    let key = own_name(key);
     let ticket = crate::runtime::with(|rt| rt.ops.add(op));
     page!(wait_stored(
         wait_for(Waiting::Changed(ticket)),
@@ -463,9 +473,17 @@ pub(crate) fn load_picture(number: u32, url: &str) {
 
 /// The page and the size of its canvas.
 fn around() -> (Input, Appearance) {
-    let mut all = [0.0; 6];
+    let mut all = [0.0; 7];
     page!(surroundings(all.as_mut_ptr()));
-    let [width, height, scale, dark, less_motion, can_hover] = all;
+    let [
+        width,
+        height,
+        scale,
+        dark,
+        less_motion,
+        can_hover,
+        high_contrast,
+    ] = all;
     let size = Input::Resize {
         size: Size::new(width as f32, height as f32),
         scale: scale as f32,
@@ -478,6 +496,7 @@ fn around() -> (Input, Appearance) {
         can_hover: can_hover != 0.0,
         // Browsers make a page larger as a whole.
         text_size: 0,
+        high_contrast: high_contrast != 0.0,
     };
     (size, appearance)
 }

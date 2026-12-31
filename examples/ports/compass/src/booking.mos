@@ -8,6 +8,8 @@ import models.{Activity, Booking}
 import pieces.{ErrorIndicator, Glass, HomeButton, Loaded, Margins, Page, TagChip, TopLine, Waiting, narrow}
 import places.{Place, go, go_up}
 import scenery.{Picture, scene_of}
+import std.style.{Stop}
+import std.ui.{Button, Heading, toasts}
 import texts.{Texts}
 import trips.{book, trips}
 

@@ -2,7 +2,7 @@
 import { stop } from './stop.js';
 
 export const overflow = () => stop('int.overflow', 'the result is too large for its type');
-export const divByZero = () => stop('int.divide_by_zero', 'division by 0');
+export const divByZero = () => stop('int.divide_by_zero', 'division by zero');
 
 // int. The generated code leaves a check out where ranges show that the result fits.
 export const add = (a, b) => (a += b) === (b = a | 0) ? b : overflow();

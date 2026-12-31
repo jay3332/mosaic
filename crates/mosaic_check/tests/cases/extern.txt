@@ -70,6 +70,7 @@ func use() -> float32 needs {} {
 }
 
 func name() -> string needs {} = name_of(3) ?? "none"
+import std.binary.{Bytes}
 
 ## packages of JavaScript
 
@@ -115,6 +116,7 @@ func best(texts: List<string>) -> int64 needs {} {
   let matcher = matcher()
   return texts.map(text => score(matcher, text, pattern: "a") ?? 0).max()
 }
+import std.binary.{Bytes}
 
 ## other languages
 
@@ -135,6 +137,7 @@ func all() -> float32 needs {} {
   buzz(1)
   return gain(1, by: 2) + float(sum([1, 2])).to_float32()
 }
+import std.binary.{Bytes}
 
 ## what needs what
 
@@ -415,6 +418,7 @@ extern wasm "./a.wasm" {
   type Handle = "Handle"
   func t(handle: Handle) -> Handle
 }
+import std.binary.{Bytes}
 >> extern.type 18:17 `Shape`: JavaScript can't be given a `Shape`
 >>   note: JavaScript gets the names of cases, but not what they hold
 >> extern.type 19:16 `Tree`: JavaScript can't be given a `Tree`, because of the `Shape` in it
@@ -586,6 +590,7 @@ func use(row: Row) -> int needs {} {
   let (text, problem, all) = d()
   return data.count + size + text.count + (problem ?? "").count + all.count
 }
+import std.binary.{Bytes}
 >> extern.count 10:91 `size`: there is no `size` here that a count could use as a parameter or constant
 >>   note: a count is made of parameters, `out` values, whole numbers, `+`, `-`, `*`, `/`, `count` of a list, and functions and constants of this block
 
@@ -611,6 +616,7 @@ extern c "a.h" {
 extern js "b" version "1" {
   func k(n: int) -> Bytes count: n
 }
+import std.binary.{Bytes}
 >> extern.count 4:15 `Bytes`: C gives an address, and nobody knows how many items are there
 >>   note: write behind the type where the count is, such as `count: size`
 >> extern.count 5:25 `count: n`: a `Row` isn't copied from the memory of C
@@ -749,6 +755,7 @@ extern js "b" version "1" {
 }
 
 func own(keep words: string) -> int = words.count
+import std.binary.{Bytes}
 >> extern.keep 14:18 `keep`: nothing says how long `words` is needed: the call has no handle
 >>   note: it is held until the handle is closed that the call gives, or else the first one that it gets. A function that needs memory for ever can get it from C, in `sources`
 >> extern.keep 15:15 `keep`: an `int` is no memory that C could go on using

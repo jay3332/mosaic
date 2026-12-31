@@ -2,4 +2,4 @@ name = "unlocks"
 version = "1.0.0"
 
 [dependencies]
-unlock = { path = "../../../../../packages/unlock" }
+unlock = { path = "../../../../../packages/unlock", foreign = true }

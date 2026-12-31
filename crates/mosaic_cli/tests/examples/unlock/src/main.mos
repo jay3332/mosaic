@@ -1,5 +1,6 @@
 //! Asks for a face or a finger on a phone where none is set up, and stops if it gets another answer. `phone.py` starts it.
 
+import std.ui.{Base}
 import unlock.{Unlocked, unlock}
 
 component Main {

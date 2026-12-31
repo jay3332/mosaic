@@ -30,6 +30,9 @@ const fn ask(number: &'static str, ask: &'static str, about: About) -> Question 
     Question { number, ask, about }
 }
 
+/// What makes pictures while a program runs. What these show was looked at.
+pub(super) const DRAWN: &[&str] = &["Canvas", "frame"];
+
 /// What shows a film, and what could.
 const FILMS: About = About::Uses(&["Video", "player"]);
 const FIELDS: &[&str] = &[
@@ -78,7 +81,7 @@ pub(super) const QUESTIONS: &[Question] = &[
     ask("2.1.4", "Do shortcuts of one letter only work where the focus is, or can people turn them off?", About::Words(&["key_down", "shortcut", "shortcuts", "command", "commands"])),
     ask("2.2.1", "Can people turn off or extend every limit of time?", About::Uses(&["Countdown", "sleep"])),
     ask("2.2.2", "Can people stop what moves or changes by itself for more than 5 seconds?", About::Uses(&["Countdown", "sleep", "frame", "Canvas"])),
-    ask("2.3.1", "Does nothing flash more than three times in a second?", About::Uses(&["Canvas", "frame"])),
+    ask("2.3.1", "Does nothing flash more than three times in a second?", About::Uses(&["Canvas", "frame", "Video", "player"])),
     ask("2.4.1", "Is there a way past what every page repeats, such as headings, or `Page` with its parts?", About::Uses(&["Router", "NavItem", "SidebarLayout"])),
     ask("2.4.2", "Does the title of every page and window say what it is about?", About::All),
     ask("2.4.3", "Does Tab go through everything in an order that makes sense, also after something has opened or closed?", About::All),

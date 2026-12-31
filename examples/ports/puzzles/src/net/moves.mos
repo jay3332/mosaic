@@ -3,6 +3,7 @@
 import frame.puzzle.{Reply, Spot, Way}
 import net.net.{Grip, Net, NetHand}
 import net.tiles.{locked}
+import std.input.{PointerButton}
 
 export extend Net {
   /// The move for a tile. A locked one doesn't turn.

@@ -2,7 +2,7 @@
 import { isPng } from './bytes.js';
 import { setContext } from './env.js';
 import { isExternal, isInternal } from './router.js';
-import { stopped } from './stop.js';
+import { resting, stopped } from './stop.js';
 import { wait } from './task.js';
 import { fromBytes, toBytes } from './text.js';
 import { top, turn } from './tree.js';
@@ -22,6 +22,9 @@ export const randomFloat = () => {
   return (random._of[--random._left] * 2097152 + (random._of[--random._left] >>> 11)) / 2 ** 53;
 };
 export const random = { _of: new Uint32Array(256), _left: 0 };
+/** `random.fresh`: a secret of so many bytes, at most 1024, in the signs of an address. */
+export const randomSecret = bytes => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(bytes))))
+  .replace(/[+/=]/g, sign => ({ '+': '-', '/': '_' })[sign] ?? '');
 /** `random.float` of `TestRandom(seed: …)`: SplitMix64, whose numbers are the same everywhere. */
 export const randomFrom = seed => {
   const wrap = x => BigInt.asUintN(64, x);
@@ -75,6 +78,11 @@ export function* send(request) {
   return result;
 }
 
+/** The `id` of the app. The generator puts the one of the program here. */
+export const PROGRAM = 'app.main';
+/** What the browser calls something of this program. All pages of a site have one storage, whichever program they belong to. */
+export const ownName = name => `${PROGRAM}:${name}`;
+
 // `storage`. What is written goes to the browser once for many changes in a row: after the event, when something is read, or when the page is left. Nobody can
 // tell. Where the browser forbids it, values last as long as the page.
 export const kept = new Map;
@@ -89,7 +97,7 @@ export const getKept = key => {
   // What is still in there couldn't be written.
   let value = kept.get(key);
   try {
-    if (!kept.has(key)) value = localStorage.getItem(key) ?? undefined;
+    if (!kept.has(key)) value = localStorage.getItem(ownName(key)) ?? undefined;
   } catch {}
   keeping._known.set(key, value);
   return value;
@@ -107,7 +115,7 @@ export const keepNow = () => {
   const before = keeping._problem;
   kept.forEach((value, key) => {
     try {
-      value === undefined ? localStorage.removeItem(key) : localStorage.setItem(key, value);
+      value === undefined ? localStorage.removeItem(ownName(key)) : localStorage.setItem(ownName(key), value);
       keeping._problem = undefined;
     } catch (e) {
       if (e.name !== 'QuotaExceededError') return keeping._problem = 1;
@@ -128,14 +136,14 @@ export function* keptChanged(key) {
   if (getKept(key) !== before && isKnown) return;
   yield wait(done => {
     // Without a key, everything was removed.
-    const heard = e => { (e.key === key || e.key === null) && e.storageArea === localStorage && done() };
+    const heard = e => { (e.key === ownName(key) || e.key === null) && e.storageArea === localStorage && done() };
     addEventListener('storage', heard);
     return () => removeEventListener('storage', heard);
   });
   getKept(key);
 }
 
-// `files`: the private file system of the site. Cases of the std's `FileError`: 0 not_found, 1 denied, 2 failed, 3 already_exists
+// `files`: a folder for each program in the private file system of the site. Cases of the std's `FileError`: 0 not_found, 1 denied, 2 failed, 3 already_exists
 export const fileError = e => {
   const tag = { NotFoundError: 0, NotAllowedError: 1, NoModificationAllowedError: 1, SecurityError: 1, AlreadyExists: 3 }[e.name];
   return tag >= 0 ? { _tag: tag } : { _tag: 2, _0: { TypeMismatchError: 'a file is where a folder should be, or a folder where a file should be', NotReadableError: 'the file has changed: choose it again' }[e.name] ?? e.message };
@@ -155,7 +163,7 @@ export const isGiven = path => {
 export const changing = { _pages: undefined, _known: new Map, _waiting: new Set };
 export const otherPages = () => {
   if (!changing._pages) {
-    changing._pages = new BroadcastChannel('files');
+    changing._pages = new BroadcastChannel(ownName('files'));
     changing._pages.onmessage = ({ data }) => {
       // It is different now from everything that this page has seen. A folder takes all that is in it along.
       const is = path => path === data || path.startsWith(data + '/');
@@ -188,10 +196,12 @@ export function* fileChanged(path) {
     yield* look();
   }
 }
+/** Where the files of this program are. */
+export const homeFolder = async () => (await navigator.storage.getDirectory()).getDirectoryHandle(PROGRAM, { create: true });
 /** Runs `f(folder, name)` with the folder that holds something. */
 export const inFolder = async (path, create, f) => {
   const steps = stepsOf(path), name = steps.pop();
-  let folder = isGiven(path) ? chosenHere.get(steps.splice(0, 2)[1]) : await navigator.storage.getDirectory();
+  let folder = isGiven(path) ? chosenHere.get(steps.splice(0, 2)[1]) : await homeFolder();
   for (const step of steps) folder = await folder.getDirectoryHandle(step, { create });
   return f(folder, name);
 };
@@ -199,7 +209,7 @@ export const inFolder = async (path, create, f) => {
  * The same for what comes in the order of the calls, also of those whose task has ended meanwhile: removing a file comes after what is still added to it. Only one
  * page of the site at a time does this, so that nobody else changes the same in between.
  */
-export const inOrderOfCalls = async (...all) => navigator.locks.request('new files', () => inFolder(...all));
+export const inOrderOfCalls = async (...all) => navigator.locks.request(ownName('new files'), () => inFolder(...all));
 /** One of the two, and gives a `Result`. */
 export function* withFile(path, create, f, open = inFolder) {
   const result = yield* settled(open(path, create, f));
@@ -369,6 +379,8 @@ export const notInLine = () => false;
 export const writeLine = text => print(text.replace(/\n$/, ''));
 export function* noInput() {}
 export const noEnd = () => {};
+/** `doorway.open`: a page can't listen, so there is no port. */
+export const noDoor = () => 0;
 /** `system.language`, `system.platform` */
 export const language = () => navigator.language;
 export const platform = () => 'web';
@@ -449,10 +461,14 @@ export function* readAloud(text, language) {
   const how = navigator.userActivation?.hasBeenActive === false ? 2 : yield wait(done => {
     const said = [], main = tag => tag.split(/[-_]/)[0].toLowerCase().replace(/^no$/, 'nb'),
       fits = voice => 2 * (voice.lang.replace('_', '-').toLowerCase() === language.toLowerCase()) + voice.default,
-      stop = () => { isOver = true, clearInterval(clock), ends.forEach(type => removeEventListener(type, leave)), voices.removeEventListener('voiceschanged', begin), said.length && voices.cancel() },
+      stop = () => {
+        isOver = true, clearInterval(clock), ends.forEach(type => removeEventListener(type, leave)), voices.removeEventListener('voiceschanged', begin), said.length && voices.cancel();
+        readings.delete(end);                                         //?GUEST
+      },
       end = how => { isOver || (stop(), done(how)) },
       ends = ['pagehide', 'error', 'unhandledrejection'], leave = e => { (e.type === 'pagehide' || stopped._by) && end(0) },
       begin = () => {
+        if (resting._speech) return end(0);                           //?GUEST
         const all = voices.getVoices();
         // Some browsers only load them when somebody asks.
         if (said.length || !all.length && !seconds) return;
@@ -469,6 +485,7 @@ export function* readAloud(text, language) {
         for (const one of said) voices.speak(one);
       };
     let isOver = false, hasBegun = false, seconds = 0;
+    readings.add(end);                                                //?GUEST
     const clock = setInterval(() => {
       seconds++;
       said.length ? (hasBegun ? voices.speaking || voices.pending : seconds <= 10) || end(hasBegun ? 0 : 4) : begin();
@@ -480,6 +497,13 @@ export function* readAloud(text, language) {
   if (how === 2) console.warn("speech.refused: the browser doesn't read aloud yet. It does once somebody has pressed something on the page");
   return how;
 }
+/** What ends each text that is being read, in parts. */
+export const readings = new Set;
+/** For a part, see `resting`. */
+export const restSpeech = rests => {
+  resting._speech = rests;
+  if (rests) [...readings].forEach(end => end(0));
+};
 /** Goes on in a turn after this one. */
 export function* nextTurn() { yield wait(queueMicrotask) }
 /** `vault` of the library's `secrets`: whatever a page can read, every script in it can, so there is no place. By the numbers of its `What`, 3 is unsupported. */

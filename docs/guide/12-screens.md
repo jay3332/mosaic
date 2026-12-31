@@ -7,6 +7,8 @@ Larger programs have places to go to, and things that come to the front.
 An `app` can have **routes**. Each has an address, as on a website, and says what is shown there:
 
 ```mosaic
+import std.ui.{Link, Page}
+
 struct Book {
   id: string
   title: string
@@ -62,6 +64,8 @@ component NotFound {
 With many places, the link, the address and the page of one of them easily get apart. A function is a value, so a list can keep the three together:
 
 ```mosaic
+import std.ui.{EmptyState, Link, Page}
+
 struct Place {
   name: string
   title: string
@@ -110,6 +114,9 @@ For a program with several places, `SidebarLayout` has a column with `NavItem`s,
 When you write the program, you may already know what there is: the dishes of a restaurant, the articles of a blog. Then a `for` makes a route for each of them:
 
 ```mosaic
+import std.ui.{Link, Page, Redirect}
+import std.url
+
 struct Dish {
   name: string
   text: string
@@ -162,6 +169,7 @@ People can follow a site with a feed. It is a file like any other:
 
 ```mosaic
 import std.feed
+import std.time.{Date}
 
 struct Post { title: string, address: string, day: Date }
 const posts = [Post("Lemon cake", "/lemon-cake", Date(2026, 11, 2))]
@@ -182,6 +190,7 @@ For a place with opening hours, `facts.is_open(hours, zone: "Europe/Vienna", at:
 
 - `404.html` is what servers show for all other addresses. It has the view of `route "/*rest"`, if there is one.
 - With `site`, each page has its own whole address in it, and there are a `sitemap.xml` and a `robots.txt`. A route for a file with one of these names takes its place.
+- With `site`, a page in one language shows dates and prices to everybody as people write them in this language, so they are in the file. Without it, a page writes them as each visitor is used to.
 - A link to a place that isn't there is a warning in `mosaic check` and an error of a build for the web: `/lemon-cakes`, or `/lemon-cake#oven` if no view on that page has `id: "oven"`.
 
 The list has to be known when the program is built: a constant, or something in a file of the package. For what comes later, such as what somebody types, take `:id`.
@@ -191,6 +200,8 @@ The list has to be known when the program is built: a constant, or something in 
 A `Dialog` stands in front of everything until it is answered. Show it with `if`:
 
 ```mosaic
+import std.ui.{Button, Dialog, IconButton, Page}
+
 export component App {
   state books = ["Emma", "Dune"]
   state removing: string? = none
@@ -228,6 +239,8 @@ The dialog takes the keyboard, and Escape closes it, which is the event `close`.
 For the question whether somebody really wants to leave a form, there is a view of its own. It asks when they close the window or go to another page, and only while there is something to lose:
 
 ```mosaic
+import std.ui.{Button, Page, TextField, UnsavedChanges}
+
 export component App {
   state name = "Ana"
   state draft = "Ana"
@@ -245,6 +258,8 @@ Whoever answers "Save" leaves as soon as `when` is false, so saving may take a w
 Buttons say what they do: "Remove", not "OK". And ask rarely. People who are asked all the time click without reading. Better do it, and offer a way back:
 
 ```mosaic
+import std.ui.{IconButton, Page, Toasts, toasts}
+
 export component App {
   state books = ["Emma", "Dune", "Kindred"]
   consume toasts
@@ -304,7 +319,11 @@ Anybody can open such an address: a page can do it as soon as somebody looks at 
 Many services let people sign in on a page of theirs, and then open an address of your program with the answer. The answer is for whoever has asked, and not a place to show, so wait for it:
 
 ```mosaic
+import std.app.{arrivals}
+import std.binary.{Bytes}
 import std.hash.{sha256}
+import std.ui.{Button}
+import std.url.{UrlQuery}
 
 app Shelf {
   id = "com.example.shelf"
@@ -319,8 +338,8 @@ component SignIn {
   state status = "Not signed in"
 
   async func sign_in() {
-    let state = random.id()
-    let secret = (1..4).map(_ => random.id()).join("")
+    let state = random.secret()
+    let secret = random.secret()
     let asked = UrlQuery.from([
       ("response_type", "code"),
       ("client_id", "shelf"),
@@ -373,11 +392,36 @@ Two things in it look as if they could be left out, and must not be:
 
 `arrivals.place` waits as long as the component is there. A phone can end a program while its user is in the browser. Then nobody waits any more, and the answer goes to the route `/signed-in`. Have one that says so, with a button to begin again.
 
+`mosaic run` doesn't tell the system about `schemes`, and some services don't take them. On computers there is another way: `arrivals.listen` has an address such as `http://127.0.0.1:51004/signed-in` for as long as its function runs. The browser shows a short page there, which says that one can go back to the program, and `arrivals.place` gets the place as always. The system chooses another port each time, so the service has to allow any. On pages and phones `listen` gives `none` at once.
+
+```mosaic
+import std.app.{arrivals}
+import std.url.{UrlQuery}
+
+/// The answer of the service, or `none` where there is no such address.
+async func answer_here(state: string) -> string? needs { arrivals, window } = await arrivals.listen(
+  "/signed-in",
+  async address => {
+    let asked = UrlQuery.from([("redirect_uri", address), ("state", state)])
+    window.open_url("https://books.example/authorize?${asked.text}")
+    while true {
+      let place = await arrivals.place("/signed-in")
+      if UrlQuery(place.split("?").get(1) ?? "").get("state") == state { return place }
+    }
+  },
+)
+```
+
+You don't have to write any of this: the package [`sign_in`](https://github.com/jay3332/mosaic/tree/main/packages/sign-in) does it, keeps the keys in `secrets`, and renews them.
+
 ### Files
 
 `file_types` says which files the program opens. The system then offers it for them, and gives the files to whoever asks:
 
 ```mosaic
+import std.app.{FileType, arrivals}
+import std.test.{TestFiles}
+
 app Shelf {
   id = "com.example.shelf"
   file_types = [FileType("Book list", endings: ["books"], mime: "application/x-books", is_own: true)]
@@ -419,6 +463,8 @@ A program with `schemes` is there only once: starting it again brings the one th
 Menus, tooltips and popovers belong to the view that they are written in, and appear beside it:
 
 ```mosaic
+import std.ui.{Button, MenuButton, MenuItem, MenuLine, Popover}
+
 enum Order { case title, case author }
 
 export component App {
@@ -515,7 +561,7 @@ test "the settings open with their keys" {
 }
 ```
 
-`Shortcut(",")` is ⌘, on Apple's systems and Ctrl+, on others. The keys of all commands work while the menus are closed. A line separates commands of different groups, and `BarMenu("File", […], menus: [BarMenu("Share", […])])` has a menu in a menu.
+`Shortcut(",")` is ⌘, on Apple's systems and Ctrl+, on others. The keys of all commands work while the menus are closed, and also in a settings window beside this one, if nothing there uses them. A line separates commands of different groups, and `BarMenu("File", […], menus: [BarMenu("Share", […])])` has a menu in a menu.
 
 In programs for Windows and Linux, F10 or Alt brings the keyboard into the row, and Alt+F opens *File*. On pages these keys belong to the browser, and Tab leads there. While a `Dialog` is open, nobody can choose these commands, neither with their keys nor in the bar of macOS.
 

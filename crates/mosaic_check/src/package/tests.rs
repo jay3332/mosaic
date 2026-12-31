@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs};
 
+use mosaic_base::FixStatus;
+
 use super::*;
 use crate::Project;
 
@@ -965,6 +967,69 @@ fn circles_between_repositories() {
         loaded.project.sources().slice(loaded.diagnostics[0].span),
         "a"
     );
+}
+
+#[test]
+fn foreign_code_has_to_be_allowed() {
+    let folder = Folder::new("foreign");
+    folder.package("plain", "1.0.0", "");
+    folder.package("clib", "1.0.0", "");
+    let block = "extern c \"unistd.h\" {\n  func getpid() -> int\n}\n";
+    folder.write("clib/src/clib.mos", block);
+    // What a package in between allows doesn't count.
+    let lines = "dependencies.clib = { path = \"../clib\", foreign = true }";
+    folder.package("charts", "1.0.0", lines);
+    let app = |clib: &str, charts: &str| {
+        let lines = format!(
+            "[dependencies]\nplain = {{ path = \"../plain\" }}\nclib = {{ path = \"../clib\"{clib} }}\n\n[dependencies.charts]\npath = \"../charts\"{charts}"
+        );
+        folder.package("app", "1.0.0", &lines);
+        folder.load("app")
+    };
+    let loaded = app("", "");
+    let message = |name: &str| {
+        let message = format!("`{name}` brings foreign code, and `mosaic.toml` doesn't allow it");
+        ("package.foreign".to_owned(), message)
+    };
+    let found = |loaded: &Loaded| -> Vec<(String, String)> {
+        let codes = codes(loaded).into_iter();
+        codes
+            .map(|(code, message)| (code.into(), message.into()))
+            .collect()
+    };
+    let mut both = found(&loaded);
+    both.sort();
+    assert_eq!(both, [message("charts"), message("clib")]);
+    let mut first: Vec<(&str, &str)> = Vec::new();
+    for one in &loaded.diagnostics {
+        assert!(!one.is_error());
+        // Nobody is asked by `mosaic fix`, so it leaves this.
+        assert_eq!(one.fixes[0].status, FixStatus::Likely);
+        first.push((&one.notes[0], &one.fixes[0].edits[0].text));
+    }
+    first.sort_unstable();
+    assert_eq!(
+        first,
+        [
+            ("It has `extern c \"unistd.h\"`.", ", foreign = true"),
+            (
+                "It needs `clib`, which has `extern c \"unistd.h\"`.",
+                "\nforeign = true"
+            ),
+        ]
+    );
+    assert_eq!(found(&app(", foreign = true", "\nforeign = true")), []);
+    let refused = app(", foreign = false", "\nforeign = true");
+    assert_eq!(found(&refused), [message("clib")]);
+    assert_eq!(refused.diagnostics[0].fixes[0].edits[0].text, "true");
+    // Whoever builds a package itself has its code in front of them.
+    assert_eq!(found(&folder.load("clib")), []);
+    let block = "extern swift \"./clib.swift\" {\n  func pid() -> int\n}\n";
+    folder.write("clib/src/clib.mos", block);
+    let loaded = app("", "\nforeign = true");
+    assert_eq!(found(&loaded), [message("clib")]);
+    let note = &loaded.diagnostics[0].notes[0];
+    assert_eq!(note, "It has `extern swift \"./clib.swift\"`.");
 }
 
 #[test]

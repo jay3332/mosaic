@@ -21,3 +21,4 @@ component Actions {
     Button { "Cancel" }
   }
 }
+import std.ui.{Button}

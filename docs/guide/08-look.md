@@ -22,7 +22,9 @@ You have used `color.accent` and `space.lg` since the first chapters. These name
 A few settings change everything at once:
 
 ```mosaic
-theme Library {
+import std.ui.{Base, Button, Card, Heading, Page, Progress}
+
+theme Library: Base {
   look {
     hue = 80.0
     accent_hue = 25.0
@@ -55,6 +57,7 @@ component Home {
 ![A page on a warm, light ground with a title in a font with serifs, a card with a bar, and a dark red button](library-theme.png)
 
 - `hue` is the direction of the colors on a circle: 25 is red, 80 yellow, 150 green, 260 blue. `accent_hue` is the same for buttons, links and whatever else should stand out. If you know the color, write `color { accent = #0a5f7a }`, and the others follow it.
+- `: Base` says from which theme yours is made. Without it, a theme begins with nearly nothing: a ground, a text, a ring around what has the keyboard, and one font. Then every name in it is your own.
 - `tint` says how much color there is in grounds and grays, `vividness` how strong the accent is.
 - `roundness`, `density` and `depth` change corners, space and shadows. 1 is normal.
 
@@ -64,12 +67,17 @@ component Home {
 
 **Larger text for whoever needs it.** Many people set the texts of their phone or computer larger. Your texts and controls follow that by themselves, up to twice their size and while the program runs. Titles grow less, because they are large already. Fonts and heights that you take from the theme grow by themselves, `font.body` and `control.height`. A height that you have written in pixels stays as it is, and then a large text doesn't fit into it. So give what has text in it a `min_height` and not a `height`, or no height at all. `mosaic render --text-scale 2` shows your program with the largest texts, and names each one that is cut off, sticks out or breaks in the middle of a word. On pages the browser makes everything larger. If a program can't be shown larger, such as a game board that fills the window, write `text_scale = 1` in the `app`. Do that only when there is no other way, since people who need large text can't read it then.
 
+**More contrast for whoever asks for it.** Systems have a setting for people who can't see faint texts and lines. While it is on, the colors of the library are stronger: words stand out at least 7 to 1 from what is behind them, and edges 4.5 to 1. A color that your theme sets itself stays as it is. If you want another one there, ask for it: `text_muted = if look.high_contrast { color.text } else { color.text.mix(color.surface, 35%) }`. Views can ask for `look.high_contrast` too. `mosaic check` looks at the colors of your theme in this form as well, and warns if one can't be read there.
+
 **A terminal has a theme of its own.** Programs also run [in a terminal](19-shipping.md#in-a-terminal), where a line is as high as 16 pixels and a button is one line. So `theme` changes nothing there. Make one from the library's `TerminalTheme`, `theme InTerminal: TerminalTheme { look { hue = 80.0 } }`, and write `terminal_theme = InTerminal` into the app. A terminal with a dark background takes `terminal_dark_theme`, if you give one.
 
 You can also set single tokens, and add new ones:
 
 ```mosaic
-theme Library {
+import std.style.{oklch}
+import std.ui.{Base}
+
+theme Library: Base {
   look { hue = 80.0 }
   color {
     accent = oklch(0.5, 0.14, 25.0)
@@ -106,7 +114,9 @@ If you write a color, a distance or a font in the middle of a program, `mosaic c
 Put the file of a font into a folder `fonts` beside `mosaic.toml`. Its family is then there under its name, in `mosaic run`, on pages and in apps, on every computer:
 
 ```mosaic
-theme Library {
+import std.ui.{Base}
+
+theme Library: Base {
   look { title_font = "Source Sans 3" }
 }
 ```
@@ -118,6 +128,8 @@ A `.ttf`, `.otf` or `.woff2` works everywhere, and one of them is enough. `mosai
 `when` changes arguments as long as something is true:
 
 ```mosaic
+import std.ui.{Base}
+
 component Cover {
   property title: string
   property chosen: bool
@@ -166,6 +178,8 @@ To change something *inside* of a card while the pointer is on the card, ask the
 If you write the same arguments for the second time, make a **template** of them:
 
 ```mosaic
+import std.ui.{Button}
+
 template Pill for Button {
   set radius = radius.full
   set height = control.small

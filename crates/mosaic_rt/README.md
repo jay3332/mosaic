@@ -125,7 +125,7 @@ Without a display the clock stands still between commands, it is always the same
 | `notifications` | D-Bus | a toast, or a balloon from a terminal | UserNotifications | NotificationManager | `Notification` |
 | `notifications.request` | always `true` | always `true` | the system asks | the system asks | the browser asks, only right after a press |
 | `share` | clipboard | clipboard | share sheet (iOS), clipboard | share sheet | `navigator.share`, clipboard |
-| `storage` | one file | one file | one file | one file | `localStorage` |
+| `storage` | one file | one file | one file | one file | `localStorage`, with the `id` of the app in front of each key |
 
 The libraries of the system know its proxies, certificates and protocols, and cost a program a few kB. libcurl and libdbus are opened when they are first used. If they aren't there, requests fail and say so, and nothing else changes.
 

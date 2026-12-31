@@ -1,5 +1,7 @@
 //! Shapes of packages with many small functions.
 
+import std.binary.{Bytes}
+
 export extern js "@people/tools" version "2" {
   /// Any value of JavaScript but `null`. `js_value` and `js_json` make one of JSON, and JSON of one.
   type JsValue = "any"

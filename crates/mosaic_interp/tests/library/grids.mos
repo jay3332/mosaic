@@ -1,5 +1,8 @@
 //! Where the children of a `Grid` stand.
 
+import std.drawing.{Rect}
+import std.style.{Align, ColumnSpan, Tracks}
+
 component Screen {
   state is_plain = false
   Grid(

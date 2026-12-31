@@ -1,5 +1,10 @@
 //! A settings screen: a form that knows what has changed, says what is wrong, and keeps what was saved.
 
+import std.ui.{
+  Button, Card, Dialog, Divider, Page, RadioGroup, RowGroup, Section, Select, Slider, Switch, TextField,
+  Toasts, toasts,
+}
+
 enum Appearance {
   case system
   case light

@@ -58,7 +58,7 @@ struct Wanted<'a> {
     declared: Vec<Span>,
     /// The type that a member belongs to: a value that is written with this type is probably the right one.
     owner: Option<&'a str>,
-    /// It is in the library, where everybody finds it without an import.
+    /// It is in the library, where every program finds the same.
     is_of_library: bool,
 }
 
@@ -369,7 +369,8 @@ impl<'a> Words<'a> {
         at.checked_sub(1).map_or(T::Eof, |at| self.kind(at))
     }
 
-    /// Whether a name gets a meaning of its own in this file: something is called like that, or it is imported.
+    /// Whether a name gets a meaning of its own in this file: something is called like that, or it is imported from elsewhere than
+    /// the library.
     fn declares(self, name: &str) -> bool {
         (0..self.1.len()).any(|at| {
             self.word(at) == name
@@ -378,11 +379,11 @@ impl<'a> Words<'a> {
         })
     }
 
-    /// Whether an import gives this name to something: `b` in `import a.b`, and `b` and `d` in `import a.{b, c as d}`.
+    /// Whether an import from a package gives this name to something: `b` in `import a.b`, and `b` and `d` in `import a.{b, c as d}`.
     fn is_imported(self, at: usize) -> bool {
         let is_part = |kind| matches!(kind, T::Ident | T::Dot | T::Comma | T::LBrace | T::As);
         let start = (0..at).rev().find(|at| !is_part(self.kind(*at)));
-        start.is_some_and(|start| self.kind(start) == T::Import)
+        start.is_some_and(|start| self.kind(start) == T::Import && self.word(start + 1) != "std")
             && !matches!(self.kind(at + 1), T::Dot | T::As)
     }
 

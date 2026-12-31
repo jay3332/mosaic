@@ -5,6 +5,7 @@ import article_list.{ArticleList}
 import models.{Cred, Shelf, Source, Token, Username}
 import page.{Page, app_name}
 import session.{session}
+import std.ui.{Button, Heading, Tabs}
 import waiting.{Loaded}
 
 const per_page = 10

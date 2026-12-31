@@ -220,7 +220,7 @@ pub(crate) unsafe extern "C" fn mos_test_render(
     let theme = themes.filter_map(|theme| u8::try_from(theme).ok()).next();
     let size = Size::new(width as f32, height as f32);
     let around = with(|rt| {
-        let theme = theme.unwrap_or_else(|| rt.theme_for(dark, 0));
+        let theme = theme.unwrap_or_else(|| rt.theme_for(dark, 0, false));
         Surroundings {
             window_width: size.width.into(),
             window_height: size.height.into(),

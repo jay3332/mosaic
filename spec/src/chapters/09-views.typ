@@ -36,6 +36,8 @@ Built-in views, components, layouts, drawings and platform views are all called 
 
 #example[
 ```mosaic
+import std.ui.{Base}
+
 component Report {
   property title: string
   property lines: List<string>
@@ -102,6 +104,8 @@ A single view that shows another thing would keep its state, too: the draft for 
 
 #example[Whoever goes to another room finds an empty draft there.
 ```mosaic
+import std.ui.{TextField}
+
 struct Room { id: int, name: string }
 
 component Draft {
@@ -136,6 +140,8 @@ As the table above says, equal keys in one `for` are told apart by counting: the
 
 #example[Without `key`, the text of the second row would move up when the first row is removed, but what was typed in it would stay behind with the row.
 ```mosaic
+import std.ui.{TextField}
+
 struct Guest { id: int, name: string }
 
 component Guests {
@@ -307,6 +313,8 @@ If a new change comes while a motion runs, the new motion starts from the value 
 
 #example[While the finger holds the knob, it follows without delay. When the finger lets go, `animate` and `offset_x` change together, so the knob glides back.
 ```mosaic
+import std.ui.{Base}
+
 component Knob {
   state at = 0px
   state held = false
@@ -346,12 +354,14 @@ The conditions around the view may no longer hold then, so they prove nothing in
 
 *`shared`* links two places. If a view with the name $s$ is removed, and in the same frame another one with the name $s$ is made, neither `exit` nor `enter` runs for the two.
 Instead the new view is painted moved and scaled so that its box is where the old one was, and from there it goes to its own box. The motion is that of its `animate` for `place`, or `motion.settle` if that is `.instant`.
-If several views have the same name, the last one removed and the first one made are linked. Of the views that one statement of a view block removes, the last one in the order of the tree counts as the last. An empty name links nothing.
+If several views have the same name, the last one removed and the first one made are linked. Of the views that one statement of a view block removes, the last one in the order of the tree counts as the last. An empty name links nothing. What is painted of the older of two views with one name while both are there, and whether it can be used then, isn't settled yet, so a program shouldn't rely on it.
 
 *Reduced motion.* While `reduced_motion` is on, only opacity changes gradually. The offsets, `scale`, `rotate` and `collapse` of a transition are left out, so a leaving view fades where it is. All other changes are made at once, and nothing repeats: a repeating `enter` shows the view's normal look.
 
 #example[The row grows from nothing when an item is added to a list that is there already. When the whole list appears for the first time, nothing moves.
 ```mosaic
+import std.ui.{Base}
+
 component Tasks {
   property tasks: List<string>
   Column(gap: space.xs) {
@@ -364,6 +374,9 @@ component Tasks {
 
 #example[What is archived leaves to the right by the whole width of its row, and what is deleted to the left. `goes` is set in the same handler that removes the item.
 ```mosaic
+import std.style.{Offset}
+import std.ui.{Button}
+
 component Inbox {
   state mails = ["one", "two"]
   state goes: Offset = 0px

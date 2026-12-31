@@ -2,6 +2,7 @@
 
 import editor.commands_list.{Command, Stroke, shortcuts}
 import editor.style.{Tool}
+import std.ui.{Divider, Heading, IconButton, Keys}
 
 struct Line {
   label: string
@@ -106,8 +107,8 @@ func parts(is_apple: bool) -> List<(string, List<Line>)> {
 component HelpLine {
   property line: Line
   Row(gap: space.sm, min_height: 32px, pad_y: space.xs, align: .center) {
-    Text(line.label, fill: true, font: font.small, color: color.text)
-    Row(gap: space.xs) {
+    Text(line.label, fill: true, min_width: 0px, font: font.small, color: color.text)
+    Flow(gap: space.xs, align: .center) {
       for (i, keys) in line.keys.enumerated() {
         if i > 0 && !line.is_order { Text("or", font: font.caption) }
         Keys(keys)

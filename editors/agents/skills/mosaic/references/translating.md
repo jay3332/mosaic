@@ -24,6 +24,9 @@ Texts stay in the program, in its own language. Each other language is a file ne
 ## In the program
 
 ```mosaic
+import std.locale.{Words}
+import std.ui.{Heading, Link}
+
 struct Person { name: string, is_new: bool }
 
 component Files {
@@ -65,6 +68,8 @@ Numbers, dates, prices and lists aren't translated by hand: `n.text()`, `day.tex
 ## In tests
 
 ```mosaic
+import std.locale.{Locale}
+
 component Greeting {
   property name: string
   Text("Hello, $name")
@@ -85,6 +90,9 @@ Tests run in the program's own language, whatever computer they run on.
 A program begins with the language of the person's computer, if it has it. `provide` shows a part in another one, or everything:
 
 ```mosaic
+import std.locale.{Locale}
+import std.ui.{Select}
+
 component Shown {
   Text("Hello")
 }

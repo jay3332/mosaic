@@ -7,6 +7,8 @@ import instruments.{Category, categories, drum_kits, instrument_name}
 import midi.{ChannelMessage, bank_lsb, bank_msb}
 import patch.{Patch}
 import playback.{playback}
+import std.style.{IconData}
+import std.ui.{Button, Checkbox, Dialog, NumberField}
 import track.{Track}
 
 const banks_key: string = "piano_roll.banks"

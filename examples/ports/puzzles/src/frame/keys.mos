@@ -1,6 +1,7 @@
 //! What the keys mean: something to a game, or else to the frame.
 
 import frame.puzzle.{Input}
+import std.input.{Key, Modifiers}
 
 /// What the player asks the frame for.
 export enum Command {

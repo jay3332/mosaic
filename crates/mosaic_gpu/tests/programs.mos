@@ -1,5 +1,7 @@
 // Functions for pixels, which `programs.rs` has in Rust as well.
 
+import std.drawing.{Point, Size}
+
 export struct Layer {
   unused: int
 

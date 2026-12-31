@@ -1,6 +1,8 @@
 //! What a mouse, a pen or a finger does to the picture of a game.
 
 import frame.puzzle.{Input, Spot}
+import std.drawing.{Point, Size}
+import std.input.{Pointer, PointerButton, PointerKind}
 
 /// How far a finger may move and still rest.
 const rest: px = 6px

@@ -1,5 +1,8 @@
 //! Grids whose columns, rows and spans are written out, come from a theme, and change while the program runs.
 
+import std.style.{Align, ColumnSpan, Extent, Stop, Tracks}
+import std.ui.{Base, Button}
+
 theme Few: Base {
   cells {
     columns: Tracks = .fill(min: 90px, most: 2)

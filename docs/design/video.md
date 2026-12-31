@@ -7,7 +7,8 @@ A video is a `Media` that a `player` plays, as a song is. What is new is its pic
 ## What programs write
 
 ```mosaic
-import std.media.{CameraView, Video, camera}
+import std.media.{camera, CameraView, Snapshot, Video}
+import std.ui.{Button}
 
 component Lesson {
   Video(

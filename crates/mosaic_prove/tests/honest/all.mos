@@ -1,6 +1,11 @@
 // What was proved once and isn't true, or the other way round, with the answers of today. A better answer may take the place of `unknown`, but
 // none of these except the ones that say so can ever be `proved`.
 
+import std.style.{Shadow, ShadowLayer}
+import std.test.{accessible, fits}
+import std.ui.{Button}
+import std.media.{player}
+
 component Tolerance {
   Column { Text("a"); Text("b"); Box(width: 10px, height: 10px) }
   spec {
@@ -213,4 +218,36 @@ component Long {
     assert self.height == 5px  // unknown
     assert d == 5px  // unknown
   }
+}
+
+/// An example has a picture that hasn't come yet, for a service and for a property.
+component Watches {
+  consume player
+  state presses = 0
+  Column {
+    Image(player.picture, label: "The band", width: 100px, height: 50px)
+    Button(on click => presses = min(presses + 1, 3)) { "Next" }
+  }
+  spec {
+    assert presses <= 3  // proved
+    assert presses <= 2  // refuted
+  }
+}
+
+component Photo {
+  property photo: image
+  state large = false
+  Column {
+    Image(photo, label: "The band", width: if large { 200px } else { 100px }, height: 50px)
+    Button(on click => large = !large) { "Larger" }
+  }
+  spec { assert self.children[0].width == 100px }  // refuted
+}
+
+/// A function that an example needs can't be made.
+component Asks {
+  property next: (int) -> int
+  state n = 0
+  Button(on click => n = 1) { "${next(n)}" }
+  spec { assert n == 0 }  // unknown
 }

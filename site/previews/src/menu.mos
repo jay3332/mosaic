@@ -1,5 +1,7 @@
 //! paint 240 212 --steps 'click button; hover menu_item:Newest'
 
+import std.ui.{Button, Menu, MenuItem}
+
 export component Preview {
   state order = "Quickest first"
   state is_open = false

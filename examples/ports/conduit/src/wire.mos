@@ -1,5 +1,8 @@
 //! What travels to the server and back: names, times and addresses in the way that it writes them.
 
+import std.binary.{Bytes}
+import std.time.{Date, Instant, Time}
+
 /// JSON of the server with the names that structs have here: `tagList` becomes `tag_list`. `json` takes the names of a struct as they are.
 export func from_server(text: string) -> string = renamed(text, change: snake)
 

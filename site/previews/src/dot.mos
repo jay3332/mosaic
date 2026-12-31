@@ -1,5 +1,7 @@
 //! paint 300 fit
 
+import std.ui.{Dot, Tone}
+
 struct Machine { name: string, status: string, tone: Tone = .neutral }
 
 const machines = [

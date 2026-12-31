@@ -8,7 +8,7 @@ use mosaic_base::json::Json;
 
 use crate::common::{Folder, MANIFEST, Ran};
 
-const APP: &str = "app Small {\n  targets { web, terminal }\n  window Main { Hello() }\n}\ncomponent Hello {\n  state n = 0\n  Column {\n    \"Hello\"\n    Button(on click => n += 1) { \"More\" }\n    \"$n\"\n  }\n}\n";
+const APP: &str = "app Small {\n  targets { web, terminal }\n  window Main { Hello() }\n}\ncomponent Hello {\n  state n = 0\n  Column {\n    \"Hello\"\n    Button(on click => n += 1) { \"More\" }\n    \"$n\"\n  }\n}\nimport std.ui.{Button}\n";
 
 #[test]
 fn makes_a_page() {
@@ -142,9 +142,14 @@ fn can_be_installed_with_an_icon() {
 #[test]
 fn an_installed_page_can_open_addresses_and_files() {
     let main = |settings: &str| {
+        let types = if settings.contains("FileType") {
+            "FileType, "
+        } else {
+            ""
+        };
         format!(
             "app Tea {{\n{settings}  window Main {{ Teas() }}\n}}\n\
-             component Teas {{\n  consume arrivals\n  state count = 0\n  mount {{ while true {{ let files = await arrivals.opened(); count += files.count }} }}\n  Text(\"$count\")\n}}\n"
+             component Teas {{\n  consume arrivals\n  state count = 0\n  mount {{ while true {{ let files = await arrivals.opened(); count += files.count }} }}\n  Text(\"$count\")\n}}\nimport std.app.{{{types}arrivals}}\n"
         )
     };
     let build = |settings: &str| {
@@ -213,7 +218,7 @@ fn writes_a_feed() {
     let folder = Folder::package(
         "import std.feed\n\nconst teas = [feed.Entry(title: \"Mint & lemon\", address: \"/mint\", day: Date(2026, 12, 24))]\n\n\
          component Page { \"Tea\" }\n\napp Teas {\n  site = \"https://tea.example/\"\n  route \"/\" => Page()\n  route \"/mint\" => Page()\n  \
-         route \"/feed.xml\" => feed.write(title: \"Teas\", entries: teas)\n}\n",
+         route \"/feed.xml\" => feed.write(title: \"Teas\", entries: teas)\n}\nimport std.time.{Date}\n",
     );
     let ran = folder.run(&["build", "-t", "web"]);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
@@ -230,10 +235,10 @@ fn writes_a_feed() {
 /// The texts of a folder are ready in the program, with the addresses that their pictures have in the browser.
 #[test]
 fn takes_folders_of_texts_along() {
-    let main = "import markdown\nimport markdown.{Markdown}\nstruct Post { day: Date?; picture: image? }\nconst posts = markdown.files<Post>(\"posts\", at: name => \"/$name\")\n\
+    let main = "import std.markdown\nimport std.markdown.{Markdown}\nstruct Post { day: Date?; picture: image? }\nconst posts = markdown.files<Post>(\"posts\", at: name => \"/$name\")\n\
                 app Small {\n  route \"/\" => First()\n  route \"/:name\" => PostPage(name: route.name)\n  window Main { Router() }\n}\n\
                 component First {\n  Column { for post in posts key post.name { Link(post.title, href: post.address) } }\n}\n\
-                component PostPage {\n  property name: string\n  Column { for post in posts key post.name { if post.name == name { Markdown(post.text) } } }\n}\n";
+                component PostPage {\n  property name: string\n  Column { for post in posts key post.name { if post.name == name { Markdown(post.text) } } }\n}\nimport std.time.{Date}\nimport std.ui.{Link}\n";
     let picture = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'/>";
     let folder = Folder::new(&[
         ("mosaic.toml", MANIFEST),
@@ -259,7 +264,7 @@ fn makes_no_page_with_a_broken_link() {
     let main = "component Home { Column { for name in [\"rice\", \"soup\"] { Link(name, href: \"/menu/$name\") } } }\n\
                 component Dish { property name: string; Text(name) }\n\
                 app Small {\n  site = \"https://ana.example/kitchen\"\n  route \"/\" => Home()\n  \
-                for name in [\"rice\"] { route \"/menu/$name\" => Dish(name: name) }\n}\n";
+                for name in [\"rice\"] { route \"/menu/$name\" => Dish(name: name) }\n}\nimport std.ui.{Link}\n";
     let folder = Folder::package(main);
     let ran = folder.run(&["build", "-t", "web"]);
     assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
@@ -306,7 +311,7 @@ fn no_route_takes_the_name_of_a_file_of_the_build() {
     ] {
         let main = format!(
             "component Home {{ state n = 0; Button(\"$n\", on click => n += 1) }}\n\
-             app Small {{\n  route \"/\" => Home()\n  route \"/a\" => Text(\"a\")\n  route {route}\n}}\n"
+             app Small {{\n  route \"/\" => Home()\n  route \"/a\" => Text(\"a\")\n  route {route}\n}}\nimport std.ui.{{Button}}\n"
         );
         let folder = Folder::package(&main);
         let ran = folder.run(&["build", "-t", "web"]);
@@ -545,7 +550,8 @@ async func main(args: List<string>) -> int needs { cli, unlock } {
 }
 ";
     let unlock = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/unlock");
-    let manifest = format!("{MANIFEST}[dependencies]\nunlock = {{ path = {unlock:?} }}\n");
+    let manifest =
+        format!("{MANIFEST}[dependencies]\nunlock = {{ path = {unlock:?}, foreign = true }}\n");
     let folder = Folder::new(&[("mosaic.toml", &manifest), ("src/main.mos", main)]);
     let ran = folder.run(&["build"]);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
@@ -588,7 +594,7 @@ fn says_what_it_leaves_out() {
 
 #[test]
 fn says_which_calls_a_target_does_not_have() {
-    let app = "extern c \"beep.h\" {\n  func beep()\n}\ncomponent Hello {\n  consume system\n  Button(\"Beep\", on click => beep())\n}\napp Small {\n  window Main { Hello() }\n}\n";
+    let app = "import std.ui.{Button}\n\nextern c \"beep.h\" {\n  func beep()\n}\ncomponent Hello {\n  consume system\n  Button(\"Beep\", on click => beep())\n}\napp Small {\n  window Main { Hello() }\n}\n";
     let folder = Folder::package(app);
     let build = || folder.run(&["build", "-t", "web"]);
     let ran = build();
@@ -597,7 +603,7 @@ fn says_which_calls_a_target_does_not_have() {
     for part in [
         "extern.target",
         "the app calls `beep`, which is written in C and can't run on `web`",
-        "src/main.mos:6:",
+        "src/main.mos:8:",
         "until it has `targets`",
     ] {
         assert!(told.contains(part), "{part}: {told}");
@@ -637,8 +643,8 @@ fn says_what_takes_the_space_in_a_page() {
 
 #[test]
 fn builds_no_page_with_a_larger_script() {
-    let still = "app Small {\n  window Main { Hello() }\n}\ncomponent Hello {\n  Link(\"a\", href: \"https://ada.dev\")\n}\n";
-    let live = "app Small {\n  window Main { Hello() }\n}\ncomponent Hello {\n  state count = 0\n  Button(\"{count}\", on click => count += 1)\n}\n";
+    let still = "app Small {\n  window Main { Hello() }\n}\ncomponent Hello {\n  Link(\"a\", href: \"https://ada.dev\")\n}\nimport std.ui.{Link}\n";
+    let live = "app Small {\n  window Main { Hello() }\n}\ncomponent Hello {\n  state count = 0\n  Button(\"{count}\", on click => count += 1)\n}\nimport std.ui.{Button}\n";
     let folder = Folder::package(still);
     let build = |more: &[&str]| folder.run(&[&["build", "-t", "web"], more].concat());
     let ran = build(&["--max-script", "0", "--explain-size"]);
@@ -701,7 +707,8 @@ fn builds_no_page_with_a_larger_script() {
 fn makes_a_script_for_workers() {
     let main = |work: &str| {
         format!(
-            "app Small {{\n  window Main {{ Sums() }}\n}}\ncomponent Sums {{\n  state n = 0\n  \
+            "import std.threads.{{in_background}}\nimport std.ui.{{Button}}\n\n\
+             app Small {{\n  window Main {{ Sums() }}\n}}\ncomponent Sums {{\n  state n = 0\n  \
              Button(on click => n = await in_background(() => {work})) {{ \"Sum $n\" }}\n}}\n"
         )
     };
@@ -729,7 +736,7 @@ fn makes_a_script_for_workers() {
 
 #[test]
 fn says_who_asks_for_the_runtime() {
-    let main = "app Small {\n  window Main { Hello() }\n}\ncomponent Hello {\n  state count = 0\n  Button(\"{count}\", on click => count += 1)\n}\n";
+    let main = "app Small {\n  window Main { Hello() }\n}\ncomponent Hello {\n  state count = 0\n  Button(\"{count}\", on click => count += 1)\n}\nimport std.ui.{Button}\n";
     let folder = Folder::package(main);
     let ran = folder.run(&["build", "-t", "web", "--explain-size"]);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
@@ -771,7 +778,7 @@ fn says_what_a_table_could_do_without() {
     let main = |more: &str| {
         format!(
             "app Small {{\n  window Main {{ Hello() }}\n}}\ncomponent Hello {{\n  state rows = [1]\n  Column {{\n    Button(on click => rows.push(rows.count + 1)) {{ \"More\" }}\n    \
-             Table(label: \"Numbers\", rows: rows, key: n => \"$n\", columns: [TableColumn(\"Number\", text: n => \"$n\")]{more})\n  }}\n}}\n"
+             Table(label: \"Numbers\", rows: rows, key: n => \"$n\", columns: [TableColumn(\"Number\", text: n => \"$n\")]{more})\n  }}\n}}\nimport std.ui.{{Button, Table, TableColumn}}\n"
         )
     };
     let ask = ["build", "-t", "web", "--explain-size"];
@@ -794,7 +801,7 @@ fn says_what_a_table_could_do_without() {
 #[test]
 fn takes_packages_along() {
     let main = "app Small {\n  window Main { Hello() }\n}\nextern js \"twice\" version \"1\" {\n  pure func twice(text: string) -> string\n}\n\
-                component Hello {\n  state n = \"a\"\n  Button(on click => n = twice(n)) { n }\n}\n";
+                component Hello {\n  state n = \"a\"\n  Button(on click => n = twice(n)) { n }\n}\nimport std.ui.{Button}\n";
     let folder = Folder::new(&[
         ("mosaic.toml", MANIFEST),
         ("src/main.mos", main),
@@ -826,7 +833,7 @@ fn takes_packages_along() {
 #[test]
 fn takes_scripts_of_packages_along() {
     let main = "import kit.day.{Day, loud}\napp Small {\n  window Main { Hello() }\n}\nextern js \"./say.js\" {\n  pure func say(text: string) -> string\n}\n\
-                component Hello {\n  state n = \"a\"\n  Column {\n    Button(on click => n = say(loud(n))) { n }\n    Day()\n  }\n}\n";
+                component Hello {\n  state n = \"a\"\n  Column {\n    Button(on click => n = say(loud(n))) { n }\n    Day()\n  }\n}\nimport std.ui.{Button}\n";
     let day = "extern js \"./say.js\" {\n  pure func say(text: string) -> string\n}\nexport func loud(text: string) -> string = say(text)\n\
                export platform Day {\n  impl web \"./day.js\"\n}\n";
     let manifest = format!("{MANIFEST}\n[dependencies]\nkit = {{ path = \"kit\" }}\n");
@@ -846,6 +853,13 @@ fn takes_scripts_of_packages_along() {
     ]);
     let ran = folder.run(&["build", "-t", "web"]);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    // Such code can do what it wants, so whoever builds the program has to allow it.
+    let warning = "`kit` brings foreign code, and `mosaic.toml` doesn't allow it";
+    assert!(ran.out.contains(warning), "{}", ran.out);
+    let allowed = manifest.replace("\"kit\" }", "\"kit\", foreign = true }");
+    folder.write("mosaic.toml", allowed);
+    let ran = folder.run(&["build", "-t", "web"]);
+    assert!(!ran.out.contains("foreign"), "{}", ran.out);
     let script = folder.read("dist/web/app.js");
     for address in [
         "\"./scripts/src/say.js\"",
@@ -872,7 +886,7 @@ fn takes_scripts_of_packages_along() {
 fn says_what_cant_show_things_in_space() {
     let scene = "Scene3D(\"A ball\") { Mesh(.sphere(1)) }";
     let app = APP.replace("\"Hello\"\n", &format!("{scene}\n"));
-    let folder = Folder::package(&format!("import scene3d.{{Mesh, Scene3D}}\n\n{app}"));
+    let folder = Folder::package(&format!("import std.scene3d.{{Mesh, Scene3D}}\n\n{app}"));
     for (target, what) in [
         ("web", "programs for the web"),
         ("terminal", "programs in a terminal"),
@@ -887,7 +901,7 @@ fn says_what_cant_show_things_in_space() {
     // Where nobody shows the scene, nothing is wrong.
     folder.write(
         "src/main.mos",
-        format!("import scene3d.{{Mesh, Scene3D}}\n\n{APP}component Ball {{\n  {scene}\n}}\n"),
+        format!("import std.scene3d.{{Mesh, Scene3D}}\n\n{APP}component Ball {{\n  {scene}\n}}\n"),
     );
     let ran = folder.run(&["build", "-t", "web"]);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
@@ -896,7 +910,7 @@ fn says_what_cant_show_things_in_space() {
 /// So does a program that only looks into the file of a model.
 #[test]
 fn says_what_cant_read_models() {
-    let read = "import scene3d.{ModelData}\n\ncomponent App {\n  async func open() {\n    let _ = await ModelData.read([1, 2])\n  }\n  Button(on click => open()) { \"Open\" }\n}\n";
+    let read = "import std.scene3d.{ModelData}\n\ncomponent App {\n  async func open() {\n    let _ = await ModelData.read([1, 2])\n  }\n  Button(on click => open()) { \"Open\" }\n}\nimport std.ui.{Button}\n";
     let folder = Folder::new(&[("open.mos", read)]);
     let ran = folder.run(&["build", "open.mos", "-t", "web"]);
     assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
@@ -909,7 +923,7 @@ fn says_what_cant_read_models() {
 }
 
 const BALL: &str = "\
-import scene3d.{Mesh, Scene3D}
+import std.scene3d.{Mesh, Scene3D}
 
 export component Ball {
   Mesh(.sphere(1))
@@ -955,6 +969,7 @@ export component Counter {
 }
 
 export func twice(n: int) -> int = n * 2
+import std.ui.{Button}
 ";
 
 /// Counts by pressing the button with a key, as another toolkit would do it.
@@ -1032,29 +1047,32 @@ fn makes_elements_for_pages() {
     assert!(types.contains("step?: number"), "{types}");
     let place = folder.path().join("dist/my-counter/lib-web");
     assert!(!place.join("index.html").exists(), "there is no page");
+    // People get more contrast, also if the package has an app, whose windows aren't there.
+    assert!(script.contains("prefers-contrast:more"), "{script}");
+    let both =
+        format!("{LIBRARY}\napp Small {{\n  window Main {{ Counter(on counted(_) {{}}) }}\n}}\n");
+    folder.write("my-counter.mos", &both);
+    let ran = folder.run(&["build", "my-counter.mos", "--lib", "-t", "web"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    assert!(read("index.js").contains("prefers-contrast:more"));
 }
 
 /// What a part of another page can't have yet is an error with its place, and nothing is written.
 #[test]
 fn says_what_elements_cant_have() {
-    let folder =
-        Folder::package("export component Note {\n  Layer(anchor: .window) { Text(\"a\") }\n}\n");
-    let ran = folder.run(&["build", "--lib", "-t", "web"]);
-    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
-    let said = [&*ran.out, &*ran.err].concat();
-    assert!(said.contains("main.mos:2:3"), "{said}");
-    assert!(said.contains("can't have this yet: `Layer`"), "{said}");
-    assert!(said.contains("send an event"), "{said}");
-    assert!(!folder.path().join("dist/lib-web/index.js").exists());
-    // The message names what can be taken instead.
     let folder = Folder::package(
-        "import std.ui.{TextField}\n\nexport component Note {\n  state text = \"\"\n  TextField(label: \"a\", value: bind text, error: text)\n}\n",
+        "import std.ui.{Button}\n\nexport component Note {\n  consume notifications\n  Button(on click => await notifications.show(\"a\", to: \"/b\")) { \"a\" }\n}\n",
     );
     let ran = folder.run(&["build", "--lib", "-t", "web"]);
     assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
     let said = [&*ran.out, &*ran.err].concat();
-    assert!(said.contains("main.mos:5:3"), "{said}");
-    assert!(said.contains("a view that is always there"), "{said}");
+    assert!(said.contains("main.mos:5:"), "{said}");
+    assert!(
+        said.contains("can't have this yet: the place of a message"),
+        "{said}"
+    );
+    assert!(said.contains("send it an event"), "{said}");
+    assert!(!folder.path().join("dist/lib-web/index.js").exists());
 }
 
 /// As [`makes_programs`], with another library: `MOSAIC_EMBED_LIBRARY`.

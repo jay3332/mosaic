@@ -3,6 +3,7 @@
 import frame.puzzle.{About, Input, Invented, Puzzle, Reply, Scene, Spot, Way}
 import frame.random.{Random}
 import frame.reading.{Reader}
+import std.input.{PointerButton}
 import tents.errors.{mistakes_in}
 import tents.make.{campground, tents_text}
 import tents.matching.{matched}
