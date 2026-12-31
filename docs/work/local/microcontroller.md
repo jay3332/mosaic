@@ -1,7 +1,7 @@
 # Do the goals for microcontrollers hold?
 
 Status: ready
-Updated: 2026-12-29 06:08 UTC
+Updated: 2026-12-31 00:07 UTC
 Paths: crates/mosaic_c/device, crates/mosaic_c/runtime/src/pools.h (one constant), crates/mosaic_c/README.md (one line), docs/design/reach.md (section 4)
 
 By the eighth machine. Step 1 of "Microcontrollers" in [reach.md](../../design/reach.md#4-small-devices).
@@ -56,6 +56,15 @@ GCC 15.2.1 with `-Os` (`paint.c` with `-O2`), 320 × 240, 16 lines at a time.
 - A Cortex-M3 needs 50.8 and 191.6 kB, a Cortex-M7 the same as M4F.
 - The counter has only the letters that it shows: ten digits with 52 px, and those of "Less" and "More". Settings has all of ASCII in five fonts, about 8 kB each.
 
+**Two days later**, with the same compiler, before and after limits such as `max_width: 50%` and `.hug` came to devices ([device-limits](device-limits.md)). The library and the generator had changed too, which is why the first row differs from the table above.
+
+| | counter, M4F | counter, M7 | counter, M3 | counter, M0+ | settings, M4F | settings, M7 | settings, M3 | settings, M0+ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Before | 47,912 | 48,088 | 49,046 | 59,257 | 169,054 | 169,250 | 168,999 | 183,231 |
+| After | 48,476 | 48,632 | 49,608 | 59,803 | 169,558 | 169,734 | 169,501 | 183,705 |
+
+The counter has no such limit, and pays 1.2 % (0.9 % on M0+) for them. Memory is the same to the byte. The counter runs 0.7 to 1.7 % more instructions. In settings it is 5 to 6 % for the first picture. An early exit for views without a limit came after these numbers.
+
 ### Memory, in bytes, M4F
 
 | | counter | settings |
@@ -96,7 +105,7 @@ Times are in ms. The dialog dims everything behind it and has a large soft shado
 - **SPI** is pixels × 16 bits ÷ clock, without pauses. 40 and 62.5 MHz are assumptions. What a display allows is in its data sheet, which I haven't looked up. With a second set of lines, painting and sending overlap, and a frame takes about as long as the slower of the two.
 - Code for M0+ ran on QEMU's M3, which knows all its instructions. QEMU has no M0+ with enough memory.
 - **Pictures**: 11 of them are in `device/expected`. They are the same on all four processors. I looked at them beside pictures of `mosaic render` at the same size: positions, sizes, line breaks and colors agree by eye. They weren't compared pixel by pixel.
-- **The test** (`device/run.py`) builds and runs both programs on M4F and M0+ in 15 seconds. It isn't in CI, which has neither QEMU for ARM nor the compiler.
+- **The test** (`device/run.py`) builds and runs both programs on M4F and M0+ in 15 seconds. `try.yml` runs it on all four, with `mosaic_c` among the crates, if `crates/mosaic_c/device` isn't that of `main`.
 - Tools: xPack QEMU Arm 9.2.4-1 and xPack GNU Arm Embedded GCC 15.2.1-1.1, from their releases on GitHub. The checksums were right.
 
 ## What of the core fits

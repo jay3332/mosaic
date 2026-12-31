@@ -9,6 +9,7 @@ name: Try
 #   as a patch: read every line before you keep it
 #   `-f features='mosaic_fuzz/js mosaic_fuzz/c'` turns on features that aren't on by themselves. With these two, random programs are compared
 #   on pages and as native programs too
+# With `mosaic_c` among the crates, a job of its own runs two programs on small chips in QEMU, if `crates/mosaic_c/device` isn't that of `main`.
 on:
   push:
     branches: ["local/**"]
@@ -121,3 +122,63 @@ jobs:
           retention-days: 3
       - if: always() && runner.os == 'Linux'
         run: cargo fmt $PARTS --check && cargo clippy $PARTS $FEATURES --all-targets --no-deps -- -D warnings
+
+  # Programs for small devices, on four chips that QEMU plays. It fails if one doesn't build or run, or shows another picture. The sizes are only
+  # printed. Pictures that differ are in the artifact `chips`, beside those of `crates/mosaic_c/device/expected`.
+  chips:
+    name: Small devices
+    # The spaces keep `mosaic_check` and others out.
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      && inputs.system == 'ubuntu-latest' && contains(format(' {0} ', inputs.crates), ' mosaic_c ')
+      || contains(github.event.head_commit.message, '[test ')
+      && (contains(github.event.head_commit.message, ' mosaic_c ') || contains(github.event.head_commit.message, ' mosaic_c]'))
+    runs-on: ubuntu-latest
+    concurrency:
+      group: try-chips-${{ github.ref }}
+      cancel-in-progress: true
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_DEV_OPT_LEVEL: 0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Whether they are other than on main
+        id: device
+        run: |
+          git fetch -q --depth 1 origin main
+          git diff --quiet FETCH_HEAD HEAD -- crates/mosaic_c/device || echo "changed=true" >> "$GITHUB_OUTPUT"
+      - if: steps.device.outputs.changed
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: chips
+          cache-on-failure: true
+      # With other versions, sizes and pictures can differ.
+      - if: steps.device.outputs.changed
+        name: The compiler for ARM, QEMU and Pillow
+        working-directory: ${{ runner.temp }}
+        run: |
+          get() {
+            curl -sSfLO "$1/$2" && curl -sSfLO "$1/$2.sha" && sha256sum -c "$2.sha" && mkdir "$3" && tar xzf "$2" -C "$3" --strip-components=1
+          }
+          from=https://github.com/xpack-dev-tools
+          get $from/qemu-arm-xpack/releases/download/v9.2.4-1 xpack-qemu-arm-9.2.4-1-linux-x64.tar.gz qemu
+          get $from/arm-none-eabi-gcc-xpack/releases/download/v15.2.1-1.1 xpack-arm-none-eabi-gcc-15.2.1-1.1-linux-x64.tar.gz gcc
+          python3 -m venv python && python/bin/pip -q install pillow==13.0.0
+          echo "QEMU=$PWD/qemu" >> "$GITHUB_ENV"
+          echo "ARM_GCC=$PWD/gcc" >> "$GITHUB_ENV"
+          echo "$PWD/python/bin" >> "$GITHUB_PATH"
+      - if: steps.device.outputs.changed
+        run: cargo build -p mosaic_c --example build
+      - if: steps.device.outputs.changed
+        run: MOSAIC_BUILD=$PWD/target/debug/examples/build python3 crates/mosaic_c/device/run.py --measure --out "$RUNNER_TEMP/chips"
+      - if: failure() && steps.device.outputs.changed
+        uses: actions/upload-artifact@v4
+        with:
+          name: chips
+          path: ${{ runner.temp }}/chips/**/*.png
+          if-no-files-found: ignore
+          retention-days: 3

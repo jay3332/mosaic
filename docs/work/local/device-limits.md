@@ -1,8 +1,8 @@
 # Limits that are no lengths, on small devices
 
 Status: working
-Updated: 2026-12-31 00:04 UTC
-Paths: crates/mosaic_c/device/, crates/mosaic_c/src/whole/device.rs, crates/mosaic_tools/src/build/device/tests.rs
+Updated: 2026-12-31 00:07 UTC
+Paths: .github/workflows/try.yml, crates/mosaic_c/device/, crates/mosaic_c/src/whole/device.rs, crates/mosaic_tools/src/build/device/tests.rs
 
 From `local/batch-1`. A device knew only lengths as `min_width`, `max_width`, `min_height` and `max_height`. It left out `.hug` and percentages, and refused a program that wrote one.
 
@@ -15,6 +15,12 @@ From `local/batch-1`. A device knew only lengths as `min_width`, `max_width`, `m
   - A word that is longer than its place breaks, in every row and column.
 - `height: 50%` in a view that is as high as its content counts as no height, as everywhere.
 - `crates/mosaic_c/device/run.py` runs again. The C from the example `build` named functions that a chip doesn't have, and `tools/assets.py` stopped with new versions of Pillow.
+
+- **A job in `try.yml`** runs `run.py` on the four chips, beside the tests: with `mosaic_c` among the crates, if `crates/mosaic_c/device` isn't that of `main`. It fails if a program doesn't build or run, or a picture differs. Sizes are only printed. The versions of the compiler, QEMU and Pillow are fixed.
+- **The seven pictures of `settings` in `device/expected` are new.** I looked at each beside the old one. Every view and every line of text is where it was. What differs:
+  - The outlines of fields, circles and the switch that is off are darker. That is `7bca7bbcf`, which has set `line_strong` from a lightness of 0.63 to 0.605, so that controls stand out 3 to 1. Both values give exactly the two colors of the pictures. It is nearly everything that differs, and what is left at these outlines is their soft edges.
+  - One to a few single pixels in letters. Neither the font nor what draws it has changed since, so another version of Pillow is likely. I haven't checked that.
+- A view without any limit leaves early, so that it costs next to no time.
 
 ## What it costs
 
@@ -30,6 +36,7 @@ From `local/batch-1`. A device knew only lengths as `min_width`, `max_width`, `m
 - Memory is the same to the byte: static, the heap and the stack.
 - Instructions: 0.7 to 1.7% more in `counter`. In `settings` 5 to 6% more for the first picture, 4% for a choice, and 1 to 3% for the rest.
 - All pictures are the same before and after, on the four chips.
+- These numbers are from before the early exit.
 
 ## How it was tested
 
@@ -40,14 +47,14 @@ From `local/batch-1`. A device knew only lengths as `min_width`, `max_width`, `m
 ## Not confirmed
 
 - The C runs on the four chips in QEMU (run 52866217322). The tests above haven't run yet.
-- The pictures of `settings` in `device/expected` are older than its look today, before and after this change alike. The two that were compared pixel by pixel differ by at most 16 of 256 in a color.
+- The job in `try.yml` hasn't run yet, and the early exit isn't compiled.
+- The new pictures are from this change on `local/batch-1`. The job shows whether `local/batch-2`, which is in here now, looks the same.
 - `large_text.mos` is a file of tests that look for views by their role, which a device doesn't have. The second test above has the case with the number from it, in the usual size.
 
 ## Questions
 
-- Are about 550 bytes too much for a program without such limits? A flag could leave out `.hug` and percentages. There is no such flag in the runtime yet: today the linker leaves out what nobody calls. `driver::device::project` would write a line into the project, depending on what the C of the program names. The functions that are only there for this have about 350 bytes, so that is about the most that a flag can save without more changes.
-- Should `try.yml` run `run.py` for changes in `crates/mosaic_c/device`? Nothing runs it now, and so nobody saw that it didn't work any more. Without a cache it took 15 s to install, 5 min to build the example and 27 s for both programs on four chips. The pictures of `settings` would have to be accepted anew first.
+None.
 
 ## For others
 
-Nothing.
+- Whoever changes how `examples/settings.mos` or `counter.mos` looks on a device gets a failed job `Small devices`. Look at the pictures in its artifact `chips`, and put them into `crates/mosaic_c/device/expected` if they are right: `settings-first.png` is `settings-m4f/first.png` there.
