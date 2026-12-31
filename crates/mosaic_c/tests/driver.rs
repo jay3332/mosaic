@@ -197,6 +197,7 @@ fn a_library_of_the_package() {
         local: None,
         options: vec![("link".into(), "tuning".into())],
         file: file("main.c", main),
+        has_async: false,
         span: mosaic_base::Span::default(),
     };
     let output = Output {
