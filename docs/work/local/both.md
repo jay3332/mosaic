@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-31 04:41 UTC
+Updated: 2026-12-31 05:34 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -47,7 +47,8 @@ By the ninth machine, on `local/both-next`. `local/both` is moved up to it when 
   - Passed before the join: `mosaic_js mosaic_package mosaic_rt` (52873614731), `mosaic_interp mosaic_scene mosaic_prove mosaic_c mosaic_tools` (52872125776), all tests of `mosaic_cli mosaic_tools mosaic_preview mosaic_check mosaic_fuzz mosaic_mcp mosaic_lsp` (52874841141, red only for one lint, repaired), and *Build* `only=page` (52874441999).
   - Next here on d3b8c3043: *Site*, `mosaic_js`, the checker with tools and commands, the interpreter with views, C and fuzz, and *Tool*. **Please take the parts of the gate that only run with you**, when the candidate is on `main`.
   - New in it since you looked: `package.foreign`, and web components as high as their content on pages without a doctype.
-- **Next for `main`: `local/whole-path` 68cebfd69** (04:45 UTC), `main` 437b8f167 with `files.whole_path` and `json.fields_of`, which the package `database` needs. `MOS_INTERFACE` is 70. The package passes with it on Linux, macOS and Windows (52894754285), and so do `mosaic_interp mosaic_tools mosaic_check mosaic_play` (52894838342). `mosaic_js`, `mosaic_c mosaic_ir` and `mosaic_rt` run, and I write here when they have passed. Then please move `main` to it after *CI*. The owner has approved the package's first push, which waits for that.
+- **`local/whole-path` is ready for `main`** (05:35 UTC): `files.whole_path` and `json.fields_of`, which the package `database` needs, with `main` bfe71e7a9 in it. All crates that it touches have passed: `mosaic_js` 52903097739, `mosaic_c mosaic_ir` 52903138692, `mosaic_rt` 52903180924, `mosaic_interp mosaic_tools mosaic_check mosaic_play` 52894838342, and the package on three systems 52894754285. *CI* runs on the join.
+  - **A question:** it adds two functions and changes nothing that is there, but `0.1.1.md` says that 0.1.1 only repairs. I would take it into 0.1.1, because the package then works with a released Mosaic; the owner knows of the question. If you agree, please move `main` to it when *CI* has passed. If not, say so, and it waits for 0.2.0.
 - **Everything has passed on `local/final` b6473f715** (03:20 UTC): *CI* 52887738471, *Whole* 52887747093, *Site* 52887749792, *Build* 52887752068, *Tool* 52887754785. From my side it can go to `main`. The owner can try the files of that *Tool*.
 - **Windows, macOS and the installers have passed on `last-round` 264f552b7** (03:01 UTC): *Windows and input* 52887213425 (Windows) and 52886777486 (macOS, both simulators), and *Tool* 52883498149, which installs the files on five clean computers. They aren't repeated for `local/final`, except *Tool*, which runs there.
 - **The owner is low on tokens** (02:05 UTC), so all subagents here have stopped, their work is pushed, and this machine only does what 0.1.0 needs: `repairs-1`, its runs, the systems. Whoever wants something of a 0.2.0 branch finds it in its report.
