@@ -55,6 +55,8 @@ fn short(mut number: usize) -> String {
 /// Gives names that aren't taken.
 struct Free {
     taken: HashSet<String>,
+    /// `c` is taken if `C` is.
+    ignores_case: bool,
     next: usize,
     /// The first number that a readable name can have which is taken.
     numbers: HashMap<String, usize>,
@@ -64,9 +66,25 @@ impl Free {
     fn new(taken: impl Iterator<Item = &'static str>) -> Self {
         Self {
             taken: taken.map(str::to_string).collect(),
+            ignores_case: false,
             next: 0,
             numbers: HashMap::new(),
         }
+    }
+
+    fn ignoring_case(mut self) -> Self {
+        self.ignores_case = true;
+        self.taken = self.taken.iter().map(|it| it.to_lowercase()).collect();
+        self
+    }
+
+    /// Whether the name was free. It isn't anymore.
+    fn take(&mut self, name: &str) -> bool {
+        self.taken.insert(if self.ignores_case {
+            name.to_lowercase()
+        } else {
+            name.to_string()
+        })
     }
 
     fn short(&mut self) -> String {
@@ -74,7 +92,7 @@ impl Free {
             let name = short(self.next);
             self.next += 1;
             // Extensions that hide advertisements hide what begins so.
-            if !name.starts_with("ad") && self.taken.insert(name.clone()) {
+            if !name.starts_with("ad") && self.take(&name) {
                 return name;
             }
         }
@@ -83,14 +101,14 @@ impl Free {
     /// The readable name, with a number if it is taken.
     fn readable(&mut self, name: &str) -> String {
         let name = kebab(name);
-        if self.taken.insert(name.clone()) {
+        if self.take(&name) {
             return name;
         }
-        let next = self.numbers.entry(name.clone()).or_insert(2);
         loop {
+            let next = self.numbers.entry(name.clone()).or_insert(2);
             let numbered = format!("{name}-{next}");
             *next += 1;
-            if self.taken.insert(numbered.clone()) {
+            if self.take(&numbered) {
                 return numbered;
             }
         }
@@ -127,14 +145,15 @@ enum Named {
 }
 
 impl Names {
-    /// Finds names for all that is in the entries, and in `more` texts that belong to none. No class is called `taken`.
+    /// Finds names for all that is in the entries, and in `more` texts that belong to none. In parts of other pages, no class is called `part`, and none
+    /// differs from another one only by its case: in a page without a `<!doctype>`, browsers take `.c` for `.C`.
     pub fn new(
         entries: &Entries,
         symbols: &Symbols,
         views: &IndexVec<ViewId, View>,
         more: &[String],
         dev: bool,
-        taken: Option<&'static str>,
+        part: Option<&'static str>,
     ) -> Self {
         let mut names = Self {
             of: entries.of.clone(),
@@ -199,7 +218,10 @@ impl Names {
             }];
             (if dev { 0 } else { usize::MAX - count }, place, *named)
         });
-        let mut free = Free::new(reserved().chain(CLASSES_OF_RUNTIME).chain(taken));
+        let mut free = Free::new(reserved().chain(CLASSES_OF_RUNTIME).chain(part));
+        if part.is_some() {
+            free = free.ignoring_case();
+        }
         let view_name = |id: EntryId| views[entries.all[id].views[0]].name.clone();
         for (named, _) in list {
             let name = match named {
@@ -376,5 +398,15 @@ mod tests {
             [free.readable("Row"), free.readable("Row")],
             ["row-2", "row-3"]
         );
+    }
+
+    #[test]
+    fn names_that_differ_not_only_by_case() {
+        let mut free = Free::new(["C"].into_iter()).ignoring_case();
+        let names: Vec<String> = (0..100).map(|_| free.short()).collect();
+        assert_eq!(names[..3], ["a", "b", "d"]);
+        let all: HashSet<String> = names.iter().map(|name| name.to_lowercase()).collect();
+        assert_eq!(all.len(), names.len());
+        assert_eq!(free.readable("A"), "a-2");
     }
 }
