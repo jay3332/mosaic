@@ -42,6 +42,16 @@ Paths: crates/mosaic_fuzz, crates/mosaic_scene, crates/mosaic_js, crates/mosaic_
 - **The check of the optimizer** told of mistakes that were none: after an input was folded away (`ui` 84157), for a computed value that a call writes, and for a call that got the code of a computed value before that turned out to be constant (`ui` 90126).
 - **Random programs:** a trait's type got `int` where the trait asks for another trait (`nested` 978351), a constant became too large for those that are worked out from it (978760), and `float(match …)` got a branch with a division, which is an error (978063). What a value held that was tried when a native program stops isn't told of any more (`ui` 86379): the notes on the runtime say that it stays until the end. The subject of a `match` got the wrong type where it isn't an optional any more (`nested` 975305), and layouts and grids had become rare because of the new parts.
 
+The state with the small prelude (`local/batch-2` up to cd58f25f3, and `local/layout-test`), and what was still open here:
+
+- **The merge.** In `crates/mosaic_js/src/runtime.rs` the list of parts is that of `batch-2` with `ALONG` from here in it. In `crates/mosaic_rt/tests/layout.rs` both sides had repaired the same test, and the form of `layout-test` stays, which allows more. In `layer.js` both had only changed the same lines of imports. `mosaic fix` wrote the imports of 26 programs of the corpus, and one of them expected its mistake two lines further up. The notices of native programs lacked the library that `batch-2` had added.
+- **Components that show nothing but each other** broke off the checker, because its stack overflowed. Now that is `component.endless`, as for one that shows itself.
+- **A `draw` or `layout` without its function** ended the checker in `rewrite.rs`, if `App` shows it and another drawing is a shader. Now it has a function that does nothing after its mistake was found, so whatever looks at the whole program can go on.
+- **The number of items of a list that is written out** (`ui` 87206 and 89502, `nested` 978144, 979108, 979433 and 980439). It is known, whatever its items change, and `refine.unproved` doesn't come any more.
+- **`float(if n > 1 { n / 3 } else { n })`** (`ui` 84783) says that the whole number is meant, as `float(n / 3)` does. This holds for what the branches of an `if` or a `match` give, for all types that a number is converted to. In a call inside of a branch, or in a `let` there with another type, the division is still refused. The specification had said this only for the plain form, and has half a sentence more now. Random programs write it again.
+- **The type of a list with a fixed length that a function of the library changes** (`unfinished` 1584). `three.swap(0, 2)` was right, and only the check of the inner form said otherwise. Now it knows that a function may take a place of an `int[3]` for a `List<int>`. That the condition still holds afterwards is checked before.
+- **`imports_for`**, which writes the imports of random programs and of pieces of code, left out a service that is consumed if a test has a variable of the same name, as in `let secrets = TestSecrets()`, or if something else is imported from a module of that name.
+
 Mistakes in the scene, found with random scenes (`anything_at_any_time`). The numbers are those of `MOSAIC_FROM`:
 
 - A limit that is no length, such as a part of what is around, didn't count again once a stronger style with a length was gone (2881).
@@ -88,45 +98,3 @@ False alarms of these tests are gone too (1e300 as a time, motions slower than a
 
 - The specification says that Tab selects the whole text of a `TextInput`. Chromium does this for a field of one line. In one of several lines it leaves the caret where it was, also on our pages. Tests on a page follow the specification, so they differ there from what a person sees. Should the page select it itself, or should the specification leave out fields of several lines, as browsers do?
 - `pointer_down` goes to several views, too. If the handler of an inner one moves the focus, `blur` and `focus` come on a page before the outer one hears of the press, and after it elsewhere. Repairing this as for keys needs care, because a press ends in the middle if something is disabled, and it costs all programs with both some bytes. Is that worth it?
-
-## For others
-
-All of these are still there with 8143c457a.
-
-- **Checker, crash: two components that show each other.** The stack overflows and the process ends, also in `mosaic check` and in the editor's server. It needs no unfinished program, only that each is the outermost view of the other. One that shows itself is told of (`component.endless`). `unfinished` 97998, 139237, 161231 with the files of 169ccd485, and 323490, 680820 and 696796 with those of later commits.
-
-  ```mosaic
-  component A { B() }
-  component B { A() }
-  ```
-- **Checker, panic in `mosaic_ir/src/mono/rewrite.rs:282`** (the index is 4294967295, which stands for a `draw` whose code is missing). `unfinished` 298789 with the files of 169ccd485. `mosaic check` breaks off with it too. In both cases the brackets are never closed.
-
-  ```mosaic
-  draw A() {
-    func pixel(at: Point, size: Size, behind: Layer) -> Color {
-  draw B() {
-  component App {
-    B()
-  ```
-- **Checker, `refine.unproved` for a right program** (`ui` 87206, `nested` 978144, 979108, 979433, 980439 and `ui` 89502). The number of items is known, but isn't seen if one item reads what another one can change, as a call that gets a lambda and a call of a function with `needs { }` do. `value_term` in `body/proof.rs` forgets the whole list then. It could forget only the items, because a list that is written down has as many as it has.
-
-  ```mosaic
-  func run<T>(f: () -> T) -> T = f()
-  func one() -> int needs { } = 1
-  func a() { let a: int[3] = [run(() => 9), one(), 0] }
-  ```
-- **Checker, `type.whole_division` for a conversion that is written down** (`ui` 84783). `float(n / 3)` is right, but with an `if` or a `match` in between the division is refused, and the note recommends the `float(…)` that is there.
-
-  ```mosaic
-  func a(n: int) -> float = float(if n > 1 { n / 3 } else { n })
-  ```
-- **Checker, a wrong type in the inner form of a right program** (`unfinished` 1584, with the files of 36cef981c): `invalid IR: a place of type int[3] is recorded as List<int>`. Only the check that random programs do says it, and the program itself runs right. Without the `swap` it is right as well.
-
-  ```mosaic
-  func main() {
-    var three: int[3] = [3, 1, 2]
-    three.swap(0, 2)
-    let texts: string[3] = three.map(n => "$n!")
-    print(texts.join(" "))
-  }
-  ```
