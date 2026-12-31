@@ -1,12 +1,14 @@
 # The prover: packages at every size of text, and examples for lists
 
-Status: working
-Updated: 2026-12-31 00:13 UTC
+Status: waiting for 0.2.0
+Updated: 2026-12-31 01:44 UTC
 Paths: crates/mosaic_{prove,fuzz,ir,interp}, std/ui
 
 This goes on from [`prove-right`](prove-right.md) as of `627a4541b`, on `local/all-next`.
 
-**What was compiled and what wasn't.** The Tool build of `d1a72933d` succeeded. On `741b7149f`, `mosaic_ir` (247), `mosaic_fuzz` (74) and 104 tests of `mosaic_prove` have passed on another machine, `library`, `programs` and `agree` among them. Eight tests of `mosaic_prove` and a picture of `mosaic_interp` failed, see below. The repairs aren't compiled yet.
+**What was compiled and what wasn't.** The Tool build of `24442550f` succeeded, which is everything here but the report. On `741b7149f`, `mosaic_ir` (247), `mosaic_fuzz` (74) and 104 tests of `mosaic_prove` have passed on another machine, `library`, `programs` and `agree` among them. Eight tests of `mosaic_prove` and a picture of `mosaic_interp` failed, see below. No test has run since they were repaired.
+
+**In 0.1.0** are only the repairs of `SelectionBar`, `NumberField` and `TileList` with tests of their own, on `local/repairs-1`, and a sentence in chapter 15 of the guide: a package without an `app` is only proved for the usual size of text. That sentence has to go when this branch comes in.
 
 ## Done
 
@@ -36,7 +38,7 @@ New exceptions in `tests/library.rs`, each with its reason: `TimeCells`, `Number
 
 | Test | Why it failed | Now |
 | --- | --- | --- |
-| `background.rs` | A real loss: with six sizes of text the solver reads several times as many facts for each step, and the search for the way to a state ended before it was there. The same happened in an app that follows the size of text | Where no way was found, the usual size is asked alone. Only an example counts from there, never a proof. It isn't done for `fits`, which nobody wrote |
+| `background.rs` | A real loss: with six sizes of text the solver reads several times as many facts for each step, and the search for the way to a state ended before it was there. The same happened in an app that follows the size of text | Where no way was found, the usual size is asked alone. Only an example counts from there, never a proof. It isn't done for `fits`, which nobody wrote. With the command, all statements of `background.mos` have their answers again, in 10 s where it was 5 |
 | `direction.rs` | The test left out a component that no app uses | It keeps what is exported |
 | `languages.rs`, five tests | At 200 % the texts stick out in every language | The programs have an app with `text_scale = 1`, since they are about languages |
 | `spec.rs`, `InviteRow` | It is 76 px high at the usual size, and higher with larger text | The test says both, and the example in the specification says which size it means |
@@ -71,10 +73,12 @@ The library with `17b856c1d` and `24e505e68`, one after the other on this machin
 
 Of the 501 s more, `ChipField` takes 131, `RowList` 65, `Table` 44, `TileList` 44 and `Select` 43. 36 `RadioGroup`s are answered that weren't. Without an app, three components lost something: `Steps` its example, `Minutes` its proof, which is the `NumberField` in it, and `Disclosure`, which still has its example, but now it isn't known whether there is more.
 
-## Not confirmed
+## What is left
 
-- What was repaired after the tests, and the words of `overflow`.
-- The time of the whole library next to `main`.
+- All of `mosaic_prove`, and `library` of `mosaic_interp`, on the tip.
+- `messages.rs`, `overflow`: it still fails. When it does, it prints the new words. Read them, and write them into `tests/messages/overflow.txt` if they are right (`MOSAIC_PROVE_WRITE=1`).
+- The time of `--test library` next to `main`, one after the other on the same machine, twice each. The limit is 1.5 times `main`. If it is more, `ChipField` and `Table` come first: they took 175 of the 501 s more, and are unknown before and after.
+- With `batch-2`, `Places` and `ManyPlaces` are exceptions there already.
 
 ## Questions
 
