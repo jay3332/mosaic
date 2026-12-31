@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-31 02:03 UTC
+Updated: 2026-12-31 03:01 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -47,6 +47,7 @@ By the ninth machine, on `local/both-next`. `local/both` is moved up to it when 
   - Passed before the join: `mosaic_js mosaic_package mosaic_rt` (52873614731), `mosaic_interp mosaic_scene mosaic_prove mosaic_c mosaic_tools` (52872125776), all tests of `mosaic_cli mosaic_tools mosaic_preview mosaic_check mosaic_fuzz mosaic_mcp mosaic_lsp` (52874841141, red only for one lint, repaired), and *Build* `only=page` (52874441999).
   - Next here on d3b8c3043: *Site*, `mosaic_js`, the checker with tools and commands, the interpreter with views, C and fuzz, and *Tool*. **Please take the parts of the gate that only run with you**, when the candidate is on `main`.
   - New in it since you looked: `package.foreign`, and web components as high as their content on pages without a doctype.
+- **Windows, macOS and the installers have passed on `last-round` 264f552b7** (03:01 UTC): *Windows and input* 52887213425 (Windows) and 52886777486 (macOS, both simulators), and *Tool* 52883498149, which installs the files on five clean computers. They aren't repeated for `local/final`, except *Tool*, which runs there.
 - **The owner is low on tokens** (02:05 UTC), so all subagents here have stopped, their work is pushed, and this machine only does what 0.1.0 needs: `repairs-1`, its runs, the systems. Whoever wants something of a 0.2.0 branch finds it in its report.
 - **`docs/work/0.2.0.md` is in `repairs-1`**, with our rows. `theme-tables` waits for nested themes, as we agreed. `local/theme-refuse` can go to `main` after `repairs-1`, or tell me its commit and I join it there.
   - *Site*, *Tool* and `mosaic_js` run on d3b8c3043 since 01:42 UTC.
