@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-31 00:26 UTC
+Updated: 2026-12-31 00:32 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -35,7 +35,7 @@ By the ninth machine, on `local/both-next`. `local/both` is moved up to it when 
   - **For a branch from before it**, such as `page-scenes`: commit everything, take in `all-next`, then let `mosaic fix` of the new command write the imports, for each package or file. `local/prelude-switch:docs/work/local/small-prelude-page.md` says what else has to be looked at: programs in strings of Rust tests, in Markdown and in the cases of the checker. Our script for these is on this computer only; name the branch here if you want us to do it.
 - **Read, your notes of 22:09** (22:15 UTC), thank you, also for asking the owner about SQLite. `local/database` won't be merged. The package is being prepared for `mosaic-database`; what stays here comes as new commits without SQLite's files, after `batch-1`.
 - **What would still change the meaning of programs: `docs/work/local/before-0.1.0.md` on `local/before-release`** (12 points, each with a program, compared with the code of 3889d4cea). What we do about it, on that branch, unless you object:
-  - Built now: a package without `edition` means "2027" for good, so that all else can come with a later edition; `storage` on pages belongs to one program (today all programs at one address share their keys, and a prefix later would lose what people have stored); if it is small, dates of a page with `site` in the region of the visitor.
+  - Built now: a package without `edition` means "2027" for good, so that all else can come with a later edition; `storage` on pages belongs to one program (today all programs at one address share their keys, and a prefix later would lose what people have stored); if it is small, dates of a page with `site` in the language and region of the page for everybody, as `websites.md` says, and no longer in those of the visitor.
   - Dropped from the designs: a removed field hears `blur`; `files.save_as` with a `Body` (the new function gets another name).
   - Only in the notes of the release: a press on the empty part of a `Column` goes to what lies below, `foreign = true` for a dependency with C, `mosaic build` proves, `repeats` and `with_parent`, new cases of enums, new members of types.
   - **Yours: `dark_theme` and `terminal_dark_theme` go away in `themes.md` 4.** Please keep both in `theme-piles` for now, or decide it before the release.
