@@ -164,6 +164,7 @@ static const struct {
     {"selection_end", KIND_I32},
     {"caret_first", KIND_BOOL},
     {"enter_submits", KIND_BOOL},
+    {"field_keys", KIND_BOOL},
 };
 static const char *const node_names[] = {"Row", "Column", "Box", "Grid", "Flow", "Scroll", "Text", "Span", "TextInput", "Image", "Icon", "Layer", "Canvas", "Custom", "Platform", "SceneView", "Group", "Mesh", "Lamp", "Stroke", "Pin", "Backdrop", "Figure", "Limb", 0};
 static const char *const tap_names[] = {"selection", "impact", "success", "warning", "error", 0};

@@ -511,6 +511,8 @@ A click by Enter or Space has 3 as its `$kind`, `.keyboard`: `onKeyDown` and `on
 
 Several handlers for one event of a node, from a component, its users and gestures, are one function that calls them in order: the root view's own first. For `key` it ends with the first that gives `true`.
 
+A key that types goes only to handlers on the field with the focus: on the `<input>` itself, and on a node with `_types = true`, which the outermost view of a component has that is a field, if a use of it gives a handler for `key` (`field_keys`).
+
 *Gestures.* The body of a gesture is written into the component, with its cells. It is an object of its own beside the node, whose handlers run before those of the view, in one turn with them:
 
 ```js

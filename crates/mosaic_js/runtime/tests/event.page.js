@@ -437,6 +437,32 @@ test('key_up: for the view that used the key, once, or before it goes up', async
   b.focus(), await input('keydown', 'x'), m.turn(() => b.disabled = true), same(taken(), ['blur', 'b x false']), await input('keyup', 'x');
   b.disabled = false, b.focus(), await input('keydown', 'x'), m.turn(() => b.remove()), await input('keyup', 'x'), same(taken(), []);
 });
+test('what is typed goes to the field before it goes to the views around it', async () => {
+  listen();
+  let a, b, i, t;
+  page(`<div id=a><div id=b><input id=i><textarea id=t></textarea></div><input id=r readonly><button id=c>c</button></div>`, (o, find) => {
+    a = find('#a'), b = find('#b'), i = find('#i'), t = find('#t');
+    a._key = e => { log.push('a ' + e.key); return !e.ctrlKey };
+    b._key = e => { log.push('b ' + e.key) };
+  });
+  const press = async (...keys) => { for (const key of keys) await input('press', key) };
+  i.focus(), await press('n', 'Space', 'N'), same([taken(), i.value], [[], 'n N']);
+  t.focus(), await press('x', '1'), same([taken(), t.value], [[], 'x1']);
+  await press('Enter', 'Backspace', 'ArrowLeft', 'Escape'), same([taken(), t.value], [['Enter', 'Backspace', 'ArrowLeft', 'Escape'].flatMap(k => ['b ' + k, 'a ' + k]), 'x1']);
+  await press('Control+j'), same(taken().filter(s => s.endsWith('j')), ['b j', 'a j']);
+  // One on the field, and one on the component that it is the field of.
+  i.focus(), i._key = e => { log.push('i ' + e.key); return e.key === ',' }, await press('o', ','), same([taken(), i.value], [['i o', 'i ,'], 'n No']);
+  b._types = true, await press('p'), same([taken(), i.value], [['i p', 'b p'], 'n Nop']);
+  // Where nothing can be typed, everything goes outward.
+  for (const id of ['#r', '#c']) document.querySelector(id).focus(), await press('n'), same(taken(), ['a n']);
+});
+test('which keys type', () => {
+  const field = document.createElement('input');
+  const typed = (key, more) => m.isTyped(new KeyboardEvent('keydown', { key, ...more }), field);
+  same([typed('a'), typed(' '), typed('é'), typed('A', { shiftKey: true }), typed('@', { ctrlKey: true, altKey: true, modifierAltGraph: true })], [true, true, true, true, true]);
+  same([typed('Enter'), typed('Dead'), typed('Unidentified'), typed('a', { ctrlKey: true }), typed('a', { metaKey: true }), typed('a', { ctrlKey: true, altKey: true })], [false, false, false, false, false, false]);
+  same(typed('å', { altKey: true }), m.isApple()), field.readOnly = true, same(typed('a'), false);
+});
 test('Key.base: the key without Shift and Alt, in Latin letters', () => {
   const keys = [['s', 'KeyS'], ['S', 'KeyS', 1], ['a', 'KeyQ'], ['\u0441', 'KeyC'], ['\u0421', 'KeyC', 1], ['>', 'Period', 1], ['\u00df', 'KeyS', 0, 1], ['\u00f6', 'Semicolon'], [' ', 'Space'], ['Enter', 'Enter'], ['F1', 'F1']];
   same(keys.map(([key, code, shiftKey, altKey]) => { const k = m.keyData(new KeyboardEvent('keydown', { key, code, shiftKey: !!shiftKey, altKey: !!altKey })); return [k.$text, k.$base] }),

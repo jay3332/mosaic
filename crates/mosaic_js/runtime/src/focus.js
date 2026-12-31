@@ -126,7 +126,13 @@ export const clearFocus = () => { now._focus = loseFocus };
 /** For a new view with `autofocus`. The first one wins, and `focus.to` wins over it. */
 export const autofocus = el => { now._auto ||= () => { if (el.isConnected) giveFocus(el) } };
 
-/** `keydown`. Views get the key from the inside out until one uses it, then it does what it usually does. */
+/** Whether a key writes a text into an element. Option writes signs, and Alt writes nothing on other systems. */
+export const isTyped = (e, el) => /^(input|textarea)$/.test(el.localName) && !el.readOnly && /^[03]$/.test(keyNumber(e.key))
+  && (!e.ctrlKey && !e.metaKey && (!e.altKey || isApple()) || e.getModifierState('AltGraph'));
+/**
+ * `keydown`. Views get the key from the inside out until one uses it, then it does what it usually does. One that is typed only goes to the handlers on the field:
+ * on the element itself, and on a component that it is the field of, whose element has `_types`.
+ */
 export const onKeyDown = e => {
   // An input method is still at work.
   if (e.isComposing || e.keyCode === 229) return;
@@ -139,7 +145,9 @@ export const onKeyDown = e => {
     at = frontLayer() || at;                                                                                        //?DISMISS
     while (at && at.nodeType !== 1) at = at.nextSibling;
   }
-  const nodes = reached(at);
+  const nodes = reached(at)
+    .filter(n => n === at || n._types || !isTyped(e, at))                                                             //?TYPED
+  ;
   const cell = groupInCell(at, e);                                                                                    //?GROUP
   if (nodes.some(n =>
     cell && !cell.contains(n) && moveInCell(cell, e) ||                                                               //?GROUP

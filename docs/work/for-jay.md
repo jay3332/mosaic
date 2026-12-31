@@ -17,7 +17,7 @@ The first six are hard to change once other people write Mosaic. If you say noth
 | 3 | **`int / int` where a `float` is expected** | `func f(a: int, b: int) -> float = a / b` is accepted and gives 0 for 1 and 2. There is only a warning in some cases | Make it an error that says what to write. Not built, although an earlier list says that it is decided |
 | 4 | **What `storage` keeps** | Text only | Any value, with `get` and `set`, and `read` and `write` for text. Not built. It has to come before a release: later, people would lose what they have stored |
 | 5 | **What `theme: X` on a view means** | X replaces the theme there | X lies on top of what is around it, and one theme has `when dark { … }` in place of a second theme for the dark. Not built. Before a release for the same reason |
-| 6 | **Who gets a key first**: the focused field, or a handler around it | The handler around it. So a shortcut on the letter "n" takes the "n" out of every text field on the page | The field first. Not built |
+| 6 | **Who gets a key first**: the focused field, or a handler around it | Built as you approved: what is typed goes to the field, and only a handler on the field itself comes before ([`field-first.md`](local/field-first.md)) | The field first |
 | 7 | **A value that can't be worked out**, such as `items[3]` with two items left in the same turn as the view goes away | Built as I recommend, in all three runtimes ([`put-off.md`](local/put-off.md)) | Put it off until the views are updated, and stop the program only if it is still needed then. You haven't answered, so this can still be taken back |
 | 8 | **Words that you would read every day**: `Words` (a text that is translated), `page(title: …)`, `carry`, `carried`, `targeted`, `grip` (dragging views) | The first two are built, the others aren't | Read them aloud once. A name is cheap to change now |
 | 9 | **Sound while no window is visible** | No sound yet | It stops, unless the player says `background: true` |
@@ -211,7 +211,6 @@ Each is written down with examples and reasons, and the compiler doesn't do it t
 
 | What | Where |
 | --- | --- |
-| `on key(k) if k.types("n") => …`, and keys go to the focused field first | [additions 1](../design/additions.md#1-keys) |
 | `Ratio.of(part, whole)`, and an error for `int / int` where a share is meant | [additions 3](../design/additions.md#3-the-share-of-two-numbers) |
 | `offset_x: 50%`, `clock.today`, `on open` that passes an event on, `key x { … }` for one view | [additions 4 to 7](../design/additions.md#4-offsets-in-parts-of-the-view) |
 | `Scroll(position: …)`, and `on change` in place of `on scroll` | [additions 9](../design/additions.md#9-scrolling-to-a-place) |

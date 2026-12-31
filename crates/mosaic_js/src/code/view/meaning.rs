@@ -399,6 +399,7 @@ impl<'p> Gen<'p> {
         }
         self.numbers(style, layer, host, html.as_deref_mut());
         self.keys_of_command(style, layer, host);
+        self.keys_of_field(style, host);
         self.focus(style, layer, host);
         self.link(style, layer, host, html);
     }
@@ -567,6 +568,15 @@ impl<'p> Gen<'p> {
             self.set_when_new(stmts, value, bits, None, |value| {
                 js::Expr::call(set, vec![n, value], Span::default())
             });
+        }
+    }
+
+    /// Whether the handler for `key` is on a component that is a text field.
+    fn keys_of_field(&mut self, style: &Style, host: &Host) {
+        if element::has(style, PropId::FieldKeys) {
+            let n = js::Expr::from(host.inner.var(&mut self.script.vars));
+            let set = js::Expr::assign(n.member("_types"), js::Expr::Bool(true));
+            self.once(vec![Stmt::expr(set)]);
         }
     }
 

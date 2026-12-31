@@ -265,6 +265,9 @@ impl<'p> Gen<'p> {
             if self.views.listeners.contains(&Listener::Commands) {
                 self.uses(Of::HISTORY);
             }
+            if self.views.hears_keys {
+                self.uses(Of::TYPED);
+            }
             if self.views.has_choices {
                 self.uses(Of::CHOSEN);
                 self.hears(Listener::Chosen);

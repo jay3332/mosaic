@@ -1864,6 +1864,16 @@ fn keys_that_are_let_go() {
     check("key_up.mos", include_str!("library/key_up.mos"), "");
 }
 
+/// `on key` around a text field, and on one.
+#[test]
+fn what_is_typed_goes_to_the_field_first() {
+    check(
+        "field_first.mos",
+        include_str!("library/field_first.mos"),
+        "",
+    );
+}
+
 #[test]
 fn keys_of_commands() {
     check("shortcuts.mos", include_str!("library/shortcuts.mos"), "");

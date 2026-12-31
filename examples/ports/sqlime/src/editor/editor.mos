@@ -66,6 +66,8 @@ export component CodeEditor {
   }
 
   func typed(text: string) {
+    // Letters come here and not to `used`.
+    is_leaving = false
     var new = self.code
     new.write(text)
     change(new)

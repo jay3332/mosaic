@@ -19,8 +19,8 @@ export extend Client {
     plain_key(k)
   }
 
-  /// The shortcuts go on working. All other keys are for the text field, which gets them when nobody around it
-  /// has used them, and so are the shortcuts for editing text.
+  /// The shortcuts go on working. All other keys are for the text field, which gets letters first and the rest when
+  /// nobody around it has used it, and so are the shortcuts for editing text.
   mutating func prompt_key(k: Key) -> bool {
     match k.named {
       case character | space if k.command => return !"acvxz".contains(k.text) && command_key(k)

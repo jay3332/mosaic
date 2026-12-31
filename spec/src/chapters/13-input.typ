@@ -337,6 +337,13 @@ A key goes to the chain of the view that has the focus. If none has it, it goes 
 
 `key` is offered from the inside out until a handler gives `true`, which means that it has used the key.
 
+What is _typed_ goes to the field first. A key types if it stands for a character or is Space, neither the shortcut key nor Control or Meta is held, and Alt isn't either, except on Apple systems, where it types other characters. AltGr isn't Alt. While a `TextInput` that can be changed has the focus, such a key is offered only to handlers _on the field_, and if none of them uses it, the field types it. Handlers of views further out never get it. On a field are:
+
+- the handlers of the `TextInput` itself,
+- those that the call of a component gives which is a field, as in `TextField(value: bind text, on key(k) if k.types(",") => add())`. A component _is a field_ if it has an event with the name `change`, and exactly one field among the views that it writes: a `TextInput`, or the call of a component that is a field. Of the branches of an `if` or a `match` the one with the most fields counts, and what a `for` or a slot with parameters contains counts as several.
+
+All other keys are offered to every handler from the inside out before the field gets them: Enter, Escape, Tab, Backspace, Delete, the arrows, Home, End, Page Up, Page Down, and whatever is pressed with the shortcut key, Control or Meta. A field that is `read_only` or `disabled` types nothing, so there every key goes outward.
+
 A key that a handler has used is _held_ by the view of this handler until it is let go. Then the view gets `key_up`, once, however often the key has repeated. Nobody else gets it: not the views around it, and no view for a key that nobody has used. The key counts as let go as soon as one of these happens:
 
 - it goes up,
@@ -413,7 +420,7 @@ A key can so do one thing only. Left and Right are those of the keyboard, and Ri
 `k.shortcut(s, shift)` is `true` if `command` holds, and $s$ is `base` while Alt isn't held and Shift is held as `shift` says, or $s$ is `text` and that is another character than `base`. `shift` is `false` by default. So `k.shortcut("z")` and `k.shortcut("z", shift: true)` are two shortcuts, and `">"` is found on every keyboard, whatever has to be held to type it.
 `k.types(s)` is `true` if $s$ is `text`, and neither `command` holds nor Control or Meta is held.
 
-#note[Handlers come before typing. A handler around a text field that uses the letter "s" keeps it from being typed. `k.shortcut("s")` doesn't have this problem.]
+#note[A handler for the letter "s" around a text field doesn't get the letters that are typed there (#sec("input-keys")). One on the field does, and then they aren't typed.]
 
 === Shortcuts as values <input-shortcuts>
 
