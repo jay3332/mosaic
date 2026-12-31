@@ -66,10 +66,11 @@ impl Layer {
         Some(&code.expr)
     }
 
-    /// Every property that it says something about.
+    /// Every property that it says something about, but for the mark that the compiler gives to calls of text fields.
     pub fn props(&self) -> impl Iterator<Item = PropId> {
         let rules = self.rules().iter().flat_map(|rule| &rule.attrs);
-        self.attrs().iter().chain(rules).map(|attr| attr.prop)
+        let props = self.attrs().iter().chain(rules).map(|attr| attr.prop);
+        props.filter(|prop| *prop != PropId::FieldKeys)
     }
 
     /// How many entries its style has for a property, if it says only this about it, or everything.

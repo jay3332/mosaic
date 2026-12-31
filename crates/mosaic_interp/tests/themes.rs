@@ -172,7 +172,7 @@ fn programs_have_only_the_themes_that_are_known() {
 #[test]
 fn themes_that_change() {
     const SOURCE: &str = r#"
-theme Small { space { md = 2px } }
+theme Small: Night { space { md = 2px } }
 theme Night: BaseDark { space { md = 3px } }
 component A {
   property name: string

@@ -126,16 +126,20 @@ fn a_password_with_a_selection() {
     assert!(!text.contains("TextRange("), "{text}");
 }
 
-/// What is around the field hears each key before the field does.
+/// A handler on the field hears each key before the field does. What is around it hears none that types.
 #[test]
-fn a_view_around_a_password_hears_its_keys() {
+fn a_handler_on_a_password_hears_its_keys() {
     let program = PROGRAM
         .replace("  state copy = ", "  state keys = 0\n  state copy = ")
         .replace(
-            "  Column {\n    TextField(label: \"Name\"",
-            "  Column(on key(_) { keys += 1; return false }) {\n    TextField(label: \"Name\"",
+            "  property value: string",
+            "  property value: string\n  state keys = 0",
+        )
+        .replace(
+            "TextField(",
+            "TextField(on key(_) { keys += 1; return false }, ",
         );
-    assert_eq!(program.matches("keys").count(), 2);
+    assert!(program.matches("keys").count() > 2);
     let folder = Folder::new("secret-keys", &program);
     let mut open = Open::new(&folder);
     open.tree();

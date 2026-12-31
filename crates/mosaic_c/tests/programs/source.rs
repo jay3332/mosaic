@@ -100,7 +100,10 @@ impl Case {
         }
         let checked = mosaic_check::check(&loaded.project);
         // Some scenarios of the model have sizes that depend on themselves, to say what happens then.
-        let is_meant = |d: &mosaic_base::Diagnostic| !shows && d.code == "layout.cyclic";
+        // Some programs put themes into each other to see that each part has its own.
+        let is_meant = |d: &mosaic_base::Diagnostic| {
+            !shows && d.code == "layout.cyclic" || d.code == "theme.lost_tokens"
+        };
         let wrong: Vec<_> = (loaded.diagnostics.iter().chain(&checked.diagnostics))
             .filter(|d| d.severity == mosaic_base::Severity::Error && !is_meant(d))
             .map(|d| mosaic_base::render::text(loaded.project.sources(), d, false))
