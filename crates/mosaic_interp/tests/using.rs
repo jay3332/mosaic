@@ -115,6 +115,10 @@ moved 0px 0px";
 }
 
 const SERVICES: &str = r#"
+export struct AppWindow { private at: int }
+export service window_covers { func show(at: int) {} }
+intrinsic func open_window(at: int) -> bool
+
 component Services {
   consume clock
   consume storage

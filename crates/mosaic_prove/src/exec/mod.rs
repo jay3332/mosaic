@@ -13,6 +13,7 @@ mod arrange;
 mod callable;
 mod cells;
 mod expr;
+mod given;
 mod intrinsics;
 mod lengths;
 pub(crate) mod locale;
@@ -25,7 +26,7 @@ mod tasks;
 mod theme;
 mod unknown;
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
@@ -38,6 +39,7 @@ use mosaic_ir::{
 };
 use mosaic_solver::{Formula, Term};
 
+pub(crate) use cells::text_sizes;
 pub(crate) use locale::all_languages;
 pub(crate) use tasks::{Cut, Updated};
 pub use tasks::{Moment, Started, Waits};
@@ -47,7 +49,7 @@ pub(crate) use theme::WorkedOut;
 pub(crate) use unknown::optional_name;
 pub use unknown::{Ask, Leaf, Leaves, Origin};
 
-use crate::boxes::Geometry;
+use crate::boxes::{Geometry, NodeId};
 use crate::math::{MOST_FACTS, is_false, is_larger_than};
 use crate::scene::Scene;
 use crate::scope::Scope;
@@ -227,6 +229,10 @@ pub struct Environment {
     pub themes: Rc<Vec<(Formula, PileId)>>,
     /// Each of the themes by itself, with the tokens that were looked at in it.
     pub(super) alone: HashMap<PileId, Rc<PartTheme>>,
+    /// The sizes that text may have, steps of [`mosaic_abi::TEXT_SIZES`].
+    pub(crate) text_sizes: Range<u8>,
+    /// Whether a token was looked at that follows the size of text. The code of a `layout` runs elsewhere and says so here, too.
+    pub(crate) grows: Rc<Cell<bool>>,
 }
 
 /// Runs code.
@@ -274,6 +280,10 @@ pub struct Machine<'p> {
     pub limits: Limits,
     /// Where unknown values come from in an example. Without one, everything from outside is a variable.
     pub origin: Origin,
+    /// What the conditions of a `spec` say about properties of the component, by path.
+    pub stated: Leaves,
+    /// What a statement says about single views.
+    pub(crate) asked_of: Vec<(NodeId, Formula)>,
     /// What was asked of an example so far.
     pub asked: Vec<(String, Ask)>,
     /// Values of `state` cells that code has set.
@@ -356,10 +366,15 @@ impl<'p> Machine<'p> {
             effects: Rc::new(Ignore),
             path: Formula::TRUE,
             issues: Vec::new(),
-            environment: Environment::default(),
+            environment: Environment {
+                text_sizes: cells::USUAL_TEXT,
+                ..Environment::default()
+            },
             theme_now: None,
             limits: Limits::default(),
             origin: Origin::Unknown,
+            stated: Leaves::new(),
+            asked_of: Vec::new(),
             asked: Vec::new(),
             cells: Rc::default(),
             touched: Vec::new(),
@@ -510,6 +525,9 @@ impl<'p> Machine<'p> {
             FuncBody::Expr(body) => {
                 if let Some(index) = self.language_index(func, &args) {
                     return (index, None);
+                }
+                if let Some(list) = self.enumerated(func, &args) {
+                    return (list, None);
                 }
                 body
             }
@@ -725,6 +743,7 @@ impl<'p> Machine<'p> {
 
     /// A token of the theme of the window.
     pub fn token(&mut self, id: mosaic_ir::TokenId) -> Value {
+        self.may_grow(id);
         if let Some(value) = self.environment.tokens.get(&id.0) {
             return value.clone();
         }

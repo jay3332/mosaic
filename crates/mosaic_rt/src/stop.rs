@@ -4,6 +4,8 @@ use std::borrow::Cow;
 use std::ffi::c_char;
 use std::fmt::Write;
 use std::sync::OnceLock;
+#[cfg(not(target_family = "wasm"))]
+use std::sync::{Mutex, PoisonError};
 
 use crate::abi::{App, c_text};
 
@@ -14,15 +16,28 @@ pub(crate) const STOPPED: i32 = 70;
 /// Takes out what the service `secrets` keeps. Set by its first use, so that nothing of it is in other programs.
 pub(crate) static HIDE: OnceLock<fn(&str) -> String> = OnceLock::new();
 
-/// Makes voices silent that would go on after the program. Set by the first use of the service `speech`, for the same reason.
+/// What makes voices and players silent that would go on after the program. Each is there after the first use of its service, for the same reason.
 #[cfg(not(target_family = "wasm"))]
-pub(crate) static HUSH: OnceLock<fn()> = OnceLock::new();
+static HUSH: Mutex<Vec<fn()>> = Mutex::new(Vec::new());
+
+/// Has `silence` called when the program stops. That can be in the middle of a call of the same service, so it must not wait for one.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn at_stop(silence: fn()) {
+    let mut all = HUSH.lock().unwrap_or_else(PoisonError::into_inner);
+    if !all
+        .iter()
+        .any(|other| std::ptr::fn_addr_eq(*other, silence))
+    {
+        all.push(silence);
+    }
+}
 
 /// For ends of the program that nothing waits for.
 #[cfg(not(target_family = "wasm"))]
 pub(crate) fn hush() {
-    if let Some(hush) = HUSH.get() {
-        hush();
+    let all = HUSH.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    for silence in all {
+        silence();
     }
 }
 

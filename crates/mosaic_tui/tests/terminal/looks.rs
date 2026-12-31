@@ -8,7 +8,7 @@ use mosaic_scene::{
     Size, Stroke, Value,
 };
 
-use mosaic_tui::{Capabilities, Depth};
+use mosaic_tui::{Capabilities, Depth, Graphics};
 
 use super::emulator::{Abilities, Color};
 use super::kit::{DARK, LIGHT, Look, View, boxed, column, gradient, icon, row, string, text, view};
@@ -641,6 +641,35 @@ fn pictures() {
     world.add(&page);
     world.check();
     world.save("pictures");
+}
+
+/// The pictures of a video come after each other in the same place of the terminal, which keeps only one of them.
+#[test]
+fn a_video() {
+    let look = DARK;
+    let film = view(NodeKind::Image).p(PropId::Source, Value::Image(ImageRef(3)));
+    let page = look
+        .window()
+        .with([film.size(240.0, 160.0), text("Under the picture")]);
+    let mut world = World::with(40, 12, Abilities::default(), |c| Capabilities {
+        graphics: Graphics::Kitty,
+        ..c
+    });
+    let frame = |light: u32| {
+        let pixel = 0xff00_0000 | light << 16 | light << 8 | light;
+        Picture::live(1, (24, 16), vec![pixel; 24 * 16])
+    };
+    world.host.image = frame(0);
+    world.add(&page);
+    world.check();
+    for light in [40, 90, 200] {
+        world.scene.set_image(ImageRef(3), frame(light));
+        world.check();
+        let images: Vec<_> = world.terminal.images.values().collect();
+        assert_eq!(images.len(), 1);
+        let light = light as u8;
+        assert_eq!(images[0].pixels[..4], [light, light, light, 255]);
+    }
 }
 
 /// Two halves of a cell that become the same of 16 colors stay the same. Something else in between would be stripes.

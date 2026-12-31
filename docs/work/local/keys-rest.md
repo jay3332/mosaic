@@ -1,6 +1,6 @@
 # The rest of the keyboard
 
-Status: working: in `local/all-next`, where it is tested together with other branches
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 14:28 UTC
 Paths: crates/mosaic_scene/src/input, crates/mosaic_scene/src/access/walk.rs, crates/mosaic_js/runtime/src/focus.js, crates/mosaic_interp/src/tools, crates/mosaic_interp/src/runtime/drive.rs, crates/mosaic_live/src/words, crates/mosaic_tools/src/stage/trying, std/ui/theme.mos, std/ui/fields.mos
 

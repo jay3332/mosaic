@@ -5,6 +5,9 @@ export const stop = (code, message) => { throw stopped._by = Error(code + ': ' +
 /** The exception, once there is one. A `finally` of generated code does nothing then. */
 export const stopped = { _by: undefined };
 
+/** Has `f` called when something has stopped the program: for what would be heard on. The same `f` is only called once each time. */
+export const hushAtStop = f => ['error', 'unhandledrejection'].forEach(type => addEventListener(type, f));
+
 /**
  * `on stop` of the app: `f` runs once when something has stopped the program, with everything as that has left it. A stop is an exception that nobody catches, so
  * the page hears of it as soon as the code has ended that was running. If `f` stops too, nobody hears of that.

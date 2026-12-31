@@ -340,3 +340,24 @@ fn a_failure_says_what_is_there_instead_of_none() {
     }
     assert_eq!(report.failed(), 6, "{}", report.to_text());
 }
+
+const PHOTO: &str = r#"
+import std.media.{Snapshot}
+
+test "a photo" {
+  let made = [Snapshot([1, 2, 3], size: Size(4px, 3px))]
+  expect made == []
+}
+"#;
+
+/// There can be people in it, and what a test says ends in logs.
+#[test]
+fn a_photo_is_never_told() {
+    let report = checked(PHOTO);
+    let Outcome::Failed(failure) = &report.results[0].outcome else {
+        panic!("it passed");
+    };
+    let sides = failure.trap.sides().map(|sides| sides.join(" and "));
+    let hidden = "[Snapshot(•••)] and []";
+    assert_eq!(sides.as_deref(), Some(hidden), "{}", report.to_text());
+}

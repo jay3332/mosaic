@@ -17,6 +17,8 @@ PACKAGES = Path(__file__).resolve().parent / "packages"
 KEYS = {"about", "git", "words", "withdrawn"}
 NAME = re.compile(r"[a-z][a-z0-9_]*")
 ADDRESS = re.compile(r"https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?(/[A-Za-z0-9._~-]+)+/?")
+# A short name of SPDX, such as `MIT` or `MIT OR Apache-2.0`.
+LICENSE = re.compile(r"(?! )[A-Za-z0-9 .+()-]{1,60}(?<! )")
 # Names of devices on Windows, which can't be folders there.
 DEVICE = re.compile(r"con|prn|aux|nul|com[1-9]|lpt[1-9]")
 # `v2.1.0`, and also `2.1` and `v2`, as Mosaic reads them.
@@ -65,6 +67,15 @@ def read(place):
     ):
         raise Wrong('`withdrawn` has a reason for each version: `"2.0.1" = "loses data"`')
     return entry
+
+
+def read_license(place):
+    """The license of a package, which stands beside it. Older versions of `mosaic` refuse a key that they don't know, and skip this file."""
+    if not place.with_suffix(".toml").exists():
+        raise Wrong(f"there is no `{place.stem}.toml` that it belongs to")
+    if place.is_symlink() or not place.is_file() or place.stat().st_size > MOST_BYTES or not LICENSE.fullmatch(text := place.read_text(encoding="utf-8", errors="replace").strip()):
+        raise Wrong("it has a short name such as `MIT` or `MIT OR Apache-2.0`, and nothing else")
+    return text
 
 
 def looks(name):
@@ -133,8 +144,11 @@ def main(wanted):
             continue
         count += 1
         try:
+            if place.suffix == ".license":
+                read_license(place)
+                continue
             if place.suffix != ".toml":
-                raise Wrong("only files such as `charts.toml` belong here")
+                raise Wrong("only files such as `charts.toml` and `charts.license` belong here")
             address = read(place)["git"]
             if addresses.setdefault(same(address), place.name) != place.name:
                 raise Wrong(f"`{addresses[same(address)]}` has the same address")

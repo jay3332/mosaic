@@ -173,6 +173,8 @@ impl Data {
             Value::Image(image) => Self::Image(match &**image {
                 Image::Url(url) => Kept::Url(url.clone()),
                 Image::Asset(path) => Kept::Asset(path.clone()),
+                // What was seen isn't kept.
+                Image::Live(_) => Kept::Pixels(1, vec![128, 128, 128, 255]),
                 Image::Bytes(bytes) => Kept::Bytes(bytes.to_bytes().into_owned()),
                 Image::Pixels(width, colors) => {
                     Kept::Pixels(*width, colors.to_bytes().into_owned())

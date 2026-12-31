@@ -1,0 +1,270 @@
+//! What the camera sees, and photos.
+//!
+//! ```mosaic
+//! import std.media.{CameraView, camera}
+//!
+//! component Page {
+//!   consume camera
+//!   CameraView(label: "What the camera sees", aspect: 4.0 / 3.0)
+//! }
+//! ```
+
+import core.media.{still_picture}
+import core.services.{system}
+import core.tasks.{until}
+
+/// Why there is no picture of a camera.
+export enum CameraError {
+  /// The person or the system has said no.
+  case refused
+  /// Nothing here has a camera, such as a page without HTTPS.
+  case unsupported
+  /// This computer or phone has no camera.
+  case not_found
+  /// Another program uses it.
+  case busy
+  /// It was closed, because nobody waits in `camera.follow` any more.
+  case closed
+  /// Anything else, in words of the system.
+  case failed(message: string)
+
+  /// For people.
+  computed message: Words = match self {
+    case refused => "The camera isn't allowed. You can change that in the settings"
+    case unsupported => "The camera can't be used here"
+    case not_found => "There is no camera"
+    case busy => "Another program uses the camera"
+    case closed => "The camera is off"
+    case failed(m) => m
+  }
+}
+
+/// Where a camera looks.
+export enum CameraSide {
+  /// Away from the person, for what is in front of a phone.
+  case back
+  /// At the person. The cameras of computers do that.
+  case front
+}
+
+/// A photo, as `camera.photo` gives it.
+export struct Snapshot {
+  /// A JPEG file, to save it or to send it.
+  data: Bytes
+  size: Size
+  /// To show it: `Image(photo.picture, label: "Your photo")`.
+  computed picture: image = image.bytes(data)
+}
+
+/// The camera. Most programs only need a `CameraView`, which has it open as long as it is shown, and `camera.photo()`.
+///
+/// It is open exactly as long as somebody waits in `follow` and a window is visible. The system asks the person the first time.
+///
+/// ```mosaic
+/// import std.media.{CameraView, Snapshot, camera}
+///
+/// component Scan {
+///   event taken(photo: Snapshot)
+///   consume camera
+///   Column(gap: space.md) {
+///     CameraView(label: "What the camera sees", aspect: 4.0 / 3.0)
+///     Button(
+///       on click {
+///         if let photo = (await camera.photo()).value { taken(photo) }
+///       },
+///     ) { "Take a photo" }
+///     if let why = camera.problem { Text(why.message) }
+///   }
+/// }
+/// ```
+///
+/// A program for iPhone, Mac or Android says why it asks with `camera_reason` in its `app`.
+export service camera {
+  consume system, camera_reason
+  /// Whether the system asks the person, or the device begins.
+  state waiting = false
+  /// Whether it sees something now.
+  state is_open = false
+  /// Where it looks. A device with one camera gives that, whatever was asked for.
+  state side: CameraSide = .back
+  /// What there is to choose from, known once it was open.
+  state sides: List<CameraSide> = []
+  /// How large its picture is.
+  state size: Size? = none
+  /// Why there is nothing to see. The next `follow` tries again.
+  state problem: CameraError? = none
+
+  /// What it sees, as in a mirror for `.front`. It moves without any work of the program, and is clear while the camera is off.
+  computed picture: image =
+    if !is_open { still_picture(0px, 0px) } else if is_silent { image.bytes(view()) } else { sight() }
+
+  /// Opens the camera and keeps it open as long as this waits. It only ends if there is a problem. If two wait, `side` is that of the last one.
+  ///
+  /// ```mosaic
+  /// mount { await camera.follow(side: .front) }
+  /// ```
+  async func follow(side: CameraSide = .back) -> CameraError {
+    last += 1
+    let mine = Wish(last, side)
+    problem = none
+    wishes.push(mine)
+    defer { wishes = wishes.filter(wish => wish.number != mine.number) }
+    await until(() => problem != none)
+    return problem ?? .closed
+  }
+  /// Takes a photo of what it sees now. It is never mirrored.
+  async func photo() -> Result<Snapshot, CameraError> {
+    if !is_open { return .error(problem ?? .closed) }
+    if is_silent { return .ok(Snapshot(view(), size ?? usual)) }
+    let shot = await shoot(number)
+    if shot.data.is_empty {
+      return .error(if shot.text == "" { .closed } else { .failed(shot.text) })
+    }
+    return .ok(Snapshot(shot.data, Size(shot.width, shot.height)))
+  }
+
+  /// Who waits, the last one at the end.
+  private state wishes: List<Wish> = []
+  private state last = 0
+  /// Counts how often it was opened, so that late news is known.
+  private state number = 0
+  /// Whether nothing can be seen here, as in a test.
+  private state is_silent = false
+  /// Which camera should be open.
+  private computed wanted: CameraSide? =
+    if window.visible && problem == none { wishes.last?.side } else { none }
+
+  /// What is there in a test: for `TestCamera`.
+  private func fault() -> CameraError? = none
+  private func view() -> Bytes = gray_file(usual)
+  private func looks() -> List<CameraSide> = [.back, .front]
+
+  watch wanted {
+    if number > 0 { stop(number) }
+    number += 1
+    is_open = false
+    waiting = wanted != none
+    if let side = wanted {
+      self.side = side
+      // Only Android leaves it to the program to show the reason.
+      let reason = if system.platform() == "android" { camera_reason } else { "" }
+      start(number, side == .front, reason)
+      spawn hear(number)
+    }
+  }
+  mount {
+    defer { stop(number) }
+  }
+
+  private async func hear(mine: int) {
+    while number == mine {
+      let news = await news(mine)
+      if number != mine { return }
+      match news.what {
+        case opened {
+          sides = news.sides()
+          side = if news.is_front { .front } else { .back }
+          size = Size(news.width, news.height)
+          waiting = false
+          is_open = true
+        }
+        case refused => problem = .refused
+        case unsupported => problem = .unsupported
+        case not_found => problem = .not_found
+        case busy => problem = .busy
+        case failed => problem = .failed(news.text)
+        case closed => return
+        case silent {
+          is_silent = true
+          if let why = fault() {
+            problem = why
+            return
+          }
+          sides = looks()
+          if let only = sides.first, !sides.contains(side) { side = only }
+          size = usual
+          waiting = false
+          is_open = true
+          return
+        }
+      }
+    }
+  }
+
+  private intrinsic func start(number: int, front: bool, reason: string)
+  private intrinsic func stop(number: int)
+  /// What happens next. After `stop` it is `.closed`.
+  private async intrinsic func news(number: int) -> Sight
+  private intrinsic func sight() -> image
+  private async intrinsic func shoot(number: int) -> Shot
+}
+
+/// The `camera_reason` of the `app`.
+context camera_reason: Words = ""
+
+/// The camera in a test. Nothing is opened: it sees gray, or what `sees` says. Every `camera` in a test is like that. This one can also fail.
+///
+/// ```mosaic
+/// test "says what to do without a permission" {
+///   let view = render Scan() with { camera: TestCamera(fails: .refused) }
+///   expect view.text.contains("isn't allowed")
+/// }
+/// ```
+export service TestCamera for camera {
+  /// Why there is no picture.
+  property fails: CameraError? = none
+  /// The file of the picture that it sees, such as `asset.bytes("receipt.jpg")`. A photo has the same bytes.
+  property sees: Bytes = gray_file(usual)
+  /// Which cameras there are.
+  property has: List<CameraSide> = [.back, .front]
+  private func fault() -> CameraError? = fails
+  private func view() -> Bytes = sees
+  private func looks() -> List<CameraSide> = has
+}
+
+const usual = Size(640px, 480px)
+func gray_file(size: Size) -> Bytes = "<svg xmlns='http://www.w3.org/2000/svg' width='${size.width / 1px}' height='${size.height / 1px}'><rect width='100%' height='100%' fill='#808080'/></svg>".to_bytes()
+
+struct Wish {
+  number: int
+  side: CameraSide
+}
+
+/// What has happened to the camera. (abi)
+enum Seen {
+  case opened
+  case refused
+  case unsupported
+  case not_found
+  case busy
+  case closed
+  case failed
+  /// Nothing here can see, and that is as it should be.
+  case silent
+}
+
+/// (abi)
+struct Sight {
+  what: Seen
+  width: px = 0px
+  height: px = 0px
+  is_front: bool = false
+  has_back: bool = false
+  has_front: bool = false
+  text: string = ""
+
+  func sides() -> List<CameraSide> {
+    var all: List<CameraSide> = []
+    if has_back { all.push(.back) }
+    if has_front { all.push(.front) }
+    return all
+  }
+}
+
+/// A photo, or why there is none. Without both the camera was closed. (abi)
+struct Shot {
+  data: Bytes = []
+  width: px = 0px
+  height: px = 0px
+  text: string = ""
+}

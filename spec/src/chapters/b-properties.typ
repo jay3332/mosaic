@@ -20,7 +20,7 @@ A default in slanted type isn't a value that a program could write. _unset_ mean
 
 == Arguments and events of things in space <appendix-properties-things>
 
-What `Scene3D` has besides the universal arguments, and what things accept (#sec("space-kinds")). A `Light` accepts of what all things have only `at`, `animate`, `enter`, `exit` and `id`, and a `Pin` only these, `opacity`, `hidden` and `inert`. Both have no events. #Sec("space-motion") says what `animate` moves.
+What `Scene3D` has besides the universal arguments, and what things accept (#sec("space-kinds")). A `Light` and a `Line` accept of what all things have only `at`, `animate`, `enter`, `exit` and `id`, and a `Pin` only these, `opacity`, `hidden` and `inert`. None of them has events. #Sec("space-motion") says what `animate` moves.
 
 #things
 

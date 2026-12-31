@@ -189,6 +189,31 @@ fn answers_can_be_read_again() {
         Answer::Socket(SocketNews::Text(text("a"))),
         Answer::Socket(SocketNews::Bytes(vec![0, 200])),
         Answer::Socket(SocketNews::Closed(1001, "a".into())),
+        Answer::Tape(TapeNews {
+            what: TapeWhat::Failed,
+            number: 3,
+            place: 0.5,
+            size: (640.0, 360.0),
+            text: "a".into(),
+        }),
+        Answer::Camera(Sight {
+            width: 640.0,
+            height: 480.0,
+            is_front: true,
+            has: [false, true],
+            ..Sight::new(Seen::Opened)
+        }),
+        Answer::Photo(Shot {
+            text: "a".into(),
+            ..Shot::default()
+        }),
+        Answer::Place(1500.25),
+        Answer::Microphone(Heard {
+            level: 0.5,
+            place: 20.0,
+            data: vec![0; 60],
+            ..Heard::new(Sense::Done)
+        }),
         Answer::Secret(SecretTold::Done),
         Answer::Secret(SecretTold::Text(HIDDEN.into())),
         Answer::Secret(SecretTold::Nothing),

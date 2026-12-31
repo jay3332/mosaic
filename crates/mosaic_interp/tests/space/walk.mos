@@ -1,0 +1,70 @@
+//! A walk over a hill, drawn as far as somebody has come.
+
+import scene3d.{Camera, Group, Line, Material, Mesh, Scene3D}
+
+/// In 100 m, from the middle of the map.
+const stops = [
+  float3(-3, 0, 1),
+  float3(-2, 0.6, 0.2),
+  float3(-0.8, 1.4, 0),
+  float3(0.4, 1.1, -0.6),
+  float3(1.6, 0.5, 0),
+  float3(3, 0, 0.8),
+]
+const parts = stops.count - 1
+
+export component Walk {
+  state walked = 0
+  state turned = false
+
+  Column(align: .start) {
+    Scene3D(
+      "A walk over a hill",
+      size: 300px,
+      background: color.surface,
+      camera: Camera(turn: if turned { 70deg } else { 0deg }, tilt: 30deg),
+    ) {
+      Mesh(
+        .plane(7, 5),
+        label: "The land",
+        material: Material(color.surface_sunken, lit: false),
+        on click => walked = min(walked + 1, parts),
+      )
+      // A brook. It is wide enough that a press in the middle of the land meets it.
+      Line([float3(-3.5, 0, -2.5), .zero, float3(3.5, 0, 2.5)], color: color.data_1, width: 14px)
+      Group(turn: 10deg) {
+        // Its last point is the first one, so all corners are the same.
+        Line(
+          [float3(-1, 0, 1), float3(1, 0, 1), float3(1, 0, 2), float3(-1, 0, 2), float3(-1, 0, 1)],
+          color: color.text_muted.faded(50%),
+          at: float3(0, 0.02, 0),
+        )
+      }
+      Line(stops, color: color.line_strong, width: 1px)
+      if walked > 0 {
+        Line(stops.take(walked + 1), color: color.accent, width: 4px, animate: motion.quick)
+      }
+    }
+    Button(on click => turned = !turned) { "Turn it" }
+    Button(on click => walked = 0) { "Begin again" }
+    Text("$walked of $parts")
+  }
+}
+
+test "a press goes through a line" {
+  let view = render Walk() at (300px, 440px)
+  view.find(.button, "The land").click()
+  view.find(.button, "The land").click()
+  expect view.has(.text, "2 of 5")
+  view.find(.button, "Turn it").click()
+  view.find(.button, "The land").click()
+  expect view.has(.text, "3 of 5")
+}
+
+test "it ends at the last stop, and begins again" {
+  let view = render Walk() at (300px, 440px)
+  for _ in 0..<7 { view.find(.button, "The land").click() }
+  expect view.has(.text, "5 of 5")
+  view.find(.button, "Begin again").click()
+  expect view.has(.text, "0 of 5")
+}

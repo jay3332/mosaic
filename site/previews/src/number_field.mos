@@ -3,8 +3,9 @@
 export component Preview {
   state adults = 2
   state children = 0
-  Row(gap: space.md) {
-    NumberField(label: "Adults", value: bind adults, low: 1, high: 8, fill: true)
-    NumberField(label: "Children", value: bind children, high: 6, fill: true)
+  // One below the other where large text leaves no room for both.
+  Grid(columns: .fit(min: font.body.size * 9), gap: space.md) {
+    NumberField(label: "Adults", value: bind adults, low: 1, high: 8)
+    NumberField(label: "Children", value: bind children, high: 6)
   }
 }

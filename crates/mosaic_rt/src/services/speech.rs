@@ -31,7 +31,7 @@ fn speak(op: *mut Op, text: String, language: String) {
 
     // Some voices belong to another program, and would go on after this one.
     crate::ops::at_end(mosaic_speech::stop_all);
-    let _ = crate::stop::HUSH.set(mosaic_speech::stop_all);
+    crate::stop::at_stop(mosaic_speech::stop_all);
 
     let ticket = with(|rt| rt.ops.add(op));
     let done = move |spoken| arrive(Arrival::Answer(ticket, Answer::Spoken(spoken)));

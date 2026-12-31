@@ -429,3 +429,24 @@ fn files_outside_of_the_package_are_watched() {
     client.notify("workspace/didChangeWatchedFiles", params);
     client.until("its end", |client| shown(client, &main).is_empty());
 }
+
+/// Whoever waits for a version hears of it, even if its text is the one that was checked before.
+#[test]
+fn a_version_without_a_change_is_told_about() {
+    let right = "component Home { \"hello\" }\n";
+    let folder = Folder::package(&[("wrong.mos", "const a: int = \"b\"\n"), ("main.mos", right)]);
+    let mut client = Client::new(&[&folder]);
+    // The folder is checked before anything is open.
+    let wrong = folder.uri("src/wrong.mos");
+    client.until("the first check", |client| {
+        client.diagnostics.contains_key(&wrong)
+    });
+    let main = folder.uri("src/main.mos");
+    client.open(&main, right);
+    assert!(client.codes(&main).is_empty());
+    client.replace(&main, right);
+    assert!(client.codes(&main).is_empty());
+    client.close(&main);
+    client.open(&main, right);
+    assert!(client.codes(&main).is_empty());
+}

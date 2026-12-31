@@ -66,7 +66,7 @@ impl Scene {
     }
 
     /// Whether nothing can be seen of a view in the window as of the last frame, because it is outside, or because something is
-    /// painted in front of it. It is looked for at 25 points, so a small rest at an edge doesn't count.
+    /// painted in front of it. It is looked for at 25 points, and for a `Span` at as many in each line, so a small rest at an edge doesn't count.
     pub fn is_covered(&self, view: NodeId) -> bool {
         let Some(ix) = self.there(view) else {
             return true;
@@ -119,15 +119,15 @@ impl Scene {
         found.map(|ix| self.nodes.id(ix))
     }
 
-    /// 25 points of a view that are in the window.
+    /// 25 points of a view, or of each line of a `Span`, that are in the window.
     fn points_of(&self, view: NodeId) -> impl Iterator<Item = Point> + use<> {
         let window = self.window.size;
         let part = |at: u8| (f32::from(at) + 0.5) / 5.0;
-        let all = self.rect_of_letters(view).into_iter();
-        let all = all.flat_map(move |(corner, size)| {
+        let all = self.rects_of_letters(view).into_iter();
+        let all = all.flat_map(move |r| {
             (0..25).map(move |at| {
-                let x = corner.x + size.width * part(at % 5);
-                Point::new(x, corner.y + size.height * part(at / 5))
+                let x = r.left + r.width() * part(at % 5);
+                Point::new(x, r.top + r.height() * part(at / 5))
             })
         });
         all.filter(move |point| {

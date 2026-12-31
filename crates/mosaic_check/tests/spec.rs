@@ -30,6 +30,18 @@ const LATER: &[&str] = &[
     "view.duplicate_key",
 ];
 
+/// Files that belong to the packages of examples. The compiler reads how long recordings are.
+const ASSETS: &[(&str, &[u8])] = &[
+    (
+        "coin.wav",
+        include_bytes!("../../../examples/tunes/steps.wav"),
+    ),
+    (
+        "songs/needle.mp3",
+        include_bytes!("../../mosaic_media/tests/files/even.mp3"),
+    ),
+];
+
 /// Examples that go on with an earlier one of the same chapter: what they have in them, and what the earlier one has.
 const GO_ON: &[(&str, &str)] = &[("service Audit for payments", "service payments {")];
 
@@ -92,7 +104,11 @@ fn compare(name: &str, code: &str, wrong: &mut String) {
             }
         }
     }
-    let project = project(code);
+    let mut project = project(code);
+    let package = project.root().unwrap();
+    for (path, content) in ASSETS {
+        project.add_asset(package, path, *content);
+    }
     let checked = check_all(&project);
     let mut found: Vec<(usize, &str)> = Vec::new();
     let mut shown = String::new();

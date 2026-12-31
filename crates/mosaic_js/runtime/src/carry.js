@@ -6,6 +6,7 @@
 // What is shown on the way never decides where something can go. `findPlaces` finds that out in the resting layout, in which it is in its old place and nothing
 // makes room. The places between items are the corners that these would have without it. Nothing is painted before all is back.
 import { inOrder, turn } from './tree.js';
+import { standStill } from './video.js';   //?LIVE
 import { parentOf } from './block.js';
 import { waits } from './task.js';
 import { announce } from './env.js';
@@ -184,6 +185,7 @@ export const pictureOf = el => {
   picture.setAttribute('aria-hidden', true);
   [picture, ...picture.querySelectorAll('[id]')].forEach(n => n.removeAttribute('id'));
   picture.querySelectorAll('canvas').forEach((n, i) => { if (n.width && n.height) n.getContext('2d').drawImage(drawn[i], 0, 0) });
+  standStill(el, picture);   //?LIVE
   return picture;
 };
 /** Changes something that may take the focus away for a moment. */

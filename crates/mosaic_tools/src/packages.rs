@@ -126,8 +126,13 @@ impl Answer for Found {
                 "git" => package.git.as_str(),
                 "words" => Json::Arr(words.collect()),
             };
-            if let (Json::Obj(fields), Some(version)) = (&mut found, package.version) {
-                fields.push(("version".into(), version.to_string().into()));
+            if let Json::Obj(fields) = &mut found {
+                if let Some(license) = &package.license {
+                    fields.push(("license".into(), license.as_str().into()));
+                }
+                if let Some(version) = package.version {
+                    fields.push(("version".into(), version.to_string().into()));
+                }
             }
             found
         });

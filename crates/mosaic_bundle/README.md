@@ -77,7 +77,7 @@ as an icon with few pixels.
 - **The project for iOS** can stay where it is: only files that were made here are replaced or removed, and none that somebody has changed.
   `.mosaic-bundle` in it is the list of them. It has a `PrivacyInfo.xcprivacy`, in which Apple's store wants reasons for some functions of the system.
   Of those, what Mosaic puts into a program only calls `stat`, `lstat`, `fstat` and `fstatat`, for files of the app (`C617.1`) and files that the user
-  has chosen (`3B52.1`). An app that collects data or has other libraries in it needs its own: a file with this name in `App::files` replaces it.
+  has chosen (`3B52.1`), and `mach_absolute_time` in a program that plays something (`35F9.1`), which is seen in the program itself. An app that collects data or has other libraries in it needs its own: a file with this name in `App::files` replaces it.
   Apple doesn't ask for it on macOS, so an `.app` has none.
 
 ## Signatures

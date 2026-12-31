@@ -17,6 +17,7 @@ mosaic_package.workspace = true
 mosaic_shader.workspace = true
 mosaic_solver.workspace = true
 mosaic_3d = { path = "../mosaic_3d", default-features = false, features = ["gltf"] }
+mosaic_media = { path = "../mosaic_media", default-features = false, features = ["about", "wav", "flac", "mp3", "vorbis"] }
 
 [lints]
 workspace = true

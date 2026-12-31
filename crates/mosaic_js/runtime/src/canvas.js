@@ -1,5 +1,6 @@
 // `draw`: a <canvas> that is painted again when something that `paint` reads has changed, or its size has. `c` is the 2D context.
 import { isMirrored } from './event.js';
+import { frameIn } from './video.js';   //?LIVE
 
 /** The std's `LineCap` and `LineJoin` */
 export const caps = ['butt', 'round', 'square'];
@@ -130,6 +131,7 @@ export const showPicture = (el, p, label) => {
  * one from another server is only there if that server allows it.
  */
 export const picture = ({ canvas: el }, address, isRead) => {
+  if (address._e) return frameIn(el, address, isRead);   //?LIVE
   if (address._data) return address._height ? canvasOf(address) : undefined;
   const now = el._pictures ||= new Map, key = (isRead ? 'read ' : '') + address;
   let image = now.get(key) || el._older?.get(key);

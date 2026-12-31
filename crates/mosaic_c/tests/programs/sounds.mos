@@ -1,0 +1,24 @@
+// What `sound.rs` hears. Its recordings are levels that never change, so that every sample says what plays.
+import std.media.{Media, player, sounds}
+
+const songs = [asset("quarter.wav"), asset("half.wav")]
+const beep = asset("beep.wav")
+
+app Sounds {
+  window Main(title: "Sounds") { Page() }
+}
+
+component Page {
+  consume player
+  consume sounds
+  Column {
+    Text("${player.at} at ${player.position} of ${player.length ?? 0ms}, ${if player.playing { "plays" } else { "waits" }}")
+    if let why = player.problem { Text(why.message) }
+    Button("Start", on click => player.play_all(songs))
+    Button("Toggle", on click => player.toggle())
+    Button("Near the end", on click => player.seek(900ms))
+    Button("Quiet", on click => player.set_volume(50%))
+    Button("Left", on click { sounds.play(beep, side: -1.0) })
+    Button("Nothing", on click => player.play(Media("gone.wav")))
+  }
+}

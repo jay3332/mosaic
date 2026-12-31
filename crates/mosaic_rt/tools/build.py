@@ -12,6 +12,8 @@ The standard library of Rust is built too, without the part that lists the funct
 another 160 kB less, and a panic of the library, which is always a mistake in it, then ends the program without a word.
 """
 import argparse
+import contextlib
+import errno
 import os
 import shutil
 import subprocess
@@ -38,6 +40,29 @@ def without_tables(library, host):
     # In some versions of Rust, such as 1.97, it doesn't find the library of LLVM that is beside it.
     paths = {name: str(sysroot / "lib") for name in ("LD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH")}
     subprocess.run([objcopy, "--remove-section=.eh_frame", library], env=dict(os.environ, **paths), check=True)
+
+
+@contextlib.contextmanager
+def alone(folder):
+    """Until the end of the block, no other run of this script goes on that uses the folder. The system ends that by itself if a run is stopped."""
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / "mosaic_rt.lock", "a") as file:
+        # Some file systems have no locks, and there it goes on without.
+        if os.name == "nt":
+            import msvcrt
+            while True:
+                try:
+                    msvcrt.locking(file.fileno(), msvcrt.LK_LOCK, 1)
+                    break
+                except OSError as error:
+                    # It gives up after ten seconds.
+                    if error.errno != errno.EDEADLOCK:
+                        break
+        else:
+            import fcntl
+            with contextlib.suppress(OSError):
+                fcntl.flock(file, fcntl.LOCK_EX)
+        yield
 
 
 def main():
@@ -92,11 +117,13 @@ def main():
     encoded = env.get("CARGO_ENCODED_RUSTFLAGS")
     own = encoded.split("\x1f") if encoded else env.get("RUSTFLAGS", "").split()
     env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join([*own, *flags])
-    subprocess.run(command, cwd=ROOT, env=env, check=True)
-    folder = Path(env.get("CARGO_TARGET_DIR") or ROOT / "target", target, profile)
-    built = next(path for path in (folder / "libmosaic_rt.a", folder / "mosaic_rt.lib") if path.exists())
+    folder = Path(ROOT, env.get("CARGO_TARGET_DIR") or "target", target, profile)
     options.out.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(built, options.out)
+    # Cargo gives the library the same name for all features, and its own lock ends before it is copied.
+    with alone(folder):
+        subprocess.run(command, cwd=ROOT, env=env, check=True)
+        built = next(path for path in (folder / "libmosaic_rt.a", folder / "mosaic_rt.lib") if path.exists())
+        shutil.copyfile(built, options.out)
     if not has_tables:
         without_tables(options.out, version["host"])
     print(f"{options.out}: {options.out.stat().st_size} bytes")

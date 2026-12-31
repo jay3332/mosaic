@@ -15,10 +15,13 @@ const LETTER: f32 = 0.12;
 /// What the program shows because of the new sizes gets the space too, but not without end.
 const ROUNDS: usize = 3;
 
+/// The texts of a window that have more space, each with the style that gives it to them.
+type Widened = Vec<(NodeId, StyleId)>;
+
 /// Gives all texts of all windows at least that much space. Only texts change, and no size that the program takes from a font, just as if a
-/// person had done it.
-pub(super) fn widen(stage: &mut Stage) {
-    let mut done: Vec<Vec<NodeId>> = stage.windows().iter().map(|_| Vec::new()).collect();
+/// person had done it. The answer is for [`tighten`].
+pub(super) fn widen(stage: &mut Stage) -> Vec<Widened> {
+    let mut done: Vec<Widened> = stage.windows().iter().map(|_| Vec::new()).collect();
     for _ in 0..ROUNDS {
         let mut has_new = false;
         for (window, done) in stage.windows().into_iter().zip(&mut done) {
@@ -28,15 +31,35 @@ pub(super) fn widen(stage: &mut Stage) {
         if !has_new {
             break;
         }
-        // Input is what makes a window look again.
-        let size = stage.session().scene().window_size();
-        stage.session().resize(size);
-        stage.refit();
+        look_again(stage);
     }
+    done
+}
+
+/// Takes that space away again. False if something else has changed the texts since then.
+pub(super) fn tighten(stage: &mut Stage, widened: &[Widened]) -> bool {
+    let mut is_done = true;
+    for (window, texts) in stage.windows().into_iter().zip(widened) {
+        stage.session().use_window(window);
+        let scene = stage.session().scene();
+        for (node, style) in texts {
+            // One that is gone has taken its style along.
+            is_done &= scene.kind(*node).is_none() || scene.remove_layer(*node, *style);
+        }
+    }
+    look_again(stage);
+    is_done
+}
+
+/// Input is what makes a window look again.
+fn look_again(stage: &mut Stage) {
+    let size = stage.session().scene().window_size();
+    stage.session().resize(size);
+    stage.refit();
 }
 
 /// False if there was no text without the space.
-fn widen_window(stage: &mut Stage, done: &mut Vec<NodeId>) -> bool {
+fn widen_window(stage: &mut Stage, done: &mut Widened) -> bool {
     let scene = stage.session().scene();
     let has_font = |node: &NodeId| {
         matches!(
@@ -46,7 +69,7 @@ fn widen_window(stage: &mut Stage, done: &mut Vec<NodeId>) -> bool {
     };
     let all = inside(scene, scene.root(), &[]).into_iter();
     let new: Vec<(NodeId, Rc<Font>)> = all
-        .filter(|node| has_font(node) && !done.contains(node))
+        .filter(|node| has_font(node) && !done.iter().any(|(known, _)| known == node))
         .filter_map(|node| match scene.prop(node, PropId::Font) {
             Value::Font(font) => Some((node, font)),
             _ => None,
@@ -54,7 +77,6 @@ fn widen_window(stage: &mut Stage, done: &mut Vec<NodeId>) -> bool {
         .collect();
     let mut styles: Vec<(Rc<Font>, StyleId)> = Vec::new();
     for (node, font) in &new {
-        done.push(*node);
         let known = styles.iter().find(|(other, _)| other == font);
         let style = known.map(|(_, style)| *style).unwrap_or_else(|| {
             let wide = Font {
@@ -71,6 +93,7 @@ fn widen_window(stage: &mut Stage, done: &mut Vec<NodeId>) -> bool {
             style
         });
         scene.add_layer(*node, style);
+        done.push((*node, style));
     }
     !new.is_empty()
 }
