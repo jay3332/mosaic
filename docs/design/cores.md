@@ -678,7 +678,8 @@ export struct File {
 | `async make_folder(path)`, `move(from, to)`, `copy(from, to)` `-> Result<void, FileError>` | `make_folder` also makes those above it, and one that is there is fine. `move` and `copy` don't overwrite: `.already_exists` |
 | `async choose(types, many) -> List<File>`, `choose_folder() -> File?` | The person chooses. Nothing is read |
 | `async choose_place(name) -> File?` | "Save as": the person says where. Then `write` to its path. Where a program can't write to a place that was chosen, `none` |
-| `async save_as(name, body: Body) -> bool` | Writes or downloads once, everywhere. `.file(path)` saves a copy of a file, however large ([`Body`](#10-http)) |
+| `async save_as(name, data: Bytes) -> bool` | Writes or downloads once, everywhere |
+| `async save_copy(name, of: File) -> bool` | The same for a file that is there, however large: nothing of it is read into the program. Not built. It has a name of its own, so that `save_as` can stay as it is |
 
 `DropItem` has `case file(File)` instead of `case file(name, data)`. Most programs write one line more, `await files.read_bytes(file.path)`, and a film of 8 GB that somebody drops doesn't end the program.
 
@@ -706,7 +707,7 @@ export struct File {
 6. *Bytes and texts.* `string.from_utf8(bytes) -> string` puts U+FFFD where bytes are wrong. `string.from_bytes` keeps giving `none` then.
 7. `Media.file(file)` is a film or a sound that was chosen, for `player` ([additions 15](additions.md#15-sound)). It is played from its place, not from memory.
 
-**Targets.** *Native and terminal*: `pread` on the threads for files; the path is that of the system. On macOS, iOS and Android, the permission for a chosen file holds as long as the program runs. *Tests*: a `TestFiles([path: data])` in memory, with `chosen: List<string>`. *Web*: a chosen file gets a made-up path such as `chosen/3/cat.png`, which is valid until the page is left; behind it is the browser's `File`, and `read_part` is `file.slice(from, to).arrayBuffer()`. Other paths are in the private storage, as today, and `save_as` with `.file(path)` gives the browser that file without reading it.
+**Targets.** *Native and terminal*: `pread` on the threads for files; the path is that of the system. On macOS, iOS and Android, the permission for a chosen file holds as long as the program runs. *Tests*: a `TestFiles([path: data])` in memory, with `chosen: List<string>`. *Web*: a chosen file gets a made-up path such as `chosen/3/cat.png`, which is valid until the page is left; behind it is the browser's `File`, and `read_part` is `file.slice(from, to).arrayBuffer()`. Other paths are in the private storage, as today, and `save_copy` gives the browser that file without reading it.
 
 | On the web, for what was chosen | Chrome, Edge | Safari, Firefox |
 | --- | --- | --- |
@@ -718,7 +719,7 @@ export struct File {
 
 **What is built** (step 5), and what is different:
 
-- `save_as` still takes `Bytes`: a `Body` is step 8. `Media.file` belongs to sound.
+- `save_as` takes `Bytes`, and stays so: a copy of a large file gets `save_copy`, in step 8. `Media.file` belongs to sound.
 - `read_part` opens the file each time. A loop with parts of 4 MB doesn't notice it.
 - On Android, `choose_folder` is always `none`. Chosen files are copies in the cache of the app, and what is written to `choose_place` goes to its place when the writing is done.
 - `remove` on the web only removes files, as on the other targets.
@@ -1047,7 +1048,7 @@ With `sources` in `mosaic.toml`, C is compiled for the web as well, to one WebAs
 | `extern.callback_result` | "`compare` can't give C a `string`". Help: "a function for C gives nothing, a number, `bool`, `char` or a handle with `?`" |
 | `extern.context` | "`sqlite3_trace` has no `void *` behind the function, so nobody knows whose `changed` is called". Help: "add it with a function of your own in `sources`" |
 | `extern.blocking` | Warning when building for the web: "`open` is called in a turn, so all of `sqlite3.h` runs beside the window's views and holds them up". Help: "make each call `async` or in the background" |
-| `type.mismatch` | For a text where a `Body` is expected: "a body says what it is". Fix: `.text(…)`. For `answer.body` where a text is expected: fix `answer.text`. For `Bytes` in `save_as`: fix `.bytes(…)` |
+| `type.mismatch` | For a text where a `Body` is expected: "a body says what it is". Fix: `.text(…)`. For `answer.body` where a text is expected: fix `answer.text` |
 | `match.payload` for `file(name, data)` | "A `DropItem.file` has one part, a `File`". Help: "`await files.read_bytes(file.path)` reads it" |
 
 ## 16 What is appended
@@ -1172,7 +1173,7 @@ Those that would find real mistakes, not those that show that it works.
 | 5 | `File` and `files`. *Built* ([report](../work/local/files.md)) | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_shell`, `mosaic_js/runtime`, `mosaic_tui`, `examples/` | 1 | medium |
 | 6 | Long columns: `f64`, block sums, ranges, the height limit, the visible part; `lazy` for `RowList` (a `Table` has it) | `mosaic_abi`, `mosaic_scene`, `mosaic_rt`, `mosaic_js`, `mosaic_check` (ranges), `std/ui`, chapter 9 | additions 9 | medium |
 | 7 | `PagedList`, `PagedTable` | `std/ui`, `mosaic_abi` (rows for screen readers), `mosaic_shell` | 6 | small |
-| 8 | `Body`, pieces, progress, `download`, `lines`; `save_as` with a `Body`. *Built*: `Body` in requests and answers, `parts`, `lines`, `events`, `subscribe`, `download` and `upload` with `Transfer`, and `timeout` as the longest silence. *Left*: `.file` (after 5), and `save_as` with a `Body` | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_shell`, `mosaic_js/runtime`, `examples/`, chapter 15 | 5 | medium |
+| 8 | `Body`, pieces, progress, `download`, `lines`; `save_copy`. *Built*: `Body` in requests and answers, `parts`, `lines`, `events`, `subscribe`, `download` and `upload` with `Transfer`, and `timeout` as the longest silence. *Left*: `.file` (after 5), and `save_copy` | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_shell`, `mosaic_js/runtime`, `examples/`, chapter 15 | 5 | medium |
 | 9 | `Socket`. *Built*, see [socket.md](../work/local/socket.md); not on Android, and not tried on Windows and Apple's systems | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_socket`, `mosaic_js/runtime` | 1 | medium |
 | 10 | C: `keep`, `cancel:`, functions for C | `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_c`, `mosaic_rt`, `mosaic_interp`, chapter 18 | 4 | medium |
 | 11 | **Threads natively.** First on paper and measured: the notes of the way back, the table `mos_core`, C in the middle. Then the second version of code and core, arenas, `longjmp` | `mosaic_c` with its runtime, `mosaic_rt` (`look.rs`, `locale.rs`, `images.rs`), `mosaic_fuzz` | 2 | large |
