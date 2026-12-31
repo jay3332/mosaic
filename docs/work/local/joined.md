@@ -1,5 +1,12 @@
 # The joined state, with threads and the command line
 
+**0.1.0 is published** (31 December 2026): the tag `v0.1.0` and `main` are b6473f715, and [the release](https://github.com/jay3332/mosaic/releases/tag/v0.1.0) has the archives of all five systems. The public command for installing works on Linux. `main` can move again, by fast-forward and after its tests, as before.
+
+- **`local/landing`** has a calmer first page, a page about installing, and the final notes. It goes to `main` when *Site* and *CI* have passed. Please begin new branches from there.
+- **154 branches are deleted**, as the owner of the repository wished: 150 that are completely in `main`, and four whose changes are all there as other commits. None had anything that `main` lacks. If you have one of them checked out, your copy stays as it is: please don't push it again, but begin a new one. A list with the last commit of each is kept here.
+- Branches with work of their own are all still there. The owner decides about the old ones.
+- For 0.2.0, the list is `docs/work/0.2.0.md`.
+
 Status: working
 Updated: 2026-12-31 03:20 UTC
 Paths: conflicts only
