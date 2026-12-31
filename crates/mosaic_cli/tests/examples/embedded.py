@@ -18,6 +18,8 @@ import sys
 import time
 from pathlib import Path
 
+import emulator
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 MOSAIC = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve() / "debug/mosaic"
@@ -256,13 +258,10 @@ def android(out):
             text = dump.stdout.decode(errors="replace")
             if all(part in text for part in wanted):
                 return text
-            # The launcher of the emulator can be slow after the start, and its dialog is in front of everything.
-            button = re.search(r'resource-id="android:id/aerr_close"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', text)
-            if button and "Launcher isn't responding" in text:
-                left, top, right, bottom = map(int, button.groups())
-                run(adb, "shell", "input", "tap", (left + right) // 2, (top + bottom) // 2)
+            emulator.close_launcher(text)
             time.sleep(2)
         (out / "android.log").write_text(run(adb, "logcat", "-d"))
+        emulator.check_program("com.example.shop")
         sys.exit(f"the screen doesn't have {wanted}:\n{text[:6000]}")
 
     for activity in ("ComposeActivity", "ViewsActivity"):
@@ -277,6 +276,7 @@ def android(out):
         (out / f"android-{activity}.png").write_bytes(subprocess.run([adb, "exec-out", "screencap", "-p"], capture_output=True).stdout)
         print(f"{activity}: the values went in, and the fourth star came out")
     (out / "android.log").write_text(run(adb, "logcat", "-d"))
+    emulator.check_program("com.example.shop")
 
 
 def main():

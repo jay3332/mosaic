@@ -1,7 +1,7 @@
 # Signing in with OAuth: a package, `random.secret` and `arrivals.listen`
 
-Status: working
-Updated: 2026-12-30 22:29 UTC
+Status: ready
+Updated: 2026-12-31 00:05 UTC
 Paths: packages/sign-in, std/core/services.mos, crates/mosaic_socket/src/door.rs, crates/mosaic_secrets/src/fresh.rs, crates/mosaic_rt/src/services, crates/mosaic_c/runtime, docs/design/sign-in.md
 
 ## Done
@@ -47,6 +47,9 @@ On GitHub, in `local/batch-1`:
 - Run 52846813113: all of `mosaic_interp`, with the tests "secrets" and "a browser comes to an address of this computer".
 - Run 52848409350: `listening::runs` in `mosaic_cli`. The four tests that fail in that run have nothing to do with this branch.
 - Run 52847972113: all of `mosaic_js`.
+- Run 52849492728: all of `mosaic_ir`, `mosaic_c`, `mosaic_secrets` and `mosaic_socket`, with the six tests of the listener, and `mosaic_rt` but for one test in `layout.rs` that isn't about this branch. No expected text has changed because of it.
+
+In `local/sign-in`, on 2202566f3, `mosaic_socket` passed on Windows (run 52864269114) and on macOS (run 52867170412), with all six tests of the listener.
 
 Not run yet: the same in a program that was built, which `listening::builds` does in the workflow Build, and signing in on a page.
 
