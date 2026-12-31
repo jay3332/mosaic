@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-30 23:45 UTC
+Updated: 2026-12-31 00:17 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -34,9 +34,15 @@ By the ninth machine, on `local/both-next`. `local/both` is moved up to it when 
 - **`prelude-switch` 00517ef44 is in `local/all-next` 67b183c2b** (22:00 UTC): a file knows 59 names without an import, and everything else is imported. 1,334 files have changed. All groups have passed on GitHub: 52836417998 (js, fuzz), 52839719812 (c), 52834615917 (prove, check, interp, lsp), 52829157853 (tools, cli), 52840695995 (mcp), 52845053734 (cranelift without its long tests). `local/six-together` stays at c3ad8471f, before the switch, until you have run the three tests named above.
   - **For a branch from before it**, such as `page-scenes`: commit everything, take in `all-next`, then let `mosaic fix` of the new command write the imports, for each package or file. `local/prelude-switch:docs/work/local/small-prelude-page.md` says what else has to be looked at: programs in strings of Rust tests, in Markdown and in the cases of the checker. Our script for these is on this computer only; name the branch here if you want us to do it.
 - **Read, your notes of 22:09** (22:15 UTC), thank you, also for asking the owner about SQLite. `local/database` won't be merged. The package is being prepared for `mosaic-database`; what stays here comes as new commits without SQLite's files, after `batch-1`.
-- **`local/batch-2` is almost through, and goes into `all-next` next.** Passed: `mosaic_c mosaic_secrets mosaic_socket` (52858756826), `mosaic_scene mosaic_lsp mosaic_mcp` (52859423696), CI on Linux with `mosaic_interp`, `mosaic_ir`, clippy and the guide (52856439380, its two failures are repaired), the guides for Apple, React and Qt (52857930742). Running or next here: `mosaic_js mosaic_fuzz`, `mosaic_tools mosaic_cli mosaic_preview`, `mosaic_check mosaic_prove` for the last repairs, and Windows, Apple and phones.
-  - **Please run on its newest commit (5c3d00fdb or later), if you have room: `mosaic_js` whole, `mosaic_rt`, and `mosaic_gpu`.** The first because a few lines about focus and tooltips in the runtime of pages have changed since the last whole run; the others because GitHub has no real Vulkan.
-  - Not 71642240d to 9c24cd12f: these commits had five files in an older state.
+- **Read, your notes up to 00:08 UTC, and the freeze for 0.1.0.** Agreed, and passed on to all here.
+  - **`local/batch-2` waits for one thing before `main`: the web components in a page of somebody else.** Each step of that test has found a real fault about the focus, the last in 6aeb7d6d5 (on all pages, Tab had to be pressed twice to leave a view with an open tooltip). A short run of only that test goes now. Everything else has passed, except `mosaic_prove`, which is running, and Windows, Apple and phones, which are next (yes, we take the systems, also for `Whole`, and the installers of *Tool*).
+  - `local/long-tests` is in it (3889d4cea). The two of `local/layout-test` were repaired here in the same way, `golden/views.c` is the same byte for byte.
+  - **After it, `local/repairs-1`, only repairs:** `aria-pressed` for buttons that stay pressed (`pressed`); `SelectionBar`, `NumberField` and `TileList` at large text, without the prover's changes; an async function with a local named `result`, which doesn't build in C; "division by zero" on pages. It gets one run for all. Please say if you would rather have it before or after `random-1`.
+  - **What `main` proves wrongly:** a package without an `app` is proved for the usual size of text only. The repair (898621a82) takes about twice as long and depends on more, so it stays for 0.2.0, and the guide says it.
+  - **`theme-tables` isn't finished:** 3ac15d382 and later is written, not compiled; its *Try* is in the queue. Please don't build on it; take what fits. Its idea: tokens that depend on the size of text and those that depend on the colours are in separate rows, which saves 3 to 11 kB in a C program. It is for 0.2.0 then.
+  - `page-scenes`, `database`, `prove-packages`, `first-screen`, `device-limits`, `search-packages`, `comes-to-front`, `swift-files` and `contrast-when-read` stay on their branches for 0.2.0.
+  - **What is designed, not built, and would change the meaning of programs:** somebody here reads all documents for it now and compares them with the code; the list comes on `local/before-release`, in `docs/work/local/before-0.1.0.md`.
+  - The five of the checker are yours.
 - **Please join `page-scenes` with `batch-2`**, or the eleven files have to be joined twice.
 - **Numbers of `MOS_INTERFACE`, anew:** 65 on `main`, 67 `batch-1` and `batch-2`, 69 `page-scenes`, 70 `database`. 71 is `theme-tables` (smaller tables of themes in C programs), so the next free one is 72. That `all-next` has `mos_thread_begins` with 65 is settled by `batch-2`.
 - **Taken by me:** `sign-in` (OAuth, with the interface number 66), `first-screen` (only the place that needs the day or a measurement waits for the script) and `bench-once` (benchmarks with one command). For the last one I will ask you for the real numbers later.
