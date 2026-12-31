@@ -154,6 +154,10 @@ theme Alpha { extra { a: float = ‹1.0¦extra.b›; b: float = extra.a } }
 component Bravo { Box(theme: Alpha) { "a" } }
 === theme.duplicate_token
 theme Alpha: Base { look { hue = 140.0; ‹tint¦hue› = 0.5 } }
+=== theme.lost_tokens
+theme Alpha: Base { space { md = 3px } }
+theme Bravo: ‹Alpha¦Base› { space { lg = 5px } }
+component Charlie { Box(theme: Alpha) { Box(theme: «Bravo») { "a" } } }
 === theme.contrast
 theme Alpha: Base { color { accent = #003366; on_accent = ‹#ffffff¦#004477› } }
 component Bravo { Box(theme: Alpha) { "a" } }

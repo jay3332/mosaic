@@ -680,6 +680,8 @@ fn compare(world: &World) -> bool {
     let project = project(&text);
     let checked = check_all(&project);
     let errors = checked.diagnostics.iter();
+    // Themes lie in each other here without a thought for what is lost, and the rules hold all the same.
+    let errors = errors.filter(|d| d.code != "theme.lost_tokens");
     let errors: Vec<_> = errors.filter(|d| d.severity == Severity::Error).collect();
     // By accident, a template that sets a property of the component can be used in a rule about the pointer, or itself.
     let is_accident = |code: &str| matches!(code, "style.rule_property" | "template.cycle");
