@@ -82,12 +82,14 @@ Mosaic compiles to small HTML, CSS and JavaScript for browsers, and through C to
 | [`docs/work/`](docs/work) | Who works on what at the moment |
 
 ```sh
-cargo install --path crates/mosaic_cli      # needs Rust 1.90 or newer
+curl -fsSL https://raw.githubusercontent.com/jay3332/mosaic/main/tools/install.sh | sh
 mosaic new garden --template app
 cd garden
 mosaic run
 mosaic docs button
 ```
+
+This is for Linux and macOS. On Windows, in PowerShell: `irm https://raw.githubusercontent.com/jay3332/mosaic/main/tools/install.ps1 | iex`. To build it yourself, `cargo install --path crates/mosaic_cli` needs Rust 1.90 or newer.
 
 The branch `main` always builds, and its finished parts pass their tests. Parts that are being written are in it too. They are the ones that the table above says so of, and their tests can fail.
 

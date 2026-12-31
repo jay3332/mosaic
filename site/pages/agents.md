@@ -50,7 +50,7 @@ On Windows, in PowerShell:
 irm https://raw.githubusercontent.com/jay3332/mosaic/main/tools/install.ps1 | iex
 ```
 
-It is one file in your own folder, and needs no administrator. There is no release yet. Until the first one appears, build it with `cargo build --release -p mosaic_cli`.
+It is one file in your own folder, and needs no administrator.
 
 ## What an agent gets
 
