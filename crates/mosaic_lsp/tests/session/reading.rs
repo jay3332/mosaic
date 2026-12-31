@@ -132,6 +132,23 @@ fn hovers_know_themes_templates_and_apps() {
     }
 }
 
+/// `color.danger` of the library depends on the contrast that somebody wants, so it isn't written there as a color.
+#[test]
+fn hovers_show_colors_that_are_worked_out() {
+    const VIEW: &str = "component A { Text(\"a\", color: color.danger) }\n";
+    let mut session = Session::new(&format!("{VIEW}import std.ui.{{Button}}\n"));
+    let danger = hover(&mut session, "color.dan‸ger");
+    assert!(danger.contains("color.danger: Color"), "{danger}");
+    assert!(danger.contains("data:image/svg+xml"), "{danger}");
+    // The card has the value of the library, and the program has another one.
+    let own = "app S { theme = Night window Main { A() } }\n\
+               theme Night: Base { color { danger = #ff8000 } }\nimport std.ui.{Base}\n";
+    let mut session = Session::new(&format!("{VIEW}{own}"));
+    let danger = hover(&mut session, "color: color.dan‸ger");
+    assert!(danger.contains("color.danger: Color"), "{danger}");
+    assert!(!danger.contains("data:image/svg+xml"), "{danger}");
+}
+
 #[test]
 fn hovers_know_what_is_read_while_compiling() {
     let mut session = Session::new("const notes = asset.text(\"notes.md\")");

@@ -109,7 +109,7 @@ test('letters that take several keys are written', options, async () => {
 });
 
 test('something is dragged', options, async () => {
-  const shown = await show('component A {\n  state n = 0.0\n  Slider(value: n, on change(value) { n = value; print("n is ${value.round()}") }, label: "How many")\n}\n');
+  const shown = await show('component A {\n  state n = 0.0\n  Slider(value: n, on change(value) { n = value; print("n is ${value.round()}") }, label: "How many")\n}\nimport std.ui.{Slider}\n');
   assert.equal(shown.ok, true, JSON.stringify(shown));
   await page.waitForTimeout(300);
   for (let y = 5; y < 60; y += 5) {
@@ -291,6 +291,7 @@ component There {
   property name: string
   Text("Hello $name")
 }
+import std.ui.{Link}
 `;
   await open(places, false);
   await inside.getByRole('link', { name: 'Go' }).click();
