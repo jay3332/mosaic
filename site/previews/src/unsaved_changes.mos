@@ -2,6 +2,8 @@
 //! wide 612 360 --click "button:All letters"
 //! window
 
+import std.ui.{Button, TextArea, UnsavedChanges}
+
 export component Preview {
   state kept = ""
   state draft = "Dear Ana, the lake is still cold."

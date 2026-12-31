@@ -912,6 +912,30 @@ fn tracking() {
     assert_eq!(normal.size(), wide.size());
 }
 
+/// As `word-spacing` in CSS: also where spaces don't break, in all scripts, and not at the end of a line.
+#[test]
+fn space_between_words() {
+    let mut db = many();
+    let style = TextStyle::default();
+    let wide = TextStyle {
+        words: 2.5,
+        ..style
+    };
+    for (text, spaces) in [
+        ("one", 0.0),
+        ("one two\u{a0}three", 2.0),
+        ("one\ttwo", 0.0),
+        ("السلام عليكم", 1.0),
+    ] {
+        let [normal, wider] = [style, wide].map(|style| styled(&mut db, text, style).size().width);
+        assert!((wider - normal - 2.5 * spaces).abs() < 0.02, "{text:?}");
+    }
+    let width = styled(&mut db, "one two", style).size().width;
+    let mut two = Paragraph::plain("one two three", wide);
+    two.layout(&mut db, width + 3.0);
+    assert!((two.lines()[0].width() - width - 2.5).abs() < 0.02);
+}
+
 #[test]
 #[cfg(feature = "shaping")]
 fn connected_and_stacked_scripts() {

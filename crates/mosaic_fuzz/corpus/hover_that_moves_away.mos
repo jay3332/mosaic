@@ -1,3 +1,5 @@
+import std.ui.{Base}
+
 // Chapter 13, "Hovering": a view that is smaller while the mouse is on it comes and goes. A frame looks three times and no more, so the program goes on.
 component App {
   Column {

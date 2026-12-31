@@ -1,5 +1,7 @@
 //! The program of js-framework-benchmark.
 
+import std.ui.{Heading}
+
 app RowsApp {
   title = "Rows"
   window Main { App() }

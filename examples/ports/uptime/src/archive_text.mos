@@ -1,8 +1,9 @@
 //! A record as a short text, to keep it between runs. As JSON it would be ten times as long, and browsers keep only 5 MB of a page.
 
-import json
 import record.{Record, Stats}
 import status.{Beat, Status}
+import std.json
+import std.time.{Instant}
 import uptime_calculator.{Bucket, Unit, UptimeCalculator}
 import wording.{short}
 

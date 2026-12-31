@@ -150,7 +150,7 @@ fn program(addresses: &[String]) -> String {
          func show(text: string) {\n  \
            let found = Url.parse(text).map(u => Found(u, u.text(), Url.parse(u.text()) == u, u.query.pairs))\n  \
            print(json.encode(found))\n\
-         }\n",
+         }\nimport std.json\nimport std.url.{Url}\n",
     );
     for (i, part) in addresses.chunks(200).enumerate() {
         let texts: Vec<String> = part.iter().map(|text| quoted(text)).collect();

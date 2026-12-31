@@ -1,5 +1,9 @@
 //! Effects over something that scrolls, over something that moves by itself, and in a dialog.
 
+import std.drawing.{Point, Size}
+import std.style.{ease_in_out}
+import std.ui.{Button, Dialog}
+
 draw Same() {
   func pixel(at: Point, size: Size, behind: Layer) -> Color = behind.at(at)
 }

@@ -566,9 +566,9 @@ pub(crate) fn tap(tap: Tap) {
     }
 }
 
-pub(crate) fn set_menus(menus: &[crate::MenuEntry], window: Option<WindowId>) {
+pub(crate) fn set_menus(menus: &[crate::MenuEntry]) {
     if let Some(state) = state() {
-        menu::set(state.mtm, &application(state.mtm), menus, window);
+        menu::set(state.mtm, &application(state.mtm), menus);
     }
 }
 

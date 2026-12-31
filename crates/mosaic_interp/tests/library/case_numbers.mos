@@ -1,5 +1,9 @@
 //! Enums whose cases have numbers.
 
+import std.json
+import std.locale.{TextLength}
+import std.time.{DateStyle, Weekday}
+
 enum Message: uint8 { case hello = 1, case bye = 2, case data = 0x51 }
 enum Way { case back = -1, case stay = 0, case on = 1 }
 enum Far: int64 { case low = -9007199254740993, case high = 9007199254740993 }

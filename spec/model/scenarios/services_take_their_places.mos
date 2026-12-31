@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 /// `store` uses `journal`, so `journal` is complete first and stands before it in the tree, and both stand before the window. At the end they
 /// go the other way round, in one turn: the watch of the journal doesn't hear what the store writes there last.
 component App {

@@ -1,5 +1,8 @@
 //! What is selected in a text field, for a program that wants to know it, and layers at the caret.
 
+import std.input.{Modifiers, TextRange}
+import std.ui.{Button, SearchField, TextArea, TextField}
+
 component Held {
   property start: string = "Hello"
   /// What it makes of a text, or `none` for what stays.

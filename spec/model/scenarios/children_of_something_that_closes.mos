@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 /// The block belongs to App, but Panel shows it. When both change, nothing is made in a block that goes away.
 component App {
   state open = true

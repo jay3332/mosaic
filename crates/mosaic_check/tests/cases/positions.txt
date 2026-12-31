@@ -23,6 +23,7 @@ func h(table: Table, a: uint32, b: int64?) -> (Table, int) {
   t.first?.rows[b ?? 0] += 1
   return (t, t.rows[b ?? 0].count)
 }
+import std.binary.{Bytes}
 
 ## what is no whole number, and what is no position
 func f(xs: List<int>, text: string, a: float, b: int64, c: int64?) -> int {
@@ -177,6 +178,7 @@ component A {
   state xs = [1, 2, 3]
   Button("More", on click => { xs[0..<2] = [5, 6]; xs[1..<3].swap(0, 1) })
 }
+import std.ui.{Button}
 
 ## parts that can't change
 func a(xs: List<int>) {
@@ -219,5 +221,5 @@ func c() -> List<int> {
 >>   note: `int.parse("a")` reads a number, and gives `none` for other texts
 >> type.operator 19:3 `xs[0..<2] += [1]`: `+` doesn't work on a `List<int>`
 >>   note: a part of a list keeps its count; `insert_all` and `append` add items to the list
->> export.private_member 20:6 `part`: `part` of `List<int>` is private, so only the module `core.collections` knows it
+>> export.private_member 20:6 `part`: `part` of `List<int>` is private, so only the standard library knows it
 >>   collections.mos `part`: declared here

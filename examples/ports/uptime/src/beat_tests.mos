@@ -5,6 +5,7 @@ import checks.{Answer, Reply, is_accepted, judge, judge_failure, judge_group, re
 import monitor.{Monitor, Pace, Question}
 import push_rules.{Call, after_call, overdue, receive}
 import status.{Beat, Status}
+import std.time.{Instant}
 
 const start: Instant = Instant(1760000000000.0)
 const good: Answer = Answer(.up, message: "200 - OK", ping: 12)

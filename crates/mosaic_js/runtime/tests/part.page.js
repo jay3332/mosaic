@@ -1,7 +1,7 @@
 // Components as elements of a page that somebody else has written, with GUEST.
 import * as m from 'mosaic';
 import { same, test } from './check.js';
-import { frames, pause, until } from './page.js';
+import { frames, pause, until, wave } from './page.js';
 
 const { mark, guests, define, startParts, template, changed, child, gone, start, emit } = m;
 let log = [];
@@ -52,7 +52,7 @@ const properties = [
 ];
 let begins = 0;
 startParts({
-  _about: 'books 1.0.0', _css: ':host { display: block } #more { color: #000 } .root[data-dark="1"] #more { color: #fff }',
+  _about: 'books 1.0.0', _css: ':host { display: block } .root { all: initial; display: block } .L { position: fixed; margin: 0 } [popover]:not(:popover-open) { display: none } #more { color: #000 } .root[data-dark="1"] #more { color: #fff }',
   _begin: () => {
     begins++;
     for (const [type, f] of [['click', m.onClick], ['pointerdown', m.onPointerDown], ['pointermove', m.onPointerMove], ['pointerup', m.onPointerUp], ['pointercancel', m.onPointerCancel],
@@ -269,6 +269,142 @@ test('another library with the same name', async () => {
   same(customElements.get('books-review') === before, true);
 });
 
+test('nothing is heard, and nobody listens, without a part that has to do with it', async () => {
+  define('books-radio', up => { const o = child(up); o._n = template('<p>Radio</p>')(); return o }, () => [], [], [], [m.restTapes, m.restSounds, m.restMicrophone, m.restCamera]);
+  const el = stage('<books-radio></books-radio><books-radio></books-radio><books-review title="a"></books-review>'), [a, b] = el.children, { mediaSession } = navigator;
+  await input('click', 5, 5);
+  m.loadTape(1, 1, wave(20000), 0, true), m.beginSound(1, wave(20000), 1, 1, 0, 0), m.openMicrophone(1, 60000), m.openCamera(1, true);
+  m.showTape(1, 'a', '', '', undefined, 20000, 0, 1, true, false);
+  const { _e: e, _news: news } = m.tapes.get(1), take = m.hearings.get(1);
+  await until(() => e.currentTime > 0 && m.sounding._playing.get(1)?._source && take._recorder?.state === 'recording' && m.seeing._stream);
+  const streams = [take._stream, m.seeing._stream], areOn = () => streams.map(stream => stream.getTracks().some(track => track.readyState === 'live'));
+  // Another one that has to do with it is still there.
+  a.remove(), await pause(20);
+  same([e.paused, m.sounding._playing.size, mediaSession.playbackState, areOn()], [false, 1, 'playing', [true, true]]);
+  // Only moved.
+  el.prepend(b), await pause(20), same([e.paused, areOn()], [false, [true, true]]);
+  document.head.append(e), b.remove(), await until(() => news.some(one => one.$what === 10));
+  same([e.paused, e.isConnected, m.sounding._playing.size, mediaSession.playbackState, m.hearings.size, areOn()], [true, false, 0, 'none', 0, [false, false]]);
+  same(m.seeing._news.at(-1).$what, 6);
+  // The services go on, and could begin again.
+  m.closeCamera(1), m.runTape(1, true), m.beginSound(2, wave(100), 1, 1, 0, 0), m.openMicrophone(2, 60000), m.openCamera(2, true);
+  m.showTape(1, 'a', '', '', undefined, 20000, 0, 1, true, false);
+  await pause(100);
+  same([e.paused, m.sounding._playing.size, mediaSession.playbackState, m.hearings.get(2)._stream, m.seeing._stream], [true, 0, 'none', undefined, undefined]);
+  m.closeMicrophone(2, false), m.closeCamera(2);
+  el.append(b), m.runTape(1, true), await until(() => !e.paused);
+  // The answer comes when it has gone.
+  m.openCamera(3, true), b.remove(), await pause(300), same([m.seeing._stream, m.seeing._news.map(one => one.$what)], [undefined, [6]]), m.closeCamera(3);
+  m.closeTape(1), el.remove(), await pause(0), taken();
+});
+
+test('a text that a service reads ends with the last part that has to do with it', async () => {
+  const said = [], cancelled = [], ends = [], voices = Object.assign(new EventTarget, { getVoices: () => [{ lang: 'en-US', default: true }], speak: one => said.push(one.text), cancel: () => cancelled.push(said.length) });
+  Object.defineProperty(globalThis, 'speechSynthesis', { configurable: true, value: voices });
+  Object.defineProperty(navigator, 'userActivation', { configurable: true, value: { hasBeenActive: true } });
+  const { SpeechSynthesisUtterance: real } = globalThis;
+  globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } };
+  define('books-speech', up => { const o = child(up); o._n = template('<p>Speech</p>')(); return o }, () => [], [], [], [m.restSpeech]);
+  const el = stage('<books-speech></books-speech><books-speech></books-speech>'), [a, b] = el.children;
+  // As a service does it, which has no part.
+  const read = text => m.turn(() => start(m.top, function* () { ends.push(yield* m.readAloud(text, 'en')) }()));
+  try {
+    read('Long'), await pause(5), a.remove(), await pause(5), same([said, cancelled, ends], [['Long'], [], []]);
+    b.remove(), await pause(5), same([cancelled, ends, m.readings.size], [[1], [0], 0]);
+    // What the page itself reads goes on.
+    read('Later'), await pause(5), same([said, cancelled, ends, m.readings.size], [['Long'], [1], [0, 0], 0]);
+    el.append(b), read('Again'), await pause(5), same([said, ends], [['Long', 'Again'], [0, 0]]);
+  } finally {
+    el.remove(), await pause(5), delete globalThis.speechSynthesis, delete navigator.userActivation, globalThis.SpeechSynthesisUtterance = real;
+  }
+});
+
+/** `property open: bool`, a button, and while it is `open` a layer with a button, which asks to be closed with `event shut`. */
+const layered = (tag, isModal) => define(tag, (up, [open], send) => {
+  const o = child(up), n = o._n = template('<div><button id=own>Own</button><!></div>')();
+  const r = m.spot(o, n.lastChild, undefined, [b => {
+    const el = b._n = template(`<${isModal ? 'dialog' : 'div popover=manual'} class=L id=layer><button id=in>In</button></${isModal ? 'dialog' : 'div'}>`)();
+    m[isModal ? 'openModal' : 'openLayer'](b, el, { _anchor: isModal ? 0 : 7, _gap: 4, _dismiss: () => send('shut', null) });
+  }]);
+  o._p = now => changed(o, open !== (open = now) ? 1 : 0);
+  (o._u = d => m.choose(r, open ? 0 : 1, d))(-1);
+  return o;
+}, () => [false], [{ _name: 'open', _attribute: 'open', _kind: 1, _take: m.takeBool, _type: 'a `bool`' }], []);
+
+test('layers: the page and its focus', async () => {
+  guests._page.push(['resize', m.placeLayers], ['pointerdown', m.onPointed, true], ['click', m.onClickOutside, true]);
+  layered('books-modal', true), layered('books-beside', false);
+  const el = stage('<input id=page><books-modal></books-modal><books-beside></books-beside><div popover=manual id=above style="inset: 0; margin: 0; width: 800px; height: 600px; border: 0; padding: 0"><input id=field></div>'), [page, modal, beside, above] = el.children;
+  for (const at of [modal, beside]) at.addEventListener('shut', () => { log.push('shut ' + at.localName), at.open = false });
+  const open = async at => { at.open = true, await pause(0) }, hears = () => guests._hears.length, focus = () => m.focusOfPage().id;
+  page.focus(), taken(), await open(modal), same([focus(), document.adoptedStyleSheets.length], ['in', 1]);
+  // Nothing behind it gets the focus, unless the page insists.
+  page.focus(), same(focus(), 'in');
+  const insist = e => { if (e.target !== page) page.focus() };
+  document.addEventListener('focusin', insist), page.focus(), same(focus(), 'page'), document.removeEventListener('focusin', insist);
+  // What the page shows above it has the focus and the keys.
+  above.showPopover(), above.firstChild.focus(), same(focus(), 'field'), await input('press', 'Escape'), same(taken(), []);
+  above.hidePopover(), page.focus(), same(focus(), 'in');
+  // Without a focus, Tab stays in the layer.
+  m.focusOfPage().blur(), same(focus(), ''), await input('press', 'Tab'), same(focus(), 'in');
+  const before = hears();
+  await input('press', 'Escape'), await pause(0), same([taken(), focus(), document.adoptedStyleSheets.length], [['shut books-modal'], 'page', 0]);
+  await open(modal), modal.open = false, await pause(0), same(hears(), before);
+  // Another one is opened from it and stays longer, and the way back is the same.
+  const next = el.appendChild(make('books-modal'));
+  await open(modal), await open(next), modal.open = false, await pause(0), same(focus(), 'in'), next.open = false, await pause(0), same(focus(), 'page'), next.remove();
+  // Hidden with its element, and taken out, while it is open.
+  await open(modal), modal.style.display = 'none', await until(() => !document.adoptedStyleSheets.length), modal.style.display = '', await until(() => document.adoptedStyleSheets.length);
+  modal.remove(), await pause(0), same([focus(), document.adoptedStyleSheets.length, m.layers.length], ['page', 0, 0]);
+  // One that isn't modal leaves the page alone. The keys in it aren't those of the page, and a layer that goes doesn't take the focus from it.
+  const heard = [], hear = e => heard.push(e.key);
+  document.addEventListener('keydown', hear);
+  await open(beside), same(focus(), 'page'), inside(beside, '#in').focus(), await input('press', 'ArrowDown'), same(heard.splice(0), []);
+  page.focus(), await input('press', 'ArrowDown'), same(heard.splice(0), ['ArrowDown']), await input('click', ...middle(page)), await pause(0), same([taken(), focus()], [['shut books-beside'], 'page']);
+  // What closes because the focus goes to the page doesn't take it back.
+  const own = inside(beside, '#own');
+  own._blur = () => { beside.open = false }, own.focus(), await open(beside), page.focus(), same([focus(), m.layers.length], ['page', 0]);
+  document.removeEventListener('keydown', hear), el.remove(), await pause(0), taken(), guests._page.length = 0;
+});
+
+test('`focus.back` goes to the page, and to another element', async () => {
+  const el = stage('<input><books-review title=a></books-review><books-review title=b></books-review>'), [page, a, b] = el.children, other = inside(a, '#other');
+  const back = () => { inside(b, '#name').focus(), m.turn(() => m.focusBack({ _n: inside(b, '#all') })); return m.focusOfPage() };
+  page.focus(), same(back(), page);
+  other.focus(), same(back(), other), el.remove(), await pause(0), taken();
+});
+
+test('the caret is found whatever the page says of its texts', async () => {
+  const el = stage('<books-review title=a></books-review><style></style>'), field = inside(el.firstChild, '#name'), at = () => { field._caret = undefined; return m.caretBox(inside(el.firstChild, '#all')).left };
+  field._value = field.value = 'abc', field.focus(), field.setSelectionRange(3, 3);
+  const plain = at();
+  el.lastChild.textContent = 'span { display: block !important; letter-spacing: 9px !important }', same([at(), plain > field.getBoundingClientRect().left + 9], [plain, true]);
+  el.remove(), await pause(0), taken();
+});
+
+test('what is said is in an element that is seen', async () => {
+  define('books-says', up => { const o = child(up); o._n = template('<p>There</p>')(), m.sayNew(o._n, false); return o }, () => [], [], []);
+  const el = stage('<books-says style="display: none"></books-says><books-says></books-says><books-review title="a"></books-review>'), [hidden, seen, focused] = el.children;
+  const said = async () => { await pause(120); return [hidden, seen, focused].map(at => [...at.shadowRoot.querySelectorAll('[aria-live]')].map(el => `${el.ariaLive} ${[...el.children].map(line => line.textContent)}`).join()) };
+  same(await said(), ['', '', '']);
+  m.sayText('Saved', false), same(await said(), ['', 'polite Saved', '']);
+  // Beside the view that it is about, with the words that it has then.
+  const late = make('p');
+  m.turn(() => { inside(focused, 'm-body').append(late), m.sayNew(late, true) }), late.textContent = 'Late', same(await said(), ['', 'polite Saved', 'assertive Late']);
+  focused.focus(), m.sayText('Again', false), same(await said(), ['', 'polite Saved', 'assertive Late,polite Again']);
+  el.remove(), m.sayText('Gone', false), await pause(120), same(document.querySelector('[aria-live]'), null), taken();
+});
+
+test('the size of a text, whatever the page says', async () => {
+  const el = stage('<books-review title="a"></books-review><style></style>'), size = () => (m.ruler._new = new Map, m.textSize('a few words', { $family: 'system', $size: 14, $line: 20, $weight: 400, $tracking: 0, $italic: false, $tabular: false, $ligatures: true }, 60, 0));
+  const plain = size();
+  same([plain.$lines, plain.$width > 20], [2, true]);
+  el.lastChild.textContent = '* { letter-spacing: 9px; word-spacing: 9px; text-transform: uppercase; text-indent: 9px; white-space: nowrap } html > * { zoom: 2 } m-ruler, books-review { display: none !important }';
+  same(size(), plain), el.remove(), await pause(0), same(document.querySelector('m-ruler'), null), taken();
+  // Again for the next one.
+  stage('<books-review title="a"></books-review>'), same([size(), !!document.querySelector('m-ruler')], [plain, true]), stage().remove(), await pause(0), taken();
+});
+
 test('nothing stays behind', async () => {
   const el = stage(), run = async times => {
     for (let i = 0; i < times; i++) {
@@ -290,17 +426,19 @@ test('a stop ends all of them, and each says so', async () => {
   let ended;
   startParts({ _end: problem => { ended = problem } });
   define('books-stop', up => {
-    const o = child(up), n = o._n = template('<button>Stop</button>')();
-    n._click = () => m.stop('list.index', '7 is outside of a list with 5 items');
+    const o = child(up);
+    o._n = template('<p>Stop</p>')();
     return o;
   }, () => [], [], []);
-  const el = stage('<books-stop></books-stop><books-review title="a"></books-review>'), [a, b] = el.children;
+  const el = stage('<books-stop></books-stop><books-review title="a"></books-review><books-modal open></books-modal>'), [a, b, modal] = el.children;
   for (const el of [a, b]) el.addEventListener('error', e => log.push(`${el.localName} ${e.detail.code}: ${e.detail.message}`));
-  taken(), globalThis.expectedErrors = 1, inside(a, 'button').click();
+  taken(), globalThis.expectedErrors = 1, setTimeout(() => m.turn(m.stop, 'list.index', '7 is outside of a list with 5 items')), await pause(20);
   same([taken(), ended.$code], [['books-stop list.index: 7 is outside of a list with 5 items', 'books-review list.index: 7 is outside of a list with 5 items'], 'list.index']);
+  // Nobody could close a layer, and nothing of the page would be reached.
+  same([inside(modal, ':popover-open'), document.adoptedStyleSheets.length, document.elementFromPoint(790, 590)?.localName !== 'books-modal'], [null, 0, true]);
   // What was shown stays, and what comes later stays empty.
   b.stars = 8, await pause(0), same(inside(b, '#more').textContent, '1 and 0');
   const late = make('books-review', el => { el.title = 'late', el.addEventListener('error', e => log.push('late ' + e.detail.code)) });
   el.append(late), same([taken(), late.shadowRoot], [['late list.index'], null]);
-  a.remove(), late.remove(), await pause(0);
+  a.remove(), modal.remove(), late.remove(), await pause(0);
 });

@@ -3,6 +3,7 @@
 import elements.element.{Arrowhead, Dash, Element, Look}
 import elements.marks.{marks_of}
 import sloppy.sketcher.{Fill}
+import std.drawing.{Canvas, Point, Size, Stroke}
 import ui.picture.{Strokes}
 import vec.{Vec}
 

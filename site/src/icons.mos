@@ -3,6 +3,7 @@
 import content.{Glyph}
 import search.{words_of}
 import sizes.{sizes}
+import std.style.{IconData, Shadow, ShadowLayer}
 import theme.{letters}
 
 export component Icons {

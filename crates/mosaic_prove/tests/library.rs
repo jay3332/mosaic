@@ -120,6 +120,9 @@ const STICKS_OUT: &[&str] = &[
     "RowGroup",
     // The picture of a button at the start or the end of a `Bar` is where the content begins or ends, and the room around it is outside.
     "SidebarLayout",
+    // Tests of `SidebarLayout`.
+    "Places",
+    "ManyPlaces",
     "DetailPanel",
     // It has a `DetailPanel`.
     "DetailLayout",

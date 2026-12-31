@@ -1,5 +1,9 @@
 //! What the system opens with a program: addresses of its own, and files.
 
+import std.app.{FileType, arrivals}
+import std.test.{TestFiles}
+import std.ui.{Button}
+
 app Todo {
   schemes = ["todo", "com.example.todo"]
   file_types = [FileType("To-do list", endings: ["todo"], mime: "application/x-todo", is_own: true)]
@@ -145,6 +149,27 @@ test "another place goes to its route while somebody waits" {
   expect view.open("todo:/lists/7")
   expect view.by_id("path").text == "/lists/7"
   expect view.text.contains("a: nothing")
+}
+
+/// Waits at an address of this computer.
+component Listens {
+  consume arrivals
+  state said = "nothing"
+  mount {
+    let heard = await arrivals.listen("/signed-in", async address => {
+      said = address
+      return await arrivals.place("/signed-in")
+    })
+    said = heard ?? "none"
+  }
+  Text(said)
+}
+
+test "a browser comes to an address of this computer" {
+  let view = render Listens()
+  expect view.text == "http://127.0.0.1:51004/signed-in"
+  expect view.open("todo:/signed-in?code=1")
+  expect view.text == "/signed-in?code=1"
 }
 
 component Editor {

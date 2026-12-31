@@ -1,5 +1,8 @@
 //! Services with state, their functions and effects, and what the built-in ones do in tests.
 
+import std.test.{TestClock}
+import std.time.{Instant}
+
 service cart {
   state items: List<(string, int)> = []
   computed total = items.fold(0, (sum, item) => sum + item.1)

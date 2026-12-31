@@ -64,6 +64,7 @@ inside 2
 nested 20
 slot 20
 */
+import std.ui.{Button}
 "#,
     );
 }
@@ -129,6 +130,7 @@ add
 count 1
 inside 1
 */
+import std.ui.{Button}
 "#,
     );
 }
@@ -177,6 +179,7 @@ b born at 1 goes
 a born at 0 goes
 c born at 3 goes
 */
+import std.ui.{Button}
 "#,
     );
 }
@@ -242,6 +245,8 @@ short up
 long up
 clicked
 */
+import std.drawing.{Point}
+import std.input.{claim}
 "#,
     );
 }
@@ -296,6 +301,8 @@ at 10
 at 20
 paint 30 by 10
 */
+import std.drawing.{Canvas, Children, Limits, Point, Size}
+import std.ui.{Button}
 "#,
     );
 }
@@ -305,7 +312,7 @@ fn themes_follow_the_mode() {
     check(
         "themes",
         r#"
-theme Light {
+theme Light: Base {
   look { dark = false }
   color { accent = #0000ff, text = #111111 }
   space { md = 16px }
@@ -336,6 +343,7 @@ test "light" {
 dark: false, 32
 dark: true, 32
 */
+import std.ui.{Base}
 "#,
     );
 }
@@ -345,7 +353,7 @@ fn a_part_can_have_another_theme() {
     check(
         "a theme for a part",
         r#"
-theme Light {
+theme Light: Base {
   look { dark = false }
   space { md = 16px }
 }
@@ -396,6 +404,7 @@ call 20 true
 changes 20 true
 switch
 */
+import std.ui.{Base, Button}
 "#,
     );
 }
@@ -444,6 +453,8 @@ two
 3 is there
 sum 7
 */
+import std.test.{TestClock}
+import std.ui.{Button}
 "#,
     );
 }
@@ -501,6 +512,7 @@ clear
 nothing
 badge 0
 */
+import std.ui.{Button}
 "#,
     );
 }
@@ -598,6 +610,8 @@ less
 row 0
 row 1
 */
+import std.drawing.{Point}
+import std.ui.{Button}
 "#,
     );
 }
@@ -641,6 +655,8 @@ test "map_async" {
 5 ends
 all: 60 20 40 10
 */
+import std.test.{TestClock}
+import std.ui.{Button}
 "#,
     );
 }
@@ -684,6 +700,7 @@ test "tasks" {
 10 20
 the test ends
 */
+import std.test.{TestClock}
 "#,
     );
 }
@@ -739,6 +756,7 @@ dismiss 1
 one is gone
 open
 */
+import std.ui.{Button}
 "#,
     );
 }
@@ -797,6 +815,8 @@ appear
 scroll 50
 disappear
 */
+import std.drawing.{Point}
+import std.ui.{Button}
 "#,
     );
 }
@@ -823,6 +843,7 @@ test "alone" {
 mounted at 10
 11
 */
+import std.test.{TestClock}
 "#,
     );
 }
@@ -903,6 +924,7 @@ test "inputs of a load" {
 work
 work
 */
+import std.ui.{Button}
 "#,
     );
 }
@@ -954,6 +976,7 @@ first
 load 2
 second
 */
+import std.ui.{Button}
 "#,
     );
 }
@@ -986,6 +1009,7 @@ test "changed by disappear" {
 n is 0
 second goes
 */
+import std.ui.{Button}
 "#,
     );
 }
@@ -1063,6 +1087,7 @@ change
 -9223372036854775807
 -9223372036854775806
 */
+import std.ui.{Button}
 "#,
     );
 }

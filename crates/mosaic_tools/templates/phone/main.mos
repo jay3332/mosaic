@@ -3,6 +3,9 @@
 //! It runs in a window and in a browser too. `mosaic build --target ios` and `--target android` make it for phones.
 
 import account.{account}
+import std.style.{IconData}
+import std.test.{TestClock}
+import std.ui.{Button, Callout, Card, EmptyState, Heading, IconButton, Page, TextField}
 
 app __Name__ {
   title = "__title__"

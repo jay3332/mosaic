@@ -1,5 +1,7 @@
 // Right programs that the checker has to accept: values in lists, structs, maps and enums, and the positions in them.
 
+import std.num.{clamp}
+
 type Digit = int where self >= 0 && self < 10
 type NonNegative = int where self >= 0
 type Positive = int where self > 0

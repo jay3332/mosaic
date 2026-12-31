@@ -284,6 +284,14 @@ impl<'a> Browser<'a> {
                 self.dom.borrow_mut().insert(id, node, before);
                 first
             }
+            // What `findAdopted` in block.js asks for.
+            "querySelectorAll" if *text(0)? == *"[_]" => {
+                let dom = self.dom.borrow();
+                let marked = (dom.inside(id).into_iter())
+                    .filter(|id| dom.attribute(*id, "_").is_some())
+                    .map(|id| self.node(id));
+                V::list(marked.collect())
+            }
             "insertAdjacentHTML" if *text(0)? == *"beforeend" => {
                 let html = text(1)?;
                 let mut dom = self.dom.borrow_mut();
@@ -556,7 +564,7 @@ impl<'a> Browser<'a> {
                 drop(dom);
                 self.node(fragment)
             }
-            // Those that `withAdopted` in block.js asks for.
+            // Those that `marksIn` in block.js asks for.
             ("document", "evaluate") => {
                 let into = args.get(1).and_then(|node| self.node_of(node));
                 let dom = self.dom.borrow();

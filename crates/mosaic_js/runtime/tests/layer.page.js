@@ -314,7 +314,10 @@ test('hover_only', async () => {
   document.addEventListener('keydown', e => heard.push(e.key), { once: true });
   await input('move', ...middle(a)), await until(() => m.layers.length), await input('press', 'Escape'), await until(() => !m.layers.length), same(heard, []);
   await input('press', 'Escape'), await until(() => heard.length), await input('move', 700, 500);
-  await input('press', 'Tab'), await until(() => m.layers.length), same(document.activeElement.id, 'a'), a.blur(), await until(() => !m.layers.length);
+  await input('press', 'Tab'), await until(() => m.layers.length), same(document.activeElement.id, 'a');
+  // What comes under a mouse that rests leaves it there, until the mouse moves on.
+  stage.appendChild(document.createElement('div')).style.cssText = 'position:fixed;left:650px;top:450px;width:100px;height:100px';
+  await pause(100), same(m.layers.length, 1), await input('move', 400, 300), await until(() => !m.layers.length), a.blur();
 });
 test('hover_only: only for a focus that somebody moves', async () => {
   listen();
@@ -333,6 +336,8 @@ test('hover_only: only for a focus that somebody moves', async () => {
   const escape = async () => { await input('press', 'Escape'), await pause(50); return [taken(), here()] };
   find('opener')._click = () => { open = true, mark(o, 1) };
   await input('press', 'Tab'), await until(() => m.layers.length), same(here(), ['opener', 'first']);
+  // The hint doesn't keep the focus.
+  await input('press', 'Tab'), await pause(50), same(here(), ['other']), await input('press', 'Shift+Tab'), await until(() => m.layers.length), same(here(), ['opener', 'first']);
   // A dialog that begins at its cross, and the way back.
   await input('press', 'Enter'), await pause(50), same([here(), find('cross').matches(':focus-visible')], [['cross', 'dialog'], true]);
   same(await escape(), [['dialog'], ['opener']]);
@@ -567,7 +572,10 @@ test('Scroll: Tab gets to one that goes sideways while there is more to see', ()
   a.tabIndex = -1, a.firstChild.style.width = '500px', look('Tab'), same(said(a)[0], '-1');
   // The rows of a table are a part of it, and its titles, which move along, are no second stop.
   const [head, rows] = page(`<div role=table aria-label=Bills>${box('', `<div role=row>${inner}</div>`).replace('class=Sx', 'class=Sx tabindex=-1')}${box('', `<div role=row>${inner}</div>`)}</div>`).querySelectorAll('.Sx');
-  look('Tab'), same([head, rows].map(said), [['-1', null, null], ['0', 'rowgroup', 'Bills']]);
+  look('Tab'), same([head, rows].map(said), [['-1', 'rowgroup', null], ['0', 'rowgroup', 'Bills']]);
+  // The same in one that arrow keys go through.
+  const [line] = page(`<div role=grid aria-label=Bills>${box('', `<div role=row>${inner}</div>`)}</div>`).querySelectorAll('.Sx');
+  look('Tab'), same(said(line), ['0', 'rowgroup', 'Bills']);
 });
 test('Scroll: keys move one that goes sideways while there is more to see, also without the focus', async () => {
   const [el] = page('<div><div class=Sx style="width:100px;overflow:auto hidden"><p style="margin:0;height:9px;width:500px"></p></div></div>').querySelectorAll('.Sx');

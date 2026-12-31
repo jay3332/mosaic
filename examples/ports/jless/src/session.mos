@@ -3,6 +3,7 @@
 import commands.{Copied, read_command}
 import flatjson.{FlatJson, Range}
 import search.{Direction, Search}
+import std.input.{Key}
 import truncated.{Part}
 import viewer.{Action, Mode, Viewer}
 

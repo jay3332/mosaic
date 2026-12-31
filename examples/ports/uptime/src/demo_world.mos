@@ -2,6 +2,7 @@
 //! and what happens while one looks fit together.
 
 import status.{Status}
+import std.time.{Instant}
 
 /// A time in which something is wrong. `ago` is counted from the start of the program, and is negative for what is still to come.
 export struct Trouble {

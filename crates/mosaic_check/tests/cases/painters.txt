@@ -31,6 +31,8 @@ draw Dots(count: int, extra: ((Canvas, Size) -> void)? = none) {
 component Page {
   Column { Dots(count: 3, extra: ring(1px)); Dots(count: 2, extra: (canvas, _) => dot(canvas)) }
 }
+import std.drawing.{Canvas, Point, Size, Stroke}
+import std.ui.{Base}
 
 ## what paints does nothing else
 service log { state lines = 0; func more() { lines += 1 } }
@@ -54,6 +56,7 @@ component Page {
     Dot(paint_more: painted)
   }
 }
+import std.drawing.{Canvas, Size}
 >> effect.not_pure 3:47 `tell`: this calls a function value that can have effects, which pure code can't do
 >>   note: a function with a `Canvas` only paints, and it is called again whenever something that it uses has changed
 >> needs.missing 7:5 `noted`: `noted` needs `log`, and `paint` doesn't have it
@@ -79,6 +82,8 @@ component Page {
     Button(on click => dot(Canvas())) { "Dot" }
   }
 }
+import std.drawing.{Canvas, Point}
+import std.ui.{Button}
 >> call.arguments 4:28 `)`: `dot` also needs `canvas: Canvas`
 >>   1:10 `canvas`: declared here
 >> call.not_callable 5:28 `Canvas`: `Canvas` can't be called
@@ -98,6 +103,8 @@ component Page {
   state count = 0
   Column(on appear => each([1, 2], n => { count += n })) { Dot() }
 }
+import std.drawing.{Canvas, Point, Size, Stroke}
+import std.ui.{Base}
 >> effect.not_pure 3:59 `act`: this calls a function value that can have effects, which pure code can't do
 >>   note: a function with a `Canvas` only paints, and it is called again whenever something that it uses has changed
 >> effect.not_pure 6:5 `each`: `each` has effects, so it can't be called in pure code
@@ -122,6 +129,8 @@ component Page {
     Button(on click => count(1)) { "Count" }
   }
 }
+import std.drawing.{Canvas, Size}
+import std.ui.{Button}
 >> effect.hidden 9:33 `loud`: this gives a `(Canvas) -> void`, and `loud` doesn't promise that it has no effects
 >>   note: a function with a `Canvas` only paints, and it is called again whenever something that it uses has changed
 >> effect.hidden 13:21 `same`: this gives a `(Canvas) -> void`, and `same` doesn't promise that it has no effects
@@ -143,5 +152,6 @@ draw Dot() {
   }
 }
 component Page { Dot() }
+import std.drawing.{Canvas, Size}
 >> effect.hidden 9:18 `act`: this gives a `(Canvas) -> void`, and `act` doesn't promise that it has no effects
 >>   note: a function with a `Canvas` only paints, and it is called again whenever something that it uses has changed

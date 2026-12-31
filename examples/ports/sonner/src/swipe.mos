@@ -1,5 +1,7 @@
 //! What a finger does with a toast: which way it goes, how far it follows, and whether it leaves.
 
+import std.drawing.{Point}
+import std.style.{Axis}
 import toast.{Position, Side}
 
 /// How far a toast has to go to leave when it is let go.

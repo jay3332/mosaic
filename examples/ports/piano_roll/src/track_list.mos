@@ -7,6 +7,9 @@ import instruments.{category_of, instrument_name}
 import patch.{Patch}
 import playback.{playback}
 import popup.{PointMenu}
+import std.drawing.{Point}
+import std.input.{Drag}
+import std.ui.{Button, IconButton, MenuItem}
 import track.{Track}
 import track_colors.{track_tint}
 import track_names.{track_name}
@@ -193,7 +196,7 @@ component TrackRow {
           Button(
             use Quiet,
             use Small,
-            label: "Channel ${channel + 1}",
+            label: "CH ${channel + 1}, settings of the channel",
             on click {
               editor.select_track(track.id)
               desk.ask(.track(track.id))

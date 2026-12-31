@@ -1,5 +1,7 @@
 // Chapter 10, "Conditions in styles": the root view can come from a function, and be another one later.
 
+import std.ui.{Button}
+
 component Made {
   property name: string
   watch self.hovered { print("$name: ${self.hovered}") }

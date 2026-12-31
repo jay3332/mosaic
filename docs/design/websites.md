@@ -43,10 +43,12 @@ This is all of it, with a feed:
 ```mosaic
 //! A blog: one file for each post, in `posts`.
 
-import facts
-import feed
-import markdown.{Markdown}
-import markdown
+import std.facts
+import std.feed
+import std.markdown.{Markdown}
+import std.markdown
+import std.time.{Date}
+import std.ui.{Link, Page}
 
 struct Post {
   day: Date
@@ -68,7 +70,7 @@ app Blog {
   window Main { Scroll { Router() } }
 }
 
-func entry(post: markdown.File<Post>) -> feed.Entry =
+func entry(post: markdown.Document<Post>) -> feed.Entry =
   feed.Entry(title: post.title, address: post.address, day: post.head.day, summary: markdown.summary(post.text))
 
 component Home {
@@ -84,7 +86,7 @@ component Home {
 }
 
 component PostPage {
-  property post: markdown.File<Post>
+  property post: markdown.Document<Post>
   page(
     title: "${post.title} · Ana cooks",
     description: markdown.summary(post.text),
@@ -124,8 +126,9 @@ Drops on a leaf in the sun burn it.
 //! A handbook for gardeners.
 
 import forecast.{Forecast}
-import markdown.{Block, Markdown}
-import markdown
+import std.markdown.{Block, Markdown}
+import std.markdown
+import std.ui.{Callout, NavItem, Page, Redirect, SidebarLayout}
 
 struct Chapter { order: int = 0 }
 
@@ -144,7 +147,7 @@ app Handbook {
 }
 
 component ChapterPage {
-  property chapter: markdown.File<Chapter>
+  property chapter: markdown.Document<Chapter>
   page(title: chapter.title, description: markdown.summary(chapter.text))
   Page(title: chapter.title) { Markdown(chapter.text, show: own_parts) }
 }
@@ -168,7 +171,7 @@ On each page a small script opens the menu of `SidebarLayout` in narrow windows.
 import docs.{all_docs, for_agents, found, overview}
 import document.{DocPage, FirstPage, Missing}
 import frame.{Around}
-import json
+import std.json
 import theme.{Site}
 
 app Website {
@@ -193,8 +196,8 @@ app Website {
 ```mosaic
 //! docs.mos: which pages there are. All of it is known when the program is built.
 
-import markdown
-import url
+import std.markdown
+import std.url
 
 export struct Doc {
   /// The list at the side that it is in, such as "Guide".
@@ -264,8 +267,9 @@ export func overview() -> string {
 
 import docs.{Doc, page_at}
 import frame.{SideList, TopBar}
-import markdown.{Markdown}
-import markdown
+import std.markdown.{Markdown}
+import std.markdown
+import std.ui.{Disclosure, Heading, Link}
 
 export component DocPage {
   property doc: Doc
@@ -303,7 +307,8 @@ export component DocPage {
 //! frame.mos: what is around the pages, which is the bar, the list at the side and the search.
 
 import docs.{Doc, Found, all_docs}
-import json
+import std.json
+import std.ui.{Button, Dialog, Link, NavItem, SearchField}
 
 /// Whether the search is open.
 service finder {
@@ -367,8 +372,9 @@ The script of a page has the button in the bar, the search and its shortcut. The
 ```mosaic
 //! A shop. What it sells is in `articles.json`, and the cart stays in the browser.
 
-import facts
-import url
+import std.facts
+import std.url
+import std.ui.{Button, Card, Link, Page, Redirect}
 
 struct Article {
   id: string
@@ -483,7 +489,9 @@ The texts of the program itself are translated in `languages/de.toml`, as everyw
 ```mosaic
 //! A restaurant: what there is to eat, when it is open, and where it is.
 
-import facts
+import std.facts
+import std.time.{Time}
+import std.ui.{Badge, Button, Heading, Link, Page}
 
 struct Dish { name: string, about: string = "", price: float }
 struct Course { name: string, dishes: List<Dish> }
@@ -616,6 +624,9 @@ Routes      = "for" Pattern "in" <head> Expr "{" (";" | Route | Routes)* "}"
 **A route that gives a text is a file.** `route "/llms.txt" => overview()` writes `llms.txt`. So does one that gives `Bytes`. That is the whole rule, and with it a program writes its feed, its search index, its pages for agents, and whatever its host asks for:
 
 ```mosaic
+import std.feed
+import std.json
+
 app Blog {
   route "/feed.xml" => feed.write(title: "Ana cooks", entries: posts.map(entry))
   route "/search.json" => json.encode(found)
@@ -664,7 +675,7 @@ A program reads files of its package while it is built. What it reads is a const
 | `asset.names("photos")` | `List<string>`: the files in the folder and in those below it, as `summer/lake.jpg`, sorted. Only what systems put there by themselves is left out: `.DS_Store`, `Thumbs.db`, `desktop.ini`, `._…` | additions 19, exact here |
 | `asset.bytes("a.pdf")` | `Bytes` | new |
 | `asset.value<T>("menu.toml")` | A `T` out of JSON or TOML, by the ending | new |
-| `markdown.files<T>("posts", at: …)` | `List<markdown.File<T>>` | new |
+| `markdown.files<T>("posts", at: …)` | `List<markdown.Document<T>>` | new |
 
 **`asset.value<T>`** reads as `json.decode<T>` does: names of fields, defaults, what is missing. A mistake is an error of the build with its place in the file, `asset.content`. A field that `T` doesn't have is a warning there with the name that is most like it, because these files are written by hand. `T` has to be written or expected.
 
@@ -674,7 +685,7 @@ A program reads files of its package while it is built. What it reads is a const
 
 ```mosaic
 /// A file with Markdown in it. `T` is what stands between the two lines `---` at its top.
-export struct File<T> {
+export struct Document<T> {
   /// Its path in the package: `posts/2026/rice.md`.
   file: string
   /// The path in the folder without the ending: `2026/rice`.
@@ -1100,6 +1111,9 @@ The message shows where the address stands in the program or in the file. Each a
 `Markdown` is a component in the module `markdown`, written in Mosaic, for every target. It is as good for the answer in a chat as for a page.
 
 ```mosaic
+import std.markdown.{Block, Pictures}
+import std.markdown
+
 /// Shows Markdown: headings, texts, lists, tables, pictures, quotes and code in colors.
 export component Markdown {
   property text: string
@@ -1126,6 +1140,8 @@ export component Markdown {
 | `markdown.notes(block, usual)` | GitHub's five notes as a `Callout`, and all else as usual. A `show` of one's own ends with `case _ => markdown.notes(block, usual)` |
 
 ```mosaic
+import std.style.{Align}
+
 export enum Block {
   case heading(level: int, id: string, text: List<Piece>)
   case paragraph(text: List<Piece>)

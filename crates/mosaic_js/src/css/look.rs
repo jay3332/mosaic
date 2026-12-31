@@ -12,7 +12,7 @@ use super::print::two;
 use super::rules::{BORDER_COLORS, BORDER_STYLES, Classes, split_list};
 use super::slot::{Format, Part, Test};
 use super::state::{Hole, Size, State, Val};
-use super::value::{Longer, case, goes_outward};
+use super::value::{Longer, case, float, goes_outward};
 
 /// A custom property that nobody sets. So a value with it is as if nothing were said, also when it is in a custom property itself.
 pub(crate) const NOTHING: &str = "var(--no)";
@@ -278,7 +278,8 @@ pub(crate) fn add(
     }
     let selects = match state.test(PropId::Selectable) {
         Some(Test::True) => Some("text"),
-        _ => setting.is_pressed.then_some("none"),
+        // Nobody wants to copy what can't be seen either.
+        _ => (setting.is_pressed || kind == NodeKind::Text && is_unseen(state)).then_some("none"),
     };
     if let Some(selects) = selects {
         look.set("-webkit-user-select", selects);
@@ -498,6 +499,14 @@ fn has_plain_background(state: &State<'_, '_>) -> bool {
         Some(Val::Token(id)) => state.read.themes.values(*id).iter().all(is_color),
         Some(Val::Slot { plain, .. }) => *plain,
         None => true,
+    }
+}
+
+/// Whether the opacity of a view is written as 0.
+fn is_unseen(state: &State<'_, '_>) -> bool {
+    match state.get(PropId::Opacity) {
+        Some(Val::Const(constant)) => float(constant.expr()) == 0.0,
+        _ => false,
     }
 }
 

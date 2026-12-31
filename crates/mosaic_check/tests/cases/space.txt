@@ -1,7 +1,7 @@
 Things in space: where they can stand, what a component is, and what calls of things take.
 
 ## a chart of boxes
-import scene3d.{Camera, Group, Material, Mesh, Scene3D}
+import std.scene3d.{Camera, Group, Material, Mesh, Scene3D}
 struct Month { name: string, rain: float }
 component RainChart {
   property months: List<Month>
@@ -25,9 +25,10 @@ component Floor {
     Mesh(.plane(width: length + 1, depth: 2), material: Material(.white, roughness: 1))
   }
 }
+import std.num.{float3}
 
 ## components are what their root statement shows
-import scene3d.{Group, Mesh, Scene3D, ScenePart, Shape}
+import std.scene3d.{Group, Mesh, Scene3D, ScenePart, Shape}
 component Cube { property size: float = 1; Mesh(.box(width: size, height: size, depth: size)) }
 component Two {
   property is_wide: bool = false
@@ -67,11 +68,12 @@ component Page {
     ball(3)
   }
 }
->> warning import.unused 1:50 `Shape`: nothing in this module uses `Shape`
->>   fix (certain): remove `Shape` from the import: 1:48 `, Shape` -> ``
+import std.num.{float3}
+>> warning import.unused 1:54 `Shape`: nothing in this module uses `Shape`
+>>   fix (certain): remove `Shape` from the import: 1:52 `, Shape` -> ``
 
 ## a component that shows itself, and two that show each other
-import scene3d.{Group, Mesh, Scene3D}
+import std.scene3d.{Group, Mesh, Scene3D}
 struct Node { size: float, inside: List<Node> }
 component Tree {
   property node: Node
@@ -80,9 +82,10 @@ component Tree {
 component Branch { property node: Node; Group { for (i, one) in node.inside.enumerated() key i { Tree(node: one, at: float3(float(i), 1, 0)) } } }
 component Leaf { property node: Node; Mesh(.sphere(radius: node.size)) }
 component Forest { property node: Node; Scene3D(label: "A tree") { Tree(node: node) } }
+import std.num.{float3}
 
 ## things among flat views
-import scene3d.{Group, Mesh}
+import std.scene3d.{Group, Mesh}
 component Cube { Mesh(.box(width: 1, height: 1, depth: 1)) }
 component A {
   Column {
@@ -97,24 +100,25 @@ component A {
 }
 component Card { property header: View; property children: View; Column { header; children } }
 component B { Card(header: Cube()) { Mesh(.sphere(radius: 1)) } }
+import std.num.{float3}
 >> space.outside 6:5 `Cube()`: `Cube` is a thing in space, and only flat views can stand here
->>   fix (likely): show it in a `Scene3D`: 6:5 `Cube()…` -> `Scene3D(label: "…") {\n      Cube()\n      Group(at: float3(2, 0, 0)) {\n        Cube()\n      }\n    }`, 1:28 `` -> `, Scene3D`
+>>   fix (likely): show it in a `Scene3D`: 6:5 `Cube()…` -> `Scene3D(label: "…") {\n      Cube()\n      Group(at: float3(2, 0, 0)) {\n        Cube()\n      }\n    }`, 1:32 `` -> `, Scene3D`
 >> space.outside 11:15 `Cube()`: `Cube` is a thing in space, and only flat views can stand here
->>   fix (likely): show it in a `Scene3D`: 11:15 `Cube()` -> `Scene3D(label: "…") { Cube() }`, 1:28 `` -> `, Scene3D`
+>>   fix (likely): show it in a `Scene3D`: 11:15 `Cube()` -> `Scene3D(label: "…") { Cube() }`, 1:32 `` -> `, Scene3D`
 >> space.outside 15:28 `Cube()`: this is a thing in space, and only flat views can stand here
->>   fix (likely): show it in a `Scene3D`: 15:28 `Cube()` -> `Scene3D(label: "…") { Cube() }`, 1:28 `` -> `, Scene3D`
+>>   fix (likely): show it in a `Scene3D`: 15:28 `Cube()` -> `Scene3D(label: "…") { Cube() }`, 1:32 `` -> `, Scene3D`
 >> space.outside 15:38 `Mesh(.sphere(radius: 1))`: `Mesh` is a thing in space, and only flat views can stand here
->>   fix (likely): show it in a `Scene3D`: 15:38 `Mesh(.sphere(radius: 1))` -> `Scene3D(label: "…") { Mesh(.sphere(radius: 1)) }`, 1:28 `` -> `, Scene3D`
+>>   fix (likely): show it in a `Scene3D`: 15:38 `Mesh(.sphere(radius: 1))` -> `Scene3D(label: "…") { Mesh(.sphere(radius: 1)) }`, 1:32 `` -> `, Scene3D`
 
 ## a scene without its import
 component A { Column { Scene3D(label: "A ball") { Mesh(.sphere(radius: 1)) } } }
 component Ball { Mesh(.sphere(radius: 1)) }
 >> name.unknown 1:24 `Scene3D`: there is no name `Scene3D` here
->>   note: the module `scene3d` of the library exports it
->>   fix (certain): import it from `scene3d`: 1:1 `` -> `import scene3d.{Scene3D}\n\n`
+>>   note: the module `std.scene3d` exports it
+>>   fix (certain): import it from `std.scene3d`: 1:1 `` -> `import std.scene3d.{Scene3D}\n\n`
 >> name.unknown 1:51 `Mesh`: there is no name `Mesh` here
->>   note: the module `scene3d` of the library exports it
->>   fix (certain): import it from `scene3d`: 1:1 `` -> `import scene3d.{Mesh}\n\n`
+>>   note: the module `std.scene3d` exports it
+>>   fix (certain): import it from `std.scene3d`: 1:1 `` -> `import std.scene3d.{Mesh}\n\n`
 
 ## a group, as elsewhere
 component Page {
@@ -127,32 +131,32 @@ component Other { Column { Page(); Group { Page() } } }
 >>   note: Several views need no container of their own: a `View`, an `if` and a loop can all give more than one.
 
 ## a group without its import
-import scene3d.{Mesh, Scene3D}
+import std.scene3d.{Mesh, Scene3D}
 component Tower { Group { Mesh(.sphere(radius: 1)) } }
 component Page { Scene3D(label: "A tower") { Tower() } }
 >> name.unknown 2:19 `Group`: there is no name `Group` here
->>   note: the module `scene3d` of the library exports it
->>   fix (certain): import it from `scene3d`: 1:30 `` -> `, Group`
+>>   note: the module `std.scene3d` exports it
+>>   fix (certain): import it from `std.scene3d`: 1:34 `` -> `, Group`
 
 ## a scene and a group without their imports
 component Page { Scene3D(label: "A tower") { Group { Mesh(.sphere(radius: 1)) } } }
 >> name.unknown 1:18 `Scene3D`: there is no name `Scene3D` here
->>   note: the module `scene3d` of the library exports it
->>   fix (certain): import it from `scene3d`: 1:1 `` -> `import scene3d.{Scene3D}\n\n`
+>>   note: the module `std.scene3d` exports it
+>>   fix (certain): import it from `std.scene3d`: 1:1 `` -> `import std.scene3d.{Scene3D}\n\n`
 >> name.unknown 1:46 `Group`: there is no name `Group` here
->>   note: the module `scene3d` of the library exports it
->>   fix (certain): import it from `scene3d`: 1:1 `` -> `import scene3d.{Group}\n\n`
+>>   note: the module `std.scene3d` exports it
+>>   fix (certain): import it from `std.scene3d`: 1:1 `` -> `import std.scene3d.{Group}\n\n`
 >> name.unknown 1:54 `Mesh`: there is no name `Mesh` here
->>   note: the module `scene3d` of the library exports it
->>   fix (certain): import it from `scene3d`: 1:1 `` -> `import scene3d.{Mesh}\n\n`
+>>   note: the module `std.scene3d` exports it
+>>   fix (certain): import it from `std.scene3d`: 1:1 `` -> `import std.scene3d.{Mesh}\n\n`
 
 ## what stands in something unknown
-import scene3d.{Mesh, Scene3D}
+import std.scene3d.{Mesh, Scene3D}
 component Page { Scene3D(label: "A tower") { Cluster { Mesh(.sphere(radius: 1)); Whirl() } } }
 >> name.unknown 2:46 `Cluster`: there is no name `Cluster` here
 
 ## flat views among things
-import scene3d.{Group, Mesh, Scene3D}
+import std.scene3d.{Group, Mesh, Scene3D}
 component Label { property text: string; Text(text) }
 component A {
   property name: string
@@ -171,6 +175,7 @@ component A {
     }
   }
 }
+import std.ui.{Base}
 >> space.flat 9:7 `Label(text: name)`: `Label` is a flat view, and only things in space can stand here
 >>   note: a `Pin` in the scene shows flat views at a place there
 >>   note: a `Box` can hold the scene, and after it what is seen in front of it
@@ -187,29 +192,29 @@ component A {
 >>   note: a `Box` can hold the scene, and after it what is seen in front of it
 
 ## slots of the wrong kind
-import scene3d.{Group, Mesh, Scene3D}
+import std.scene3d.{Group, Mesh, Scene3D}
 component Tower { property children: View; Group { children } }
 component Frame { property inside: View? = none; Group { if let inside = inside { inside } } }
 component Card { property row: (int) -> View; Scene3D(label: "Some things") { row(1) } }
 component Page { Tower { Mesh(.sphere(radius: 1)) } }
 >> space.flat 2:52 `children`: `children` holds flat views, and only things in space can stand here
 >>   2:38 `View`: this type says what it holds
->>   fix (likely): declare it as `ScenePart`: 2:38 `View` -> `ScenePart`, 1:37 `` -> `, ScenePart`
+>>   fix (likely): declare it as `ScenePart`: 2:38 `View` -> `ScenePart`, 1:41 `` -> `, ScenePart`
 >> space.flat 3:83 `inside`: this is a flat view, and only things in space can stand here
 >>   note: a `Pin` in the scene shows flat views at a place there
 >>   note: a `Box` can hold the scene, and after it what is seen in front of it
 >> space.flat 4:79 `row(1)`: `row` holds flat views, and only things in space can stand here
 >>   4:32 `(int) -> View`: this type says what it holds
->>   fix (likely): declare it as `ScenePart`: 4:41 `View` -> `ScenePart`, 1:37 `` -> `, ScenePart`
+>>   fix (likely): declare it as `ScenePart`: 4:41 `View` -> `ScenePart`, 1:41 `` -> `, ScenePart`
 >> space.outside 5:26 `Mesh(.sphere(radius: 1))`: `Mesh` is a thing in space, and only flat views can stand here
 >>   fix (likely): show it in a `Scene3D`: 5:26 `Mesh(.sphere(radius: 1))` -> `Scene3D(label: "…") { Mesh(.sphere(radius: 1)) }`
 
 ## the other way around
-import scene3d.{Mesh, ScenePart}
+import std.scene3d.{Mesh, ScenePart}
 component Card { property children: ScenePart; Column { children } }
 component Page { Card { "Hello" } }
->> warning import.unused 1:17 `Mesh`: nothing in this module uses `Mesh`
->>   fix (certain): remove `Mesh` from the import: 1:17 `Mesh, ` -> ``
+>> warning import.unused 1:21 `Mesh`: nothing in this module uses `Mesh`
+>>   fix (certain): remove `Mesh` from the import: 1:21 `Mesh, ` -> ``
 >> space.outside 2:57 `children`: `children` holds things in space, and only flat views can stand here
 >>   2:37 `ScenePart`: this type says what it holds
 >>   fix (likely): declare it as `View`: 2:37 `ScenePart` -> `View`
@@ -218,15 +223,15 @@ component Page { Card { "Hello" } }
 >>   note: a `Box` can hold the scene, and after it what is seen in front of it
 
 ## functions that give the wrong kind
-import scene3d.{Mesh, Scene3D}
+import std.scene3d.{Mesh, Scene3D}
 func ball() -> View { Mesh(.sphere(radius: 1)) }
 func small() -> View = Mesh(.sphere(radius: 0.1))
 component A { Scene3D(label: "Balls") { ball(); small() } }
 >> space.outside 2:23 `Mesh(.sphere(radius: 1))`: `Mesh` is a thing in space, and only flat views can stand here
->>   fix (likely): declare it as `ScenePart`: 2:16 `View` -> `ScenePart`, 1:30 `` -> `, ScenePart`
+>>   fix (likely): declare it as `ScenePart`: 2:16 `View` -> `ScenePart`, 1:34 `` -> `, ScenePart`
 >>   fix (likely): show it in a `Scene3D`: 2:23 `Mesh(.sphere(radius: 1))` -> `Scene3D(label: "…") { Mesh(.sphere(radius: 1)) }`
 >> space.outside 3:24 `Mesh(.sphere(radius: 0.1))`: `Mesh` is a thing in space, and only flat views can stand here
->>   fix (likely): declare it as `ScenePart`: 3:17 `View` -> `ScenePart`, 1:30 `` -> `, ScenePart`
+>>   fix (likely): declare it as `ScenePart`: 3:17 `View` -> `ScenePart`, 1:34 `` -> `, ScenePart`
 >>   fix (likely): show it in a `Scene3D`: 3:24 `Mesh(.sphere(radius: 0.1))` -> `Scene3D(label: "…") { Mesh(.sphere(radius: 0.1)) }`
 >> space.flat 4:41 `ball()`: this is a flat view, and only things in space can stand here
 >>   note: a `Pin` in the scene shows flat views at a place there
@@ -236,7 +241,7 @@ component A { Scene3D(label: "Balls") { ball(); small() } }
 >>   note: a `Box` can hold the scene, and after it what is seen in front of it
 
 ## both kinds in the branches
-import scene3d.{Mesh}
+import std.scene3d.{Mesh}
 component A {
   property is_ready: bool
   if is_ready {
@@ -253,14 +258,14 @@ component C { property n: int; if n > 0 { A(is_ready: true) } else { B(n: 1) } }
 >> space.mixed 7:5 `"One moment"`: this is a flat view, and in another case `A` shows a thing in space
 >>   5:5 `Mesh(.sphere(radius: 1))`: a thing in space here
 >>   note: a component is one or the other, whatever it shows, so that everybody knows where it can stand
->>   fix (likely): show it in a `Scene3D`: 5:5 `Mesh(.sphere(radius: 1))` -> `Scene3D(label: "…") {\n      Mesh(.sphere(radius: 1))\n    }`, 1:21 `` -> `, Scene3D`
+>>   fix (likely): show it in a `Scene3D`: 5:5 `Mesh(.sphere(radius: 1))` -> `Scene3D(label: "…") {\n      Mesh(.sphere(radius: 1))\n    }`, 1:25 `` -> `, Scene3D`
 >> space.mixed 12:47 `Mesh(.sphere(radius: 1))`: this is a thing in space, and in another case `B` shows a flat view
 >>   12:23 `Text("none")`: a flat view here
 >>   note: a component is one or the other, whatever it shows, so that everybody knows where it can stand
->>   fix (likely): show it in a `Scene3D`: 12:47 `Mesh(.sphere(radius: 1))` -> `Scene3D(label: "…") { Mesh(.sphere(radius: 1)) }`, 12:83 `Mesh(.sphere(radius: 2))` -> `Scene3D(label: "…") { Mesh(.sphere(radius: 2)) }`, 1:21 `` -> `, Scene3D`
+>>   fix (likely): show it in a `Scene3D`: 12:47 `Mesh(.sphere(radius: 1))` -> `Scene3D(label: "…") { Mesh(.sphere(radius: 1)) }`, 12:83 `Mesh(.sphere(radius: 2))` -> `Scene3D(label: "…") { Mesh(.sphere(radius: 2)) }`, 1:25 `` -> `, Scene3D`
 
 ## values as the root
-import scene3d.{Mesh, Scene3D, ScenePart}
+import std.scene3d.{Mesh, Scene3D, ScenePart}
 component Around { property children: ScenePart; children }
 component Once { property top: ScenePart? = none; if let shown = top { shown } }
 component Made { computed shown = if 1 > 2 { ball(1) } else { ball(2) }; shown }
@@ -269,16 +274,16 @@ func ball(radius: float) -> ScenePart { Mesh(.sphere(radius: radius)) }
 func both(n: int) -> ScenePart { for i in 0..<n { ball(float(i)) } }
 component Page { Scene3D(label: "Balls") { Around { ball(1) }; Once(); Made(); Two(n: 2) } }
 >> component.root 2:50 `children`: a `ScenePart` can hold several views or none, and a component has one root view
->>   fix (likely): put it all into a `Group`: 2:50 `children` -> `Group { children }`, 1:41 `` -> `, Group`
+>>   fix (likely): put it all into a `Group`: 2:50 `children` -> `Group { children }`, 1:45 `` -> `, Group`
 >> component.root 3:72 `shown`: a `ScenePart` can hold several views or none, and a component has one root view
->>   fix (likely): put it all into a `Group`: 3:72 `shown` -> `Group { shown }`, 1:41 `` -> `, Group`
+>>   fix (likely): put it all into a `Group`: 3:72 `shown` -> `Group { shown }`, 1:45 `` -> `, Group`
 >> component.root 4:74 `shown`: a `ScenePart` can hold several views or none, and a component has one root view
->>   fix (likely): put it all into a `Group`: 4:74 `shown` -> `Group { shown }`, 1:41 `` -> `, Group`
+>>   fix (likely): put it all into a `Group`: 4:74 `shown` -> `Group { shown }`, 1:45 `` -> `, Group`
 >> component.root 5:34 `both(n)`: this function shows several views or none, and a component has one root view
 >>   note: put the views of the function into a `Group`, or this call
 
 ## several things as the root
-import scene3d.{Group, Mesh, Scene3D}
+import std.scene3d.{Group, Mesh, Scene3D}
 component A {
   Mesh(.sphere(radius: 1))
   Mesh(.sphere(radius: 2), at: float3(3, 0, 0))
@@ -290,8 +295,9 @@ component C {
   Mesh(.sphere(radius: 2))
 }
 component Page { Scene3D(label: "Balls") { A(); B() } }
->> warning import.unused 1:17 `Group`: nothing in this module uses `Group`
->>   fix (certain): remove `Group` from the import: 1:17 `Group, ` -> ``
+import std.num.{float3}
+>> warning import.unused 1:21 `Group`: nothing in this module uses `Group`
+>>   fix (certain): remove `Group` from the import: 1:21 `Group, ` -> ``
 >> component.root 4:3 `Mesh(.sphere(radius: 2), at: float3(3, 0, 0))`: a component has one root view, and this is another one
 >>   3:3 `Mesh(.sphere(radius: 1))`: the first one is here
 >>   fix (likely): put it all into a `Group`: 3:3 `Mesh(.sphere(radius: 1))…` -> `Group {\n    Mesh(.sphere(radius: 1))\n    Mesh(.sphere(radius: 2), at: float3(3, 0, 0))\n  }`
@@ -303,7 +309,7 @@ component Page { Scene3D(label: "Balls") { A(); B() } }
 >>   fix (likely): show it in a `Scene3D`: 9:3 `Mesh(.sphere(radius: 1))…` -> `Scene3D(label: "…") {\n    Mesh(.sphere(radius: 1))\n    Mesh(.sphere(radius: 2))\n  }`
 
 ## arguments of flat views on things
-import scene3d.{Group, Material, Mesh, Scene3D}
+import std.scene3d.{Group, Material, Mesh, Scene3D}
 component Cube { property size: float = 1; Mesh(.box(width: size, height: size, depth: size)) }
 component A {
   Scene3D(label: "Balls") {
@@ -319,8 +325,9 @@ component A {
     Mesh(.sphere(radius: 1), spin: 3deg)
   }
 }
->> warning import.unused 1:24 `Material`: nothing in this module uses `Material`
->>   fix (certain): remove `Material` from the import: 1:24 `Material, ` -> ``
+import std.ui.{Base}
+>> warning import.unused 1:28 `Material`: nothing in this module uses `Material`
+>>   fix (certain): remove `Material` from the import: 1:28 `Material, ` -> ``
 >> space.argument 5:30 `offset_x`: `Mesh` is a thing in space, which has no `offset_x`
 >>   note: `at: float3(1, 0, 0)` says where it is. Lengths in space have no unit
 >> space.argument 6:30 `rotate`: `Mesh` is a thing in space, which has no `rotate`
@@ -349,7 +356,7 @@ component A {
 >>   note: an `enter` with `repeats` goes on and on: `Transition(rotate: 360deg, motion: linear(9s), repeats: .forever)`
 
 ## events, gestures and states of things
-import scene3d.{Mesh, Scene3D}
+import std.scene3d.{Mesh, Scene3D}
 gesture Tap { event tapped(); when idle { on pointer_down => tapped() } }
 component Cube { property size: float = 1; event picked?(size: float); Mesh(.box(width: size, height: size, depth: size)) }
 component A {
@@ -378,7 +385,7 @@ component A {
 >>   note: the `Scene3D` that it is in can have it
 
 ## a thing knows whether somebody points at it, but not its size
-import scene3d.{Mesh, Scene3D}
+import std.scene3d.{Mesh, Scene3D}
 component Cube {
   Mesh(.box(width: self.width / 1px, height: 1, depth: if self.hovered { 2 } else { 1 }))
 }
@@ -387,7 +394,7 @@ component Page { Scene3D(label: "A cube") { Cube() } }
 >>   note: a property can say how large its shapes are
 
 ## places that a shape can lie at
-import scene3d.{Mesh, Scene3D}
+import std.scene3d.{Mesh, Scene3D}
 component A {
   property is_low: bool
   property place: Align
@@ -398,13 +405,14 @@ component A {
     Mesh(.sphere(radius: 1), origin: place)
   }
 }
+import std.style.{Align}
 >> space.argument 7:38 `.stretch`: a shape has no point `.stretch`
 >>   fix (likely): use `.center`: 7:38 `.stretch` -> `.center`
 >> space.argument 8:50 `.baseline`: a shape has no point `.baseline`
 >>   fix (likely): use `.bottom`: 8:50 `.baseline` -> `.bottom`
 
 ## templates for things
-import scene3d.{Material, Mesh, Scene3D, ScenePart}
+import std.scene3d.{Material, Mesh, Scene3D, ScenePart}
 template Red for Mesh { set material = Material(#ff0000) }
 template Large for ScenePart { set scale = 2 }
 template Wide for View { set width = 200px }
@@ -421,7 +429,7 @@ component A {
 >>   note: there is only `Large`
 
 ## a test shows flat views
-import scene3d.{Mesh, Scene3D}
+import std.scene3d.{Mesh, Scene3D}
 component Cube { Mesh(.box(width: 1, height: 1, depth: 1)) }
 test "a cube by itself" { let page = render Cube(); expect page.text == "" }
 test "a cube in a scene" { let page = render Scene3D(label: "A cube") { Cube() }; expect page.text == "" }
@@ -429,7 +437,7 @@ test "a cube in a scene" { let page = render Scene3D(label: "A cube") { Cube() }
 >>   fix (likely): show it in a `Scene3D`: 3:45 `Cube()` -> `Scene3D(label: "…") { Cube() }`
 
 ## values that aren't things
-import scene3d.{Mesh, Scene3D, ScenePart}
+import std.scene3d.{Mesh, Scene3D, ScenePart}
 component A {
   property count: int
   property top: ScenePart? = none
@@ -441,8 +449,8 @@ component A {
     print("x")
   }
 }
->> warning import.unused 1:17 `Mesh`: nothing in this module uses `Mesh`
->>   fix (certain): remove `Mesh` from the import: 1:17 `Mesh, ` -> ``
+>> warning import.unused 1:21 `Mesh`: nothing in this module uses `Mesh`
+>>   fix (certain): remove `Mesh` from the import: 1:21 `Mesh, ` -> ``
 >> view.type 7:5 `count`: this is an `int`, and only things in space can stand here
 >> view.type 8:5 `top`: `top` can be `none`
 >>   fix (certain): show it if it is there: 8:5 `top` -> `if let top = top { top }`
@@ -457,19 +465,19 @@ component Mesh { property shape: Shape; Text(if shape == .round { "round" } else
 component Scene3D { property group: Group; Column { group.name; Mesh(shape: .round) } }
 
 ## semantics of a thing
-import scene3d.{Mesh, Scene3D}
+import std.scene3d.{Mesh, Scene3D}
 component Cube { semantics(role: .image, label: "A cube"); Mesh(.box(width: 1, height: 1, depth: 1)) }
 component Page { Scene3D(label: "A cube") { Cube() } }
 
 ## views that aren't known say nothing about the kind
-import scene3d.{Scene3D}
+import std.scene3d.{Scene3D}
 component Cube { Msh(.box(width: 1, height: 1, depth: 1)) }
 component Page { Scene3D(label: "A cube") { Cube() } }
 component Other { Column { Cube() } }
 >> name.unknown 2:18 `Msh`: there is no name `Msh` here
 
 ## lights are things that only have a place
-import scene3d.{Light, LightKind, Material, Mesh, Scene3D}
+import std.scene3d.{Light, LightKind, Material, Mesh, Scene3D}
 component Lamp { property is_on: bool; Light(.point(reach: 3), color: if is_on { .white } else { .black }) }
 component A {
   property kind: LightKind
@@ -482,8 +490,9 @@ component A {
     Light(.sun, intensity: 3, target: .zero)
   }
 }
->> warning import.unused 1:35 `Material`: nothing in this module uses `Material`
->>   fix (certain): remove `Material` from the import: 1:35 `Material, ` -> ``
+import std.num.{float3}
+>> warning import.unused 1:39 `Material`: nothing in this module uses `Material`
+>>   fix (certain): remove `Material` from the import: 1:39 `Material, ` -> ``
 >> space.argument 8:17 `turn`: `Light` has no property `turn`
 >>   note: a light shines from `at` to `look_at`, so it has no angles
 >> space.argument 9:42 `scale`: `Light` is a thing in space, which has no `scale`
@@ -498,7 +507,7 @@ component A {
 >>   fix (likely): use `look_at`: 11:31 `target` -> `look_at`
 
 ## lines go along points and nobody reaches them
-import scene3d.{Line, Mesh, Scene3D}
+import std.scene3d.{Line, Mesh, Scene3D}
 component A {
   property route: List<float3>
   state pressed = 0
@@ -512,6 +521,8 @@ component A {
     Line(points: route, color: color.text) { Mesh(.sphere(radius: 1)) }
   }
 }
+import std.num.{float3}
+import std.ui.{Base}
 >> space.argument 8:10 `from`: `Line` has no property `from`
 >>   note: `points: [a, b]` is a line from `a` to `b`
 >> space.argument 8:23 `to`: `Line` has no property `to`
@@ -531,7 +542,7 @@ component A {
 >> component.no_children 12:44 `{`: `Line` has no property `children`, so nothing can stand in it
 
 ## a shape of triangles and one with places
-import scene3d.{Mesh, Scene3D, Shape}
+import std.scene3d.{Mesh, Scene3D, Shape}
 const roof = Shape.triangles([float3(0, 0, 0), float3(1, 0, 0), float3(0, 1, 0)], [0, 1, 2])
 component A {
   Scene3D(label: "A roof") {
@@ -540,11 +551,12 @@ component A {
     Mesh(.disc(1, hole: 0.5))
   }
 }
+import std.num.{float3}
 >> space.argument 6:63 `alpha`: `Mesh` has no property `alpha`
 >>   fix (likely): use `opacity`: 6:63 `alpha` -> `opacity`
 
 ## a place, a color and a length written as elsewhere
-import scene3d.{Camera, Mesh, Scene3D, Material}
+import std.scene3d.{Camera, Mesh, Scene3D, Material}
 component A {
   state d = 5px
   Scene3D(label: "Blocks", camera: Camera(turn: 30)) {
@@ -560,6 +572,7 @@ component A {
   }
   Scene3D { Mesh(.sphere(1)) }
 }
+import std.num.{float3}
 >> type.mismatch 4:49 `30`: this is an `int`, and a `deg` is expected
 >>   fix (likely): give it the unit `deg`: 4:51 `` -> `deg`
 >> type.mismatch 5:29 `(1, 0, 0)`: this is a `(int, int, int)`, and a `float3` is expected
@@ -591,7 +604,7 @@ component A {
 >>   fix (likely): put it all into a `Column`: 4:3 `Scene3D(label: "Blocks", camera: Camera(turn: 30)) {…` -> `Column {\n    Scene3D(label: "Blocks", camera: Camera(turn: 30)) {\n      Mesh(.box(1, 1, 1), at: (1, 0, 0))\n      Mesh(.box(1, 1, 1), at: [1, 0, 0])\n      Mesh(.box(1px, 1, 1), at: float3(10px, 0, 0))\n      Mesh(.box(1, 1, 1), at: float3(d, 0, 0))\n      Mesh(.box(1, 1, 1), material: #ff0000)\n      Mesh(.box(1, 1, 1), material: Material("red"))\n      Mesh(.sphere(), turn: 30)\n      Mesh(.cube(1))\n      Mesh()\n    }\n    Scene3D { Mesh(.sphere(1)) }\n  }`
 
 ## motions that things don't have
-import scene3d.{Mesh, Scene3D}
+import std.scene3d.{Mesh, Scene3D}
 component A {
   property way: Transition
   Scene3D(label: "Balls") {
@@ -616,7 +629,7 @@ component A {
 >>   note: `animate` moves a thing from where it was to where it is
 
 ## flat views at places in space
-import scene3d.{Group, Light, Mesh, Pin, Scene3D}
+import std.scene3d.{Group, Light, Mesh, Pin, Scene3D}
 component Mark { property name: string; Pin(at: float3(0, 1, 0), origin: .bottom) { Text(name) } }
 component A {
   state pressed = 0
@@ -631,6 +644,8 @@ component A {
     Group { Text("four") }
   }
 }
+import std.num.{float3}
+import std.ui.{Button}
 >> space.outside 8:11 `Mesh(.sphere(radius: 1))`: `Mesh` is a thing in space, and only flat views can stand here
 >>   fix (likely): show it in a `Scene3D`: 8:11 `Mesh(.sphere(radius: 1))` -> `Scene3D(label: "…") { Mesh(.sphere(radius: 1)) }`
 >> space.argument 9:9 `scale`: `Pin` is a thing in space, which has no `scale`
@@ -650,7 +665,7 @@ component A {
 >>   note: a `Box` can hold the scene, and after it what is seen in front of it
 
 ## the camera that people turn
-import scene3d.{Camera, Mesh, Scene3D}
+import std.scene3d.{Camera, Mesh, Scene3D}
 component A {
   state camera = Camera(turn: 30deg)
   state other = Camera()
@@ -663,7 +678,7 @@ component A {
 }
 
 ## the meaning of a component that is a thing
-import scene3d.{Mesh, Scene3D}
+import std.scene3d.{Mesh, Scene3D}
 component Knob {
   property at_now: float
   event change(to: float)
@@ -676,7 +691,7 @@ component A {
 }
 
 ## something to press in space needs a name
-import scene3d.{Mesh, Pin, Scene3D}
+import std.scene3d.{Mesh, Pin, Scene3D}
 component A {
   state chosen = 0
   Scene3D(label: "Balls") {

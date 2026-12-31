@@ -1,5 +1,8 @@
 //! `Random`.
 
+import std.json
+import std.num.{Random}
+
 /// The next numbers from `low` to `high`.
 func next_ints(count: int, low: int, high: int, random: Random) -> List<int> {
   var random = random

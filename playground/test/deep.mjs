@@ -26,7 +26,7 @@ const ways = {
   views: n => `component A {\n${'Column { '.repeat(n)}Text("a")${' }'.repeat(n)}\n}\n`,
   'views in conditions': n => `component A {\n  property b: bool\n${'if b { Column { '.repeat(n)}Text("a")${' } }'.repeat(n)}\n}\n`,
   'views in loops': n => `component A {\n  property a: List<int>\n${'for x in a key x { Row { '.repeat(n)}Text("a")${' } }'.repeat(n)}\n}\n`,
-  'handlers': n => `component A {\n  state n = 0\n${'Column { Button("a", on click => n += 1) '.repeat(n)}${' }'.repeat(n)}\n}\n`,
+  'handlers': n => `import std.ui.{Button}\ncomponent A {\n  state n = 0\n${'Column { Button("a", on click => n += 1) '.repeat(n)}${' }'.repeat(n)}\n}\n`,
   patterns: n => `func f(a: int${'?'.repeat(n)}) {\n  match a { case ${'.some('.repeat(n)}b${')'.repeat(n)} => {}, case _ => {} }\n}\n`,
   'unknown names': n => `const a = ${'b('.repeat(n)}c${')'.repeat(n)}\n`,
   'what is never closed': n => `const a = ${'(['.repeat(n)}\n`,

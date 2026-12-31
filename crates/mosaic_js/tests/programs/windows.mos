@@ -1,5 +1,7 @@
 //! Several windows in one test, and functions that say something else later. Tests run this in the interpreter and as JavaScript, and compare.
 
+import std.ui.{Button, Dialog, TextField}
+
 component Counter {
   property name: string
   state count = 0

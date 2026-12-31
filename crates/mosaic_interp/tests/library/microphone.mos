@@ -1,6 +1,8 @@
+import std.binary.{Bytes}
 // What `microphone` in std/core/media.mos promises, where only the clock goes on.
 import std.media.{Media, microphone, player}
-import std.test.{TestMicrophone}
+import std.test.{TestClock, TestMicrophone}
+import std.ui.{Button}
 
 component Recorder {
   consume microphone

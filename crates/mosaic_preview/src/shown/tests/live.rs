@@ -63,6 +63,7 @@ impl Open {
     fn with_tool<T: Send>(&mut self, tool: impl FnOnce(Connection) -> T + Send) -> T {
         let places = self.places.clone();
         let number = self.screen.shown.number().expect("there is a door");
+        let had_tool = self.has_door_open();
         thread::scope(|scope| {
             let tool = scope.spawn(move || {
                 tool(Connection::open(&places, number).expect("the program is there"))
@@ -80,9 +81,14 @@ impl Open {
                     }
                 }
             }
-            // The program has to hear that the tool is gone.
+            let answer = tool.join().expect("the tool is content");
+            // The program has to hear that the tool is gone. A thread of the door notices that, which can take a while on a busy computer.
+            let end = Instant::now() + Duration::from_secs(2);
+            while !had_tool && self.has_door_open() && Instant::now() < end {
+                thread::sleep(Duration::from_millis(1));
+            }
             self.go_on();
-            tool.join().expect("the tool is content")
+            answer
         })
     }
 
@@ -114,6 +120,12 @@ impl Open {
             }
             tool.join().expect("the tool is content")
         })
+    }
+
+    /// Whether a tool is connected, also if the program hasn't heard of it.
+    fn has_door_open(&self) -> bool {
+        let live = self.screen.shown.live.as_ref();
+        live.is_some_and(|live| live.door.is_used())
     }
 
     /// Whether a tool waits for something that needs time.
@@ -185,6 +197,7 @@ const NAMES: &str = "export component App {
     Row { for i in 0..<count key i { Text(\"$i\") } }
   }
 }
+import std.ui.{Button, TextField}
 ";
 
 #[test]
@@ -271,6 +284,7 @@ const MOVES: &str = "export component App {
     }
   }
 }
+import std.ui.{Button, Dialog}
 ";
 
 /// On a stage nothing moves, so an answer that has something of a motion in it is another one than there.
@@ -456,6 +470,7 @@ component Message {
   property id: string
   Text(\"Message $id\")
 }
+import std.ui.{Link}
 ",
     );
     let mut open = Open::new(&folder);
@@ -534,6 +549,7 @@ fn how_long_answers_take() {
     }
   }
 }
+import std.ui.{Button}
 ";
     let folder = Folder::new("time", text);
     let mut open = Open::new(&folder);

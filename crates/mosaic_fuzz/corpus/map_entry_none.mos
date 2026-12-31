@@ -1,5 +1,7 @@
 // Chapter 6, "Places": for `m[k] = e` on a `Map<K, V>`, `e` is a `V`, which can be an optional.
 
+import std.json
+
 func main() {
   var map: Map<string, int?> = ["a": 1]
   map["b"] = none

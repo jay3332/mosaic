@@ -20,6 +20,10 @@ Replace everything in `src/main.mos` with this:
 ```mosaic
 //! The weather of the next days, in any town.
 
+import std.style.{IconData}
+import std.time.{Date}
+import std.ui.{Base}
+
 /// What it looks like outside.
 struct Sky {
   title: string
@@ -213,6 +217,11 @@ edition = "2027"
 ```mosaic src/open_meteo.mos
 //! What Open-Meteo knows about places and their weather, and how to ask it.
 
+import std.http.{HttpError}
+import std.json
+import std.style.{IconData}
+import std.time.{Date}
+
 /// A town, or anything else on the map that has a name.
 export struct Place {
   name: string
@@ -285,6 +294,7 @@ async func ask<T: Codable>(url: string) -> Result<T, HttpError> needs { http } {
 //! The weather of the next days, in any town.
 
 import open_meteo.{Day, Place, load_days}
+import std.ui.{Heading, Link, Skeleton}
 
 const lisbon = Place(name: "Lisbon", latitude: 38.72, longitude: -9.14)
 
@@ -376,6 +386,8 @@ Switch off your network, and start the program again. It says "No internet conne
 ```mos
       case failed(e) => ErrorNote(message: e.message, on retry => week.reload())
 ```
+
+The `import` at the top needs `ErrorNote` too. The editor or `mosaic fix` writes that for you, here and for every new name of the library in the next steps.
 
 **The answer can't be read.** Perhaps the service has changed its form. The message of `json.decode` helps you to correct the program, but nobody else can do anything with it. So `ask` says it in other words:
 
@@ -699,6 +711,12 @@ edition = "2027"
 ```mosaic src/open_meteo.mos
 //! What Open-Meteo knows about places and their weather, and how to ask it.
 
+import std.http.{HttpError}
+import std.json
+import std.style.{IconData}
+import std.time.{Date}
+import std.url
+
 /// A town, or anything else on the map that has a name.
 export struct Place {
   id: int
@@ -791,8 +809,12 @@ async func ask<T: Codable>(url: string) -> Result<T, HttpError> needs { http } {
 //! The weather of the next days, in any town.
 
 import open_meteo.{Day, Place, find_places, load_days}
+import std.http.{HttpError, Request, Response}
+import std.json
+import std.test.{TestClock}
+import std.ui.{Base, Button, EmptyState, ErrorNote, Heading, IconButton, Link, SearchField, Skeleton}
 
-theme Outdoors {
+theme Outdoors: Base {
   look { hue = 235.0, accent_hue = 45.0, tint = 1.5, roundness = 1.4 }
 }
 

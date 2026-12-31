@@ -2,6 +2,8 @@
 //! wide 800 420
 //! window
 
+import std.ui.{DetailLayout, ListRow, Page, RowGroup, RowList}
+
 struct Boat {
   name: string
   place: string

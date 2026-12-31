@@ -19,7 +19,7 @@ use crate::project::PackageId;
 use crate::shared::added;
 use crate::types::TypeScope;
 
-/// The theme that every other one without a parent extends, once files know only the small prelude.
+/// The theme that every other one without a parent extends.
 const PLAIN: &str = "Plain";
 /// The theme with the design of the library.
 pub(crate) const BASE: &str = "Base";
@@ -66,7 +66,6 @@ impl<'a> Checker<'a> {
     pub fn declare_tokens(&mut self) {
         let themes = added!(self.others)
             .filter(|id| matches!(self.others[*id].item.kind, ItemKind::Theme(_)));
-        let themes = themes.filter(|id| !self.is_left_out(*id));
         let mut themes: Vec<(usize, OtherId)> =
             themes.map(|id| (self.theme_depth(id), id)).collect();
         themes.sort_unstable();
@@ -109,7 +108,7 @@ impl<'a> Checker<'a> {
             return Some(own);
         }
         let id = *self.tokens.groups.get(&group)?.get(&name)?;
-        self.knows_token(module, id).then_some(id)
+        self.has_token(module, id, true).then_some(id)
     }
 
     /// The token that the package of a module, or one that it uses, has apart from the one of `Base` with this name.
@@ -131,8 +130,7 @@ impl<'a> Checker<'a> {
         let known = self.tokens.groups.get(&group)?.get(&name).copied();
         let module = self.themes.infos[theme].module;
         let base = self.base_theme();
-        let is_apart = self.is_strict()
-            && !self.modules[module].is_std
+        let is_apart = !self.modules[module].is_std
             && self.is_of_base(group, Some(name))
             && !self.theme_chain(theme).any(|of| Some(of) == base);
         if !is_apart {
@@ -171,9 +169,6 @@ impl<'a> Checker<'a> {
     /// Those that a module is told of in place of values that are written out. A package with a look of its own isn't told of `Base`.
     pub fn tokens_of_look(&self, module: ModuleId, group: Symbol) -> Vec<(Symbol, TokenId)> {
         let mut known = self.known_tokens(module, group);
-        if !self.is_strict() {
-            return known;
-        }
         let package = self.modules[module].package;
         let extended = &self.tokens.extended;
         let has_look = extended.iter().any(|(of, _)| *of == package);
@@ -188,11 +183,6 @@ impl<'a> Checker<'a> {
     pub fn is_plain_token(&self, id: TokenId) -> bool {
         let declared_by = &self.tokens.infos[id].declared_by;
         (self.library_theme(PLAIN)).is_some_and(|plain| declared_by.contains(&plain))
-    }
-
-    fn knows_token(&self, module: ModuleId, id: TokenId) -> bool {
-        // Everything of a group used to be known with it.
-        !self.is_strict() || self.has_token(module, id, true)
     }
 
     /// Whether a module knows a token, with its import from `std.ui` or as if it had none.
@@ -212,8 +202,7 @@ impl<'a> Checker<'a> {
         }
         self.modules[module].is_std
             || self.library_theme(PLAIN) == Some(theme)
-            // Without the small prelude, themes extend `Base` without saying so. An import of it isn't in vain then.
-            || self.is_strict() && self.tokens.extended.contains(&(package, theme))
+            || self.tokens.extended.contains(&(package, theme))
             || with_import && self.imports_ui(module)
     }
 
@@ -237,12 +226,8 @@ impl<'a> Checker<'a> {
 
     /// Where the group of tokens is declared that a name means in a module.
     pub fn origin_of_group(&self, module: ModuleId, name: Symbol) -> Option<Span> {
-        let is_strict = self.is_strict();
         let mut origins = self.tokens.origins.get(&name)?.iter();
-        let found = origins.find(|(theme, _)| {
-            let of = self.themes.infos[*theme].module;
-            self.knows_theme(module, *theme, true) || !is_strict && self.modules[of].is_std
-        });
+        let found = origins.find(|(theme, _)| self.knows_theme(module, *theme, true));
         found.map(|(_, span)| *span)
     }
 
@@ -320,19 +305,9 @@ impl<'a> Checker<'a> {
         depth
     }
 
-    /// Whether something is `Plain` of the library and files know the whole library. No theme extends it then, and no program can name it, so it
-    /// isn't in programs.
-    pub fn is_left_out(&self, id: OtherId) -> bool {
-        let other = &self.others[id];
-        !self.is_strict()
-            && self.modules[other.module].is_std
-            && matches!(&other.item.kind, ItemKind::Theme(theme) if theme.name.name == PLAIN)
-    }
-
-    /// The theme that one without a parent extends: `Plain`, or `Base` as long as files know the whole library. It has none itself.
+    /// The theme that one without a parent extends: `Plain`. It has none itself.
     pub fn usual_parent(&self, id: OtherId) -> Option<OtherId> {
-        let first = if self.is_strict() { PLAIN } else { BASE };
-        match self.library_item(first)?.def {
+        match self.library_item(PLAIN)?.def {
             Def::Other(first) if first != id => Some(first),
             _ => None,
         }
@@ -432,7 +407,7 @@ impl<'a> Checker<'a> {
         theme: Option<ThemeId>,
     ) {
         let (of, word) = (group.name, name.name);
-        if self.is_strict() && self.is_of_base(of, Some(word)) {
+        if self.is_of_base(of, Some(word)) {
             let message = format!("there is no token `{of}.{word}` here");
             let diagnostic = Diagnostic::error("token.unknown", name.span, message);
             match theme {
@@ -440,6 +415,10 @@ impl<'a> Checker<'a> {
                 None => self.needs_import_of_base(module, diagnostic),
             }
             return;
+        }
+        // Whatever is meant by it, an import that brings tokens isn't in the way.
+        if self.imports_ui(module) {
+            self.tokens.through_import.insert(module);
         }
         let names = self.token_names(module, of);
         let mut diagnostic = Diagnostic::error(
@@ -523,9 +502,6 @@ impl<'a> Checker<'a> {
         if let Some(id) = known {
             self.uses_token(module, id);
         }
-        if !self.is_strict() {
-            return;
-        }
         let shown = format!("{}.{}", group.name, name.name);
         let (of, base) = (self.program.themes[theme].name, self.base_theme());
         // What is made from `look` is only made by themes that extend `Base`.
@@ -561,6 +537,11 @@ impl<'a> Checker<'a> {
             info.item.is_some() && self.modules[info.module].package == own
         };
         let root = self.theme_chain(theme).take_while(is_own).last();
+        // Where the parent is wrong, that is said already, and the right one may have the token.
+        let item = root.and_then(|id| self.themes.infos[id].item);
+        if item.is_some_and(|item| self.theme_base(item).is_none()) {
+            return;
+        }
         if !self.tokens.not_of_base.insert(root.unwrap_or(theme)) {
             return;
         }

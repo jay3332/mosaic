@@ -1,5 +1,7 @@
 //! paint 354 fit
 
+import std.ui.{Button, Heading}
+
 export component Preview {
   state seats = 0
   Column(gap: space.xl) {

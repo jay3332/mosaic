@@ -1,5 +1,7 @@
 //! A row that is proved to fit at every width from 320px up, for every name and every wording of the button.
 
+import std.ui.{Avatar, Button}
+
 export struct Person { name: string, photo: image? = none }
 
 export component InviteRow {

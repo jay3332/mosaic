@@ -1,6 +1,7 @@
 //! What was measured of one monitor: the last beats, the events, and the buckets that uptime is counted from.
 
 import status.{Beat, Status}
+import std.time.{Instant}
 import uptime_calculator.{Uptime, UptimeCalculator}
 
 /// How many beats are kept one by one. Everything older is only in buckets.

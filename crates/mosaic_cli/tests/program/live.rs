@@ -63,7 +63,7 @@ fn a_page_follows_its_source() {
             "error[type.operator]",
         ),
         (
-            format!("import scene3d.{{Mesh, Scene3D}}\n\n{scene}"),
+            format!("import std.scene3d.{{Mesh, Scene3D}}\n\n{scene}"),
             "error[program.unsupported]: programs for the web can't show things in space yet",
         ),
     ] {

@@ -182,6 +182,7 @@ fn every_step_of_a_canvas() {
         line: 24.0,
         weight: 700,
         tracking: 1.0,
+        words: 0.0,
         italic: true,
         tabular: false,
         ligatures: false,

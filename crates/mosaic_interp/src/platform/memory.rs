@@ -12,6 +12,7 @@ use super::{
     Alteration, Answer, Chosen, FileEntry, FileFailure, Heard, HttpFailure, HttpResponse,
     OperationId, Platform, Request, Scheduled, SecretAsk, SecretTold, Seen, Sense, Sharing, Shot,
     Sight, Silence, SocketCall, StorageProblem, TapeCall, decode_picture, made_picture,
+    made_up_secret,
 };
 use crate::foreign::{Name, Table};
 use crate::random::Random;
@@ -363,6 +364,15 @@ impl Platform for Memory {
         self.random.float()
     }
 
+    /// As if there were one. A test says with `arrivals.arrive` that a browser has come.
+    fn open_door(&mut self, _: &str, _: &str, _: &str) -> Option<u16> {
+        Some(51004)
+    }
+
+    fn secret(&mut self, bytes: usize) -> Option<String> {
+        Some(made_up_secret(bytes, || self.random.float()))
+    }
+
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
         self.requests.push(request.clone());
         let answer = match request {
@@ -456,6 +466,8 @@ impl Platform for Memory {
             Request::Speak { .. } => Answer::Spoken(Spoken::Done),
             // And nobody has a gamepad.
             Request::Pad => return Ok(()),
+            // No browser comes.
+            Request::Hear(_) => return Ok(()),
             Request::MenuChoice { .. } => Answer::Text(None),
             Request::Share { .. } => Answer::Shared(match self.decisions.pop_front() {
                 Some(true) => Sharing::Shared,

@@ -1,5 +1,8 @@
 //! What a condition says that a value is. The answers are those for the same component with that value in it.
 
+import std.test.{fits}
+import std.ui.{Button}
+
 enum Pace { case slow, case fast }
 
 struct Player { name: string, points: int }

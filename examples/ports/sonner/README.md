@@ -6,6 +6,7 @@ Toasts that stack up in depth, open while the pointer is over them, can be swipe
 import look.{ToastLook}
 import state.{toast}
 import toaster.{Toaster}
+import std.ui.{Button}
 
 theme Paper: ToastLook {
   look { hue = 140.0 }

@@ -1,6 +1,8 @@
 //! paint 354 fit
 //! wide 612 fit
 
+import std.style.{IconData}
+
 struct Reading { name: string, value: string, icon: IconData }
 
 const readings = [

@@ -1,5 +1,7 @@
 // A key that a state changes makes a new view, also in a page.
 
+import std.ui.{Button}
+
 component Jetty { mount { print("mount") } "x" }
 component App {
   state hazel = 0

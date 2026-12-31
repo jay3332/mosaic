@@ -1,5 +1,6 @@
 // What `sound.rs` lets speak, and hears again.
 import std.media.{Media, microphone, player}
+import std.ui.{Button}
 
 app Records {
   window Main(title: "Records") { Page() }

@@ -221,6 +221,21 @@ impl<'a> Browser<'a> {
 
     /// `Math.max(innerWidth, 300)`
     pub fn math_secret(&self, name: &str, args: &[V<'a>]) -> Result<'a> {
+        // Such as a color of the theme that is mixed with another.
+        if args
+            .iter()
+            .any(|arg| matches!(arg.kind(), Some(Kind::Either(..))))
+        {
+            let with = |is_light: bool| {
+                let args = args.iter().map(|arg| match arg.kind() {
+                    Some(Kind::Either(light, _)) if is_light => light.clone(),
+                    Some(Kind::Either(_, dark)) => dark.clone(),
+                    _ => arg.clone(),
+                });
+                self.standard("Math", name, &args.collect::<Vec<_>>())
+            };
+            return Ok(V::either(with(true)?, with(false)?));
+        }
         let mut what = "";
         let (mut codes, mut likely) = (Vec::new(), Vec::new());
         for arg in args {
@@ -232,7 +247,6 @@ impl<'a> Browser<'a> {
                         None => return Ok(time()),
                     }
                 }
-                Some(Kind::Either(..)) => self.seen(arg)?,
                 _ => arg.clone(),
             };
             codes.push(code_of(arg).or_else(|| code_of(&value)).unwrap_or_default());

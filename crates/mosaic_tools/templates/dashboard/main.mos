@@ -1,6 +1,10 @@
 //! A dashboard: numbers at a glance, a chart, and a table that people can sort and filter.
 
 import sales.{by_month, months, sales, total}
+import std.ui.{
+  Card, Chart, EmptyState, Heading, Link, NavItem, Page, Series, SidebarLayout, Stat, Table, TableColumn,
+  TextField,
+}
 
 app __Name__ {
   title = "__title__"

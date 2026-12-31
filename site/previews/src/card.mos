@@ -1,5 +1,7 @@
 //! paint 354 fit
 
+import std.ui.{Badge, Button, Card, Heading}
+
 export component Preview {
   state leaking = true
   Card {

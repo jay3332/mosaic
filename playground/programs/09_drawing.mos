@@ -1,5 +1,8 @@
 //! Shapes of your own, on a canvas.
 
+import std.drawing.{Canvas, Size, Stroke}
+import std.ui.{Slider}
+
 draw Clock(hours: float, tint: Color, line: Color) {
   func paint(canvas: Canvas, size: Size) {
     let radius = size.shortest / 2 - 4px

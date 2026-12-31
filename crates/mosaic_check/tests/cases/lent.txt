@@ -192,6 +192,7 @@ component Counter {
     Text("$n", max_lines: &n)
   }
 }
+import std.ui.{Button}
 >> needs.missing 10:30 `loud`: `loud` needs `Log`, and this handler doesn't have it
 >>   fix (certain): let `Counter` use `Log`: 5:3 `` -> `consume Log\n  `
 >> lend.place 10:30 `loud(&n)`: `loud` has effects, so it could change `n` while it has it

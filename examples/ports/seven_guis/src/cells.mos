@@ -1,5 +1,7 @@
 //! Task 7: a sheet whose cells add up numbers and other cells, as in `A1 + 3 - B2`.
 
+import std.ui.{Base}
+
 /// Wide enough for a number with 6 decimals.
 func column_width() -> px = font.small.size * 50 / 7
 

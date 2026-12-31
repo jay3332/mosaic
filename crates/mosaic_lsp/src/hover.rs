@@ -255,7 +255,7 @@ pub fn about(analysis: &Analysis, id: DefinitionId, here: Option<TyId>) -> Strin
 fn home(analysis: &Analysis, id: DefinitionId) -> Option<String> {
     let (project, definition) = (&analysis.project, analysis.definition(id));
     let (name, file) = (definition.name.as_str(), definition.span.file);
-    if !project.has_small_prelude() || !project.is_std(file) || definition.parent.is_some() {
+    if !project.is_std(file) || definition.parent.is_some() {
         return None;
     }
     let path = project.import_path(name, file, file)?;

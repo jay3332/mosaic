@@ -1,5 +1,7 @@
 //! What a toast is, as a program describes it.
 
+import std.style.{IconData}
+
 /// Which face a toast has. A normal one has no icon of its own.
 export enum Kind {
   case normal

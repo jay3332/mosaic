@@ -1,9 +1,14 @@
 //! Stack, a game of falling pieces: with keys, with swipes on a phone, and in a terminal.
 
 import game.{Game, new_game, shuffled}
+import std.drawing.{Point}
+import std.input.{Key, claim}
+import std.test.{TestClock, TestRandom}
+import std.time.{Instant}
+import std.ui.{Base, Button, Heading, Keys}
 import well.{Preview, Well, heights, in_cells, name}
 
-theme Arcade {
+theme Arcade: Base {
   look {
     hue = 280.0
     accent_hue = 330.0

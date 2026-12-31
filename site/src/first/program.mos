@@ -3,6 +3,7 @@
 import first.invite.{InviteRow}
 import first.parts.{Caption, Paragraph, Says, Topic}
 import sizes.{sizes}
+import std.ui.{Base, BaseDark}
 import words.{CodeLine, Lines}
 
 export component TheProgram {

@@ -2,6 +2,7 @@
 
 import axes.{KeyAxis, TimeAxis}
 import measures.{Measure, beats_in}
+import std.drawing.{Point, Rect}
 import track.{Note}
 
 export struct RollSpace {

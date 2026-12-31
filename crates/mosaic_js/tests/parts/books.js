@@ -759,7 +759,7 @@ startParts({
     on('mousedown', onPressed);
     on('paste', onPaste);
   },
-  _page: [['keydown', stopSideways]],
+  _page: [['keydown', stopSideways, true]],
   _css: `@layer {
   * { unicode-bidi: plaintext; }
   m-body { all: initial; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; height: 100%; font: 16px/24px system-ui,sans-serif; text-align: left; white-space: pre-wrap; overflow-wrap: break-word; color: #000; -webkit-tap-highlight-color: transparent; }
@@ -809,6 +809,10 @@ startParts({
   .pic.w { max-width: none; }
   .icon { contain: size; contain-intrinsic-size: var(--icon); }
   .Sx { --kt: auto; --kb: auto; --ks: 0px; --ke: 0px; }
+  @media(forced-colors:active) {
+    :is([aria-selected=true], [aria-current], [aria-pressed=true], [role=button][aria-checked=true], [role=radio][aria-checked=true]:not(:has(:is(div, span)>:is(div, span):empty:only-child:not(.e)))) { outline: 2px solid Highlight!important; outline-offset: -2px!important; }
+    :is([aria-selected=true], [aria-current], [aria-pressed=true], [role=button][aria-checked=true], [role=radio][aria-checked=true]:not(:has(:is(div, span)>:is(div, span):empty:only-child:not(.e)))):focus-visible { outline-width: 4px!important; outline-offset: -4px!important; }
+  }
 }
 `,
 });

@@ -1,5 +1,9 @@
 //! A row that somebody can push away to the side, toward its start. The library has nothing like it.
 
+import std.drawing.{Point}
+import std.input.{claim}
+import std.time.{Instant}
+
 /// This part of the width is far enough.
 const far = 0.4
 /// In px per second. So fast, it goes however far it is.

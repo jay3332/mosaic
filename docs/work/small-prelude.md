@@ -17,7 +17,7 @@ Planned against commit 58e5eddc5f. "Tried" means with the finished compiler of t
 4. 13 services and the context `locale` are found only behind `consume`, `needs`, `provide`, `with` and `service X for`. This list is closed: a service that comes later is imported from its module, as `toasts` is.
 5. What the program itself declares or imports wins over everything of the library, also over groups of tokens and over `dark`, `reduced_motion`, `can_hover`, `direction`, `window`.
 6. A template comes with its component. Members, `extend`s and names behind a dot need no import.
-7. A theme without a parent extends `Plain`, which has 8 tokens. The library's look is `Base` in `std.ui`. A file knows the tokens of the themes that it knows.
+7. A theme without a parent extends `Plain`, which has 9 tokens. The library's look is `Base` in `std.ui`. A file knows the tokens of the themes that it knows.
 8. Nobody looks modules up: `mosaic fix`, the editor and every message write the import.
 9. A module that is only planned isn't created, not even empty.
 
@@ -262,7 +262,7 @@ These are the numbers of today, so the first `Button` never changes the page aro
 
 ### 6.2 `Base`, in `std/ui/theme.mos`, exported by `std.ui`
 
-`export theme Base: Plain { … }`: everything as today, except that `look.dark` and the three motions move to `Plain`, and `surface`, `text`, `focus` and `font.body` lose their type, because `Plain` declares them. `BaseDark` and `TerminalTheme` extend `Base` as today. The comment at the top of the file gets `theme Orchard: Base`.
+`export theme Base: Plain { … }`: everything as today, except that `look.dark`, `look.high_contrast` and the three motions move to `Plain`, and `surface`, `text`, `focus` and `font.body` lose their type, because `Plain` declares them. `BaseDark` and `TerminalTheme` extend `Base` as today. The comment at the top of the file gets `theme Orchard: Base`.
 
 ### 6.3 Which tokens a file knows
 
@@ -610,7 +610,7 @@ Today the text puts built-in types first and calls them words that "always mean 
 
 > **Tokens.** A module knows the tokens of `Plain`; those that the themes of its own package declare or extend; those that the themes of its dependencies declare; and those of `Base`, if it imports anything from `std.ui`. A name is a group of tokens where the module knows a token in it. What a module imports never changes which tokens another module knows.
 >
-> **Themes.** `theme A: B` extends `B`. Without `: B` a theme extends `Plain`, which has the tokens that every program needs: `look.dark`, `color.surface`, `color.text`, `color.focus`, `font.body`, `motion.settle`, `motion.enter` and `motion.exit`. `Base`, in `std.ui`, extends `Plain` and is the theme of the components there.
+> **Themes.** `theme A: B` extends `B`. Without `: B` a theme extends `Plain`, which has the tokens that every program needs: `look.dark`, `look.high_contrast`, `color.surface`, `color.text`, `color.focus`, `font.body`, `motion.settle`, `motion.enter` and `motion.exit`. `Base`, in `std.ui`, extends `Plain` and is the theme of the components there.
 >
 > `t: T = e` declares the token t, unless a theme that is extended has it already. `t = e` gives a value to a token that a theme that is extended has, or that the module knows. The tokens of the group `look` of `Base`, and its functions, need a theme that extends `Base`.
 >

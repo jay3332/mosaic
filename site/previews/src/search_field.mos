@@ -1,5 +1,8 @@
 //! paint 354 fit
 
+import std.text.{search}
+import std.ui.{ListRow, RowList, SearchField}
+
 const paints = ["Blue gray", "Brick red", "Midnight blue", "Ochre", "Pale blue", "Sage green"]
 
 export component Preview {

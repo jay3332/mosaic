@@ -1,5 +1,7 @@
 //! `key e { … }`: views that are made anew when a value changes.
 
+import std.ui.{Button}
+
 struct Room {
   id: int
   name: string

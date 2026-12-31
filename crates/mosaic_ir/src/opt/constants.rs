@@ -52,12 +52,29 @@ impl Constants {
         } else {
             BitSet::new()
         };
-        let written = (is_first && options.sizes == Sizes::Each && has_sizes(program))
-            .then(|| program.themes.raw.clone());
+        let sizes = is_first && options.sizes == Sizes::Each && has_sizes(program);
+        let contrast = is_first.then(|| contrast(program, sizes)).flatten();
+        let written = (sizes || contrast.is_some()).then(|| program.themes.raw.clone());
         let mut themes = fold_themes(program, &globals, &work, &growing);
         if let Some(written) = written {
-            add_sizes(program, written);
-            themes = fold_themes(program, &globals, &work, &growing);
+            let more = contrast.map(|token| with_contrast(&written, token));
+            if options.sizes == Sizes::Running && options.level == OptLevel::Dev {
+                // Hardly anybody looks at these, so whoever runs the program works out what it needs.
+                program.themes.raw.extend(more.into_iter().flatten());
+            } else {
+                let count = written.len();
+                let mut sets = vec![(written, program.themes.raw.clone())];
+                if let Some(more) = more {
+                    program.themes.raw = more.clone();
+                    fold_themes(program, &globals, &work, &growing);
+                    sets.push((more, std::mem::take(&mut program.themes.raw)));
+                }
+                add_sets(program, sets, sizes);
+                if sizes && let Some(app) = &mut program.app {
+                    app.size_themes = count as u32;
+                }
+                themes = fold_themes(program, &globals, &work, &growing);
+            }
         }
         let count = program.tokens.len();
         // An exploration can change tokens.
@@ -100,6 +117,8 @@ impl Constants {
         let new = folder.new;
         for (i, (expr, values)) in new.into_iter().enumerate() {
             let (ty, span) = (expr.ty, expr.span);
+            // Themes that haven't been worked out get what the value is made from.
+            let values = values.into_iter().chain(std::iter::repeat(expr.clone()));
             for (theme, value) in program.themes.iter_mut().zip(values) {
                 theme.values.push(value);
                 theme.spans.push(span);
@@ -483,16 +502,60 @@ fn has_sizes(program: &mut Program) -> bool {
     app.follows_text_size
 }
 
-/// Puts all themes behind those that are there, once for each larger size of text. Fonts and controls have their larger values there, and what else is
-/// made from them is worked out again. `written` is what the themes were before their values were worked out.
-fn add_sizes(program: &mut Program, written: Vec<Theme>) {
-    let usual = program.themes.raw.clone();
+/// The token `look.high_contrast`, if the program gets its themes for more contrast, and a note in the program where these begin. `sizes` says whether it has
+/// themes for each size of text.
+fn contrast(program: &mut Program, sizes: bool) -> Option<TokenId> {
+    let mut tokens = program.tokens.iter_enumerated();
+    let (token, _) = tokens.find(|(_, token)| token.name == "look.high_contrast")?;
+    let begin = program.themes.len() * if sizes { TEXT_SIZES.len() } else { 1 };
+    let is_wanted = program.usual.contrast_themes.is_some();
+    let (note, is_shown) = match &mut program.app {
+        Some(app) => (
+            &mut app.contrast_themes,
+            is_wanted || !app.windows.is_empty(),
+        ),
+        None => (&mut program.usual.contrast_themes, is_wanted),
+    };
+    if *note != Some(0) {
+        return None;
+    }
+    // As in `has_sizes`.
+    if begin * 2 >= usize::from(u8::MAX) || !is_shown {
+        *note = None;
+        return None;
+    }
+    *note = Some(begin as u32);
+    Some(token)
+}
+
+/// Themes as they are where the person wants more contrast.
+fn with_contrast(written: &[Theme], token: TokenId) -> Vec<Theme> {
+    let mut more = written.to_vec();
+    for theme in &mut more {
+        theme.values[token].kind = ExprKind::Const(Const::Bool(true));
+    }
+    more
+}
+
+/// Gives a program its themes, and behind each set the same ones for each larger size of text, if it has `sizes`. Fonts and controls have their larger
+/// values there, and what else is made from them is worked out again. A set is what the themes were before their values were worked out, and after it.
+fn add_sets(program: &mut Program, sets: Vec<(Vec<Theme>, Vec<Theme>)>, sizes: bool) {
+    program.themes.raw.clear();
+    for (written, usual) in sets {
+        program.themes.raw.extend(usual.iter().cloned());
+        if sizes {
+            add_sizes(program, &written, &usual);
+        }
+    }
+}
+
+fn add_sizes(program: &mut Program, written: &[Theme], usual: &[Theme]) {
     let follows: Vec<TokenId> = (program.tokens.iter_enumerated())
         .filter(|(_, token)| follows_text(token.name.as_str()))
         .map(|(id, _)| id)
         .collect();
     for step in 1..TEXT_SIZES.len() as u8 {
-        for (theme, usual) in written.iter().zip(&usual) {
+        for (theme, usual) in written.iter().zip(usual) {
             let mut theme = theme.clone();
             for id in &follows {
                 // From the usual value: one that is made from another one is larger once, and not twice.
@@ -502,9 +565,6 @@ fn add_sizes(program: &mut Program, written: Vec<Theme>) {
             }
             program.themes.push(theme);
         }
-    }
-    if let Some(app) = &mut program.app {
-        app.size_themes = usual.len() as u32;
     }
 }
 

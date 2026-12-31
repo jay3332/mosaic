@@ -1,6 +1,7 @@
 //! Tries whether a rule of a game holds, and finds ways to an end. For tests: `mosaic prove` can't follow a whole game.
 
 import game.{Input, Playable, play}
+import std.num.{Random}
 
 /// Plays with `actions` by chance, and gives inputs that lead to a world where `holds` is false. `none` means that nothing was found in these
 /// games, and not that there is nothing.

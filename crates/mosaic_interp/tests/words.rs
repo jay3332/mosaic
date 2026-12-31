@@ -93,6 +93,7 @@ export func short_whole(n: int64) -> Words = "${n.compact()} files"
 export func all() -> List<Words> = [
   whole(1), large(1), small(1), unsigned(1), grouped(1), zero(1), one(1), two(1), three(1), short(1), short_whole(1),
 ]
+import std.locale.{Words}
 "#;
 
 /// Each language has a text for each of its forms, which begins with the name of the form.

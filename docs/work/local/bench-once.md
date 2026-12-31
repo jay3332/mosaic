@@ -1,7 +1,7 @@
 # Benchmarks that anyone can repeat
 
 Status: working
-Updated: 2026-12-31 00:31 UTC
+Updated: 2026-12-31 00:37 UTC
 Paths: `bench/`, `.github/workflows/bench.yml`, `site/lib/content.mjs`, `site/src/site.mos`
 
 Row 4 of section 7 in [reach.md](../../design/reach.md): one command, and a page with date, machine and versions.
@@ -33,6 +33,7 @@ What was wrong beyond the many steps:
 ## Done
 
 - `local/race` is in here, whole. Its three programs are right with the command of today (`mosaic check`, all-next at 5921da79d). Its tables stay as they are, with their date.
+- `local/batch-2` is in here (3889d4cea). With its small prelude, the native programs and two parts of `bench/large` import what they use from `std.ui`, and the theme of the large project extends `Base`. `mosaic check` of batch-2 finds nothing in them, nor in the generated project with 100 components.
 - **`node bench/run.mjs`** looks first at what is there, and says what is missing, how to get it, and what it would download. Without `--fetch` it stops there, and cargo, rustup and npm can't download anything either. `--short` is for trying, `--list` only looks. It builds Mosaic, starts `bench/web`, `bench/native` and, in the full form on Linux, `bench/large`, and writes one file into `bench/results`.
 - That file has only what `bench/results.mjs` names: the date, the versions, the numbers, and of the computer its system, architecture, number of cores, and its card if that painted. If the name of the computer or its user, a path or an address is in it all the same, it isn't put into `bench/results`, and the command says where it is and what was found.
 - **Mosaic's pages are made by `mosaic build`**, from sources in the repository. The counter and the to-do list are the same source for pages and for windows.
@@ -43,7 +44,7 @@ What was wrong beyond the many steps:
 ## How it was tested
 
 - `node --test bench/test.mjs`, five tests with made-up results: what is kept, what is found, what is refused, and the page.
-- `bench.yml` on GitHub's computer. Without `--fetch` the command said what it would download and stopped. With it, it got everything, built Mosaic, measured, and wrote a file that the page refuses. Mosaic's four pages say the same as the hand-written ones after every step, and its three programs with a window and those of GTK are right: [52868334139](https://github.com/jay3332/mosaic/actions/runs/52868334139), at 49b6dc26f, before the shared branch was taken in.
+- `bench.yml` on GitHub's computer. Without `--fetch` the command said what it would download and stopped. With it, it got everything, built Mosaic, measured, and wrote a file that the page refuses. Mosaic's four pages say the same as the hand-written ones after every step, and its three programs with a window and those of GTK are right: [52868334139](https://github.com/jay3332/mosaic/actions/runs/52868334139), at 49b6dc26f, before `local/batch-2` was taken in.
 - Two runs before that found what only shows on another computer: Babel looked for its presets in the folder where somebody starts the command, and the load average still had the compiler in it, so that the page would have refused a full run on a quiet computer too. `bench/web` now waits up to five minutes for that.
 - Not tried by anybody: the full form, `bench/large` through this command, and macOS. Qt was left out in the runs, because the workflow doesn't install it.
 
@@ -53,7 +54,7 @@ None.
 
 ## For others
 
-1. **The computer with a card and a display** (the tenth machine): after `local/small-tooltips`, `local/first-screen` and `local/prelude-switch` are in the shared branch, on a clean checkout of it, from a terminal on its own desktop (so that `DISPLAY` is set), with nothing else running:
+1. **The computer with a card and a display** (the tenth machine): with 0.1.0, which has `local/small-tooltips` and `local/prelude-switch` in it (`local/first-screen` waits for 0.2.0, and the numbers don't wait for it), on a clean checkout that also has this command, from a terminal on its own desktop (so that `DISPLAY` is set), with nothing else running:
 
    ```sh
    node bench/run.mjs --list            # get what it says is missing, above all slint-viewer, slint-lsp and slint-compiler 1.19.1

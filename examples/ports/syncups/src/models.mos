@@ -1,5 +1,8 @@
 //! What the app knows: sync-ups, who comes, what was said, and sixteen themes.
 
+import std.json
+import std.time.{Instant}
+
 /// The name of one `T`. An `Id<SyncUp>` can't be compared with an `Id<Attendee>`, although both are texts.
 export struct Id<T> {
   text: string

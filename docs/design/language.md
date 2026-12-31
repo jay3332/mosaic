@@ -222,6 +222,8 @@ Precedence, loosest first. All binary operators are left-associative except comp
 - `match`:
 
 ```mosaic
+import std.http.{HttpError}
+
 func label(load: Load<int, HttpError>) -> string = match load {
   case loading => "Loading"
   case failed(.timeout) => "Timed out"
@@ -251,6 +253,8 @@ func label(load: Load<int, HttpError>) -> string = match load {
 ## 5 Statements and functions
 
 ```mosaic
+import std.json
+
 async func save(note: Note) -> Result<void, SaveError> needs { files, clock } {
   let started = clock.now()
   var tries = 0
@@ -285,10 +289,17 @@ async func save(note: Note) -> Result<void, SaveError> needs { files, clock } {
 kernel test explore app`. `export` makes an item visible to other modules, and in a library build to host languages. What it names must be exported too (`export.private_type`). The members of an exported type or service are visible with it, except for those with `private`, which may name what isn't exported.
 
 **Imports.** `import cards.track_row.{TrackRow, Track}` names a file `cards/track_row.mos` under the package's source root.
-`import icons` binds the module name, used as `icons.play`. The first segment is looked up as a local module, then a dependency
-from `mosaic.toml`, then a standard module such as `json`. `import x.{A as B}` renames. The prelude (every core component, type and service) needs no import.
-Nine parts of the library have to be imported. The names of two are too common to be known everywhere: `code` with its `parts`, and `markdown` with its `parse`. The third is `std.tasks` with `first`, `within` and `until`. The fourth is `import std.icons.all.{icons}`: a list of every icon with its `name`, for a program that lets people choose one. A program that doesn't name it gets only the icons that it uses. The others are `std.csv` (`csv.decode(text)`, `csv.records(text)` with the names of the columns, `csv.encode(rows)`), `std.paths` (`paths.join(folder, name)`, `name`, `stem`, `ending`, `folder`, `clean`, `between`, and `inside` for names from others, which gives `none` when the path leads out of the folder), `std.compression` (`pack(bytes)` and `unpack(bytes)`, gzip if nothing else is said), and `std.hash` (`sha256`, `hmac_sha256`, `is_same`, `sha1`, `crc32`), and `std.binary` (`encode(value, order: .big)`, `decode<Head>(bytes, order: .big)`, `size<Head>()`, and a `Reader` for one after the other). What such a module is made of, such as `ui.markdown_blocks`, can't be imported.
-Names are looked up among built-in types, locals, members, token groups, the module with its imports, and the prelude, in this order. In functions outside of components, token groups come last, and a service has none. Where a module has the name of a token group, as `code` has, what stands behind the point decides: `code.parts` is the function, and `code.word` the color. Modules may import each other in cycles; constants may not depend on each other in cycles.
+`import icons` binds the module name, used as `icons.play`. A path that begins with `std` is a public module of the library, and no folder, no dependency and no file of a package with other modules can be called `std`. Any other first segment is looked up as a local module, then as a dependency from `mosaic.toml`. `import x.{A as B}` renames.
+
+**The library.** 59 names are known without an import, the *prelude*: the basic types and types of literals, `List`, `Map`, `Set`, `Result`, `Load`, `View`, `TextPart`, the traits behind operators and bounds, `image` and `asset`, `min`, `max`, `run`, `panic` and `print`, the views without a look (`Row`, `Column`, `Box`, `Grid`, `Flow`, `Scroll`, `Spacer`, `Text`, `Span`, `TextInput`, `Image`, `Icon`, `Layer`, `Router`), and `Border`, `Font` and `Transition`. Every other name lives in exactly one public module, such as `std.ui`, `std.style`, `std.time` or `std.json`, and is imported from there. Nobody looks modules up: `mosaic fix`, the editor and every message write the import. `mosaic docs std` lists the modules.
+
+- The files that the library is made of, such as `ui.markdown_blocks`, can't be imported, and `std` has no items of its own. `std.prelude` has the names of the prelude and the services, for a file with a name of its own in their place.
+- Services such as `clock`, and the context `locale`, are found behind words: after `consume`, `needs`, `provide` and `with`.
+- `import std.icons.{icons}` is a list of every icon with its `name`, for a program that lets people choose one. A program that doesn't name it gets only the icons that it uses.
+
+**For later additions:** a name joins the prelude only if the language itself knows it, if nearly every program needs it, if it is a view without a look, or if a view without a look can't be used without writing it. When in doubt it is imported.
+
+**Looking names up.** A name is looked up among locals, built-in types, parameters of types and templates with the functions of the theme, members, the module with its imports, facts such as `dark`, groups of tokens that the module knows, the prelude, and in tests, explorations and the `app` the services of the library, in this order. For `a.b`, the first of these whose `a` has a `b` decides: with `import std.code`, `code.parts` is the function, and `code.word` the color. An inner name may hide an outer one without a word, so a program never has to avoid a name of the library, and a new name there changes no program. Modules may import each other in cycles; constants may not depend on each other in cycles.
 
 **Constants** `const max_items: int = 50` are evaluated at compile time and must be pure. One that would stop is an error.
 A call of a `const func` with constant arguments is evaluated then too, wherever it stands, and only once: `Regex.of("a(b")` in a function is an error there, and `Regex.of(typed)` runs as always.
@@ -301,7 +312,7 @@ A call of a `const func` with constant arguments is evaluated then too, wherever
 - A TOML file is a table, so it can't be read as a list, which is `asset.type`: write `[[dishes]]` before each item, and read a struct with `dishes: List<Dish>`. A date or time without quotes is the same as with them, for `Date`, `Time`, `Instant` and `string`.
 - Where `T` has an `image`, the file has a text. An address that has `://` in it, or begins with `data:` or with `/`, is the picture at this address, as `image.url` gives it. Every other text is the path of a picture of the package, seen from this file, so that `"photo": "mug.jpg"` in `menu/dishes.json` is `asset("menu/mug.jpg")`. It is checked like that one, and comes with the program. While the program runs, JSON has no pictures: `json.decode` and `json.encode` don't take a type with an `image` in it.
 
-**Folders of texts.** `markdown.files<T>("posts", at: name => "/blog/$name")` reads all files that end with `.md` or `.MD` in a folder and in those below it, and gives a `List<markdown.File<T>>` in the order of `asset.names`. The folder is a path like that of `asset.names`, and `T` is known like that of `asset.value`. A folder without such a file is an empty list and a warning, `asset.missing`. `File<T>` has:
+**Folders of texts.** `markdown.files<T>("posts", at: name => "/blog/$name")` reads all files that end with `.md` or `.MD` in a folder and in those below it, and gives a `List<markdown.Document<T>>` in the order of `asset.names`. The folder is a path like that of `asset.names`, and `T` is known like that of `asset.value`. A folder without such a file is an empty list and a warning, `asset.missing`. `Document<T>` has:
 
 | Field | What it is |
 |---|---|
@@ -358,6 +369,8 @@ Two incompatible major versions can be used side by side. `mosaic.lock` records 
 ## 7 Components
 
 ```mosaic
+import std.ui.{ErrorNote, Skeleton, TextField}
+
 context locale: string = "en"
 
 component TrackList {
@@ -437,6 +450,8 @@ A view block contains: component calls, string expressions (become `Text`), othe
 A `let` in it keeps the value that the views were updated with last, also when a handler, a function value or a task reads it: after `left = 100`, a `let few = left` is still the old number, until the views are updated. A `state` and a `computed` are always what they are now.
 
 ```mosaic
+import std.ui.{Base}
+
 component Rows {
   property items: List<Item>
   state open: int? = none
@@ -500,7 +515,10 @@ A component that declares a property or event with one of these names gets it in
 ## 9 Style
 
 ```mosaic
-theme Studio {
+import std.style.{oklch, spring}
+import std.ui.{Base, Button}
+
+theme Studio: Base {
   color {
     accent = oklch(0.5, 0.19, 259)
     on_accent = #ffffff
@@ -629,6 +647,8 @@ Views under an `if`, `match` or `for` that depends on them are made after the fi
 ### Custom layout, drawing and embedding
 
 ```mosaic
+import std.drawing.{Canvas, Children, Limits, Size, Stroke}
+
 layout Masonry(columns: int, gap: px) {
   func arrange(children: Children, limits: Limits) -> Size {
     let column = (limits.width - gap * (columns - 1)) / columns
@@ -704,6 +724,9 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 **Gestures** are state machines the compiler can analyze, attached with `use`:
 
 ```mosaic
+import std.drawing.{Point}
+import std.input.{Direction, claim}
+
 gesture Swipe(threshold: px = 48px) {
   event end(direction: Direction)
   state origin: Point = .zero
@@ -738,6 +761,9 @@ A `drag` claims after 3px with a mouse and 10px with a finger, and so does a `Sc
 A **service** is a named capability with an interface, an optional default implementation, and possibly shared state.
 
 ```mosaic
+import std.json
+import std.ui.{Button}
+
 service cart {
   state items: List<Product> = []
   computed total = items.map(i => i.price).sum()
@@ -848,6 +874,8 @@ func half_way(old: List<uint8>, new: List<uint8>) -> List<uint8> = fade.over(old
 ## 16 Interop
 
 ```mosaic
+import std.binary.{Bytes}
+
 extern c "sqlite3.h" link "sqlite3" {
   type Database = "sqlite3*"
   func sqlite3_open(path: string, out db: Database) -> int needs { files }
@@ -873,6 +901,10 @@ extern js "marked" version "18" {
 ## 17 Tests and exploration
 
 ```mosaic
+import std.style.{palette}
+import std.test.{TestClock}
+import std.ui.{Base}
+
 test "searches once after typing stops" {
   let clock = TestClock()
   let view = render SearchBox() with { clock }

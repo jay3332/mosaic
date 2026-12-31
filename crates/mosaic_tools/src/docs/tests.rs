@@ -622,9 +622,9 @@ fn what_containers_take_is_found_by_its_name() {
         page.contains("\nenum Justify\n") && page.contains("\n  between"),
         "{page}"
     );
-    assert!(text(&library, "Justify").starts_with("enum Justify\n"));
+    assert!(text(&library, "Justify").starts_with("import std.style.{Justify}\n\nenum Justify\n"));
     // A component is meant before an argument.
-    assert!(text(&library, "text").starts_with("component Text\n"));
+    assert!(text(&library, "text").starts_with("known without an import\n\ncomponent Text\n"));
     // `View` has words for everything, and is the answer to nothing.
     for question in ["center a view", "open a link", "grid with three columns"] {
         assert_ne!(names(&library, question)[0], "View", "{question}");
@@ -663,15 +663,18 @@ fn common_words_have_a_short_answer() {
 fn code_in_a_description_is_a_block() {
     let project = Project::new();
     let library = Library::new(&project);
+    let import = "import std.regex.{Regex}\n";
     let code = "const name: Regex = Regex.of(\"(\\\\w+), (\\\\w+)\")\n";
     let page = text(&library, "Regex.replace_each");
     assert!(
-        page.contains(&format!(".\n\n  {code}\n  func turned(")),
+        page.contains(&format!(".\n\n  {import}\n  {code}\n  func turned(")),
         "{page}"
     );
     let page = text(&library, "Regex");
     assert!(
-        page.contains(&format!(".\n\n      {code}\n      func turned(")),
+        page.contains(&format!(
+            ".\n\n      {import}\n      {code}\n      func turned("
+        )),
         "{page}"
     );
     assert!(!page.contains("```") && !page.contains(" \n"), "{page}");
@@ -682,7 +685,10 @@ fn a_component_has_everything_about_it() {
     let project = Project::new();
     let library = Library::new(&project);
     let page = text(&library, "Button");
-    assert!(page.starts_with("component Button\n"), "{page}");
+    assert!(
+        page.starts_with("import std.ui.{Button}\n\ncomponent Button\n"),
+        "{page}"
+    );
     for part in [
         "busy: bool = false",
         "Shows a spinner in place of the icon",
@@ -706,7 +712,10 @@ fn things_in_space_say_what_to_import_and_what_all_of_them_take() {
     let project = Project::new();
     let library = Library::new(&project);
     let page = text(&library, "Mesh");
-    assert!(page.starts_with("component Mesh in scene3d\n"), "{page}");
+    assert!(
+        page.starts_with("import std.scene3d.{Mesh}\n\ncomponent Mesh in std.scene3d\n"),
+        "{page}"
+    );
     assert!(page.contains("mosaic docs ScenePart"), "{page}");
     assert!(!page.contains("mosaic docs View"), "{page}");
     let all = text(&library, "ScenePart");
@@ -717,7 +726,7 @@ fn things_in_space_say_what_to_import_and_what_all_of_them_take() {
     // The scene itself has a box in the window.
     let scene = text(&library, "Scene3D");
     assert!(
-        scene.starts_with("component Scene3D in scene3d\n"),
+        scene.starts_with("import std.scene3d.{Scene3D}\n\ncomponent Scene3D in std.scene3d\n"),
         "{scene}"
     );
     assert!(scene.contains("mosaic docs View"), "{scene}");
@@ -726,7 +735,7 @@ fn things_in_space_say_what_to_import_and_what_all_of_them_take() {
 /// What a component of a package is, only its root view says. So both are named, but only where there can be things.
 #[test]
 fn components_of_a_package_can_be_things() {
-    for (import, can_be) in [("import scene3d.{Mesh}\n\n", true), ("", false)] {
+    for (import, can_be) in [("import std.scene3d.{Mesh}\n\n", true), ("", false)] {
         let folder = TestFolder::new(&[
             ("mosaic.toml", "name = \"small\"\nversion = \"1.0.0\"\n"),
             (
@@ -757,7 +766,10 @@ fn a_word_of_the_language_has_an_explanation_and_an_example() {
         page.starts_with("draw built into the language\nPaints what views can't show"),
         "{page}"
     );
-    assert!(page.contains("\nfor example\n  draw Ring("), "{page}");
+    assert!(
+        page.contains("\nfor example\n  import std.drawing.{Canvas, Size, Stroke}\n\n  draw Ring("),
+        "{page}"
+    );
     for (question, expected) in [
         ("while", "while, break, continue"),
         ("Codable", "Codable"),
@@ -789,7 +801,7 @@ fn a_word_of_the_language_has_an_explanation_and_an_example() {
     let get = |path: &str| json.at(path).and_then(Json::as_str);
     assert_eq!(get("shown.0.name"), Some("draw"));
     assert_eq!(get("shown.0.kind"), Some("word"));
-    assert!(get("shown.0.example.text").is_some_and(|text| text.starts_with("draw Ring(")));
+    assert!(get("shown.0.example.text").is_some_and(|text| text.contains("\n\ndraw Ring(")));
 }
 
 /// The specification lists all words. What isn't one of them must not be explained as if it were.
@@ -844,7 +856,7 @@ fn examples_of_the_language_are_right() {
             assert_eq!(name, "intrinsic");
             continue;
         };
-        assert!(example.lines().count() <= 18, "{name}");
+        assert!(example.lines().count() <= 20, "{name}");
         let text = format!("{example}\n");
         assert_eq!(crate::format::format_text(&text).as_ref(), Ok(&text));
         let project = Project::single("example.mos", text.as_str());
@@ -901,61 +913,27 @@ fn several_numbers_have_their_functions() {
     }
 }
 
-/// `File` is what the service `files` gives, and in `markdown` a text with its head.
+/// A question can say the module of a thing, with `std` or without.
 #[test]
-fn two_things_with_one_name() {
-    let mut project = Project::new();
-    let library = Library::new(&project);
-    let one = |question: &str| {
-        let docs = library.answer(question).unwrap();
-        let json = docs.json();
-        let shown = json.get("shown").and_then(Json::as_arr).unwrap();
-        let field = |of: &Json, key: &str| of.get(key).and_then(Json::as_str).map(str::to_owned);
-        let asks = shown.iter().map(|page| field(page, "ask"));
-        (docs.text(Style::default()), asks.collect::<Vec<_>>())
-    };
-    let (page, asks) = one("File");
-    assert!(page.starts_with("struct File\n"), "{page}");
-    assert!(page.contains("\nstruct File<T> in markdown\n"), "{page}");
-    let ways = "\n`mosaic docs files.File` and `mosaic docs markdown.File` show one of them each\n";
-    assert!(page.contains(&ways.replace('`', "")), "{page}");
-    let both = ["files.File", "markdown.File"].map(|ask| Some(ask.to_owned()));
-    assert_eq!(asks, both);
-    for (question, head) in [
-        ("files.File", "struct File\n"),
-        ("std.files.File", "struct File\n"),
-        ("markdown.File", "struct File<T> in markdown\n"),
-        ("std.markdown.File", "struct File<T> in markdown\n"),
-        ("time.Date", "struct Date\n"),
-        ("binary.encode", "func std.binary.encode<"),
-    ] {
-        let (page, asks) = one(question);
-        assert!(page.starts_with(head), "{question}: {page}");
-        assert_eq!(asks.len(), 1, "{question}");
-        assert!(!page.contains("show one of them"), "{page}");
-    }
-    // What only one thing is called needs nothing in front.
-    let (page, asks) = one("Button");
-    assert_eq!(asks, [None], "{page}");
-    let overview = library.answer("").unwrap();
-    let page = overview.text(Style::default());
-    assert!(page.contains("markdown.File"), "{page}");
-    // What the overview says of each thing is enough to get it alone.
-    let json = overview.json();
-    for page in json.get("found").and_then(Json::as_arr).unwrap() {
-        if let Some(ask) = page.get("ask").and_then(Json::as_str) {
-            assert_eq!(one(ask).1, [Some(ask.to_owned())]);
-        }
-    }
-
-    project.use_small_prelude();
+fn names_behind_their_modules() {
+    let project = Project::new();
     let library = Library::new(&project);
     for (question, import) in [
         ("files.File", "import std.files.{File}\n"),
+        ("std.files.File", "import std.files.{File}\n"),
         ("markdown.Document", "import std.markdown.{Document}\n"),
+        ("std.markdown.Document", "import std.markdown.{Document}\n"),
+        ("time.Date", "import std.time.{Date}\n"),
+        ("binary.encode", "import std.binary\n"),
     ] {
-        let page = text(&library, question);
-        assert!(page.starts_with(import), "{page}");
+        let docs = library.answer(question).unwrap();
+        let page = docs.text(Style::default());
+        assert!(page.starts_with(import), "{question}: {page}");
+        let json = docs.json();
+        let shown = json.get("shown").and_then(Json::as_arr).unwrap();
+        assert_eq!(shown.len(), 1, "{question}");
+        // Nothing else has this name, so a page says no longer question.
+        assert!(shown[0].get("ask").is_none(), "{question}");
     }
 }
 
@@ -1120,7 +1098,7 @@ fn a_folder_of_texts() {
     let library = Library::new(&project);
     let page = text(&library, "markdown.files");
     let head =
-        "markdown.files<T>(folder: string, at: ((string) -> string)? = none) -> List<File<T>>";
+        "markdown.files<T>(folder: string, at: ((string) -> string)? = none) -> List<Document<T>>";
     assert!(page.contains(head), "{page}");
     for hidden in ["Source", "found<", "asset_address"] {
         assert!(!page.contains(hidden), "{page}");
@@ -1258,6 +1236,8 @@ fn names_of(project: &Project, path: &str) -> Vec<String> {
 fn a_component_says_what_it_needs_around_it() {
     let folder = TestFolder::package(
         "\
+import std.ui.{Button}
+
 context chosen: string
 context usual: int = 1
 service store { func save(text: string) }
@@ -1328,11 +1308,10 @@ component Hand {
     assert_eq!(example("Toast"), None);
 }
 
-/// With the small prelude, names are found in modules.
+/// Names are found in modules.
 #[test]
 fn the_modules_of_the_library() {
-    let mut project = Project::new();
-    project.use_small_prelude();
+    let project = Project::new();
     let library = Library::new(&project);
     for (question, there, elsewhere) in [
         ("std", ["std.ui", "std.num", "std.prelude"], "Checkbox"),

@@ -5,6 +5,8 @@ import config.{config}
 import inputs.{NumberInput}
 import pieces.{FormDialog}
 import public_page.{Entry, Group, PageTheme, PublicPage}
+import std.input.{Drag, Key}
+import std.ui.{Button, Checkbox, IconButton, Select, Switch, TextField}
 import texts
 
 /// Of a line, and of what stands above the lines of a group. All are the same, so the place under the pointer can be worked out, and they grow

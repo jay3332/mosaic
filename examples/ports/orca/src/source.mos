@@ -1,5 +1,8 @@
 //! Files: their names, and the time in the name of a new one.
 
+import std.files.{File}
+import std.time.{Date, Instant}
+
 /// The patches among some files with their texts, by the names that `inject:` finds them by: `drums` for `drums.orca`.
 export func patches(texts: List<(string, string)>) -> List<(string, string)> =
   texts.filter(text => text.0.contains(".orca")).map(text => (text.0.replace(".orca", ""), text.1))

@@ -38,12 +38,16 @@ export component UrlLine { Text("https://") }
         "A part of another page has no address of its own",
         "What `mosaic build --lib --target web` makes is shown in the page of somebody else, which decides where its links go. Tell that page with an event what somebody has chosen.",
         r#"
+import std.ui.{Button}
+
 export component Shelf {
   consume router
   Button("Emma", on click => router.push("/books/emma"))
 }
 "#,
         r#"
+import std.ui.{Button}
+
 export component Shelf {
   event choose(book: string)
   Button("Emma", on click => choose("emma"))
@@ -139,11 +143,15 @@ extern c "sqlite3.h" link "sqlite3" {
         "Nobody knows how many there are",
         "C gives `Bytes`, a list of numbers or a text without a zero at its end as an address, which doesn't say how many items are there. `count:` behind the type says it: with parameters, `out` values, whole numbers and functions of the block, read right after the call.",
         r#"
+import std.binary.{Bytes}
+
 extern c "pack.h" {
   func pack(data: Bytes, out size: int) -> Bytes
 }
 "#,
         r#"
+import std.binary.{Bytes}
+
 extern c "pack.h" {
   func pack(data: Bytes, out size: int) -> Bytes count: size
 }
@@ -269,6 +277,8 @@ extern js "names" version "1" {
         "The library doesn't run on this target",
         "Every language runs on some targets only: C everywhere but on the web, Swift on Apple's systems, and Kotlin on Android. Ask `system.platform()` before the call, or take the target out of the `app`.",
         r#"
+import std.ui.{Button}
+
 extern swift "CoreHaptics" {
   func buzz()
 }
@@ -281,6 +291,8 @@ app Buzz {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 extern swift "CoreHaptics" {
   func buzz()
 }
@@ -669,6 +681,8 @@ component Bar {
         "The component decides this itself",
         "`given` says what comes from outside: properties, contexts and the size of the component. States and what depends on them follow from what the component does, so they are asserted, not given.",
         r#"
+import std.ui.{Button}
+
 component Counter {
   state count = 0
   Button(on click => count += 1) { "$count" }
@@ -679,6 +693,8 @@ component Counter {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Counter {
   property most: int
   state count = 0
@@ -711,6 +727,8 @@ component Bar {
         "The assertion is wrong",
         "There is an input for which the assertion doesn't hold. The message shows the smallest one that was found, with what goes wrong, and a change that was proved to help if there is one.",
         r#"
+import std.ui.{Base}
+
 component Pair {
   Row(gap: space.sm) { Box(width: 40px, height: 40px); Box(width: 40px, height: 40px) }
   spec {
@@ -720,6 +738,8 @@ component Pair {
 }
 "#,
         r#"
+import std.ui.{Base}
+
 component Pair {
   Row(gap: space.sm) { Box(width: 40px, height: 40px); Box(width: 40px, height: 40px) }
   spec {
@@ -782,6 +802,8 @@ component Bar {
         "It isn't clear which state is meant",
         "`s is .paid` asks the one state of the component whose type has this case. Here several have it, or none. The message lists them. Give the cases different names, or put what belongs together into one state.",
         r#"
+import std.ui.{Button}
+
 enum Step { case open, case done }
 
 component Two {
@@ -795,6 +817,8 @@ component Two {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 enum Step { case open, case done }
 
 component One {

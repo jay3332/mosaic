@@ -1,4 +1,5 @@
 import shared.caption.{Caption}
+import std.ui.{TextField}
 
 /// A field for one line of text, with its name above it.
 export component EntryField {

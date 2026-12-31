@@ -6,6 +6,9 @@ import playback.{playback}
 import popup.{PointMenu}
 import press.{has_command}
 import roll_space.{BeatLine}
+import std.drawing.{Canvas, Path, Point, Rect, Size, Stroke}
+import std.input.{Pointer}
+import std.ui.{MenuItem}
 
 /// A line for the measures, and one for the time signatures.
 export func ruler_height() -> px = font.caption.line * 2

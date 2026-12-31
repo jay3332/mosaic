@@ -2,6 +2,9 @@
 //! wide 612 420 --click Commands
 //! window
 
+import std.input.{Command, Shortcut}
+import std.ui.{Button, CommandPalette}
+
 export component Preview {
   state targets = ["Saturn", "Pleiades"]
   state red = false

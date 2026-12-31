@@ -122,8 +122,9 @@ impl<'p> Gen<'p> {
             elements[0].set("popover", "manual");
         }
         if node.kind == NodeKind::Text && self.options.entry == crate::Entry::Tests {
-            // Tests look for texts.
-            elements[inner].set("data-text", "");
+            // Tests look for texts, and have to know whether the program gives one another role.
+            let has_role = of.element.role.is_some() || of.element.sets_role;
+            elements[inner].set("data-text", if has_role { "role" } else { "" });
         }
         if let Some(level) = of.element.level {
             elements[inner].set("aria-level", &level.to_string());

@@ -4,6 +4,8 @@
 //! The top of the page of a snack: colors, the title and the picture, which make themselves small when somebody scrolls.
 //! Every place follows from how far that was, so nothing has to be kept or moved after it.
 
+import std.drawing.{Children, Limits, Rect, Size}
+
 /// Where the title ends up: what is above it always stays in sight.
 const title_rest = 56px
 /// It has three lines, which are higher where text is large.

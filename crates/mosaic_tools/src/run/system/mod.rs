@@ -40,7 +40,7 @@ use mosaic_ir::Program;
 use mosaic_media::Output;
 use mosaic_scene::{ImageRef, Picture};
 use mosaic_secrets::{Owner, Told, Vault};
-use mosaic_socket::News;
+use mosaic_socket::{Door, News};
 use mosaic_speech::{Spoken, Voice};
 
 pub use self::files::{chosen, chosen_place, save};
@@ -86,6 +86,7 @@ pub enum Wish {
 enum Found {
     Http(Result<Reply, HttpFailure>),
     HttpPart(Result<Vec<u8>, HttpFailure>),
+    Arrived(Option<String>),
     File(Done),
     Agreed(bool),
     Socket(News),
@@ -223,6 +224,8 @@ pub struct System {
     answers: HashMap<i32, Arc<Flow>>,
     /// None until the program has one.
     sockets: Option<Sockets>,
+    /// Ports that a browser can come to.
+    doors: Vec<Door>,
     /// Which pictures of players and of the camera are shown: the run of the program, and the number they have there.
     live: HashMap<i32, (u32, ImageRef)>,
     /// None until something sounds or is seen.
@@ -343,6 +346,7 @@ impl System {
             pictures: HashMap::new(),
             answers: HashMap::new(),
             sockets: None,
+            doors: Vec::new(),
             tapes: None,
             live: HashMap::new(),
             // Tests of `mosaic run` say so, too.
@@ -604,6 +608,10 @@ impl Platform for System {
         (number >> 11) as f64 / (1u64 << 53) as f64
     }
 
+    fn secret(&mut self, bytes: usize) -> Option<String> {
+        mosaic_secrets::fresh(bytes)
+    }
+
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
         match request {
             Request::Http {
@@ -754,6 +762,13 @@ impl Platform for System {
                 // `cancel` says when nobody waits any more.
                 pads.next(id.0, || false);
             }
+            Request::Hear(port) => {
+                let door = self.doors.iter().find(|d| i32::from(d.port()) == port);
+                let ear = door.map(Door::ear);
+                self.on_thread(Some(id), move || {
+                    Found::Arrived(ear.and_then(|ear| ear.next()))
+                });
+            }
             Request::Secret(name, ask) => {
                 let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
                 self.vault().ask(&name, ask, move |told| {
@@ -877,6 +892,7 @@ impl Platform for System {
                     }
                 })),
                 Found::HttpPart(part) => Answer::HttpPart(part),
+                Found::Arrived(place) => Answer::Text(place.map(|place| Str::new(&place))),
                 Found::File(Done::Bytes(bytes)) => Answer::Bytes(bytes),
                 Found::File(Done::Nothing(done)) => Answer::Done(done),
                 Found::File(Done::Entry(entry)) => Answer::Entry(entry.map(files::given)),
@@ -944,6 +960,17 @@ impl Platform for System {
         if let Some(flow) = self.answers.remove(&line) {
             flow.close();
         }
+    }
+
+    fn open_door(&mut self, path: &str, language: &str, text: &str) -> Option<u16> {
+        let door = Door::open(path, language, text)?;
+        let port = door.port();
+        self.doors.push(door);
+        Some(port)
+    }
+
+    fn close_door(&mut self, port: i32) {
+        self.doors.retain(|door| i32::from(door.port()) != port);
     }
 
     fn http_left(&mut self, line: i32) -> i32 {

@@ -7,8 +7,10 @@
 //! - `app`: the themes of the app, and which others the program uses.
 //! - `shown`: which of them only tests show.
 //! - `check`: circles, tokens without a value, and pairs of colors that can't be read.
+//! - `asked`: colors that components of the library use on the ground of a theme that doesn't give them.
 
 mod app;
+mod asked;
 mod check;
 pub(crate) mod contrast;
 mod cycle;
@@ -143,11 +145,7 @@ impl<'a> Checker<'a> {
             // One of the library that isn't imported is known all the same.
             return number(self, self.theme_base(id)).or(base);
         }
-        let wanted = match self.is_strict() {
-            true => Wanted::Theme,
-            false => Wanted::Value,
-        };
-        let Some(entry) = self.path_entry(path, module, wanted) else {
+        let Some(entry) = self.path_entry(path, module, Wanted::Theme) else {
             return base;
         };
         let Def::Other(other) = entry.def else {
@@ -184,15 +182,13 @@ impl<'a> Checker<'a> {
 
     fn unknown_theme(&mut self, name: Ident, module: ModuleId) {
         let near = |module_of: ModuleId| module_of == module || self.modules[module_of].is_std;
-        let known =
-            self.others
-                .iter_enumerated()
-                .filter_map(|(id, other)| match &other.item.kind {
-                    ItemKind::Theme(theme) if near(other.module) && !self.is_left_out(id) => {
-                        Some(theme.name.name.as_str())
-                    }
-                    _ => None,
-                });
+        let known = self
+            .others
+            .iter()
+            .filter_map(|other| match &other.item.kind {
+                ItemKind::Theme(theme) if near(other.module) => Some(theme.name.name.as_str()),
+                _ => None,
+            });
         let known = known.collect();
         self.unknown_of(name, module, Wanted::Theme, known);
     }

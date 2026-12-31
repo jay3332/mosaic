@@ -1,7 +1,10 @@
 //! Components as elements for pages of others: `define` in `runtime/src/part.js` for each, and what the program does before the first one is there.
 
+use std::collections::HashSet;
+
 use mosaic_base::Span;
-use mosaic_ir::{CellKind, CompId, Ty, TyId};
+use mosaic_ir::visit::{Visitor, read as walk};
+use mosaic_ir::{CellKind, CompId, FuncId, Program, ServiceId, Ty, TyId};
 use mosaic_locale::Locale;
 
 use super::events::Listener;
@@ -17,29 +20,9 @@ use crate::parts::{Element, Parts};
 /// What parts of pages can't have yet, with everything of the runtime that programs only ask for because of it. It would go wrong, because it is about the
 /// whole page.
 pub(crate) const LATER: &[(&str, &[&str])] = &[
-    (
-        "`Layer`",
-        &[
-            "LAYER",
-            "openEither",
-            "openLayer",
-            "openModal",
-            "setModal",
-            "orderLayers",
-            "placeLayers",
-            "onPointed",
-            "onClickOutside",
-        ],
-    ),
-    ("`tooltip`", &["hint", "hintNear", "onHint"]),
-    ("`focus.back`", &["BACK", "focusBack"]),
-    ("`live`", &["announce"]),
-    ("`window.announce`", &["sayText"]),
     // It would be the page of somebody else that fills the screen.
     ("`window.set_full_screen`", &["fillScreen"]),
     ("`window.full_screen`", &["FULL"]),
-    ("the size of a text", &["textSize", "fontsHere"]),
-    ("`lazy`", &["eachLazy"]),
     ("`shared`", &["SHARED", "shareView"]),
     (
         "a view that is carried",
@@ -83,6 +66,15 @@ pub(crate) const LATER: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// Services that would go on being heard, or listening, without anything that can stop them, and what puts them to rest.
+const RESTS: &[(&str, &str)] = &[
+    ("player", "restTapes"),
+    ("sounds", "restSounds"),
+    ("microphone", "restMicrophone"),
+    ("camera", "restCamera"),
+    ("speech", "restSpeech"),
+];
+
 impl Gen<'_> {
     /// Generates elements for pages of others.
     pub fn elements(&mut self, parts: &Parts) {
@@ -117,12 +109,21 @@ impl Gen<'_> {
             settings.push(("_end", end));
         }
         let mut page = Vec::new();
-        for (listener, event, function) in [
-            (Listener::Release, "blur", "onWindowLeft"),
-            (Listener::Sideways, "keydown", "stopSideways"),
+        // The last ones before others: a page may keep these events to itself, and so do layers.
+        for (listener, event, function, is_first) in [
+            (Listener::Release, "blur", "onWindowLeft", false),
+            (Listener::Layers, "resize", "placeLayers", false),
+            (Listener::Sideways, "keydown", "stopSideways", true),
+            (Listener::Outside, "pointerdown", "onPointed", true),
+            (Listener::Outside, "click", "onClickOutside", true),
+            (Listener::Hints, "pointerover", "onPageHint", true),
+            (Listener::Hints, "pointermove", "onPageHint", true),
+            (Listener::Hints, "pointerout", "onPageHint", true),
+            (Listener::Hints, "pointerdown", "onPageHint", true),
         ] {
             if self.views.listeners.contains(&listener) {
-                let one = vec![js::Expr::str(event), self.of_runtime(function)];
+                let mut one = vec![js::Expr::str(event), self.of_runtime(function)];
+                one.extend(is_first.then_some(js::Expr::Bool(true)));
                 page.push(js::Expr::Array(one));
             }
         }
@@ -196,13 +197,23 @@ impl Gen<'_> {
             props.push(ours(about));
         }
         let events = element.events.iter().map(|name| js::Expr::str(name));
-        vec![
+        let mut args = vec![
             js::Expr::str(&element.tag),
             make.into(),
             js::Func::arrow(Vec::new(), body).into(),
             js::Expr::Array(props),
             js::Expr::Array(events.collect()),
-        ]
+        ];
+        let used = services_in(program, comp);
+        let rests = RESTS.iter().filter(|(service, _)| {
+            let service = program.library_service(service);
+            service.is_some_and(|(id, _)| used.contains(&id))
+        });
+        let rests: Vec<_> = rests.map(|(_, name)| self.of_runtime(name)).collect();
+        if !rests.is_empty() {
+            args.push(js::Expr::Array(rests));
+        }
+        args
     }
 
     /// What makes a value of a property from one of the page, and the other way around if it isn't the same.
@@ -281,6 +292,53 @@ impl Gen<'_> {
     }
 }
 
+/// All services that a component uses, or something in it, or one of these services.
+fn services_in(program: &Program, comp: CompId) -> HashSet<ServiceId> {
+    #[derive(Default)]
+    struct Search {
+        services: HashSet<ServiceId>,
+        comps: HashSet<CompId>,
+        funcs: HashSet<FuncId>,
+        next: Vec<CompId>,
+        next_funcs: Vec<FuncId>,
+        next_services: Vec<ServiceId>,
+    }
+    impl Visitor for Search {
+        fn comp_id(&mut self, id: &CompId, _: Option<&Vec<TyId>>) {
+            if self.comps.insert(*id) {
+                self.next.push(*id);
+            }
+        }
+        fn func_id(&mut self, id: &FuncId, _: Option<&Vec<TyId>>) {
+            if self.funcs.insert(*id) {
+                self.next_funcs.push(*id);
+            }
+        }
+        fn service_id(&mut self, id: &ServiceId) {
+            if self.services.insert(*id) {
+                self.next_services.push(*id);
+            }
+        }
+    }
+    let mut search = Search::default();
+    search.comp_id(&comp, None);
+    loop {
+        if let Some(id) = search.next.pop() {
+            walk::walk_component(&mut search, &program.comps[id]);
+        } else if let Some(id) = search.next_funcs.pop() {
+            walk::walk_func(&mut search, &program.funcs[id]);
+        } else if let Some(id) = search.next_services.pop() {
+            for (made, comp) in program.comps.iter_enumerated() {
+                if comp.implements.as_ref().is_some_and(|of| of.service == id) {
+                    search.comp_id(&made, None);
+                }
+            }
+        } else {
+            return search.services;
+        }
+    }
+}
+
 /// An object whose names the runtime has too.
 fn ours(props: Vec<(&str, js::Expr)>) -> js::Expr {
     let props = props.into_iter();
@@ -323,7 +381,7 @@ mod tests {
     fn what_touches_the_page_is_known() {
         // Whole modules that parts can't ask for, and the one that is made for them.
         const APART: &[&str] = &[
-            "again", "apart", "carry", "effect", "hands", "layer", "part", "router",
+            "again", "apart", "carry", "effect", "hands", "part", "router",
         ];
         const WORDS: &[&str] = &[
             "document.addEventListener('",
@@ -355,6 +413,7 @@ mod tests {
         }
         found.sort_unstable();
         let known = [
+            "addWall",
             "announce",
             "caretBox",
             "deepFocus",
@@ -379,9 +438,16 @@ mod tests {
             "mayLocate",
             "noteMouse",
             "offsetFor",
+            "onClickOutside",
+            "onHint",
             "onKeyDown",
+            "openLayer",
+            "orderLayers",
+            "placeLayer",
             "playNow",
             "pressForPad",
+            "restCamera",
+            "restTapes",
             "sayText",
             "sayTitle",
             "scrollFor",

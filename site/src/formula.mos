@@ -2,6 +2,7 @@
 
 import content.{Equation, Term}
 import sizes.{sizes}
+import std.style.{Justify}
 
 /// A formula that goes on in the next line where there is no room.
 export component Formula {

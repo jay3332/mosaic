@@ -3,6 +3,7 @@
 //!
 //! [`docs/design/secrets.md`]: https://github.com/jay3332/mosaic/blob/main/docs/design/secrets.md
 
+mod fresh;
 mod hidden;
 #[cfg(not(target_family = "wasm"))]
 mod sealed;
@@ -14,6 +15,9 @@ mod vault;
 use std::fmt;
 use std::path::PathBuf;
 
+#[cfg(not(target_family = "wasm"))]
+pub use fresh::fresh;
+pub use fresh::in_address;
 pub use hidden::{HIDDEN, Kept, Secrets};
 #[cfg(not(target_family = "wasm"))]
 pub use sealed::{Problem as SealProblem, Seal, SealedFile};

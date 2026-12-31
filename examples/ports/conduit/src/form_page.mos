@@ -3,6 +3,7 @@
 import api.{Ask, outbox, submit}
 import forms.{Problem, elsewhere, problems_of}
 import page.{Page}
+import std.ui.{Button, Callout, Heading}
 
 export component FormPage<T> {
   /// The title of the window.

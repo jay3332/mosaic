@@ -1,6 +1,8 @@
 //! The colors and the font that all parts share.
 
-export theme Ledger {
+import std.ui.{Base}
+
+export theme Ledger: Base {
   look { font = "DejaVu Sans" }
 
   color {

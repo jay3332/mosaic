@@ -3,8 +3,9 @@
 import deck.{deck}
 import library.{AlbumPage, Collection, Liked}
 import now.{NowPlaying}
+import std.ui.{Base, NavItem, SidebarLayout, Toasts}
 
-theme Press {
+theme Press: Base {
   look {
     hue = 20.0
     accent_hue = 25.0

@@ -408,7 +408,7 @@ fn not_yet(program: &Program, sources: Option<&SourceMap>) -> Vec<Diagnostic> {
     let mut pictures = Pictures(program, Vec::new());
     walk::walk_program(&mut pictures, program);
     let pictures = pictures.1.into_iter();
-    found.extend(pictures.map(|at| unsupported(at, "a picture of the package")));
+    found.extend(pictures.map(|at| unsupported(at, "a file of the package")));
     if let Some((router, _)) = program.library_service("router") {
         let is_own = |at: Span| {
             sources.is_none_or(|sources| !sources.file(at.file).path.starts_with("std/"))

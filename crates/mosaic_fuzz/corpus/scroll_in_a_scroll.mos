@@ -1,3 +1,6 @@
+import std.input.{ScrollPosition}
+import std.ui.{Button}
+
 // Chapter 13: a `Scroll` in a `Scroll`, and what tells when the window or the content gets another size.
 component App {
   state outer: ScrollPosition = .start

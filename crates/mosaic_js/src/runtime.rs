@@ -36,8 +36,8 @@ macro_rules! parts {
     };
 }
 parts! {
-    SCOPE THEME WAYS DIRECTION TASKS UNTIL WATCH ASYNC SETTLE TIME LOOP GONE UNDO ENDS PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP SOMETIMES FIELD
-    SELECTION SENDS CARET SIDEWAYS HISTORY CHOSEN LIMIT LIVE LONG STEPS DRAG CLAIM HOLD TURNED PRESS LEADS LOST LINK OPENS ROUTER FILES ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TYPING FULL BACK TITLE STATE CUT CARD LATE RELEASE CARRY OFF DEV AGAIN TESTED GUEST
+    SCOPE THEME WAYS DIRECTION TASKS UNTIL WATCH ASYNC SETTLE TIME LOOP GONE UNDO ENDS PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT FRESH KEYS ENTER EXIT COLLAPSE MOTIONS DEEP PLACES SPRING STAGE SHARED SHOW LAYER STACK MODAL DISMISS POINTER FOCUS GROUP SOMETIMES FIELD
+    SELECTION SENDS CARET SIDEWAYS HISTORY CHOSEN LIMIT LIVE LONG STEPS DRAG CLAIM HOLD TURNED PRESS LEADS LOST LINK OPENS ROUTER FILES ADOPT SEVERAL HOME LOOKED RESTART WINDOWS KIND PROBLEM TYPING FULL BACK TITLE STATE CUT CARD LATE RELEASE CARRY OFF DEV AGAIN TESTED GUEST
 }
 
 // Each has a bit in `Parts`.
@@ -48,8 +48,8 @@ const FOLLOW: &[(Part, &[Part])] = {
     use Part::*;
     &[
         (PARK, &[MOUNT, TASKS]),
-        (EXIT, &[ENTER, AFTER, STAGE]),
-        (DEEP, &[EXIT]),
+        (EXIT, &[ENTER, AFTER]),
+        (DEEP, &[EXIT, STAGE]),
         (THEME, &[SCOPE]),
         (PROBLEM, &[SCOPE]),
         (TYPING, &[SCOPE, FOCUS]),
@@ -57,6 +57,9 @@ const FOLLOW: &[(Part, &[Part])] = {
         (BACK, &[FOCUS]),
         (PLACES, &[ENTER, AFTER, STAGE]),
         (LAYER, &[FIRST, UNDO, AFTER, SHOW]),
+        (MODAL, &[LAYER, DISMISS]),
+        (DISMISS, &[STACK]),
+        (STACK, &[LAYER]),
         (SHARED, &[UNDO, AFTER, SHOW]),
         (SIZE, &[FIRST]),
         (STATE, &[UNDO]),
@@ -74,6 +77,8 @@ const FOLLOW: &[(Part, &[Part])] = {
         (WATCH, &[SETTLE, LOOP]),
         (ASYNC, &[SETTLE, LOOP, TASKS]),
         (OFF, &[SETTLE, LOOP]),
+        // Views from before the change can depend on something.
+        (AGAIN, &[FRESH]),
         (TASKS, &[LOOP, ENDS]),
         (GONE, &[LOOP, ENDS]),
         (UNTIL, &[TASKS]),
@@ -94,11 +99,62 @@ const WORDS: &[(&str, &str)] = &[
         "new MutationObserver(ask).observe(document, ",
         "watchRoots(ask, ",
     ),
+    (
+        "'pointerout' && e.relatedTarget",
+        "'pointerout' && leavesTo(e)",
+    ),
+    (
+        "document.addEventListener('keydown', onHintKey, true)",
+        "guests._hintKey = onHintKey",
+    ),
     ("e.relatedTarget", "goesTo(e)"),
     ("composed: true, clientX", "composed: false, clientX"),
     ("p._from.target", "p._target"),
     ("document.dir ===", "guests._way ==="),
-    ("_dark: isDark()", "_dark: guests._dark"),
+    ("_dark: [4, isDark()]", "_dark: [4, guests._dark]"),
+    (
+        "!el.parentElement ? own : turned(el.parentElement)",
+        "!outerOf(el) ? own : turned(outerOf(el))",
+    ),
+    (
+        "_scroller = scrollerOf(el)",
+        "_scroller = scrollerAround(el)",
+    ),
+    ("scroller.style.overflowAnchor", "el.style.overflowAnchor"),
+    (
+        "_scroller.scrollTop += moved",
+        "_scroller.scrollBy({ top: moved, behavior: 'instant' })",
+    ),
+    (
+        "([inert])') ?? document.body",
+        "([inert])') ?? voiceHome(words)",
+    ),
+    (
+        "line.textContent = words",
+        "line.textContent = words.textContent ?? words",
+    ),
+    (
+        "document.body.append(copy)",
+        "el.getRootNode().querySelector('m-body').append(copy)",
+    ),
+    ("document.body.append(wall)", "appendWall(el, wall)"),
+    ("document.body.append(box)", "appendRuler(box)"),
+    (
+        "clientHeight: h } = document.documentElement",
+        "clientHeight: h } = seenBox()",
+    ),
+    (
+        "pointed._target = e.target",
+        "pointed._target = e.composedPath()[0]",
+    ),
+    (
+        "document.elementFromPoint?.(e.clientX, e.clientY) || e.target",
+        "atPoint(e.clientX, e.clientY) || e.composedPath()[0]",
+    ),
+    (
+        "focusables([el])[0] === el",
+        "(isOfPage(el) || focusables([el])[0] === el)",
+    ),
 ];
 
 /// Functions of the runtime that only work with a part.
@@ -136,6 +192,7 @@ const NEEDS: &[(&str, Part)] = {
         ("turnTime", TIME),
         ("memo", MEMO),
         ("view", SLOT),
+        ("refresh", FRESH),
         ("viewWith", SLOT),
         ("eachKeyed", KEYS),
         ("eachVarying", KEYS),
@@ -153,6 +210,12 @@ const NEEDS: &[(&str, Part)] = {
         ("statesOf", STATE),
         ("readInt", LONG),
         ("readInt64", LONG),
+        ("transitionOf", COLLAPSE),
+        ("transitionOf", MOTIONS),
+        ("motionsOf", SPRING),
+        ("orderLayers", STACK),
+        ("openModal", MODAL),
+        ("openEither", MODAL),
         ("carries", CARRY),
         ("takes", CARRY),
         ("setGrip", CARRY),
@@ -198,6 +261,10 @@ impl Parts {
                     self.follow(*part);
                 }
             }
+        }
+        // In a shadow root, `layer.js` finds what had the focus in another way, in the lines of both.
+        if self.has(Part::GUEST) && self.has(Part::LAYER) {
+            self.follow(Part::STACK);
         }
     }
 
@@ -299,7 +366,7 @@ impl Runtime {
         let reads =
             |field: &str| self.parts.has(Part::AGAIN) || asked.fields.contains(&Symbol::new(field));
         for (name, text) in MODULES {
-            let text = with_parts(text, self.parts, &reads);
+            let text = with_parts(name, text, self.parts, &reads);
             let items = read::module(&text, &mut script.vars).unwrap_or_else(|(at, what)| {
                 let line = text[..at].matches('\n').count() + 1;
                 panic!("{name}.js, line {line} without the parts that aren't used: {what}")
@@ -458,8 +525,8 @@ impl Visit for Used<'_> {
     }
 }
 
-/// The text without the lines of other parts, and without those that end in `//?$field` if the program never names that field of an event.
-fn with_parts(text: &str, parts: Parts, reads: &dyn Fn(&str) -> bool) -> String {
+/// The text without the lines of other parts, and without those that end in `//?$field` if the program never names that field.
+fn with_parts(name: &str, text: &str, parts: Parts, reads: &dyn Fn(&str) -> bool) -> String {
     let mut kept = String::with_capacity(text.len());
     for line in text.lines() {
         let part = line.rsplit_once("//?").map(|(_, part)| part.trim());
@@ -467,14 +534,20 @@ fn with_parts(text: &str, parts: Parts, reads: &dyn Fn(&str) -> bool) -> String 
         let part = part
             .filter(|part| part.starts_with('$') || part.bytes().all(|b| b.is_ascii_uppercase()));
         if part.is_none_or(|part| match part.starts_with('$') {
-            true => reads(part),
+            // Fields of the std begin with it themselves.
+            true => reads(if part.starts_with("$_") {
+                &part[1..]
+            } else {
+                part
+            }),
             false => parts.has_name(part),
         }) {
             kept.push_str(line);
             kept.push('\n');
         }
     }
-    if parts.has(Part::GUEST) {
+    // What the words become is in `part.js`, which means the document itself.
+    if parts.has(Part::GUEST) && name != "part" {
         for (from, to) in WORDS {
             kept = kept.replace(from, to);
         }
@@ -517,6 +590,21 @@ mod tests {
             .map(|(from, to)| format!("[{from:?}, {to:?}],"));
         let there = words.lines().map(str::trim).filter(|line| !line.is_empty());
         assert_eq!(there.collect::<Vec<_>>(), here.collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn layers_in_a_shadow_root_know_their_order() {
+        for order in [[Part::GUEST, Part::LAYER], [Part::LAYER, Part::GUEST]] {
+            let mut parts = Parts::default();
+            order.into_iter().for_each(|part| parts.add(part));
+            assert!(parts.has(Part::STACK));
+        }
+        let mut parts = Parts::default();
+        parts.add(Part::LAYER);
+        assert!(!parts.has(Part::STACK));
+        parts = Parts::default();
+        parts.add(Part::GUEST);
+        assert!(!parts.has(Part::LAYER) && !parts.has(Part::STACK));
     }
 
     /// A part that nothing asks for is missing in every program, although the tests of the runtime itself are right.
@@ -592,6 +680,17 @@ mod tests {
             let mut modules = MODULES.iter().filter(|(name, _)| *name != "part");
             assert!(modules.any(|(_, text)| text.contains(from)), "`{from}`");
         }
+    }
+
+    /// `goesTo` in place of `e.relatedTarget` would find nothing of the page there.
+    #[test]
+    fn words_stay_where_others_are_explained() {
+        let mut parts = Parts::default();
+        parts.add(Part::GUEST);
+        let mut modules = MODULES.iter();
+        let (name, text) = modules.find(|(name, _)| *name == "part").expect("it");
+        let kept = with_parts(name, text, parts, &|_| true);
+        assert!(kept.lines().all(|line| text.contains(line)));
     }
 
     #[test]

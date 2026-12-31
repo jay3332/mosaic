@@ -1,5 +1,9 @@
 //! Offsets in parts of the view's own size: where a view is, what is hit there, and that it stays right when the size changes.
 
+import std.style.{Motion, Offset, linear}
+import std.test.{TestClock}
+import std.ui.{Button}
+
 const steady: Motion = linear(100ms)
 
 component Parts {

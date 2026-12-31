@@ -4,6 +4,7 @@ import documents.{Document}
 import fakes.{FakeFiles, FakeWeb}
 import library.{library}
 import main.{Main}
+import std.test.{TestClipboard, TestClock}
 
 service FakeWindow for window {
   state is_open = true
@@ -55,7 +56,7 @@ test "opens a document and goes back" {
   expect view.find(.list_item, "docs/plan.md").selected
   view.find(.list_item, "README.md").click()
   expect view.has(.article, "README.md")
-  view.find(.button, "Back to files").click()
+  view.find(.button, "Glow, back to files").click()
   expect view.has(.list_item, "README.md")
 }
 

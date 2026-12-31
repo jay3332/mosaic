@@ -1,6 +1,9 @@
 //! Kilo, a small text editor for the terminal.
 
 import buffer.{Buffer}
+import std.style.{oklch}
+import std.test.{TestClock}
+import std.ui.{TerminalTheme}
 import syntax.{syntax_for}
 import view.{EditorView, FakeFiles, Welcome, cell_height, lines_in, reason}
 

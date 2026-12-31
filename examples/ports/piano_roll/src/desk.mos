@@ -7,6 +7,8 @@ import editor.{editor}
 import roll_space.{BeatLine, RollSpace, beat_lines}
 import scales.{KeySignature}
 import snap.{Snap, SnapChoice}
+import std.drawing.{Point}
+import std.input.{Wheel}
 
 export enum Tool {
   case pencil

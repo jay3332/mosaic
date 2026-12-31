@@ -1,5 +1,7 @@
 //! A function as a value of a component that gets others too, and components that are values with something for their roots.
 
+import std.ui.{Button}
+
 component Shown {
   property count: int
   property row: (int) -> View

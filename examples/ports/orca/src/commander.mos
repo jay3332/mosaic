@@ -3,6 +3,7 @@
 import client.{Client, opened}
 import library.{Control}
 import palette.{hex}
+import std.input.{Key}
 
 export enum Command {
   case osc(port: int)

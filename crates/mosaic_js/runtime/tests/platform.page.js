@@ -716,6 +716,8 @@ test('the title of the page', () => {
 });
 test('small things of the system', () => {
   same([m.platform(), typeof m.language(), m.utcOffset(0) % 900000 + 0, m.utcOffset(NaN), m.utcOffset(1e18), m.randomFloat() < 1], ['web', 'string', 0, 0, 0, true]);
+  same([m.randomSecret(32), m.randomSecret(1024)].map(secret => [/^[\w-]+$/.test(secret), secret.length]), [[true, 43], [true, 1366]]);
+  same(m.randomSecret(32) === m.randomSecret(32), false);
   same([m.imageFrom([137, 80]), m.imageFrom([60, 255])], ['data:image/png;base64,iVA=', 'data:image/svg+xml;base64,PP8=']);
   same(m.imageFrom(new Uint8Array(20000).fill(1)), `data:image/png;base64,${btoa('\x01'.repeat(20000))}`);
 });
