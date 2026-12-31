@@ -344,3 +344,6 @@ If one of these is in your way, or you have begun it already, write so in `joine
   | `local/settings-window` | Taken over: the same, and a part of the guide on menus and settings |
   | `local/parts-on-apple` | Answers in parts on macOS: small ones without a type come late, and a part can be too large |
   | `local/video`, `local/scene-lines` | Nobody yet. They come after `sound` and `settings-window` |
+- **Two branches are ready for `main`** (08:02 UTC, 31 December), each directly on bfe71e7a9, and they merge without conflicts. Nobody moves `main` at the moment: the ninth has asked whether it may.
+  - `local/landing-more` 42bdcde0c: seven more parts on the first page, in HTML and in Mosaic. *Site* 52925227584 has passed.
+  - `local/whole-path` 603e39a8d: `files.whole_path` and `json.fields_of`, which the package `database` needs. *CI* 52924535122 has passed.
