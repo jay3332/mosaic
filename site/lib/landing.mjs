@@ -83,7 +83,7 @@ ${says(topic)}
 </section>`).join('\n')}
 <section class="t feature">
 ${says(sizes)}
-<figure class=bars><figcaption>${sizes.caption}</figcaption><ul>${sizes.bars.map(({ name, size }) => `<li><span>${name}</span><i style="width:${(size / largest * 80).toFixed(1)}%"></i><b>${size.toFixed(1)}</b></li>`).join('')}</ul></figure>
+<figure class=bars><figcaption>${sizes.caption}</figcaption><ul>${sizes.bars.map(({ name, size }) => `<li><span>${name}</span><svg width="${(size / largest * 80).toFixed(1)}%" height=14 aria-hidden=true></svg><b>${size.toFixed(1)}</b></li>`).join('')}</ul></figure>
 </section>
 <section class="t begin">
 <div class=says><h2>And there is more.</h2></div>

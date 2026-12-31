@@ -54,8 +54,8 @@ export function features(context) {
         title: 'Promises are proved.',
         text: 'A `spec` says what must hold. Here, nothing may stick out of a row. `mosaic prove` looks at every width and every text, and this is what it says about a row with a note: which word breaks the promise, and what repairs it. The prover is new and still being tried.',
         link: ['Write down a promise', 'guide/specs'],
-        // Without the lines that say how large something is: they are too long for the page.
-        shown: [{ answer: answer(context, 'prove', 'promise', 'spec.refuted').split('\n').filter(line => !/^ *\| +-+ /.test(line)).join('\n') }],
+        // Without the lines that point at a part of the one above: they don't fit on a phone.
+        shown: [{ answer: answer(context, 'prove', 'promise', 'spec.refuted').split('\n').filter(line => !/^ *\| +(-+ |\^+$)/.test(line)).join('\n') }],
       },
       {
         title: 'Fast code, same result.',
