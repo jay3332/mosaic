@@ -3,7 +3,7 @@
 import { now, turn, undo } from './tree.js';
 import { spot, choose } from './block.js';
 import { waits } from './task.js';
-import { nearest, isHere, isMirrored, noteMouse, on, press } from './event.js';
+import { nearest, isHere, isMirrored, mouseNow, noteMouse, on, press } from './event.js';
 import { setFocused, stopsIn } from './focus.js';
 import { caretBox } from './field.js';
 import { play } from './motion.js';
@@ -28,13 +28,15 @@ export const placeAll = () => {
  * removed together with it.
  */
 export const openLayer = (o, el, at, shown, hidden) => {
-  let back;                                                                                       //?STACK
+  let back, isHint;                                                                               //?STACK
   el._layer = at;
   at._point = pointed._at;                                      //?POINTER
   now._first.push([0, () => {
     if (!el.isConnected) return;
     back = document.activeElement;                                                                //?STACK
     if (back === document.body) back = focusOfPage();             //?GUEST
+    at._home = back;                                              //?GUEST
+    isHint = el.parentNode._hint?._in[0]?._n === el;                                              //?STACK
     if (at._wall) appendWall(el, at._wall);                       //?GUEST
     // Layers inside of it were ready before it, and are in front of it.
     const inside = layers.filter(n => el.contains(n)).sort((a, b) => a._layer._nr - b._layer._nr), numbers = [...inside.map(n => n._layer._nr), ++placing._made];   //?STACK
@@ -55,8 +57,12 @@ export const openLayer = (o, el, at, shown, hidden) => {
     placing._sizes.unobserve(el);
     hidden?.();
     holdPage();                                                   //?GUEST
-    if (focus === document.body && focusOfPage() !== focus) return;   //?GUEST
-    if (back?.isConnected && (el.contains(focus) || focus === document.body)) back.focus({ preventScroll: true });   //?STACK
+    back = at._home;                                              //?GUEST
+    // The page can open one of another element from this one, and close this one first.   //?GUEST
+    for (const { _layer: on } of layers) if (el.contains(on._home)) on._home = back;   //?GUEST
+    if (guests._goes || focus === document.body && focusOfPage() !== focus) return;   //?GUEST
+    // A hint closes while the focus is on its way to another view, and nothing has it.             //?STACK
+    if (back?.isConnected && (el.contains(focus) || focus === document.body && !isHint)) back.focus({ preventScroll: true });   //?STACK
   });
 };
 /**
@@ -250,8 +256,8 @@ export const placeLayer = el => {
 };
 
 // `hover_only`: a block that is there only while the pointer rests on what it is attached to, or while that has the focus because somebody has brought it there.
-/** `_kept`: whether the pointer is on the hint. `_left`: what had the focus when the window lost the keyboard. */
-export const hints = { _on: null, _stop: undefined, _kept: false, _left: undefined };
+/** `_kept`: whether the pointer is on the hint. `_left`: what had the focus when the window lost the keyboard. `_rests`: the last event of the mouse, if the focus has brought the hint. */
+export const hints = { _on: null, _stop: undefined, _kept: false, _left: undefined, _rests: undefined };
 /** `make` makes the layer, the last child of `anchor`. Gives the place, for updates with `choose(r, r._v, d)`. */
 export const hint = (up, anchor, make) => anchor._hint = spot(up, undefined, anchor, [make]);
 /** The same for the outermost view of a block, whose parent is known when the block is in the page. `at` is a node that stays in its place. */
@@ -281,6 +287,12 @@ export const onHint = e => {
   const { type } = e, moves = type === 'pointermove', points = (moves || type === 'pointerover') && e.pointerType !== 'touch';
   if (type === 'pointerover') noteMouse(e);
   if (moves && !hints._kept) return;
+  // Views can come under a mouse that rests, as when Tab scrolls or a dialog opens. That closes nothing for somebody who uses the keys. Where it is may only be known now.
+  const { _rests: rests } = hints;
+  if (points && rests && !(Math.hypot(rests.clientX - e.clientX, rests.clientY - e.clientY) >= 1)) {
+    hints._rests = e, hints._kept = false;
+    return;
+  }
   hints._kept = points && isOnHint(e);
   if (hints._kept) return on('pointermove', onHint);
   if (guests._focuses && type === 'focusin') hints._left = e.target;                                                //?GUEST
@@ -293,6 +305,7 @@ export const onHint = e => {
   hints._stop?.();
   const old = hints._on;
   hints._on = node;
+  hints._rests = node && type === 'focusin' ? mouseNow._last || e : undefined;
   if (old && isHere(old) && !old._hint._v) turn(choose, old._hint, 1, 0);
   if (node) hints._stop = waits._after(type === 'focusin' ? 0 : 400, () => {
     if (isHere(node)) document.addEventListener('keydown', onHintKey, true), choose(node._hint, 0, 0);

@@ -350,6 +350,9 @@ test('layers: the page and its focus', async () => {
   const before = hears();
   await input('press', 'Escape'), await pause(0), same([taken(), focus(), document.adoptedStyleSheets.length], [['shut books-modal'], 'page', 0]);
   await open(modal), modal.open = false, await pause(0), same(hears(), before);
+  // Another one is opened from it and stays longer, and the way back is the same.
+  const next = el.appendChild(make('books-modal'));
+  await open(modal), await open(next), modal.open = false, await pause(0), same(focus(), 'in'), next.open = false, await pause(0), same(focus(), 'page'), next.remove();
   // Hidden with its element, and taken out, while it is open.
   await open(modal), modal.style.display = 'none', await until(() => !document.adoptedStyleSheets.length), modal.style.display = '', await until(() => document.adoptedStyleSheets.length);
   modal.remove(), await pause(0), same([focus(), document.adoptedStyleSheets.length, m.layers.length], ['page', 0, 0]);
@@ -358,7 +361,25 @@ test('layers: the page and its focus', async () => {
   document.addEventListener('keydown', hear);
   await open(beside), same(focus(), 'page'), inside(beside, '#in').focus(), await input('press', 'ArrowDown'), same(heard.splice(0), []);
   page.focus(), await input('press', 'ArrowDown'), same(heard.splice(0), ['ArrowDown']), await input('click', ...middle(page)), await pause(0), same([taken(), focus()], [['shut books-beside'], 'page']);
+  // What closes because the focus goes to the page doesn't take it back.
+  const own = inside(beside, '#own');
+  own._blur = () => { beside.open = false }, own.focus(), await open(beside), page.focus(), same([focus(), m.layers.length], ['page', 0]);
   document.removeEventListener('keydown', hear), el.remove(), await pause(0), taken(), guests._page.length = 0;
+});
+
+test('`focus.back` goes to the page, and to another element', async () => {
+  const el = stage('<input><books-review title=a></books-review><books-review title=b></books-review>'), [page, a, b] = el.children, other = inside(a, '#other');
+  const back = () => { inside(b, '#name').focus(), m.turn(() => m.focusBack({ _n: inside(b, '#all') })); return m.focusOfPage() };
+  page.focus(), same(back(), page);
+  other.focus(), same(back(), other), el.remove(), await pause(0), taken();
+});
+
+test('the caret is found whatever the page says of its texts', async () => {
+  const el = stage('<books-review title=a></books-review><style></style>'), field = inside(el.firstChild, '#name'), at = () => { field._caret = undefined; return m.caretBox(inside(el.firstChild, '#all')).left };
+  field._value = field.value = 'abc', field.focus(), field.setSelectionRange(3, 3);
+  const plain = at();
+  el.lastChild.textContent = 'span { display: block !important; letter-spacing: 9px !important }', same([at(), plain > field.getBoundingClientRect().left + 9], [plain, true]);
+  el.remove(), await pause(0), taken();
 });
 
 test('what is said is in an element that is seen', async () => {

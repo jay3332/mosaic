@@ -163,28 +163,34 @@ impl Pictures {
         color: u32,
         is_covered: impl Fn(&IRect) -> bool,
     ) -> Option<f32> {
-        let away = (crate::present::RING.1 + crate::present::RING.0 / 2.0) * self.scale;
-        let away = away.round() as i32;
+        let (wide, gap) = crate::present::RING;
+        let gap = (gap * self.scale).round() as i32;
+        let across = gap + 1..=gap + crate::place::thickness(wide * self.scale) as i32;
         let (x, y) = middle(edges);
-        let places = [
-            (x, edges.top.saturating_sub(away)),
-            (x, edges.bottom.saturating_add(away - 1)),
-            (edges.left.saturating_sub(away), y),
-            (edges.right.saturating_add(away - 1), y),
-        ];
-        let mut all: Vec<f32> = places
-            .into_iter()
-            .filter(|&(x, y)| {
-                let place = pixel(x, y);
-                clip.contains(&place)
-                    && self.without.bounds().contains(&place)
-                    && !is_covered(&place)
-            })
-            .map(|(x, y)| {
+        let seen = |(x, y): (i32, i32)| {
+            let place = pixel(x, y);
+            let is_seen = clip.contains(&place)
+                && self.without.bounds().contains(&place)
+                && !is_covered(&place);
+            is_seen.then(|| {
                 let behind = flat(self.without.get(x, y));
                 contrast(over(color, behind), behind)
             })
-            .collect();
+        };
+        let places = |away: i32| {
+            [
+                (x, edges.top.saturating_sub(away)),
+                (x, edges.bottom.saturating_add(away - 1)),
+                (edges.left.saturating_sub(away), y),
+                (edges.right.saturating_add(away - 1), y),
+            ]
+        };
+        // On each side the best of its thickness: a ring on a hairline is still seen beside it.
+        let best = |side: usize| {
+            let all = across.clone().filter_map(|away| seen(places(away)[side]));
+            all.max_by(f32::total_cmp)
+        };
+        let mut all: Vec<f32> = (0..4).filter_map(best).collect();
         median(&mut all)
     }
 

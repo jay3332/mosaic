@@ -74,10 +74,12 @@ impl Door {
         Ok(Self { port, room })
     }
 
+    /// The port that the system has chosen.
     pub fn port(&self) -> u16 {
         self.port
     }
 
+    /// Hears what comes, also on another thread. The door stays open only as long as `self` is there.
     pub fn ear(&self) -> Ear {
         Ear(self.room.clone())
     }

@@ -1,7 +1,16 @@
 // The package in the folder in which this runs, in pages of somebody else. `ENGINES='chromium firefox webkit' node parts.js` tries it in each of them, and without it only in Chromium.
 'use strict';
 const playwright = require('playwright'), assert = require('assert'), fs = require('fs'), http = require('http');
-const same = assert.deepStrictEqual, light = 'rgb(255, 255, 255)';
+const light = 'rgb(255, 255, 255)';
+/** What was wrong in the check that runs. It goes on after that, so that one run says everything. */
+const wrong = [];
+const same = (...args) => { try { assert.deepStrictEqual(...args) } catch (error) { wrong.push(error.stack) } };
+/** What a page shows after a wait that was too long. */
+const stateOf = p => p.evaluate(() => {
+  const focus = [], shown = [...document.querySelectorAll('*')].map(el => [el.id || el.localName, el.shadowRoot?.querySelectorAll(':popover-open').length]).filter(([, n]) => n);
+  for (let el = document.activeElement; el; el = el.shadowRoot?.activeElement) focus.push(el.id || el.localName);
+  return JSON.stringify({ focus, shown, heard, style: document.querySelector('style').textContent.slice(0, 200) });
+}).catch(e => e.message);
 
 // A page that does what it wants with its own elements, and names that the package has inside. It says how an element is laid out, which is up to the page.
 const hostile = `* { all: unset; transition: all 9s !important; animation: none !important; box-sizing: content-box } button { color: red; font-size: 40px; background: lime }
@@ -335,16 +344,17 @@ const checks = {
         const p = await (await browser.newContext({ viewport: { width: 800, height: 600 }, reducedMotion: 'reduce', ...options })).newPage();
         opened.push(p), p.said = [], p.wrong = [];
         p.on('console', message => p.said.push(message.text())), p.on('pageerror', error => p.wrong.push(error.message));
+        const wait = p.waitForFunction.bind(p);
+        p.setDefaultTimeout(10000);
+        p.waitForFunction = (...args) => wait(...args).catch(async error => { wrong.push(`${error.stack}\nthe page then: ${await stateOf(p)}`) });
         await p.goto(home + '?' + new URLSearchParams({ body, style }));
         return p;
       };
       try {
         await check(open);
         same(opened.flatMap(p => p.wrong), []);
-      } catch (error) {
-        const said = opened.flatMap(p => [...p.said, ...p.wrong]).join('\n');
-        failed.push(`${engine}, ${name}: ${error.stack}\n${said}`);
-      }
+      } catch (error) { wrong.push(error.stack) }
+      if (wrong[0]) failed.push([...wrong.splice(0).map(text => `${engine}, ${name}: ${text}`), ...opened.flatMap(p => [...p.said, ...p.wrong.map(text => 'error: ' + text)])].join('\n'));
       for (const p of opened) await p.context().close();
     }
     await browser.close();

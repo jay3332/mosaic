@@ -18,10 +18,10 @@ import { kill, now, top, turn } from './tree.js';
  * component is made. `_end` is its `on stop`, and `_failed` what has stopped it. `_language` and `_way` are those of its texts. `_dark`: whether the page is. `_looks` and `_system` are what tells of another `color-scheme`. `_watch` is given each root, if somebody wants to know what changes there.
  * `_still`: the sheet that keeps the page from scrolling. `_pulls`: the focus is taken from the page. `_escapes`: a layer has used Escape, which is still down. `_ruler`: the element in which texts are measured. `_hintKey`: `onHintKey`, once
  * there was a hint. `_focuses`: the page gives an element the focus, and nobody has moved it there. `_opens`: a component is
- * made for an element.
+ * made for an element. `_goes`: the focus is on its way out of a root to another view, and nothing has it.
  */
 export const guests = {
-  _all: new Set, _hears: [], _page: [], _about: '', _css: '', _sheet: undefined, _begin: undefined, _end: undefined, _failed: undefined, _language: 'en', _way: 'ltr', _dark: false, _looks: undefined, _system: undefined, _watch: undefined, _still: undefined, _pulls: false, _escapes: false, _ruler: undefined, _hintKey: undefined, _focuses: false, _opens: false,
+  _all: new Set, _hears: [], _page: [], _about: '', _css: '', _sheet: undefined, _begin: undefined, _end: undefined, _failed: undefined, _language: 'en', _way: 'ltr', _dark: false, _looks: undefined, _system: undefined, _watch: undefined, _still: undefined, _pulls: false, _escapes: false, _ruler: undefined, _hintKey: undefined, _focuses: false, _opens: false, _goes: false,
 };
 /**
  * What an element is, by the element, because a page sees every property of it. `_of`: what `define` was given. `_values`: what the page has given, by number of the property.
@@ -114,8 +114,13 @@ export const focusOfPage = () => {
   return el;
 };
 export const isOfPage = el => ![...guests._all].some(({ _root: root }) => root.contains(el));
-/** For `focusin` in a root: `focus.back` also goes to what had the focus in the page. */
-export const notePage = e => { if (e.relatedTarget && !goesTo(e) && isOfPage(e.relatedTarget)) focusing._past.push(e.relatedTarget) };
+/** For `focusin` in a root: `focus.back` also goes to what had the focus in the page. If that is another part, what had it in there is known already, and hasn't lost it to nothing. */
+export const notePage = e => {
+  const { relatedTarget: from } = e, { _past: past } = focusing;
+  if (!from || goesTo(e)) return;
+  if (!partBy.has(from)) isOfPage(from) && past.push(from);
+  else if (past.at(-1) === null) past.pop();
+};
 /** `document.documentElement`, for the size of the window. In a page without a `<!doctype>`, `<body>` has it. */
 export const seenBox = () => document.compatMode === 'BackCompat' ? document.body : document.documentElement;
 /** `document.body.append(wall)`. A new layer isn't in its root yet, and does this again when it is. */
