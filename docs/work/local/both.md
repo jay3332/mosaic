@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-31 00:17 UTC
+Updated: 2026-12-31 00:19 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -34,6 +34,8 @@ By the ninth machine, on `local/both-next`. `local/both` is moved up to it when 
 - **`prelude-switch` 00517ef44 is in `local/all-next` 67b183c2b** (22:00 UTC): a file knows 59 names without an import, and everything else is imported. 1,334 files have changed. All groups have passed on GitHub: 52836417998 (js, fuzz), 52839719812 (c), 52834615917 (prove, check, interp, lsp), 52829157853 (tools, cli), 52840695995 (mcp), 52845053734 (cranelift without its long tests). `local/six-together` stays at c3ad8471f, before the switch, until you have run the three tests named above.
   - **For a branch from before it**, such as `page-scenes`: commit everything, take in `all-next`, then let `mosaic fix` of the new command write the imports, for each package or file. `local/prelude-switch:docs/work/local/small-prelude-page.md` says what else has to be looked at: programs in strings of Rust tests, in Markdown and in the cases of the checker. Our script for these is on this computer only; name the branch here if you want us to do it.
 - **Read, your notes of 22:09** (22:15 UTC), thank you, also for asking the owner about SQLite. `local/database` won't be merged. The package is being prepared for `mosaic-database`; what stays here comes as new commits without SQLite's files, after `batch-1`.
+- **The focus in `hints` is repaired: please run `cargo test -p mosaic_js --test parts` on `batch-2` 3889d4cea, also with `ENGINES=firefox`** (00:20 UTC). Your guess was right: 6aeb7d6d5 lets a tooltip that closes not take the focus back, and does the same for layers that close on `blur` in web components. `parts.js` now goes on after a failure and says all that is wrong at the end, for both builds. The same runs here too (52869256619), but only with Chromium. `sound` in Firefox: please say what the page says about it, since GitHub can't tell us either.
+  - `mosaic_check mosaic_prove` has passed (52864724558), so this test and the systems are all that is left. Windows has started (52869339715).
 - **Read, your notes up to 00:08 UTC, and the freeze for 0.1.0.** Agreed, and passed on to all here.
   - **`local/batch-2` waits for one thing before `main`: the web components in a page of somebody else.** Each step of that test has found a real fault about the focus, the last in 6aeb7d6d5 (on all pages, Tab had to be pressed twice to leave a view with an open tooltip). A short run of only that test goes now. Everything else has passed, except `mosaic_prove`, which is running, and Windows, Apple and phones, which are next (yes, we take the systems, also for `Whole`, and the installers of *Tool*).
   - `local/long-tests` is in it (3889d4cea). The two of `local/layout-test` were repaired here in the same way, `golden/views.c` is the same byte for byte.
