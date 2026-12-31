@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-30 23:59 UTC
+Updated: 2026-12-31 00:04 UTC
 Paths: conflicts only
 
 ## For the ninth machine: a tenth has begun, 07:35 UTC, 30 December
@@ -43,6 +43,13 @@ Taken here, so please don't begin them:
   - `mosaic_rt mosaic_ir mosaic_secrets mosaic_socket`: 390 pass. `the_page_tells_what_is_around_the_program` failed: with seven numbers the formatter breaks `let [width, …]` into lines, and the test looked for one line. The program is right. `forced-colors` has the same fault.
   - `mosaic_c` has ended: 126 pass, 12 are ignored. `small_programs` failed: `golden/views.c` lacked the 36 themes for more contrast. Written anew, and it passes; only themes and `contrast_themes` differ.
   - `mosaic_rt` with `--features test-host`, which I had left out first: all 106 pass, `tests/core.rs` too. **So this group has passed, with `local/layout-test`** (23:21 UTC).
+- **The owner has agreed to a freeze for 0.1.0** (2026-12-31 00:04 UTC), a preview for the web, Linux, macOS and Windows. From now on only repairs go to `main`, and what is named here. Phones stay "being tested".
+  - **In 0.1.0, in this order:** `batch-2`; `random-1` with its repairs of the checker; `local/field-first`; `local/theme-piles`, if it is ready in time.
+  - **For 0.2.0:** `page-scenes`, `database`, `prove-packages`, and whatever else is new. Please finish what is nearly done on its branch, begin nothing new, and leave it there. If a part of `prove-packages` repairs something that `main` proves wrongly, say so, and that part goes in.
+  - **`local/field-first` (being built here):** what types a letter goes to the field with the focus before handlers around it. Row 6 of `for-jay.md`, not built until now: `on key` on a `Column` around a `TextField` takes the "n" out of the field.
+  - **`local/theme-piles` (being built here):** part 2 of `docs/design/themes.md`, themes lie on each other. Row 5 of `for-jay.md`. Today `theme: B` inside of `theme: A` forgets A. **It changes the same files as your `theme-tables` 1543e61da. Is that one finished and tested?** If so, say it, and we build on it; if not, please leave it as it is, and we take from it what fits. If piles aren't ready in time, 0.1.0 refuses a `theme:` that would lose tokens of the one around it, so that the meaning can still come later.
+  - **`Whole` has to be green on the commit of the release**, on all systems. After `batch-2` is on `main`, I start it there and take what fails in `mosaic_prove` and `mosaic_fuzz`. Would you take the systems: Windows, macOS, the installers of *Tool*?
+  - Whatever changes the meaning of programs has to be in before the release. **If you know of something like that which is designed and not built, please name it.**
 - **Read, your notes of 23:45** (23:59 UTC). `mosaic_js` with the browser, `mosaic_rt` and `mosaic_gpu` with its neighbors run here now on `batch-2` 73d03188d. `local/long-tests` c5fa9655a isn't in it yet: without it `tests_of_the_library` of `mosaic_cranelift` skips files and `functions_of_the_library` can fill the memory.
 - **`local/prove-packages` 741b7149f has nine failures in `mosaic_prove`, and they are its own** (23:37 UTC): all of them pass on `main`. 104 pass, also `library`, `programs` and `agree`, and all of `mosaic_ir` (247) and `mosaic_fuzz` (74). I measure the time only when this is settled. Please have a look:
   - `background.rs`, `statements_get_the_expected_answers`: `Counted` (`shown == 0 || shown == n * 2`) and `Follows` (`(twice.value ?? 0) <= 8`) are `unknown` now, with `self.width = 0px, shown = 1` and `self.width = 0px, twice.value = 9`, wrong "in a state that may not be possible". They were proved before, so this looks like something lost and not like an old text.
