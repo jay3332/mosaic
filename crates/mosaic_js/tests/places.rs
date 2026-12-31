@@ -354,6 +354,21 @@ fn a_site_works_without_a_script() {
     }
 }
 
+/// A site in one language shows everybody the same, so its dates are in the HTML for all visitors.
+#[test]
+fn dates_of_a_site_are_in_the_page() {
+    for (site, is_site) in [("", false), ("site = \"https://shop.example\"", true)] {
+        let shown = "Text(Date(2026, 11, 2).text())";
+        let source = format!(
+            "import std.time.{{Date}}\n\napp Shop {{\n  {site}\n  window Main {{ {shown} }}\n}}\n"
+        );
+        let folder = page(&source, &format!("dates_{is_site}"), "/", false);
+        let html = std::fs::read_to_string(folder.join("index.html")).expect("a page");
+        assert!(html.contains("2026"), "{html}");
+        assert_eq!(!html.contains("languages"), is_site, "{html}");
+    }
+}
+
 #[test]
 fn the_focus_is_never_behind_a_head_that_stays() {
     if !common::has_browser() {

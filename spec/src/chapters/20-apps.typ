@@ -426,6 +426,8 @@ There is one page for each pattern of a route without names, also for each item 
 
 *What stands in the head* of a page are the facts of #sec("components-page"): the title, the description, `listed: false` for search engines, `about` as `application/ld+json`, and a link for each address of `also`. With the setting `site`, there are also the address of the page as the only one that counts (`<link rel=canonical>`), and what is shown where people link to it, with whole addresses. A fact that needs an unknown value isn't in the page.
 
+*The language.* In a program with `site` and one language, `locale` on a page is this language, for every visitor. Without `site`, and in a program with several languages, it is the nearest one for the visitor, with the visitor's region.
+
 *With `site`* the build also writes `sitemap.xml`, with the addresses of all pages but those with `listed: false`, and `robots.txt`, which says where that is, if the site has no folder in its address. A route that is a file with one of these three names takes the place of what the build would write.
 
 The page of a route that shows only a `Redirect` sends browsers to the other address by itself, without a script, and is in no `sitemap.xml`.

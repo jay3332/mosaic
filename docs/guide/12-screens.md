@@ -190,6 +190,7 @@ For a place with opening hours, `facts.is_open(hours, zone: "Europe/Vienna", at:
 
 - `404.html` is what servers show for all other addresses. It has the view of `route "/*rest"`, if there is one.
 - With `site`, each page has its own whole address in it, and there are a `sitemap.xml` and a `robots.txt`. A route for a file with one of these names takes its place.
+- With `site`, a page in one language shows dates and prices to everybody as people write them in this language, so they are in the file. Without it, a page writes them as each visitor is used to.
 - A link to a place that isn't there is a warning in `mosaic check` and an error of a build for the web: `/lemon-cakes`, or `/lemon-cake#oven` if no view on that page has `id: "oven"`.
 
 The list has to be known when the program is built: a constant, or something in a file of the package. For what comes later, such as what somebody types, take `:id`.
