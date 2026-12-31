@@ -1,0 +1,17 @@
+import std.ui.{Button}
+
+app Counter {
+  id = "org.example.counter"
+  title = "Counter"
+  targets { web }
+  window Main { App() }
+}
+
+component App {
+  state count = 0
+  Row(gap: space.md) {
+    Button(disabled: count == 0, on click => count -= 1) { "Less" }
+    Text("$count")
+    Button(on click => count += 1) { "More" }
+  }
+}

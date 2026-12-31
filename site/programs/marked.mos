@@ -1,0 +1,7 @@
+extern js "marked" version "18" {
+  pure func parse(markdown: string) -> string
+}
+
+extern c "math.h" {
+  pure func hypot(x: float, y: float) -> float
+}

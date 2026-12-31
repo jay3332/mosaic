@@ -1,0 +1,5 @@
+kernel add_light(a: uint8, b: uint8) -> uint8 {
+  reference = uint8.clamped(int(a) + int(b))
+  impl simd = a.wrapping_add(b)
+  verify exhaustive
+}

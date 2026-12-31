@@ -1,0 +1,16 @@
+import std.ui.{Base}
+
+component Entry {
+  property title: string
+  property note: string
+
+  Row(pad: space.lg, gap: space.md) {
+    Text(title, fill: true, min_width: 48px, overflow: .ellipsis)
+    Text(note, color: color.text_muted)
+  }
+
+  spec {
+    given self.width in 320px..7680px
+    assert forall v in self.children { v.right <= self.right }
+  }
+}

@@ -1,0 +1,10 @@
+import std.threads.{in_background}
+
+component Words {
+  property text: string
+  async computed count = in_background(() => count_words(text))
+
+  Text("${count.value ?? 0} words")
+}
+
+func count_words(text: string) -> int = text.split(" ").filter(word => word != "").count
