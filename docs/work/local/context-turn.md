@@ -11,6 +11,6 @@ A context behaves like a property: whoever reads it gets the old value until the
 - **Random programs:** a `provide` often gives a state as it is, a handler for an event of a component in it changes that state, and the component reads the context right behind the event. A `watch` often looks at a context by itself. `contexts_are_read_behind_a_change` counts them: in 400 programs, 150 lines print a context by itself instead of 17, and 34 contexts get a state as it is instead of 10. All seeds of programs with an interface that has contexts give other programs now.
 - **Library and examples:** nothing relies on the old way. All that provide a value that can change were read: `only_near`, `card_pad`, `link_color`, `note_ink`, `has_cross` and `menu` in `std/ui`, and the examples board, notes and compass. The values are read by views, by computed values, or by handlers that haven't changed them before. The functions in `menu` reach the states of the menu directly.
 
-## Not confirmed
+## What has run
 
-Nothing here is compiled yet, and no test has run.
+All of it on `batch-2`, which has this branch. *Try* 52864724558 (check, scene, lsp, prove, mcp), 52863786084 (tools, cli, preview) and 52858756826 (c) have passed. An earlier *Try*, 52859423696, failed in two tests, `themes_can_be_read_with_more_contrast` and `everything_in_the_library_fits`, which aren't about contexts. In the CI run 52856439380 the tests on Linux, with the interpreter, have passed, and so have the runtimes for C and pages. Its two jobs that failed are the runtime library and the specification.
