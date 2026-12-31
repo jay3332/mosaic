@@ -19,7 +19,7 @@ Without blank lines, comments and tests, counted the same way on both sides:
 | `app/src/features/` `piano-roll`, `control-pane`, `tempo-editor`, `ruler`, `instrument-browser`, `track-list`, `transport-panel` | 199 | 11,964 |
 | `app/src/` `actions`, `components`, `entities`, `gesture`, `gl`, `helpers`, `hooks`, `midi`, `player`, `services`, `trackMute` | 137 | 7,126 |
 | **Original, together** | 507 | 26,397 |
-| **Mosaic** | 81 | 7,128 |
+| **Mosaic** | 83 | 7,537 |
 
 The tests of these parts are 6,507 lines in the original and 2,212 lines here. The numbers compare with care: the last two rows of the original also have parts that are left out here, such as signing in and recording. All of the original has about 46,000 lines.
 
@@ -59,9 +59,11 @@ Scrolling takes 1 to 3 ms for each step, and drawing into a lane below 5,000 not
 
 ## Sound
 
-Mosaic has no sound and no MIDI devices yet, so **nothing is heard**. Everything before that works: the player gives out each message a little ahead of time with its delay, tracks are muted, the metronome beats. The service `output` keeps the last messages, and the lower right corner shows the newest one. While a song plays, the keys of the chosen track go down.
+The app has sounds of its own. There is no recording in it: `src/tones.mos` computes a tone from sine waves and noise when it is needed for the first time, in the background, and keeps it. The 128 instruments of General MIDI share eleven timbres, such as a piano, strings and a flute, and the drums have eight. Each tone is computed once for an octave and played faster or slower for the keys around it. `src/synthesizer.mos` gets the messages of the player and lets them be heard with `sounds` of the library: volume, expression, pan, the pedal, and the end of each note.
 
-To hear something, write a service and give it to the app. This one is for a MIDI device in a browser. `mosaic check` finds no problem in it, and the JavaScript was tried in Node with a device that only pretends. No real device has heard it.
+What it can't do: a note that has begun keeps its pitch and its loudness, so pitch bends and swells are only heard at the next note. No tone is longer than nine seconds, and at most 32 sound at once.
+
+For something else, write another service and give it to the app. This one is for a MIDI device in a browser. `mosaic check` finds no problem in it, and the JavaScript was tried in Node with a device that only pretends. No real device has heard it.
 
 ```mosaic
 import midi_write.{message_bytes}
@@ -95,13 +97,13 @@ export const send = (bytes, delay) =>
   device?.send(bytes, performance.now() + delay)
 ```
 
-In `app`, add `provide output = WebOutput()`.
+In `app`, write `provide output = WebOutput()`.
 
 ## What was left out, and what is different
 
 Left out:
 
-- **Sound**, as said above. With it go SoundFont files, the synthesizer, its settings, and saving as WAV or MP3.
+- **SoundFont files**, and with them the real sounds of instruments, the settings of the synthesizer, and saving as WAV or MP3.
 - **MIDI devices**: choosing them, recording (the button and the key R), hearing what one plays on a keyboard, and the light in the track list that shows it.
 - Accounts, files in the cloud, publishing, the community pages, and the version for Electron with its menus.
 - **The arrangement view**, which shows all tracks one below the other (Ctrl+2 there), and the list of events.
@@ -153,15 +155,17 @@ Different for other reasons:
 ## How it was tested
 
 - `mosaic check` finds no problems, and `mosaic fmt` has nothing to change.
-- **All 298 tests pass.** 133 of them have the names of tests of the original, where the same can be asked. The others are for edges: files of a few bytes that were worked out by hand from the standard, for reading and for writing, files with numbers that make no sense, each controller with its name, limits of drags, scales, snapping, shortcuts, and scroll bars.
+- **All 302 tests pass.** 133 of them have the names of tests of the original, where the same can be asked. The others are for edges: files of a few bytes that were worked out by hand from the standard, for reading and for writing, files with numbers that make no sense, each controller with its name, limits of drags, scales, snapping, shortcuts, and scroll bars.
 - 8 of them render the window and use it with clicks, keys and typing. One found that Enter and Space did nothing on a button, because the window took them for itself.
 - Reading and writing were compared with a second version of the rules, a model in Python that was written from the original's code in a second reading, with the differences from above. For 2,960 random files, with up to five tracks, all kinds of messages, long texts, and ends of notes that never began, the bytes that the port wrote after reading were the same. So they were for the six MIDI files in the repository of the original. Three wrong rules that were put in on purpose were found. The model isn't in this folder, and the original itself wasn't run.
 - 1,500 files with bytes that were changed, taken out or put in by chance were read, and written again if they could be read. None stopped the program, and each that was written could be read. In 3 of 100 the second copy isn't the same as the first, because notes of one key that lie on each other are taken apart in another way. The rules of the original do this too.
 - With the tool that paints a window, each page, menu and dialog was looked at, most of them in light and in dark, and at 1280 by 800 and at 390 by 800. With mouse and keys were tried: drawing, moving, resizing, erasing, choosing with a rectangle, copying, pasting, transposing, undo after each kind of dialog, playing with a loop, muting, new instruments with the arrow keys, the order of tracks, tempo, time signatures, going through the window with Tab, saving into a service that only says yes, and bringing back a kept copy. The six files of the original were opened, and 17 more that are broken, empty, or have the largest numbers that fit.
-- Not tried: a real browser, a real window, fingers, a screen reader, and dropping a file from the system.
+- The song was played in Chromium for 14 seconds, and what went to the speakers was recorded: 90 notes, none late, nothing too loud, and silence after "Stop". Nobody has judged by ear yet how it sounds.
+- Not tried: a real window, fingers, a screen reader, and dropping a file from the system.
 
 ## Worth reading
 
+- `src/tones.mos`: a small synthesizer. One sine for each wave of a tone, and not one for each sample.
 - `src/output_order.mos` and `src/midi_read.mos`: from notes to messages and back. Which end belongs to which start, and why a bank has to come before its program.
 - `src/schedule.mos` and `src/player_tests.mos`: how a player that wakes up 20 times in a second keeps the beat, loops without a gap, and is tested without waiting.
 - `general_midi.json` and `src/instruments.mos`: 175 names stand in a file with data, and `asset.value` reads them while the program is compiled.

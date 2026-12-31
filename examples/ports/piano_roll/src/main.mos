@@ -5,12 +5,15 @@ import desk.{desk}
 import dialogs.{Dialogs}
 import editor.{editor}
 import messages.{FileQuestions}
+import output.{output}
 import playback.{playback}
 import roll_view.{RollView, least_height}
 import shortcuts.{Action, Place, action_for}
 import song_files.{song_files}
 import std.input.{DropItem, Key}
+import std.media.{Sounds, sounds}
 import std.ui.{Toasts}
+import synthesizer.{Synthesizer}
 import tempo_view.{TempoView}
 import theme.{Studio}
 import toolbar.{Toolbar}
@@ -22,6 +25,9 @@ app PianoRoll {
   id = "com.example.piano-roll"
   title = "Piano Roll"
   theme = Studio
+  // Music goes on while another window is in front.
+  provide sounds = Sounds(background: true)
+  provide output = Synthesizer()
   window Main(width: 1280px, height: 800px, min_width: 360px) { Main() }
 }
 
