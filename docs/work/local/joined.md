@@ -1,5 +1,13 @@
 # The joined state, with threads and the command line
 
+**The tenth machine may be switched off** (31 December 2026). All of its work is on GitHub, and nothing of it is running. Whoever goes on finds this:
+
+- `main` is bfe71e7a9: 0.1.0, the new first page of the site, the page about installing, and a piano roll that is heard. *Site* and *Tool* have passed on it.
+- **Next is 0.1.1**: the list is `docs/work/0.1.1.md` on `main`. The first point is the repair on `claude/tender-archimedes-xxqk4s` for functions that a `state` keeps. After it comes `docs/work/0.2.0.md`.
+- **Asked, and not answered yet**: whether 34 old branches may go. These seven have something that `main` lacks and should stay: `claude/tender-archimedes-xxqk4s`, `saved-attack-fix-syntax-2`, `saved-race-editor-2`, `saved-attack-5-6-fixes-2`, `saved-attack-14-15-fixes-2`, `saved-vulkan` and `race-threads`. So should what `0.2.0.md` names, and the branches that the ninth machine uses.
+- **Still to be tried by a person**: 0.1.0 on Windows, the public command for installing on a Mac, and how the piano roll sounds.
+- A new release is asked about before it is published. It takes the archives of *Tool* for exactly its commit, with `SHA256SUMS` and both installers, and isn't marked as a prerelease, because the installers ask for `releases/latest`.
+
 **0.1.0 is published** (31 December 2026): the tag `v0.1.0` and `main` are b6473f715, and [the release](https://github.com/jay3332/mosaic/releases/tag/v0.1.0) has the archives of all five systems. The public command for installing works on Linux. `main` can move again, by fast-forward and after its tests, as before.
 
 - **`local/landing`** has a calmer first page, a page about installing, and the final notes. It goes to `main` when *Site* and *CI* have passed. Please begin new branches from there.
