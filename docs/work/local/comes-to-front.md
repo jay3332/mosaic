@@ -1,7 +1,7 @@
 # The window comes back after signing in
 
 Status: in progress
-Updated: 2026-12-31 00:11 UTC
+Updated: 2026-12-31 00:13 UTC
 Paths: std/core/services.mos, crates/mosaic_interp/src/runtime/windows.rs, crates/mosaic_preview/src/preview.rs, crates/mosaic_rt/src/services/mod.rs, crates/mosaic_rt/src/front/desktop.rs, crates/mosaic_shell/src/apple/macos/window.rs, docs/design/sign-in.md
 
 ## Done
@@ -14,8 +14,9 @@ Paths: std/core/services.mos, crates/mosaic_interp/src/runtime/windows.rs, crate
 ## How it was tested
 
 - `the_window_comes_back_when_the_answer_is_there` in `mosaic_preview`: an app with two windows, a real connection for the browser, a wrong `state`, the right one, and one while the window is in front. Written, not run yet.
+- Not tested: which window `Program::come_back` in `front/desktop.rs` takes in a built program. `mosaic_rt` has no stand-in for `Shell`, whose only inside is the real system, and one just for this would be more code than the choice.
 - Not tested: what people see on each system. That needs a desktop with a browser in front.
 
-## For others
+## Left
 
 - With `schemes`, the system opens the address with the program, and the *first* window comes to the front as before, also if another one began the signing in.
