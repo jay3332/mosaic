@@ -1,7 +1,7 @@
 # Scenes in pages
 
 Status: ready
-Updated: 2026-12-30 22:00 UTC
+Updated: 2026-12-31 00:28 UTC
 Paths: `crates/mosaic_stage` (new), `crates/mosaic_motion` (new, out of `mosaic_scene`), `crates/mosaic_js` (scenes only), `crates/mosaic_space`, `crates/mosaic_ir/src/scenes.rs`, `crates/mosaic_tools/src/build`, `crates/mosaic_c/src/whole/library.rs`, `tools/libraries.py`, `docs/design/space.md`
 
 The rest of step 8 of [space.md](../../design/space.md): `Scene3D` and all things in space for web pages. Nothing in `mosaic.h` changes for it. Lines (`Line`) work on pages, too.
@@ -21,6 +21,17 @@ Without them, as after `cargo install` or in a checkout, `mosaic build` calls `c
 
 Two other ways are worse: a file in the repository would be half a megabyte more with every change, and nobody would see whether it fits the source. A `build.rs` would make everybody who builds `mosaic` wait for it and need the target.
 
+## State
+
+The branch waits for 0.2.0. It has `local/batch-2` up to 73d03188d, and with it `prelude-switch`. `MOS_INTERFACE` is 69. The change to `ci.yml` is 73b657fe4.
+
+Decided in the conflicts:
+
+- Layers work in web components now, and scenes don't: `mosaic build --lib --target web` refuses `Scene3D`.
+- `names.js` and `runtime.rs` have the parts of the batch and then `SPACE` and `HITS`, and the words that web components replace are those of both. One of them is `askMouse` here, which is `ask` in the batch.
+- For the words in `part.js`, which both had repaired, the version of the batch stays.
+- In `mosaic_cli/tests/program`, a page can show scenes, and only a terminal refuses them.
+
 ## Done
 
 - Everything of space.md that is built works on pages: things, lines, lamps, pins, figures and limbs, cameras, motion, `enter` and `exit`, pictures and models, presses, drags, the wheel and camera hands, the focus, names, and `cursor` of things. `ModelData.read` works in programs without a scene, too.
@@ -29,7 +40,7 @@ Two other ways are worse: a file in the repository would be half a megabyte more
 
 ### Sizes
 
-With every file compressed with Brotli. The modules are those of the package that *Tool* 52840944393 has made for Linux. The other systems' differ by up to 160 bytes. In a checkout without `rust-src` they are larger, `scene.wasm` 448 355.
+From before the join. With every file compressed with Brotli. The modules are those of the package that *Tool* 52840944393 has made for Linux. The other systems' differ by up to 160 bytes. In a checkout without `rust-src` they are larger, `scene.wasm` 448 355.
 
 | | Bytes | Compressed |
 | --- | --- | --- |
@@ -54,7 +65,15 @@ From the plan in [gpu.md](../../design/gpu.md): pictures of scenes far from the 
 
 ## How it was tested
 
-On Linux, in Chromium, unless something else is said. The state is `main` 0a90b3430 with `local/all-next` 7197533b9, `local/json-test` daa9bb7f2 and `local/sound` 2fe0c847d.
+**The state of the branch now**, with `local/batch-2`, on Linux:
+
+- All of `mosaic_js` with the browser (297 passed, 6 are ignored) and the suite of the page runtime, in Chromium.
+- The scenes in Chromium (12 random programs), WebKit and Firefox (60 each): 14 passed in each.
+- `clippy -D warnings` with Rust 1.101 and with 1.100.1, and `cargo fmt --check`.
+- Just before the last merge, which only brought `layer.js` and a golden file: `mosaic_tools` (465), `mosaic_scene`, `mosaic_space`, `mosaic_motion`, `mosaic_stage`, `mosaic_ir`, and `space`, `scene`, `model` and `page` of `mosaic_cli --test program`. One merge earlier: `scene` and `sound` of `mosaic_c`.
+- **Not run since the join:** `mosaic_check`, `mosaic_interp` (its scenes too), `mosaic_play`, the golden files of `mosaic_c` with the new `views.c`, all other native tests, the examples as pages, and anything on GitHub. *Tool* and *Whole* are needed before this goes on.
+
+**Everything below is from before**, in Chromium unless something else is said. The state was `main` 0a90b3430 with `local/all-next` 7197533b9, `local/json-test` daa9bb7f2 and `local/sound` 2fe0c847d.
 
 - **Pictures against those of the interpreter** (`mosaic_js --test scenes`, 14 passed): five programs made for this, with things that stand still, motion, hands, a finger and pins, and the scenes of `chart.mos`, `themes.mos` and `walk.mos`, which has the lines. The gallery is compared in `--test views`. With the processor, a color may differ by 3 of 255. For WebGL see below.
 - **Test blocks on pages**: those of `reach`, `rain`, `tower`, `model`, `product`, `preview` and `walk` pass, 23 in all. Their pictures aren't compared.
@@ -100,26 +119,7 @@ None that hold this up. Whether pictures far from the screen should be given bac
 - **Two tests of hovering in `event.page.js` wait for a fixed time**: "a view that moves away from the mouse comes to rest" and "each view that is entered or left", where the second fails because of the first. With two cores of the processor they fail in Chromium in about every second run, also without scenes.
 - `mosaic_gpu/web/gl.js` asks for `WEBGL_debug_renderer_info`. Firefox writes into its console that this is old, for everybody who opens a page with a scene.
 - `cargo clippy -p mosaic_play --features web` alone finds `file` and `has_app` unused. With `show`, it doesn't.
-- The workflows need the small patch below. I haven't changed them.
-
-### Patch for the workflows
-
-For `ci.yml` alone, which is the same in `main` and `all-next`: the three crates that no list has, and what is only compiled for pages. Without it everything works, and these are tested only by the tests of other crates. It was never run on GitHub.
-
-`rust-toolchain.toml` counts for the caches of `Swatinem/rust-cache`, so the first run of each job begins without one.
-
-```diff
-diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
---- a/.github/workflows/ci.yml
-+++ b/.github/workflows/ci.yml
-@@ -25,3 +25,3 @@ env:
-   # The parts that are finished. The others join as they are, until this can be `--workspace`.
--  PARTS: -p mosaic_base -p mosaic_abi -p mosaic_syntax -p mosaic_ir -p mosaic_layout -p mosaic_text -p mosaic_paint -p mosaic_image -p mosaic_solver -p mosaic_bundle -p mosaic_package -p mosaic_shader -p mosaic_compute -p mosaic_3d -p mosaic_locale -p mosaic_media
-+  PARTS: -p mosaic_base -p mosaic_abi -p mosaic_syntax -p mosaic_ir -p mosaic_layout -p mosaic_text -p mosaic_paint -p mosaic_image -p mosaic_solver -p mosaic_bundle -p mosaic_package -p mosaic_shader -p mosaic_compute -p mosaic_3d -p mosaic_space -p mosaic_motion -p mosaic_stage -p mosaic_locale -p mosaic_media
- 
-@@ -40,2 +40,4 @@ jobs:
-       - run: cargo check -p mosaic_play --target wasm32-unknown-unknown --features show,web
-+      # The same for what paints scenes on pages.
-+      - run: cargo check -p mosaic_stage --lib --target wasm32-unknown-unknown --no-default-features --features card,models
- 
-```
+- **With `prelude-switch`**, all programs of this branch have their imports. The random programs in `mosaic_js/tests/scenes.rs` ask `imports_for` for theirs.
+- **Repaired in `layer.js`** (`local/batch-2` has it, too): somebody who left a button with a tooltip by Tab came back to it when the program also had a layer that can have the focus, and got on only with the next press. The tooltip gave the focus back that it had never had. (The message of 4ea8db50f says that nobody could leave it, which is wrong.) Only programs with both get the line for it, by the new part `HINT`.
+- **Repaired in `css/names.rs`** (the same): in a page without a `<!doctype>`, the browser doesn't tell the class `c` from `C`, also inside of a web component. Its short names could be `c`, `b` or `r`, so its views got rules of the layout that weren't theirs. In `--lib --target web`, names differ in more than capital letters now. Apps have a `<!doctype>`, and their names stay as they are.
+- Chromium writes "Invalid keyframe value for property opacity: undefined" into the console when somebody wants less motion and something moves without a change of its `opacity`. Nothing looks wrong because of it.
