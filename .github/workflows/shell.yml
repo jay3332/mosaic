@@ -288,13 +288,12 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      - uses: Swatinem/rust-cache@v2
       - if: matrix.system == 'linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb openbox xdotool imagemagick x11-utils dbus libglib2.0-bin at-spi2-core \
             python3-gi gir1.2-atspi-2.0
-      - run: cargo build -p mosaic_cli
+      - uses: ./.github/actions/mosaic
       - name: What Python needs
         run: |
           $(command -v python3 || command -v python) -m venv --system-site-packages "$RUNNER_TEMP/python"

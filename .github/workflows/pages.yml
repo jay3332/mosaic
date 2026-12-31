@@ -8,11 +8,16 @@ on:
   pull_request:
     paths: [site/**, .github/workflows/pages.yml]
   workflow_dispatch:
+    inputs:
+      unchecked:
+        description: Publish at once, without any check or test
+        type: boolean
+        default: false
 
 concurrency:
   group: site-${{ github.ref }}
-  # A site that is being published is finished first.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  # A site that is being published is finished first, unless somebody wants another one at once.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' || inputs.unchecked == true }}
 
 permissions:
   contents: read
@@ -26,8 +31,10 @@ jobs:
       TYPST_SHA256: a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c
     steps:
       - uses: actions/checkout@v4
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release -p mosaic_cli
+      - id: mosaic
+        uses: ./.github/actions/mosaic
+        with:
+          release: true
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -39,16 +46,20 @@ jobs:
           tar xf typst.tar.xz -C "$HOME/typst" --strip-components 1
           echo "$HOME/typst" >> "$GITHUB_PATH"
       - name: Check the tutorials
+        if: ${{ !inputs.unchecked }}
         run: python3 docs/guide/check.py --mosaic target/release/mosaic site/tutorials/*.md
       - name: Check the site in Mosaic, and the programs that show the components
+        if: ${{ !inputs.unchecked }}
         run: |
           target/release/mosaic check site
           target/release/mosaic fmt --check site/src site/shots
           target/release/mosaic check site/previews
           target/release/mosaic fmt --check site/previews
       - run: node site/build.mjs --data
-      - run: node site/check.mjs
+      - if: ${{ !inputs.unchecked }}
+        run: node site/check.mjs
       - name: Test in browsers
+        if: ${{ !inputs.unchecked }}
         working-directory: site
         env:
           BROWSERS: chromium,firefox,webkit
@@ -57,19 +68,26 @@ jobs:
           npx playwright install --with-deps chromium firefox webkit
           npm test
       - name: Ask axe about the pages of all examples
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.unchecked }}
         env:
           NODE_PATH: ${{ github.workspace }}/site/node_modules
           AXE: ${{ github.workspace }}/site/node_modules/axe-core/axe.min.js
         run: python3 -u crates/mosaic_cli/tests/examples/run.py --tool target/release/mosaic --target web
       # After the tests of the site, which look at every file that it has.
-      - name: Make the playground
+      - id: playground
+        uses: actions/cache@v4
+        with:
+          path: playground/*.wasm
+          key: playground-${{ steps.mosaic.outputs.sources }}-${{ hashFiles('playground/build.mjs') }}
+      - name: Compile the playground
+        if: steps.playground.outputs.cache-hit != 'true'
         run: |
           rustup target add wasm32-unknown-unknown
           node playground/build.mjs --show
           node playground/build.mjs
-          node playground/page.mjs --out site/dist/play
+      - run: node playground/page.mjs --out site/dist/play
       - name: Test the playground
+        if: ${{ !inputs.unchecked }}
         run: NODE_PATH="$PWD/site/node_modules" node --test playground/test/*.test.mjs
       - if: github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3

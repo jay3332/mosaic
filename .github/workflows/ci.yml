@@ -152,10 +152,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo build -p mosaic_cli
-      - run: python3 docs/guide/check.py
-      - run: python3 skills/check.py
+      - uses: ./.github/actions/mosaic
+      - run: python3 docs/guide/check.py --mosaic target/debug/mosaic
+      - run: python3 skills/check.py --mosaic target/debug/mosaic
 
   specification:
     name: Specification

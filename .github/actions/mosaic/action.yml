@@ -1,0 +1,45 @@
+name: The command
+description: Puts `mosaic` into `target`. It is only compiled if something that it is made of has changed. For jobs that use the command and compile nothing else.
+
+inputs:
+  release:
+    description: Whether it is the optimized one, in `target/release`
+    default: "false"
+outputs:
+  sources:
+    description: Changes with everything that the command is made of
+    value: ${{ steps.sources.outputs.hash }}
+
+runs:
+  using: composite
+  steps:
+    - id: sources
+      shell: bash
+      run: |
+        # What the command is made of. After compiling, `made_of.py` says if something is missing here.
+        made_of="crates std examples skills editors assets branding docs/design Cargo.toml Cargo.lock rust-toolchain.toml"
+        folder=${{ inputs.release == 'true' && 'release' || 'debug' }}
+        {
+          echo "made_of=$made_of"
+          echo "folder=$folder"
+          echo "hash=$(git ls-tree HEAD -- $made_of | git hash-object --stdin)"
+        } >> "$GITHUB_OUTPUT"
+    - id: made
+      uses: actions/cache/restore@v4
+      with:
+        path: target/${{ steps.sources.outputs.folder }}/mosaic${{ runner.os == 'Windows' && '.exe' || '' }}
+        key: mosaic-${{ steps.sources.outputs.folder }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.sources.outputs.hash }}
+    - if: steps.made.outputs.cache-hit != 'true'
+      uses: Swatinem/rust-cache@v2
+    - if: steps.made.outputs.cache-hit != 'true'
+      shell: bash
+      run: cargo build -p mosaic_cli ${{ inputs.release == 'true' && '--release' || '' }}
+    - if: steps.made.outputs.cache-hit != 'true' && runner.os == 'Linux'
+      shell: bash
+      run: python3 .github/actions/mosaic/made_of.py target/${{ steps.sources.outputs.folder }}/mosaic.d ${{ steps.sources.outputs.made_of }}
+    # At once, so that it is there even if a test fails later.
+    - if: steps.made.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: target/${{ steps.sources.outputs.folder }}/mosaic${{ runner.os == 'Windows' && '.exe' || '' }}
+        key: ${{ steps.made.outputs.cache-primary-key }}
