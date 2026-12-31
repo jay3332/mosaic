@@ -52,13 +52,23 @@ pub fn imports_for(code: &str) -> String {
         .filter(|word| word.is_declared)
         .map(|word| word.text)
         .collect();
+    // In a test, `let location = TestLocation()` isn't what a component consumes.
+    let own_services: BTreeSet<&str> = words
+        .iter()
+        .filter(|word| word.is_declared && !word.is_variable)
+        .map(|word| word.text)
+        .collect();
     let mut found: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     // They come with their component, unless nothing else is of the same module.
     let mut templates: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     let mut whole: BTreeSet<&str> = BTreeSet::new();
     let mut has_tokens = false;
     for word in &words {
-        if own.contains(word.text) || word.place == Place::Label {
+        let is_own = match word.is_service {
+            true => own_services.contains(word.text),
+            false => own.contains(word.text),
+        };
+        if is_own || word.place == Place::Label {
             continue;
         }
         if let Some(member) = word.member {
@@ -117,6 +127,8 @@ struct Word<'a> {
     end: u32,
     place: Place,
     is_declared: bool,
+    /// Behind `let` or `var`.
+    is_variable: bool,
     is_called: bool,
     /// Behind `consume` or in `needs { … }`. A name such as `location` can be a variable elsewhere.
     is_service: bool,
@@ -181,7 +193,8 @@ fn words(code: &str) -> Vec<Word<'_>> {
             // `for x in xs`, but `template Tall for Button`.
             T::For => is_lower,
             T::Lt | T::Comma if in_params == 1 => true,
-            _ => in_import,
+            // `gamepad` in `import std.gamepad.{Rumble}` is only the way there.
+            _ => in_import && kind(i + 1) != T::Dot,
         };
         words.push(Word {
             text: text(i),
@@ -192,6 +205,7 @@ fn words(code: &str) -> Vec<Word<'_>> {
                 _ => Place::Other,
             },
             is_declared,
+            is_variable: matches!(before, T::Let | T::Var),
             is_called: kind(i + 1) == T::LParen,
             is_service: in_services,
             member: (kind(i + 1) == T::Dot && kind(i + 2).is_word()).then(|| text(i + 2)),
@@ -251,6 +265,15 @@ mod tests {
                 "func a() needs { secrets, haptics } { haptics.tap(.light) }",
                 "import std.haptics.{haptics}\nimport std.secrets.{secrets}\n",
             ),
+            // What a test puts in its place isn't the service.
+            (
+                "component A { consume location }\ntest \"a\" { let location = TestLocation() }",
+                "import std.location.{location}\nimport std.test.{TestLocation}\n",
+            ),
+            (
+                "service secrets { }\ncomponent A { consume secrets }\ntest \"a\" { let secrets = 1 }",
+                "",
+            ),
             ("func a(location: string) -> string = location.trim()", ""),
             ("let days: List<Date> = []", "import std.time.{Date}\n"),
             // Its own.
@@ -260,6 +283,10 @@ mod tests {
                 "import std.ui.{Badge}\n",
             ),
             ("import std.json\nfunc a() -> string = json.encode(1)", ""),
+            (
+                "import std.gamepad.{Rumble}\ncomponent A { consume gamepad }",
+                "import std.gamepad.{gamepad}\n",
+            ),
             ("func clamp(a: int) -> int = a\nconst b = clamp(3)", ""),
             // A name of an argument, or of something else that isn't called.
             ("TextField(search: true)", "import std.ui.{TextField}\n"),
