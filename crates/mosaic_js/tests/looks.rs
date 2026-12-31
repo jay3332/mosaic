@@ -5,6 +5,7 @@ mod common;
 use std::rc::Rc;
 
 use common::app::{App, browser, build};
+use mosaic_interp::Look;
 use mosaic_interp::platform::Memory;
 use mosaic_interp::tools::{Action, Session, Setup};
 use mosaic_js::Entry;
@@ -95,6 +96,13 @@ fn act(session: &mut Session, step: &str) {
         session
             .advance(ms.parse().expect("a number"))
             .expect("it goes on");
+        return;
+    }
+    if let Some(is) = step.strip_prefix("dark ") {
+        session.set_look(Look {
+            dark: is == "on",
+            ..Look::default()
+        });
         return;
     }
     let action = match step.strip_prefix("key ") {
@@ -191,6 +199,17 @@ fn parts() {
         "wait 1000",
     ];
     compare("parts", (500.0, 500.0), &steps);
+}
+
+/// Themes on each other, in a light window and in a dark one.
+#[test]
+fn piles() {
+    let steps = [
+        "look", "wait 300", "loud", "wait 90", "dark on", "wait 300", "look", "wait 300", "open",
+        "loud", "wait 300", "look", "wait 300", "dark off", "wait 300", "loud", "look", "wait 300",
+        "dark on", "wait 300",
+    ];
+    compare("piles", (500.0, 500.0), &steps);
 }
 
 #[test]

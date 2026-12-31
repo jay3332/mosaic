@@ -1,4 +1,5 @@
-// Pictures of a program: `node looks.mjs <folder> <width>x<height> [steps]`. A step is the name of a button to click, `key <name of a key>`, or `wait <ms>`.
+// Pictures of a program: `node looks.mjs <folder> <width>x<height> [steps]`. A step is the name of a button to click, `key <name of a key>`,
+// `dark on` or `dark off`, or `wait <ms>`.
 // Time stands still but for `wait`: what moves is stopped where it is, and put to where it is then. After the start and after each step, a line of JSON with
 // the picture as PNG in base 64, and at the end one with what the console said.
 import { createRequire } from 'node:module';
@@ -30,6 +31,7 @@ await show();
 for (const step of steps) {
   const [verb, what] = step.split(' ');
   if (verb === 'wait') await go(+what);
+  else if (verb === 'dark') await page.emulateMedia({ colorScheme: what === 'on' ? 'dark' : 'light' }), await go(0);
   else {
     if (verb === 'key') await page.keyboard.press(what);
     else await page.getByRole('button', { name: step, exact: true }).click();

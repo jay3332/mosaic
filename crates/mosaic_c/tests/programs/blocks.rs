@@ -175,10 +175,12 @@ fn blocks_of_the_library() {
             ..Case::new(&root().join(format!("crates/mosaic_c/tests/programs/{name}.mos")))
         });
     }
-    // What the web is asked about the pointer, a press and the focus in a root view.
-    cases.push(Case::new(
-        &root().join("crates/mosaic_js/tests/programs/states.mos"),
-    ));
+    // What the web is asked about the pointer, a press and the focus in a root view, and about themes on each other.
+    for name in ["states", "themes"] {
+        cases.push(Case::new(
+            &root().join(format!("crates/mosaic_js/tests/programs/{name}.mos")),
+        ));
+    }
     cases.push(Case::new(&crate::joined::socket_rules_file()));
     cases.push(Case::new(&crate::media::media_rules_file()));
     each(&cases, &compare);

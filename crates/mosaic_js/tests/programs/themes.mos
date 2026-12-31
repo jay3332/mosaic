@@ -1,0 +1,100 @@
+//! Themes that lie on each other: what a theme doesn't say comes from what is around it.
+
+import std.ui.{Base, BaseDark}
+
+theme Loud: Base { color { accent = #ff0000 } }
+theme Roomy: Base { space { md = 40px } }
+theme Paper: Base { look { dark = false } }
+
+/// A theme for parts can have a function that another one replaces.
+theme Mixed: Base {
+  color { mark: Color = tone(color.accent) }
+  func tone(color: Color) -> Color = color
+}
+theme Turned: Mixed {
+  func tone(color: Color) -> Color = if color == #ff0000 { #00ff00 } else { #0000ff }
+}
+
+component Inner { Text(if color.accent == #ff0000 { "accent kept" } else { "accent lost" }) }
+
+component Says {
+  Text(
+    "${space.md} ${if look.dark { "dark" } else { "light" }} ${if color.accent == #ff0000 { "red" } else { "usual" }}",
+  )
+}
+
+component Themes { Column(theme: Loud) { Column(theme: Roomy) { Inner() } } }
+
+/// The root has a theme of its own, which lies on that of the call.
+component Framed { Column(theme: Roomy) { Says() } }
+
+component Deep {
+  Column(theme: Roomy) {
+    Column(theme: BaseDark) {
+      Column(theme: Loud) { Says() }
+      Column(theme: Base) { Says() }
+      Column(theme: Base.dark) { Says() }
+      Column(theme: Base.light) { Says() }
+    }
+  }
+}
+
+component Changes {
+  state is_loud = false
+  Column {
+    Column(theme: if is_loud { Loud } else { BaseDark }) { Column(theme: Roomy) { Says() } }
+    Framed(theme: if is_loud { Paper } else { Loud })
+    Text("go", role: .button, on click => is_loud = !is_loud)
+  }
+}
+
+component Marks {
+  Column(theme: Mixed) {
+    Column(theme: Loud) { Mark() }
+    Column(theme: Turned) { Mark(); Column(theme: Loud) { Mark() } }
+  }
+}
+component Mark { Text("${color.mark == color.accent} ${color.mark == #00ff00}") }
+
+test "both levels of themes hold" {
+  let view = render Themes()
+  expect view.has(.text, "accent kept")
+}
+
+test "a theme comes to the top" {
+  let view = render Deep()
+  expect view.text == "40px dark red\n12px dark usual\n12px dark usual\n12px light usual"
+}
+
+test "parts of a dark window are dark unless they say something else" {
+  let view = render Framed(theme: Loud) with { dark: true }
+  expect view.text == "40px dark red"
+  let paper = render Framed(theme: Paper) with { dark: true }
+  expect paper.text == "40px light usual"
+  let deep = render Deep() with { dark: true }
+  expect deep.text == "40px dark red\n12px dark usual\n12px dark usual\n12px light usual"
+}
+
+test "the theme around another one changes" {
+  let view = render Changes()
+  expect view.text == "40px dark usual\n40px light red\ngo"
+  view.find(.button, "go").click()
+  expect view.text == "40px light red\n40px light usual\ngo"
+}
+
+test "the theme around another one changes in the dark" {
+  let view = render Changes() with { dark: true }
+  expect view.text == "40px dark usual\n40px dark red\ngo"
+  view.find(.button, "go").click()
+  expect view.text == "40px dark red\n40px light usual\ngo"
+}
+
+test "a theme for the window" {
+  let view = render Changes() with { theme: Loud }
+  expect view.text == "40px dark red\n40px light red\ngo"
+}
+
+test "functions of themes" {
+  let view = render Marks()
+  expect view.text == "true false\nfalse false\nfalse true"
+}

@@ -1,0 +1,79 @@
+//! Themes on each other, in a light and in a dark window: colors, room, the ring, a motion and what `dark` decides. There is no text.
+
+import std.style.{linear}
+import std.ui.{Base, BaseDark}
+
+theme Day: Base {
+  color {
+    surface = if look.dark { #102040 } else { #e5eeff }
+    text = if look.dark { #eeeeff } else { #102030 }
+    line = #cc8877
+  }
+}
+theme Loud: Base { color { accent = #cc0000 } }
+theme Roomy: Base { space { sm = 20px } }
+theme Paper: Base {
+  look { dark = false }
+  color { line = #117733 }
+}
+
+component Press {
+  property name: string
+  event click()
+  Box(id: name, label: name, width: 30px, height: 24px, on click => click())
+}
+
+/// The same component has another look in each place.
+component Swatch {
+  computed mixed = color.accent.mix(color.surface, 50%)
+  Row(pad: space.sm, gap: 4px, background: color.surface, border: Border(color.line, 2px)) {
+    Box(size: 16px, background: color.accent, animate: linear(200ms))
+    Box(size: 16px, background: mixed)
+    Box(size: 16px, background: color.text) { Box(size: 8px, background: #ffffff, when dark { set background = #888800 }) }
+  }
+}
+
+/// Its own theme lies on the one that its use gives.
+component Framed {
+  Column(theme: Roomy, pad: space.sm, background: color.surface) { Swatch() }
+}
+
+export component App {
+  state is_loud = false
+  state look = 0
+  state open = false
+  Column(pad: 10px, gap: 10px, align: .start, background: color.surface) {
+    Row {
+      Press("loud", on click => is_loud = !is_loud)
+      Press("look", on click => look = (look + 1) % 4)
+      Press("open", on click => open = !open)
+    }
+    Column(
+      theme: match look {
+        case 1 => Loud
+        case 2 => Paper
+        case 3 => BaseDark
+        case _ => none
+      },
+      gap: 10px,
+      align: .start,
+    ) {
+      Row(gap: 10px) { Swatch(theme: Roomy); Swatch(theme: if is_loud { Loud } else { Paper }) }
+      Row(gap: 10px) { Framed(theme: if is_loud { Loud } else { none }); Framed(theme: Paper) }
+      Column(theme: Base.light) { Swatch(theme: Roomy) }
+      Box(size: 10px) {
+        if open {
+          Layer(anchor: .window_end, width: 200px, height: 300px, background: color.surface, pad: space.sm) {
+            Swatch(theme: Roomy)
+            Column(theme: Loud) { Swatch(theme: if is_loud { none } else { Roomy }) }
+          }
+        }
+      }
+    }
+  }
+}
+
+app Piles {
+  theme = Day
+  window Main(title: "Piles", width: 500px, height: 500px) { App() }
+}
