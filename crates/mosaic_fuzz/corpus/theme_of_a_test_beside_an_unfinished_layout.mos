@@ -17,4 +17,4 @@ test "script" {
   print(view.text)
 }
 
-// error layout.function in line 6
+// error layout.function in line 8
