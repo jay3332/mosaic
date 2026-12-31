@@ -1,10 +1,10 @@
 # What the package `database` needs of Mosaic
 
 Status: working
-Updated: 2026-12-30 22:19 UTC
+Updated: 2026-12-31 00:22 UTC
 Paths: `files.whole_path` and `json.fields_of` in std, crates/mosaic_{c,interp,ir,js,play,rt,tools}, spec, docs/design/{database,reach}.md, .github/workflows/try.yml
 
-The package itself goes to [`mosaic-database`](https://github.com/jay3332/mosaic-database), with SQLite, its tests and its example. Nothing of it is here, and no commit of this branch has the source of SQLite. [The design](../../design/database.md) stays here.
+For 0.2.0. The package itself goes to [`mosaic-database`](https://github.com/jay3332/mosaic-database), with SQLite, its tests and its example. That happens after 0.1.0, because it needs the two functions below. Nothing of it is here, and no commit of this branch has the source of SQLite. [The design](../../design/database.md) stays here.
 
 ## Done
 
@@ -22,7 +22,12 @@ On `local/database`, before the package went away, and on another base:
 - Run 52804219065 for `f082c7900`: the package on Linux, macOS and Windows with SQLite itself, which uses both functions.
 - Run 52842695577 for the same commit: `mosaic_rt mosaic_c mosaic_interp mosaic_tools` on Linux.
 
-No run has passed for this branch yet.
+Here:
+
+- **Pages don't grow by a byte.** The pages of `counter`, `todo`, `dashboard`, `mail`, `darkroom` and a small one that reads a file, built by the commands of 8c3cb88ef (Tool 52850836138) and of the same with this branch, d068b86c5 (Tool 52868498544): all files are equal.
+- With that second command, the package passes `check`, `test` and `fmt`, and `mosaic audit` finds nothing wrong in its example.
+
+No run of the tests has passed for this branch yet.
 
 ## A question that was asked
 
@@ -34,8 +39,7 @@ No run has passed for this branch yet.
 
 ## Not confirmed
 
-- `files.whole_path` in a page, where it only gives `.failed`, and on phones.
-- That a page without `files.whole_path` keeps its size.
+- `files.whole_path` in a browser, and on phones. A page that calls it can be built, and has the message that it always gives there.
 
 ## Questions
 
