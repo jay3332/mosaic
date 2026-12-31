@@ -185,7 +185,7 @@ The state of the runtime is in objects of its modules: `top`, `now`, `focusing`,
 | `selectionchange` of a field | `onSelect` | **Shared**: heard on each root, and on the document, which older browsers tell instead |
 | Full screen | `fillScreen`, `window.full_screen` | **Refused**: it would be the page around that fills the screen |
 | `shared` | `shareView` in `motion.js` | **Per instance**: two instances have the same names and would fly into each other |
-| Kept values | `localStorage`, private files, `BroadcastChannel('files')` | **Shared**, with the name of the package in front of each key. `files` is refused until it has one |
+| Kept values | `localStorage`, private files, `BroadcastChannel('files')` | **Shared**, with the `id` of the app in front of each key, or `app.` and the name of the package without an `app`. `files` has a folder with this name, and is still refused |
 | Canvases | `document.querySelectorAll('canvas')` | All roots of the bundle |
 | `pixel` over what is behind | `effect.js` walks over the document | **Refused.** It would have to paint a page that it doesn't know |
 | A stop | `now._busy`, `atStop` | **Shared**: see [section 6](#6-the-life-of-an-instance) |

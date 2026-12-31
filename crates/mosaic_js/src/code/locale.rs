@@ -81,9 +81,13 @@ impl Gen<'_> {
         speech.var.into()
     }
 
-    /// Reads the fact `locale` of the surroundings: what somebody has set in the browser. A test always has the language of the program.
+    /// Reads the fact `locale` of the surroundings: what somebody has set in the browser. A test always has the language of the program, and so have the pages of
+    /// a site in one language: what they show is the same for everybody, so it can be in the HTML.
     pub(super) fn locale_cell(&mut self, id: CellId, ty: TyId, name: &str) -> js::Expr {
-        if self.options.entry == Entry::Tests {
+        let is_site = (self.program.app.as_ref()).is_some_and(|app| app.site.is_some());
+        let is_of_page =
+            is_site && self.program.languages.len() < 2 && self.options.entry == Entry::App;
+        if is_of_page || self.options.entry == Entry::Tests {
             let tag = js::Expr::str(own_language(self.program));
             let value = self.struct_of(ty, vec![tag]);
             return self.save(name, value);

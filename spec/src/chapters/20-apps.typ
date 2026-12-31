@@ -25,7 +25,7 @@ Settings have the form `name = e`, with a constant expression, except for `text_
 #table(
   columns: (auto, auto, 1.1fr, 1.6fr),
   table.header[Setting][Type][Without it][Meaning],
-  [`id`], [`string`], [`"app."` and the name of the package], [Tells the app apart from others on a device: parts of letters, digits and `-`, joined by dots],
+  [`id`], [`string`], [`"app."` and the name of the package], [Tells the app apart from others on a device: parts of letters, digits and `-`, joined by dots. The texts of `storage` and the relative paths of `files` belong to it, also where several apps are on one site: another `id` begins with nothing],
   [`title`], [`string`], [the name of the `app`], [Its name for people],
   [`version`], [`string`], [that of the package], [Its version for people],
   [`icon`], [`string`], [a plain icon], [A PNG or SVG file, relative to the package],
@@ -425,6 +425,8 @@ A page contains the first screen as HTML, so that it can be seen before the scri
 There is one page for each pattern of a route without names, also for each item of a `for`, and one for all other places, for which `router.path` is unknown. Its name is `404.html`, because servers give a file of this name for addresses that they don't know.
 
 *What stands in the head* of a page are the facts of #sec("components-page"): the title, the description, `listed: false` for search engines, `about` as `application/ld+json`, and a link for each address of `also`. With the setting `site`, there are also the address of the page as the only one that counts (`<link rel=canonical>`), and what is shown where people link to it, with whole addresses. A fact that needs an unknown value isn't in the page.
+
+*The language.* In a program with `site` and one language, `locale` on a page is this language, for every visitor. Without `site`, and in a program with several languages, it is the nearest one for the visitor, with the visitor's region.
 
 *With `site`* the build also writes `sitemap.xml`, with the addresses of all pages but those with `listed: false`, and `robots.txt`, which says where that is, if the site has no folder in its address. A route that is a file with one of these three names takes the place of what the build would write.
 

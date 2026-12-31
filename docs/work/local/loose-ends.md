@@ -20,6 +20,6 @@ The method of `to_f64` agreed with the exact division of Python for 120,018 frac
 
 By chapters 8 and 14 and in native programs, a context had what its `provide` gives *now*. Everywhere else it was set when the views of the provider are updated, like a property. Decided: like a property, everywhere. That is on `local/context-turn`.
 
-## Not confirmed
+## What has run
 
-Nothing here is compiled yet, and no test of the branch has run. `watches_of_a_context.mos` is right with the command of 760430c26 in the interpreter, also with optimized code and in a window. It has run neither natively nor on a page. The command of 760430c26 stops at `until_spawned_in_a_test.mos`, as it should without the repair.
+All of it on `batch-2`, which has this branch, in the runs that [context-turn.md](context-turn.md) lists.

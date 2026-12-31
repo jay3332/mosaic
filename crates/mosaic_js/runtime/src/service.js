@@ -78,6 +78,11 @@ export function* send(request) {
   return result;
 }
 
+/** The `id` of the app. The generator puts the one of the program here. */
+export const PROGRAM = 'app.main';
+/** What the browser calls something of this program. All pages of a site have one storage, whichever program they belong to. */
+export const ownName = name => `${PROGRAM}:${name}`;
+
 // `storage`. What is written goes to the browser once for many changes in a row: after the event, when something is read, or when the page is left. Nobody can
 // tell. Where the browser forbids it, values last as long as the page.
 export const kept = new Map;
@@ -92,7 +97,7 @@ export const getKept = key => {
   // What is still in there couldn't be written.
   let value = kept.get(key);
   try {
-    if (!kept.has(key)) value = localStorage.getItem(key) ?? undefined;
+    if (!kept.has(key)) value = localStorage.getItem(ownName(key)) ?? undefined;
   } catch {}
   keeping._known.set(key, value);
   return value;
@@ -110,7 +115,7 @@ export const keepNow = () => {
   const before = keeping._problem;
   kept.forEach((value, key) => {
     try {
-      value === undefined ? localStorage.removeItem(key) : localStorage.setItem(key, value);
+      value === undefined ? localStorage.removeItem(ownName(key)) : localStorage.setItem(ownName(key), value);
       keeping._problem = undefined;
     } catch (e) {
       if (e.name !== 'QuotaExceededError') return keeping._problem = 1;
@@ -131,14 +136,14 @@ export function* keptChanged(key) {
   if (getKept(key) !== before && isKnown) return;
   yield wait(done => {
     // Without a key, everything was removed.
-    const heard = e => { (e.key === key || e.key === null) && e.storageArea === localStorage && done() };
+    const heard = e => { (e.key === ownName(key) || e.key === null) && e.storageArea === localStorage && done() };
     addEventListener('storage', heard);
     return () => removeEventListener('storage', heard);
   });
   getKept(key);
 }
 
-// `files`: the private file system of the site. Cases of the std's `FileError`: 0 not_found, 1 denied, 2 failed, 3 already_exists
+// `files`: a folder for each program in the private file system of the site. Cases of the std's `FileError`: 0 not_found, 1 denied, 2 failed, 3 already_exists
 export const fileError = e => {
   const tag = { NotFoundError: 0, NotAllowedError: 1, NoModificationAllowedError: 1, SecurityError: 1, AlreadyExists: 3 }[e.name];
   return tag >= 0 ? { _tag: tag } : { _tag: 2, _0: { TypeMismatchError: 'a file is where a folder should be, or a folder where a file should be', NotReadableError: 'the file has changed: choose it again' }[e.name] ?? e.message };
@@ -158,7 +163,7 @@ export const isGiven = path => {
 export const changing = { _pages: undefined, _known: new Map, _waiting: new Set };
 export const otherPages = () => {
   if (!changing._pages) {
-    changing._pages = new BroadcastChannel('files');
+    changing._pages = new BroadcastChannel(ownName('files'));
     changing._pages.onmessage = ({ data }) => {
       // It is different now from everything that this page has seen. A folder takes all that is in it along.
       const is = path => path === data || path.startsWith(data + '/');
@@ -191,10 +196,12 @@ export function* fileChanged(path) {
     yield* look();
   }
 }
+/** Where the files of this program are. */
+export const homeFolder = async () => (await navigator.storage.getDirectory()).getDirectoryHandle(PROGRAM, { create: true });
 /** Runs `f(folder, name)` with the folder that holds something. */
 export const inFolder = async (path, create, f) => {
   const steps = stepsOf(path), name = steps.pop();
-  let folder = isGiven(path) ? chosenHere.get(steps.splice(0, 2)[1]) : await navigator.storage.getDirectory();
+  let folder = isGiven(path) ? chosenHere.get(steps.splice(0, 2)[1]) : await homeFolder();
   for (const step of steps) folder = await folder.getDirectoryHandle(step, { create });
   return f(folder, name);
 };
@@ -202,7 +209,7 @@ export const inFolder = async (path, create, f) => {
  * The same for what comes in the order of the calls, also of those whose task has ended meanwhile: removing a file comes after what is still added to it. Only one
  * page of the site at a time does this, so that nobody else changes the same in between.
  */
-export const inOrderOfCalls = async (...all) => navigator.locks.request('new files', () => inFolder(...all));
+export const inOrderOfCalls = async (...all) => navigator.locks.request(ownName('new files'), () => inFolder(...all));
 /** One of the two, and gives a `Result`. */
 export function* withFile(path, create, f, open = inFolder) {
   const result = yield* settled(open(path, create, f));
