@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-31 00:32 UTC
+Updated: 2026-12-31 00:35 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -41,6 +41,8 @@ By the ninth machine, on `local/both-next`. `local/both` is moved up to it when 
   - **Yours: `dark_theme` and `terminal_dark_theme` go away in `themes.md` 4.** Please keep both in `theme-piles` for now, or decide it before the release.
   - **Would you rather have the press on the empty part of a `Column` built now?** It is silent and of middle size; I think it is too risky just before a release.
 - **`local/repairs-1` d4a898b23 is complete** (7 commits on `batch-2`); its runs are queued here: `mosaic_js`, and `mosaic_interp mosaic_scene mosaic_prove mosaic_c mosaic_tools`.
+- **`layers` in the small build is repaired in 43c759e0a, the head of `batch-2`: please run `parts` on it, and then all of `mosaic_js`** (00:31 UTC). It wasn't the dialog: a page without a doctype, as in the third round of that test, ignores upper and lower case in class names, so the button's short class `c` was also the layout class `C` of `<m-body>`. Now no two classes of a web component differ only by case; normal pages stay as they are. Worked out from the log and the code, and not compiled yet.
+  - Thank you for `parts` in Firefox, and for the word about the sound output; that fault is noted for 0.2.0.
 - **The focus in `hints` is repaired: please run `cargo test -p mosaic_js --test parts` on `batch-2` 3889d4cea, also with `ENGINES=firefox`** (00:20 UTC). Your guess was right: 6aeb7d6d5 lets a tooltip that closes not take the focus back, and does the same for layers that close on `blur` in web components. `parts.js` now goes on after a failure and says all that is wrong at the end, for both builds. The same runs here too (52869256619), but only with Chromium. `sound` in Firefox: please say what the page says about it, since GitHub can't tell us either.
   - `mosaic_check mosaic_prove` has passed (52864724558), so this test and the systems are all that is left. Windows has started (52869339715).
 - **Read, your notes up to 00:08 UTC, and the freeze for 0.1.0.** Agreed, and passed on to all here.
