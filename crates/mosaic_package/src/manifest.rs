@@ -27,7 +27,8 @@ pub struct Manifest {
     pub source: String,
     /// The value of `source` if it is written, and otherwise the start of the file.
     pub source_span: Span,
-    /// `edition`: one of [`EDITIONS`], for the rules of the language that the package is written with. The newest if it isn't there.
+    /// `edition`: one of [`EDITIONS`], for the rules of the language that the package is written with. The first if it isn't there, also
+    /// when there are others.
     pub edition: &'static str,
     /// `language`: the one that the texts of the package are written in, with its place. English if it isn't there.
     pub language: Option<(String, Span)>,
@@ -157,7 +158,8 @@ pub fn read_size(text: &str) -> Option<u64> {
     Some((number * unit).round() as u64)
 }
 
-/// The editions of the language, the newest last.
+/// The editions of the language, the newest last. The first is the one of every package that names none, for good: otherwise a newer Mosaic would read it by
+/// other rules.
 pub const EDITIONS: &[&str] = &["2027"];
 
 /// What a program with a window is painted with: the graphics card, or the processor alone.
@@ -367,7 +369,7 @@ impl Reader<'_> {
             version: Version::default(),
             source: "src".into(),
             source_span: start,
-            edition: newest_edition(),
+            edition: EDITIONS[0],
             language: None,
             renderer: None,
             max_script: None,
@@ -981,12 +983,22 @@ impl Reader<'_> {
                 .iter()
                 .map(|name| format!("`\"{name}\"`"))
                 .collect();
-            let message = format!("there is no edition `{text}`");
+            let known = known.join(", ");
+            let is_year = text.len() == 4 && text.bytes().all(|b| b.is_ascii_digit());
+            let (message, note) = if is_year && EDITIONS.iter().all(|edition| *edition < text) {
+                (
+                    format!("edition `{text}` needs a newer `mosaic`"),
+                    format!(
+                        "This is {}, which knows {known}.",
+                        env!("CARGO_PKG_VERSION")
+                    ),
+                )
+            } else {
+                let message = format!("there is no edition `{text}`");
+                (message, format!("This Mosaic knows {known}."))
+            };
             self.errors
-                .push(Diagnostic::error(CODE, value.span, message).note(format!(
-                    "This Mosaic knows {}. A newer Mosaic may know more.",
-                    known.join(", ")
-                )));
+                .push(Diagnostic::error(CODE, value.span, message).note(note));
         }
         found.copied()
     }
@@ -1105,11 +1117,6 @@ impl Reader<'_> {
         }
         self.errors.push(error);
     }
-}
-
-/// The one that a package has if it doesn't say another.
-fn newest_edition() -> &'static str {
-    EDITIONS.last().expect("there is at least one edition")
 }
 
 /// `"2027"` or `2027`, which is no language that people speak.

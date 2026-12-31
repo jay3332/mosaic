@@ -340,7 +340,7 @@ All paths that begin with `guide/` lead into this folder then, for all five func
 
 **Package file.** `mosaic.toml` holds name, version, dependencies and native link settings. It is optional: a single file is a package. Sources are in `src` unless `source` says otherwise.
 
-`edition = "2027"` at the top says with which rules of the language the package is written. `mosaic new` writes it, and a package without it has the newest ones. `"2027"` is the only edition that exists, so today the key promises something and changes nothing: a later edition may have other rules, and this package keeps its own. An edition that a `mosaic` doesn't know is a mistake that names those it knows. Each package has its own, whatever the one that uses it says.
+`edition = "2027"` at the top says with which rules of the language the package is written. `mosaic new` writes it, and a package without it has those of `"2027"`, also when there are later ones. `"2027"` is the only edition that exists, so today the key promises something and changes nothing: a later edition may have other rules, and this package keeps its own. An edition that a `mosaic` doesn't know is a mistake that names those it knows, and says that a later one needs a newer `mosaic`. Each package has its own, whatever the one that uses it says.
 
 `language = "de"` at the top is something else: the language that the texts of the package are written in ([languages.md](languages.md)).
 

@@ -17,7 +17,7 @@ Each file whose name ends like this is a module (#sec("lexical")). A package tha
   [`name`], [required], [the name of the package: lower-case letters, digits and `_`, starting with a letter],
   [`version`], [required], [the #t("package version")[version] of the package, as a string],
   [`source`], [`"src"`], [the _source root_: the folder with the modules, relative to the package],
-  [`edition`], [the newest], [the edition of this language that the package is written in, as a string. `"2027"` is the only one],
+  [`edition`], [`"2027"`], [the edition of this language that the package is written in, as a string. `"2027"` is the only one. A later one doesn't change the default],
   [`language`], [`"en"`], [the language that the texts of the package are written in (#sec("declarations-languages"))],
   [`dependencies.x`], [], [a package that imports find under the name `x` (#sec("declarations-dependencies"))],
   [`link.x`], [], [where the native library `x` is found (#sec("interop-extern"))],
