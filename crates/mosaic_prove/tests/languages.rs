@@ -49,7 +49,8 @@ fn said(source: &str, translations: &[(&str, &str)]) -> String {
     lines.join("\n")
 }
 
-/// A component with a text beside a box of 200px. `before` is above it, and `parts` are parts of it.
+/// A component with a text beside a box of 200px. `before` is above it, and `parts` are parts of it. Larger text would have no room in any
+/// language.
 fn beside(text: &str, before: &str, parts: &str) -> String {
     format!(
         r#"{before}
@@ -64,6 +65,7 @@ component Actions {{
     assert forall t in self.texts {{ t.inside(self) }}
   }}
 }}
+app Small {{ text_scale = 1; window Main {{ Box(width: 1px, height: 1px) }} }}
 "#
     )
 }
@@ -196,6 +198,7 @@ component Actions {
     assert forall t in self.texts { t.inside(self) }
   }
 }
+app Small { text_scale = 1; window Main { Box(width: 1px, height: 1px) } }
 "#;
     let german = r#"
 "Discard" = "Weg"

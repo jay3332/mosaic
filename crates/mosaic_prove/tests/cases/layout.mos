@@ -22,7 +22,9 @@ component InviteRow {
     assert forall c in self.controls { c.width >= 44px && c.height >= 44px }  // proved
     assert forall c in self.controls { c.handles(click) }  // proved
     assert fits(self)  // proved
-    assert self.height == 76px  // proved
+    assert self.height >= 76px  // proved
+    // The name can be higher than the button if text is larger.
+    assert self.height == 76px  // refuted
   }
   spec {
     // Without a limit it can be too narrow.

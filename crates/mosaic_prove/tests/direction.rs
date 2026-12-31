@@ -135,6 +135,7 @@ fn verdicts_of_bar(source: String) -> [Verdict; 2] {
     let checked = mosaic_check::check(&project);
     assert!(!checked.diagnostics.iter().any(|d| d.is_error()));
     let options = MonoOptions {
+        exported: true,
         specs: true,
         ..MonoOptions::app()
     };
@@ -161,7 +162,7 @@ fn statements_hold_for_each_size_of_text() {
     ] {
         let bar = format!(
             r#"
-component Bar {{
+export component Bar {{
   Column(width: 200px, height: 60px) {{ Box(width: 100px, height: {height}) }}
   spec {{ assert self.children[0].height <= {usual}px }}
   spec {{ assert self.children[0].height <= {most}px }}

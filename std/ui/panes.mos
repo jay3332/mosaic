@@ -972,7 +972,7 @@ component RatingInRow {
   Row(gap: space.md) {
     Text("Handmade ceramic pour-over coffee dripper with a wooden stand", overflow: .ellipsis)
     Rating(average: 4.3, id: "stars")
-    Text("4.3 (1,204 people)", min_width: 0px)
+    Text("4.3 (1,204 people)")
   }
 }
 

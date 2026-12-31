@@ -6,7 +6,7 @@ Paths: crates/mosaic_{prove,fuzz,ir,interp}, std/ui
 
 This goes on from [`prove-right`](prove-right.md) as of `627a4541b`, on `local/all-next`.
 
-**What was compiled and what wasn't.** The Tool build of `24e505e68` succeeded: everything here, with `main` as of `0a90b3430`. Only `741b7149f`, two numbers in `NumberField`, came after it. The tests of this branch haven't run yet.
+**What was compiled and what wasn't.** The Tool build of `d1a72933d` succeeded. On `741b7149f`, `mosaic_ir` (247), `mosaic_fuzz` (74) and 104 tests of `mosaic_prove` have passed on another machine, `library`, `programs` and `agree` among them. Eight tests of `mosaic_prove` and a picture of `mosaic_interp` failed, see below. The repairs aren't compiled yet.
 
 ## Done
 
@@ -25,13 +25,23 @@ This goes on from [`prove-right`](prove-right.md) as of `627a4541b`, on `local/a
 | `SelectionBar` | At 200 %, its cross began 1 px outside | It begins at the edge |
 | `NumberField` | The least width that it asks for left out its border, so a number had 2 px too little there. At 200 %, one with eleven characters made the field wider than 320 px | The border counts, and a number that long scrolls |
 | `TileList` with boxes | From 150 % on, a tile could be narrower than the box in it | The least width of a tile counts the padding on both sides |
-| `RatingInRow`, a test | Its text stuck out at 200 % | It may break |
 
 At the usual size, these look as before, except that a `NumberField` with a label goes to the next line of a `Flow` 2 px earlier. It cuts nothing off there, since no `int` is that long.
 
 **Pictures.** I found none in the repository that shows one of these at larger text: the golden pictures of `mosaic_paint` have none of them, and the previews, the gallery and `site/shots` are made at the usual size. What can look different is what tools make on demand at larger text: `mosaic render`, `tree` and `audit` of a program with `SelectionBar`, `TileList` with boxes or `NumberField`. The preview in a window now makes the text of a component without an `app` as large as the system says, too. The tools don't make it larger twice, because they tell the program the usual size and enlarge its tokens themselves. I read this in the code and haven't seen it run.
 
-New exceptions in `tests/library.rs`, each with its reason: `TimeCells`, `NumberedStep` and `Panel`. Each of them only sticks out by itself, and what is around it in the library leaves it more room.
+New exceptions in `tests/library.rs`, each with its reason: `TimeCells`, `NumberedStep` and `Panel` only stick out by themselves, and what is around them in the library leaves them more room. `RatingInRow` is a test, whose text has no room at 200 % in 320 px.
+
+## What the tests found
+
+| Test | Why it failed | Now |
+| --- | --- | --- |
+| `background.rs` | A real loss: with six sizes of text the solver reads several times as many facts for each step, and the search for the way to a state ended before it was there. The same happened in an app that follows the size of text | Where no way was found, the usual size is asked alone. Only an example counts from there, never a proof. It isn't done for `fits`, which nobody wrote |
+| `direction.rs` | The test left out a component that no app uses | It keeps what is exported |
+| `languages.rs`, five tests | At 200 % the texts stick out in every language | The programs have an app with `text_scale = 1`, since they are about languages |
+| `spec.rs`, `InviteRow` | It is 76 px high at the usual size, and higher with larger text | The test says both, and the example in the specification says which size it means |
+| `messages.rs`, `overflow` | Other words, since larger text counts there too | Open: the new words have to be read first |
+| `mosaic_interp`, `RatingInRow` at 390 px | It may break since `2d9c6a027`, and did so at the usual size too | It is as it was before |
 
 ## How it was tested
 
@@ -48,7 +58,7 @@ With the command of `24e505e68`:
 - Of 13 small components with a condition on the items of a list and a wrong statement, 11 were unknown with `627a4541b`. All 13 are refuted.
 - The statements in `honest/layouts.mos` and `cases/lists.mos` have the answers that stand beside them, and so have `Watches`, `Photo` and `Asks` in `honest/all.mos`.
 - `Steps`, the component for a test in `lists.mos`, had lost its example with `a49b81919`. It has it again in an app with `text_scale = 1`. Without an app it is asked at six sizes now and unknown, since that takes too long; at the usual size alone it was refuted.
-- In a program without an app, `NumberField` was the only component of the library that stuck out and isn't an exception in `tests/library.rs`. `741b7149f` is for that.
+- In a program without an app, `NumberField` was the only component of the library that stuck out and isn't an exception in `tests/library.rs`. With `741b7149f` it is proved, and so is `Minutes`.
 
 The library with `17b856c1d` and `24e505e68`, one after the other on this machine, which was busy, so single times mean little:
 
@@ -63,8 +73,8 @@ Of the 501 s more, `ChipField` takes 131, `RowList` 65, `Table` 44, `TileList` 4
 
 ## Not confirmed
 
-- All tests, and the time of the whole library next to `main`.
-- That `NumberField` fits with `741b7149f`: I worked it out by hand, and the next Tool build shows it.
+- What was repaired after the tests, and the words of `overflow`.
+- The time of the whole library next to `main`.
 
 ## Questions
 

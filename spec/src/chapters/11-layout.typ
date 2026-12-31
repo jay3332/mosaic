@@ -298,7 +298,7 @@ component InviteRow {
   }
 }
 ```
-Say that the button's text makes $N = 90$. The bases are 40, 0 and 90. 134 are left over, and all of it goes to the text: the widths are 40, 134 and 90, at 16, 68 and 214. The content is 44 high, so the row is 76 high. The avatar is at $y = 16 + (44 - 40)\/2 = 18$.]
+Say that the button's text makes $N = 90$. The bases are 40, 0 and 90. 134 are left over, and all of it goes to the text: the widths are 40, 134 and 90, at 16, 68 and 214. With text of the usual size, the content is 44 high, so the row is 76 high. The avatar is at $y = 16 + (44 - 40)\/2 = 18$.]
 
 === Baselines <layout-baselines>
 
