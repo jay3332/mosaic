@@ -65,6 +65,8 @@ static fx length_of(fx limit, fx whole, fx content, fx none) {
 }
 static fx limit_x(const node *c, fx w, fx whole) {
   const look *l = &c->look;
+  // Most views have no limit, and most texts have room.
+  if (l->min_width == NONE && l->max_width == NONE && (c->kind != MOS_NODE_TEXT || whole < 0 || w <= whole)) return w;
   fx content = least(c->natural, most(whole, c->least));
   // A word that is longer than its place breaks.
   bool keeps = c->kind == MOS_NODE_TEXT && whole >= 0 && l->width_is != MOS_EXTENT_LENGTH && l->width_is != MOS_EXTENT_PART;
@@ -73,6 +75,7 @@ static fx limit_x(const node *c, fx w, fx whole) {
 // As narrow as it can get in a line. A least width takes the place of that of the content.
 static fx narrowest(const node *c, fx whole) { return limit_x(c, c->look.min_width == NONE ? c->least : 0, whole); }
 static fx limit_y(const node *c, fx h, fx whole) {
+  if (c->look.min_height == NONE && c->look.max_height == NONE) return h;
   return between(h, length_of(c->look.min_height, whole, c->high, 0), length_of(c->look.max_height, whole, c->high, LIMITLESS));
 }
 
