@@ -1,7 +1,7 @@
 # The prover: packages at every size of text, and examples for lists
 
 Status: working
-Updated: 2026-12-30 23:25 UTC
+Updated: 2026-12-31 00:13 UTC
 Paths: crates/mosaic_{prove,fuzz,ir,interp}, std/ui
 
 This goes on from [`prove-right`](prove-right.md) as of `627a4541b`, on `local/all-next`.
