@@ -1,7 +1,7 @@
 # Benchmarks that anyone can repeat
 
 Status: working
-Updated: 2026-12-30 16:27 UTC
+Updated: 2026-12-31 00:31 UTC
 Paths: `bench/`, `.github/workflows/bench.yml`, `site/lib/content.mjs`, `site/src/site.mos`
 
 Row 4 of section 7 in [reach.md](../../design/reach.md): one command, and a page with date, machine and versions.
@@ -43,7 +43,9 @@ What was wrong beyond the many steps:
 ## How it was tested
 
 - `node --test bench/test.mjs`, five tests with made-up results: what is kept, what is found, what is refused, and the page.
-- The run on GitHub: still to come.
+- `bench.yml` on GitHub's computer. Without `--fetch` the command said what it would download and stopped. With it, it got everything, built Mosaic, measured, and wrote a file that the page refuses. Mosaic's four pages say the same as the hand-written ones after every step, and its three programs with a window and those of GTK are right: [52868334139](https://github.com/jay3332/mosaic/actions/runs/52868334139), at 49b6dc26f, before the shared branch was taken in.
+- Two runs before that found what only shows on another computer: Babel looked for its presets in the folder where somebody starts the command, and the load average still had the compiler in it, so that the page would have refused a full run on a quiet computer too. `bench/web` now waits up to five minutes for that.
+- Not tried by anybody: the full form, `bench/large` through this command, and macOS. Qt was left out in the runs, because the workflow doesn't install it.
 
 ## Questions
 
