@@ -1,0 +1,348 @@
+//! The sounds of the instruments, worked out from sine waves and noise. There is no recording in this program: a tone is computed when it is
+//! needed for the first time, in the background, and then played higher or lower for the keys around it.
+
+import std.binary.{Bytes, encode, encode_items}
+
+/// Samples in a second.
+const rate: int = 32000
+
+/// How an instrument sounds. The 128 of General MIDI share these.
+export enum Timbre {
+  case piano
+  case bell
+  case organ
+  case plucked
+  case bass
+  case strings
+  case brass
+  case reed
+  case flute
+  case lead
+  case pad
+  case kick
+  case snare
+  case clap
+  case closed_hat
+  case open_hat
+  case cymbal
+  case tom
+  case block
+
+  computed is_drum: bool = match self {
+    case kick | snare | clap | closed_hat | open_hat | cymbal | tom | block => true
+    case _ => false
+  }
+
+  /// How long it still sounds after its key is up.
+  computed release: Duration = match self {
+    case piano | reed | flute | brass | organ | lead => 120ms
+    case bass | plucked => 90ms
+    case strings => 260ms
+    case bell | pad => 500ms
+    case _ => 40ms
+  }
+
+  /// How loud it is beside the others.
+  computed level: float = match self {
+    case piano | kick => 0.87
+    case bell | plucked | snare | tom | bass => 0.70
+    case strings | pad => 0.42
+    case organ | lead | brass | reed | flute | clap | block => 0.48
+    case closed_hat | open_hat | cymbal => 0.36
+  }
+}
+
+/// The timbre for a program of General MIDI, from 0 to 127. They are in 16 groups of 8.
+export func timbre_of(program: int) -> Timbre = match program / 8 {
+  case 0 => .piano
+  case 1 | 14 => .bell
+  case 2 => .organ
+  case 3 | 13 => .plucked
+  case 4 => .bass
+  case 5 => if program == 45 || program == 46 { .plucked } else if program == 47 { .tom } else { .strings }
+  case 6 => if program == 55 { .brass } else { .strings }
+  case 7 => .brass
+  case 8 => .reed
+  case 9 => .flute
+  case 10 => .lead
+  case _ => .pad
+}
+
+/// A sound that is computed once: for drums only one, for the others one in each octave.
+export struct Tone {
+  timbre: Timbre
+  /// The key that it is computed for.
+  center: int
+
+  /// The whole sound as a WAV file.
+  func recording() -> Bytes = wav(if timbre.is_drum { beat(timbre) } else { sing(timbre, pitch(center)) })
+}
+
+/// What to play for a key, and how much faster.
+export struct Pitched {
+  tone: Tone
+  speed: float
+}
+
+export func tone_for(program: int, number: int) -> Pitched {
+  let timbre = timbre_of(program)
+  let center = ((number + 6) / 12 * 12).clamp(24, 108)
+  return Pitched(Tone(timbre, center), speed: speed_for(number - center))
+}
+
+/// The drum on a key, as General MIDI has them.
+export func drum_for(number: int) -> Pitched = match number {
+  case 35 | 36 => drum(.kick)
+  case 38 | 40 => drum(.snare)
+  case 37 | 39 => drum(.clap)
+  case 42 | 44 | 54 | 69 | 70 => drum(.closed_hat)
+  case 46 => drum(.open_hat)
+  case 49 | 52 | 55 | 57 => drum(.cymbal)
+  case 51 | 53 | 59 => Pitched(Tone(.cymbal, 60), speed: 1.3)
+  case 41 | 43 | 45 | 47 | 48 | 50 => Pitched(Tone(.tom, 60), speed: speed_for((number - 45) * 2))
+  case _ => Pitched(Tone(.block, 60), speed: speed_for((number - 70).clamp(-12, 12)))
+}
+
+func drum(timbre: Timbre) -> Pitched = Pitched(Tone(timbre, 60), speed: 1.0)
+
+func speed_for(steps: int) -> float = (2.0).pow(float(steps) / 12.0)
+
+/// The frequency of a key: 440 for the A above the middle C.
+func pitch(number: int) -> float = 440.0 * (2.0).pow(float(number - 69) / 12.0)
+
+/// One wave in a sound.
+struct Partial {
+  frequency: float
+  level: float
+  /// After this many seconds only a third is left. 0 is for never.
+  decay: float = 0.0
+}
+
+func sing(timbre: Timbre, base: float) -> List<float> {
+  // Low strings swing longer than high ones.
+  let length = (260.0 / base).pow(0.45).clamp(0.35, 2.2)
+  return match timbre {
+    case piano => shaped(
+      add(
+        (1..16).flat_map(
+          k => run(() => {
+            let n = float(k)
+            // A stiff string is a little too high in its upper waves, and the hammer hits it at an eighth.
+            let frequency = base * n * (1.0 + 0.0004 * n * n).sqrt()
+            let level = (n * float.pi / 8.3).sin().abs() / n.pow(1.15) + if k == 1 { 0.25 } else { 0.0 }
+            let decay = 1.5 * length / (1.0 + 0.32 * (n - 1.0))
+            // Two strings for a key, almost alike.
+            return [
+              Partial(frequency * 0.9997, level * 0.6, decay: decay),
+              Partial(frequency * 1.0004, level * 0.4, decay: decay * 1.7),
+            ]
+          }),
+        ),
+        5.0,
+      ),
+      attack: 0.002,
+    )
+    case bell => shaped(
+      add(
+        [(1.0, 1.0, 1.6), (2.76, 0.45, 0.9), (5.4, 0.25, 0.45), (8.93, 0.12, 0.2)].map(
+          p => Partial(base * p.0, p.1, decay: p.2 * length * 1.3),
+        ),
+        4.0,
+      ),
+      attack: 0.001,
+    )
+    case plucked => shaped(
+      add(
+        (1..14).map(
+          k => Partial(
+            base * float(k),
+            (float(k) * float.pi / 5.3).sin().abs() / float(k),
+            decay: 0.9 * length / (1.0 + 0.45 * float(k - 1)),
+          ),
+        ),
+        3.5,
+      ),
+      attack: 0.0015,
+    )
+    case bass => shaped(
+      add(
+        (1..9).map(
+          k => Partial(base * float(k), 1.0 / float(k).pow(1.4), decay: 2.2 * length / float(k).pow(0.7)),
+        ),
+        6.0,
+      ),
+      attack: 0.004,
+    )
+    case organ => shaped(
+      add([1, 2, 3, 4, 6, 8].map(k => Partial(base * float(k), 1.0 / float(k).pow(0.8))), 9.0),
+      attack: 0.012,
+    )
+    case strings => shaped(add(together(base, 12, 1.15, 0.0032), 9.0), attack: 0.11)
+    case pad => shaped(add(together(base, 7, 1.5, 0.0045), 9.0), attack: 0.32)
+    case brass => shaped(add(together(base, 12, 0.85, 0.0008), 9.0), attack: 0.045)
+    case lead => shaped(add(together(base, 14, 1.0, 0.0018), 9.0), attack: 0.008)
+    // A reed is closed at one end, so every second wave is weak.
+    case reed => shaped(
+      add(
+        (1..12).map(k => Partial(base * float(k), if k % 2 == 1 { 1.0 } else { 0.22 } / float(k).pow(1.05))),
+        9.0,
+      ),
+      attack: 0.03,
+    )
+    case _ => shaped(
+      add(
+        [Partial(base, 1.0), Partial(base * 2.0, 0.22), Partial(base * 3.0, 0.08), Partial(base * 4.0, 0.02)],
+        9.0,
+      ),
+      attack: 0.05,
+    )
+  }
+}
+
+/// Several players of one note, who are never quite alike.
+func together(base: float, count: int, soft: float, apart: float) -> List<Partial> =
+  [-1.0, 0.15, 0.9].flat_map(
+    side => (1..count).map(k => Partial(base * float(k) * (1.0 + side * apart), 1.0 / float(k).pow(soft))),
+  )
+
+/// The sum of these waves. Each value of a wave follows from the two before it, so there is one sine for each and not one for each sample.
+func add(partials: List<Partial>, seconds: float) -> List<float> {
+  let count = (seconds * float(rate)).round()
+  var sum = List.filled(count, 0.0)
+  for (i, partial) in partials.enumerated() {
+    // Nobody hears more, and played higher it would become another tone.
+    if partial.frequency < 11000.0 {
+      let turn = 2.0 * float.pi * partial.frequency / float(rate)
+      let keep = if partial.decay > 0.0 { (-1.1 / (partial.decay * float(rate))).exp() } else { 1.0 }
+      let near = 2.0 * keep * turn.cos()
+      let far = keep * keep
+      // They don't all begin at the same place, which would be a click.
+      let begin = float(i) * 1.7
+      var before = partial.level * (begin - turn).sin() / keep
+      var now = partial.level * begin.sin()
+      for at in 0..<count {
+        sum[at] += now
+        let next = near * now - far * before
+        before = now
+        now = next
+      }
+    }
+  }
+  return sum
+}
+
+/// As loud as it can be, with a soft beginning and a soft end.
+func shaped(wave: List<float>, attack: float, end: float = 0.4) -> List<float> {
+  let peak = max(wave.map(v => v.abs()).max(), 0.0001)
+  let rise = max(attack * float(rate), 1.0)
+  let fall = end * float(rate)
+  let count = wave.count
+  return wave
+    .enumerated()
+    .map(w => w.1 / peak * 0.95 * min(1.0, float(w.0) / rise) * min(1.0, float(count - w.0) / fall))
+}
+
+/// A drum: noise, a falling tone, or both.
+func beat(timbre: Timbre) -> List<float> = match timbre {
+  case kick =>
+    shaped(fall(from: 170.0, to: 48.0, drop: 0.035, decay: 0.16, seconds: 0.6), attack: 0.001, end: 0.1)
+  case tom =>
+    shaped(fall(from: 190.0, to: 110.0, drop: 0.06, decay: 0.2, seconds: 0.8), attack: 0.001, end: 0.1)
+  case snare => shaped(
+    noise(0.35, decay: 0.075, bright: 0.55)
+      .zip(fall(from: 260.0, to: 180.0, drop: 0.02, decay: 0.07, seconds: 0.35))
+      .map(p => p.0 * 0.8 + p.1 * 0.6),
+    attack: 0.0005,
+    end: 0.05,
+  )
+  case clap => shaped(noise(0.3, decay: 0.06, bright: 0.4), attack: 0.006, end: 0.05)
+  case closed_hat => shaped(noise(0.14, decay: 0.022, bright: 0.96), attack: 0.0005, end: 0.03)
+  case open_hat => shaped(noise(0.7, decay: 0.17, bright: 0.96), attack: 0.0005, end: 0.1)
+  case cymbal => shaped(noise(2.4, decay: 0.55, bright: 0.9), attack: 0.001, end: 0.4)
+  case _ => shaped(
+    add([Partial(880.0, 1.0, decay: 0.035), Partial(2310.0, 0.4, decay: 0.015)], 0.25),
+    attack: 0.0005,
+    end: 0.05,
+  )
+}
+
+/// A tone that begins high and falls, as a skin does that was hit.
+func fall(from: float, to: float, drop: float, decay: float, seconds: float) -> List<float> {
+  var angle = 0.0
+  var out: List<float> = []
+  for i in 0..<(seconds * float(rate)).round() {
+    let time = float(i) / float(rate)
+    out.push(angle.sin() * (-time / decay).exp())
+    angle += 2.0 * float.pi * (to + (from - to) * (-time / drop).exp()) / float(rate)
+  }
+  return out
+}
+
+/// Noise that is the same each time. `bright` takes low tones away: 0 leaves all of them.
+func noise(seconds: float, decay: float, bright: float) -> List<float> {
+  var seed: int64 = 20261231
+  var last = 0.0
+  var out: List<float> = []
+  let keep = (-1.0 / (decay * float(rate))).exp()
+  var level = 1.0
+  for _ in 0..<(seconds * float(rate)).round() {
+    seed = (seed * 16807) % 2147483647
+    let value = seed.to_float() / 1073741823.5 - 1.0
+    out.push((value - last * bright) * level)
+    last = value
+    level *= keep
+  }
+  return out
+}
+
+/// A WAV file with one channel of 16 bits.
+func wav(wave: List<float>) -> Bytes {
+  let size = wave.count * 2
+  var data: Bytes = "RIFF"
+    .to_bytes()
+    .concat(encode(size + 36, .little))
+    .concat("WAVEfmt ".to_bytes())
+    .concat(encode(16, .little))
+    .concat(encode_items<int16>([1, 1], .little))
+    .concat(encode(rate, .little))
+    .concat(encode(rate * 2, .little))
+    .concat(encode_items<int16>([2, 16], .little))
+    .concat("data".to_bytes())
+    .concat(encode(size, .little))
+  // Two bytes for each sample, the low one first.
+  for value in wave {
+    let sample = (value.clamp(-1.0, 1.0) * 32767.0).round() & 0xffff
+    data.push(uint8.from(sample & 0xff) ?? 0)
+    data.push(uint8.from(sample >> 8) ?? 0)
+  }
+  return data
+}
+
+test "a key is played from the tone of its octave" {
+  expect tone_for(program: 0, number: 60) == Pitched(Tone(.piano, 60), speed: 1.0)
+  expect tone_for(program: 0, number: 65).tone.center == 60
+  expect tone_for(program: 0, number: 66).tone.center == 72
+  expect (tone_for(program: 40, number: 66).speed - 0.7071).abs() < 0.0001
+  expect tone_for(program: 40, number: 66).tone.timbre == .strings
+}
+
+test "a recording is a WAV file that is neither silent nor too loud" {
+  for timbre in Timbre.cases {
+    let wave = if timbre.is_drum { beat(timbre) } else { sing(timbre, pitch(60)) }
+    let peak = wave.map(v => v.abs()).max()
+    expect peak > 0.5 && peak <= 1.0
+    expect (wave.last ?? 1.0).abs() < 0.001
+  }
+  let data = Tone(.closed_hat, 60).recording()
+  expect data.take(4) == "RIFF".to_bytes()
+  expect data.count == 44 + 4480 * 2
+}
+
+test "the tone for A swings 440 times in a second" {
+  let wave = sing(.flute, pitch(69)).slice(rate, rate * 2)
+  var ups = 0
+  for i in 1..<wave.count {
+    if wave[i - 1] < 0.0 && wave[i] >= 0.0 { ups += 1 }
+  }
+  expect (ups - 440).abs() <= 1
+}

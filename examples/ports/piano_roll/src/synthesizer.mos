@@ -1,0 +1,218 @@
+//! Lets the messages of the player be heard: an `output` that plays the tones of `tones.mos` with `sounds`.
+
+import editor.{editor}
+import midi.{
+  ChannelMessage, all_notes_off, all_sounds_off, expression, pan, reset_controllers, sustain, volume,
+}
+import output.{output}
+import player.{Sent}
+import std.media.{Media, Playing, sounds}
+import std.tasks.{until}
+import std.test.{TestClock, TestSounds}
+import std.threads.{in_background}
+import std.time.{Instant}
+import std.ui.{Button}
+import tones.{Pitched, Timbre, Tone, drum_for, tone_for}
+
+/// The channel whose keys are drums.
+const drums: int = 9
+
+/// What a channel was told last.
+struct Channel {
+  program: int = 0
+  volume: int = 100
+  expression: int = 127
+  pan: int = 64
+  /// The pedal is down.
+  is_sustained: bool = false
+
+  /// How loud a note is, from 0 to 1.
+  func loudness(velocity: int) -> float =
+    (float(velocity) / 127.0).pow(1.5) * float(volume) / 127.0 * float(expression) / 127.0
+}
+
+/// A key that is down, or whose tone the pedal holds.
+struct Voice {
+  id: int
+  channel: int
+  number: int
+  timbre: Timbre
+  is_up: bool = false
+}
+
+func sound_of(channel: int, program: int, number: int) -> Pitched =
+  if channel == drums { drum_for(number) } else { tone_for(program: program, number: number) }
+
+export service Synthesizer for output {
+  consume clock, editor, sounds
+
+  state channels: List<Channel> = List.filled(16, Channel())
+  state voices: List<Voice> = []
+  state last_id: int = 0
+  /// What sounds or is about to, by the numbers of the voices.
+  state playing: Map<int, Playing> = [:]
+  state tones: Map<Tone, Media> = [:]
+  /// The tones that are ready or being computed.
+  state asked: Set<Tone> = []
+
+  mount {
+    name = "Built-in Sounds"
+    is_silent = false
+    prepare_song()
+  }
+  // A song can begin at once, because its tones are made when it is opened.
+  watch editor.opened { prepare_song() }
+
+  func prepare_song() {
+    for track in editor.song.tracks {
+      let program = track.patch_at(0).program
+      for number in Set.from(track.notes.map(n => n.number)) {
+        prepare(sound_of(track.channel ?? 0, program, number).tone)
+      }
+    }
+  }
+
+  async func prepare(tone: Tone) {
+    if asked.contains(tone) { return }
+    asked.insert(tone)
+    let data = await in_background(() => tone.recording())
+    tones[tone] = Media.bytes(data)
+  }
+
+  func send(messages: List<Sent>) {
+    for sent in messages {
+      if let .channel(channel, message) = sent.message { take(channel, message, sent.delay) }
+    }
+  }
+
+  func take(channel: int, message: ChannelMessage, delay: float) {
+    match message {
+      case note_on(number, 0) => lift(channel, number, delay)
+      case note_on(number, velocity) => strike(channel, number, velocity, delay)
+      case note_off(number, _) => lift(channel, number, delay)
+      case program_change(program) => channels[channel].program = program
+      case controller(number, value) => control(channel, number, value, delay)
+      // A sound that has begun can't be bent.
+      case _ {}
+    }
+  }
+
+  func control(channel: int, number: int, value: int, delay: float) {
+    if number == volume {
+      channels[channel].volume = value
+    } else if number == expression {
+      channels[channel].expression = value
+    } else if number == pan {
+      channels[channel].pan = value
+    } else if number == sustain {
+      channels[channel].is_sustained = value >= 64
+      if value < 64 { end(v => v.channel == channel && v.is_up, delay) }
+    } else if number == all_sounds_off || number == all_notes_off {
+      end(v => v.channel == channel, delay)
+    } else if number == reset_controllers {
+      channels[channel] = Channel(program: channels[channel].program)
+    }
+  }
+
+  func strike(channel: int, number: int, velocity: int, delay: float) {
+    end(v => v.channel == channel && v.number == number, delay)
+    let how = channels[channel]
+    let sound = sound_of(channel, how.program, number)
+    last_id += 1
+    let voice = Voice(id: last_id, channel: channel, number: number, timbre: sound.tone.timbre)
+    voices.push(voice)
+    let loudness = 1x * (how.loudness(velocity) * sound.tone.timbre.level)
+    let side = float(how.pan - 64) / 64.0
+    if tones.contains(sound.tone) {
+      begin(voice, sound, loudness, side, if delay > 0.0 { clock.now() + 1ms * delay } else { none })
+    } else {
+      begin_late(voice, sound, loudness, side)
+    }
+  }
+
+  func begin(voice: Voice, sound: Pitched, loudness: Ratio, side: float, at: Instant?) {
+    let media = tones[sound.tone] else { return }
+    playing[voice.id] = sounds.play(media, volume: loudness, speed: sound.speed, side: side, at: at)
+  }
+
+  /// Computes a tone that nobody has needed before, and begins as soon as it is there, if the key is still down.
+  async func begin_late(voice: Voice, sound: Pitched, loudness: Ratio, side: float) {
+    await prepare(sound.tone)
+    // Another note may have asked for it before.
+    await until(() => tones.contains(sound.tone))
+    if voices.any(v => v.id == voice.id) { begin(voice, sound, loudness, side, none) }
+  }
+
+  func lift(channel: int, number: int, delay: float) {
+    // A drum sounds until it is still.
+    if channel == drums { return }
+    if channels[channel].is_sustained {
+      for (i, voice) in voices.enumerated() {
+        if voice.channel == channel && voice.number == number { voices[i].is_up = true }
+      }
+    } else {
+      end(v => v.channel == channel && v.number == number, delay)
+    }
+  }
+
+  /// Ends some of the voices, `delay` milliseconds from now.
+  func end(which: (Voice) -> bool, delay: float) {
+    for voice in voices.filter(which) { fade(voice, delay) }
+    voices.remove_where(which)
+  }
+
+  async func fade(voice: Voice, delay: float) {
+    if delay > 0.0 { await clock.sleep(1ms * delay) }
+    if let sound = playing[voice.id] {
+      sound.stop(fade: voice.timbre.release)
+      playing.remove(voice.id)
+    }
+  }
+}
+
+/// Sends what it is given when it is pressed.
+component Keys {
+  property parts: List<(string, List<Sent>)>
+  consume output
+  Row {
+    for (name, messages) in parts { Button(name, on click => output.send(messages)) }
+  }
+}
+component Instrument {
+  property parts: List<(string, List<Sent>)>
+  provide output = Synthesizer() { Keys(parts: parts) }
+}
+
+func on(number: int, delay: float = 0.0, channel: int = 0) -> Sent =
+  Sent(message: .channel(channel, .note_on(number: number, velocity: 100)), delay: delay)
+
+test "notes play the tones for their keys, and drums have their own" {
+  let clock = TestClock()
+  let sounds = TestSounds()
+  let parts = [
+    (
+      "play",
+      [
+        on(60),
+        on(64, 50.0),
+        on(60, 90.0),
+        Sent(message: .channel(0, .note_off(number: 60, velocity: 0)), delay: 95.0),
+      ],
+    ),
+    ("drum", [on(42, 0.0, drums)]),
+    ("nothing", [on(60).with(message: .channel(0, .note_on(number: 60, velocity: 0)))]),
+  ]
+  let view = render Instrument(parts: parts) with { clock, sounds }
+  view.find(.button, "play").click()
+  clock.advance(1s)
+  // Two keys of one octave share a tone.
+  let piano = Media.bytes(Tone(.piano, 60).recording())
+  expect sounds.played.count == 3
+  expect sounds.played.all(m => m == piano)
+  view.find(.button, "drum").click()
+  clock.advance(1s)
+  expect sounds.played.last == Media.bytes(Tone(.closed_hat, 60).recording())
+  view.find(.button, "nothing").click()
+  clock.advance(1s)
+  expect sounds.played.count == 4
+}

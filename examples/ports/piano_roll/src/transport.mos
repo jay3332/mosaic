@@ -132,7 +132,7 @@ func bpm_text(bpm: float) -> string {
 /// From 1 to 512. Anything that isn't a number changes nothing.
 func read_bpm(text: string) -> float? = Locale.current().number(text).map(v => v.clamp(1.0, 512.0))
 
-/// Nothing is heard, so one can read what would be played.
+/// What the sound comes from. If nothing is heard, one can read what would be played.
 component OutputLine {
   consume desk
   consume output
@@ -149,7 +149,7 @@ component OutputLine {
         text_align: .end,
       )
     }
-    Icon(.volume_off, size: 14px, label: output.name)
+    Icon(if output.is_silent { .volume_off } else { .volume_2 }, size: 14px, label: output.name)
     if !desk.is_narrow { Text(output.name) }
   }
 }
