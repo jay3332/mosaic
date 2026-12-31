@@ -4,6 +4,7 @@
 
 import { attribute, escape, lines } from './highlight.mjs';
 import { plain } from './markdown.mjs';
+import { shelf, table } from './packages.mjs';
 
 /**
  * Each topic becomes one part, with its text, programs and tables, and there are joints only between topics.
@@ -56,6 +57,7 @@ export function html(blocks, context) {
         if (b.looks) return `<div class=looks>${context.looks(b.name, b.looks, b.alt)}</div>`;
         return `<div class="preview${b.window ? ' window' : ''}">${context.preview(b.name, b.alt)}</div>`;
       case 'icons': return context.icons(b.list);
+      case 'packages': return shelf(b.list);
       case 'files': return `<nav class="files${b.files.some(f => f.name.length > 14) ? ' long' : ''}" aria-label=Files><ul>${b.files.map(f => `<li><a href="${f.path ? attribute(context.link(`/${f.path}`)) : `#${f.id}`}"${f.path && f.path === b.at ? ' aria-current=page' : ''}><code>${escape(f.name)}</code></a> ${f.lines}</li>`).join('')}</ul></nav>`;
       case 'html': return b.html;
     }
@@ -67,7 +69,7 @@ export function html(blocks, context) {
     const is_on = goes_on(b);
     return `<figure class=code>${name}<pre${is_on ? ' class=on' : ''}><code>${is_on ? lines(text) : text}</code></pre></figure>`;
   };
-  return tiles(blocks.map(b => ({ html: block(b), whole: ['html', 'shots', 'icons'].includes(b.type), alone: OWN_TILE.has(b.type), first: b.type === 'heading' && b.level === 2 })));
+  return tiles(blocks.map(b => ({ html: block(b), whole: ['html', 'shots', 'icons', 'packages'].includes(b.type), alone: OWN_TILE.has(b.type), first: b.type === 'heading' && b.level === 2 })));
 }
 
 /** Whether lines without enough room go on in the next one. What a terminal shows has columns, and the lines of a long listing are looked at
@@ -150,6 +152,7 @@ export function markdown(blocks, context) {
       case 'members': return b.items.map(m => `- ${fence(m.code).join(m.code.replace(/\s*\n\s*/g, ' '))}${m.docs?.length ? `: ${line(m.docs)}` : ''}`).join('\n');
       case 'shots': case 'preview': return '';
       case 'icons': return b.list.map(i => `- \`.${i.name}\`${i.words && `: ${i.words}`}`).join('\n');
+      case 'packages': return block(table(b.list));
       case 'files': return b.files.map(f => `- ${f.path ? `[\`${f.name}\`](${context.link(`/${f.path}`)})` : `\`${f.name}\``}, ${f.lines} lines`).join('\n');
       case 'html': return b.markdown ?? '';
     }

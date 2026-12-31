@@ -34,7 +34,7 @@ for (const f of files.filter(f => f.endsWith('.node.mjs'))) {
   report(f, await runTests(name, test => watch.postMessage([f, test])));
 }
 
-// Browser tests start with a line that says how to build them: without which parts, or with DEV, which the others don't have, and whether with the style sheet of programs.
+// Browser tests start with a line that says how to build them: without which parts, or with DEV, which the others don't have, whether with the style sheet of programs, and whether for pages of others.
 const inBrowser = files.filter(f => f.endsWith('.page.js'));
 if (inBrowser.length) {
   const { chromium } = createRequire(import.meta.url)('playwright');
@@ -64,17 +64,21 @@ if (inBrowser.length) {
       });
     } else if (page === 'pictures') {
       answer.writeHead(200, { 'content-type': 'application/octet-stream' }).end(readFileSync(join(here, '../../../mosaic_image/tests/data', basename(rest))));
+    } else if (page === 'films') {
+      answer.writeHead(200, { 'content-type': 'video/webm' }).end(readFileSync(join(here, '../../../mosaic_media/tests/files', basename(rest))));
     } else answer.writeHead(200, { 'content-type': 'text/html' }).end(pages.get(page) || pages.get(request.headers.referer?.split('/')[3]) || '');
   });
   sockets(server);
   await new Promise(done => server.listen(0, '127.0.0.1', done));
-  const browser = await chromium.launch();
+  // Without a window it would let everything play at once, which it does nowhere else.
+  // Its microphone beeps, and is never the one of this computer.
+  const browser = await chromium.launch({ args: ['--autoplay-policy=document-user-activation-required', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
   for (const f of inBrowser) for (const small of [false, true]) {
     watch.postMessage([f]);
-    const [first] = readFileSync(join(here, f), 'utf8').split('\n'), without = /without ([A-Z, ]+)/.exec(first)?.[1].split(/, */) || (first.includes('with DEV') ? [] : ['DEV']);
+    const [first] = readFileSync(join(here, f), 'utf8').split('\n'), without = /without ([A-Z, ]+)/.exec(first)?.[1].split(/, */) || (first.includes('with DEV') ? [] : ['DEV']), unwanted = first.includes('with GUEST') ? without : [...without, 'GUEST'];
     const sheet = first.includes('with the real sheet') ? `@layer { ${css} ${layout} }`
       : css + ' #stage * { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid } .L { position: fixed; inset: 0 auto auto 0; max-width: 100%; max-height: 100% }';
-    const code = await bundle('start', Object.keys(parts).filter(p => !without.includes(p)), {
+    const code = await bundle('start', Object.keys(parts).filter(p => !unwanted.includes(p)), {
       small, contents: `import ${JSON.stringify(join(here, f))}; import { runTests } from ${JSON.stringify(join(here, 'check.js'))}; globalThis.runTests = runTests;`,
     });
     const id = f.replace(/\W/g, '-') + small;

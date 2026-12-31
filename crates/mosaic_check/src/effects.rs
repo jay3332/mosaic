@@ -294,10 +294,16 @@ impl<'a> Checker<'a> {
             || info.source.func().is_some_and(|ast| ast.is_intrinsic)
     }
 
-    /// Whether this is `system.platform`, or what a program for the command line was called with. It asks nothing, since it never changes while
-    /// the program runs.
+    /// Whether this is `system.platform`, what a program for the command line was called with, or the picture of a player or of the camera. It asks
+    /// nothing, since it never changes while the program runs: a picture stays the same one, whatever is seen in it.
     fn is_platform(&self, id: FuncId) -> bool {
-        const FIXED: [&str; 3] = ["cli.fact", "cli.given", "system.platform"];
+        const FIXED: [&str; 5] = [
+            "camera.sight",
+            "cli.fact",
+            "cli.given",
+            "system.platform",
+            "tape.picture",
+        ];
         self.is_std_func(id) && FIXED.contains(&self.program.funcs[id].name.as_str())
     }
 

@@ -843,10 +843,15 @@ export component Slider<T: Steppable> {
   property name: (T) -> Words = v => v.slider_text()
   /// Shows only the track. The label and the value are still said to assistive technology.
   property hide_label: bool = false
+  /// For a value that goes on by itself, such as the place in a song. While it has the focus, only a key or a drag makes its words new, or a screen reader
+  /// would never stop talking.
+  property steady: bool = false
   /// It was moved. While somebody pulls it, this comes again and again.
   event change(value: T)
   consume control_taps, haptics, system
   state held = false
+  /// What was said last of a `steady` one that has the focus.
+  state said: T? = none
   /// It has the focus, and was last used with a key.
   state by_key = false
   /// What pulls it.
@@ -857,6 +862,7 @@ export component Slider<T: Steppable> {
   computed least = low.as_float()
   computed most = high.as_float()
   computed pace = step.as_float()
+  computed told = said ?? value
   computed part = 1x * ((value.as_float() - least) / max(most - least, 0.000001)).clamp(0.0, 1.0)
   /// Round, and never lower than the line of a terminal.
   computed thumb_height = max(control.thumb, 16px)
@@ -872,6 +878,7 @@ export component Slider<T: Steppable> {
   /// Goes to the nearest value that is possible.
   func put(v: float) {
     let next = T.from_float(nearest(v))
+    if said != none { said = next }
     if next.as_float() != value.as_float() { change(next) }
   }
   /// The same for something that pulls it.
@@ -904,10 +911,10 @@ export component Slider<T: Steppable> {
     Row(
       role: .slider,
       label: label,
-      value_now: value.as_float(),
+      value_now: told.as_float(),
       value_min: least,
       value_max: most,
-      value_text: name(value),
+      value_text: name(told),
       focusable: true,
       height: control.track,
       cursor: .pointer,
@@ -915,8 +922,14 @@ export component Slider<T: Steppable> {
       // The thumb has the ring, except in a terminal.
       focus_ring: color.focus_edge,
       when disabled { set cursor = .not_allowed },
-      on focus => by_key = !held,
-      on blur => by_key = false,
+      on focus {
+        by_key = !held
+        if steady { said = value }
+      },
+      on blur {
+        by_key = false
+        said = none
+      },
       on pointer_down(p) {
         if may_tap() { puller = p.kind }
       },

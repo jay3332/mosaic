@@ -7,13 +7,14 @@ import { dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import playwright from 'playwright';
+import { html } from '../lib/render.mjs';
 import { serve } from '../serve.mjs';
 
 const dist = join(dirname(fileURLToPath(import.meta.url)), '../dist');
 const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 
 /** One of each kind, and those that have the widest content. */
-const PAGES = ['', 'guide/', 'guide/state', 'guide/finished-app', 'tutorials/', 'tutorials/timer', 'reference/', 'reference/icons', 'reference/Base', 'reference/Button', 'reference/List', 'reference/words', 'reference/language/layout-model', 'reference/command', 'reference/messages/', 'reference/messages/type.mismatch', 'examples/', 'examples/apps/board', 'examples/invite_row', 'examples/apps/sheet', 'examples/ports/puzzles/', 'examples/ports/puzzles/net-params', 'agents/', 'agents/mosaic/', 'spec/', 'spec/types', 'spec/layout', 'spec/appendix-diagnostics', 'status', 'benchmarks', 'not/there'];
+const PAGES = ['', 'packages', 'guide/', 'guide/state', 'guide/finished-app', 'tutorials/', 'tutorials/timer', 'reference/', 'reference/icons', 'reference/Base', 'reference/Button', 'reference/List', 'reference/words', 'reference/language/layout-model', 'reference/command', 'reference/messages/', 'reference/messages/type.mismatch', 'examples/', 'examples/apps/board', 'examples/invite_row', 'examples/apps/sheet', 'examples/ports/puzzles/', 'examples/ports/puzzles/net-params', 'agents/', 'agents/mosaic/', 'spec/', 'spec/types', 'spec/layout', 'spec/appendix-diagnostics', 'status', 'benchmarks', 'not/there'];
 const WIDTHS = [320, 390, 768, 1280, 1920];
 
 const browsers = (process.env.BROWSERS ?? 'chromium').split(',');
@@ -29,13 +30,15 @@ for (const name of browsers) {
       site?.close();
     });
 
-    const open = async (path, options = {}) => {
+    /** `change` makes another page of what the server sends. */
+    const open = async (path, { change, ...options } = {}) => {
       const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, ...options });
       const page = await context.newPage();
       const wrong = [];
       page.on('console', message => message.type() === 'error' && !/404 \(Not Found\)/.test(message.text()) && wrong.push(message.text()));
       page.on('pageerror', error => wrong.push(String(error)));
       page.on('request', request => new URL(request.url()).origin !== new URL(site.address).origin && !request.url().startsWith('data:') && wrong.push(`asks another server: ${request.url()}`));
+      if (change) await page.route(site.address + path, async route => route.fulfill({ contentType: 'text/html', body: change(await (await route.fetch()).text()) }));
       await page.goto(site.address + path);
       return { page, wrong, close: () => context.close() };
     };
@@ -91,6 +94,52 @@ for (const name of browsers) {
       assert.equal(await page.getByRole('status').textContent(), 'No icons');
       assert.deepEqual(wrong, []);
       await close();
+    });
+
+    // The list has hardly any packages yet, so these are made up.
+    const made = Array.from({ length: 300 }, (_, i) => ({ name: `package_${i}${i === 7 ? '_with_a_name_that_nobody_wants_to_type_twice' : ''}`, about: i % 3 ? `Number ${i}` : `${'A sentence as long as it may be, about what it is for. '.repeat(4).slice(0, 190)} ${i}`, git: `https://github.com/somebody/package-${i}`, words: i === 150 ? ['package_1'] : [], license: i % 2 ? 'MIT' : undefined, version: i % 5 ? '1.0.0' : undefined }));
+    const shelf = list => page => page.replace(/<ul class=packages>[^]*?<\/ul>/, '').replace('\n</article>', () => `\n${html([{ type: 'packages', list }], {})}\n</article>`);
+
+    for (const count of [1, 300]) {
+      test(`a list with ${count === 1 ? 'one package' : `${count} packages`} fits everywhere`, async () => {
+        for (const colorScheme of ['light', 'dark']) {
+          const { page, wrong, close } = await open('packages', { colorScheme, change: shelf(made.slice(-count)) });
+          for (const width of WIDTHS) {
+            await page.setViewportSize({ width, height: 800 });
+            const { most, covered } = await page.evaluate(() => ({
+              most: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+              covered: [...document.querySelectorAll('.packages li')].filter(li => li.querySelector('div').getBoundingClientRect().right > li.querySelector('figure').getBoundingClientRect().left && li.querySelector('div').getBoundingClientRect().bottom > li.querySelector('figure').getBoundingClientRect().top).length,
+            }));
+            assert.deepEqual({ most, covered }, { most: 0, covered: 0 }, `at ${width}px`);
+            assert.equal(await page.getByRole('button', { name: 'Copy' }).first().isVisible(), true);
+          }
+          if (name === 'chromium') {
+            await page.evaluate(axe);
+            const { violations } = await page.evaluate(() => axe.run({ runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] }));
+            assert.deepEqual(violations.map(v => `${v.id}: ${v.nodes[0].html.slice(0, 160)}`), [], colorScheme);
+          }
+          assert.deepEqual(wrong, []);
+          await close();
+        }
+      });
+    }
+
+    test('packages are found, the best ones first, and all are there without a script', async () => {
+      const { page, wrong, close } = await open('packages', { change: shelf(made) });
+      const field = page.getByRole('searchbox', { name: 'Search packages' });
+      const shown = () => page.locator('.packages li:visible b').allTextContents();
+      await field.fill('PACKAGE_1');
+      assert.deepEqual((await shown()).slice(0, 3), ['package_1', 'package_150', 'package_10']);
+      assert.equal(await page.locator('.seek [role=status]').textContent(), '111 packages');
+      await field.fill('no such thing');
+      assert.equal(await page.locator('.seek [role=status]').textContent(), 'No packages');
+      await field.fill('');
+      assert.deepEqual(await shown(), made.map(p => p.name));
+      assert.deepEqual(wrong, []);
+      await close();
+      const still = await open('packages', { change: shelf(made), javaScriptEnabled: false });
+      assert.equal(await still.page.locator('.packages li:visible').count(), 300);
+      await still.close();
     });
 
     test('nothing moves while a page loads', async t => {

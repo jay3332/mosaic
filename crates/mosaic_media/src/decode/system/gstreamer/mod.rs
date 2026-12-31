@@ -1,5 +1,8 @@
 //! GStreamer, which most desktops on Linux have, with the parts that the person has installed.
 
+#[cfg(any(feature = "picture", feature = "camera"))]
+pub(crate) mod pictures;
+
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::io;
 use std::ptr::null_mut;
@@ -31,6 +34,10 @@ library! {
         fn gst_sample_get_segment(Object) -> *const Segment;
         fn gst_caps_get_structure(Object, u32) -> Object;
         fn gst_structure_get_int(Object, *const c_char, *mut c_int) -> c_int;
+        fn gst_structure_get_string(Object, *const c_char) -> *const c_char;
+        fn gst_buffer_map(Object, *mut Map, c_int) -> c_int;
+        fn gst_buffer_unmap(Object, *mut Map) -> ();
+        fn gst_element_factory_find(*const c_char) -> Object;
     }
 }
 
@@ -55,6 +62,18 @@ struct Buffer {
     pool: *mut c_void,
     /// When it begins, in nanoseconds.
     time: u64,
+}
+
+/// `GstMapInfo`: the bytes of a buffer.
+#[repr(C)]
+struct Map {
+    memory: *mut c_void,
+    flags: c_int,
+    data: *mut u8,
+    size: usize,
+    most: usize,
+    user: [*mut c_void; 4],
+    reserved: [*mut c_void; 4],
 }
 
 /// The beginning of `GstSegment`: which part of the recording is played.
@@ -162,14 +181,30 @@ unsafe extern "C" fn seek(_: Object, at: u64, feed: *mut c_void) -> c_int {
     1
 }
 
-struct Pipeline {
+/// Some parts that work together, with a sink called `out`, and perhaps a source called `in`.
+struct Pipe {
     core: &'static Core,
     app: &'static App,
     object: Object,
     source: Object,
     sink: Object,
     bus: Object,
+    /// Nothing if there is no source.
     feed: *mut Feed,
+}
+
+// SAFETY: the objects may be used from any thread, and only one has them.
+unsafe impl Send for Pipe {}
+
+/// What a sink has.
+enum Pulled {
+    /// It belongs to whoever gets it.
+    Sample(Object),
+    End,
+}
+
+struct Pipeline {
+    pipe: Pipe,
     /// What was decoded to know what is in the file.
     next: Option<Part>,
     /// Whether nothing has been given since the beginning or a jump.
@@ -180,49 +215,36 @@ struct Pipeline {
     channels: u8,
 }
 
-// SAFETY: the objects may be used from any thread, and only one has them.
-unsafe impl Send for Pipeline {}
-
 pub(super) fn open(input: Box<dyn Input>) -> Result<Stream, Error> {
     let pipeline = Pipeline::new(input)?;
-    let mut length = 0;
-    // SAFETY: the pipeline lives, and the pointer is valid.
-    let is_known = unsafe {
-        (pipeline.core.gst_element_query_duration)(pipeline.object, TIME, &mut length) != 0
-    };
-    let frames = is_known
-        .then_some(length)
-        .and_then(|length| u64::try_from(length).ok())
+    let frames = pipeline
+        .pipe
+        .length()
         .map(|length| frame_at(length, pipeline.rate));
     let (rate, channels) = (pipeline.rate, pipeline.channels);
     stream(pipeline, rate, channels, frames)
 }
 
-impl Pipeline {
-    /// Decodes from the beginning.
-    fn new(mut input: Box<dyn Input>) -> Result<Self, Error> {
+/// What a source has to be told about its file.
+fn source_for(input: &mut dyn Input) -> String {
+    // Without a length, nobody can look for something at the end.
+    let (size, kind) = match input.length() {
+        Some(size) => (size.to_string(), "random-access"),
+        None => ("-1".to_owned(), "seekable"),
+    };
+    format!("appsrc name=in format=bytes size={size} stream-type={kind}")
+}
+
+impl Pipe {
+    /// Begins to work. `parts` ends with a zero.
+    fn new(parts: &str, input: Option<Box<dyn Input>>) -> Result<Self, Error> {
         let (Some(core), Some(app)) = (Core::get(), App::get()) else {
             return Err(Error::Unknown);
         };
-        // Without a length, nobody can look for something at the end.
-        let (size, kind) = match input.length() {
-            Some(size) => (size.to_string(), "random-access"),
-            None => ("-1".to_owned(), "seekable"),
-        };
-        let format = if cfg!(target_endian = "little") {
-            "F32LE"
-        } else {
-            "F32BE"
-        };
-        // Pictures and films in the file aren't decoded.
-        let parts = format!(
-            "appsrc name=in format=bytes size={size} stream-type={kind} ! decodebin caps=audio/x-raw expose-all-streams=false \
-             ! audioconvert ! audio/x-raw,format={format},layout=interleaved ! appsink name=out sync=false max-buffers=4\0"
-        );
         let parts = CStr::from_bytes_with_nul(parts.as_bytes()).map_err(|_| Error::Unknown)?;
         // SAFETY: the arguments are as the documentation says: nothing where that is allowed, and names that end with 0. What
         // it gives is taken back in `drop`.
-        let mut this = unsafe {
+        let this = unsafe {
             if (core.gst_init_check)(null_mut(), null_mut(), null_mut()) == 0 {
                 return Err(Error::Unknown);
             }
@@ -230,32 +252,34 @@ impl Pipeline {
             if object.is_null() {
                 return Err(Error::Unknown);
             }
-            let file = File {
-                input,
-                at: 0,
-                problem: None,
-            };
-            let feed = Feed {
-                core,
-                app,
-                file: Mutex::new(file),
-            };
+            let feed = input.map_or(null_mut(), |input| {
+                let file = File {
+                    input,
+                    at: 0,
+                    problem: None,
+                };
+                Box::into_raw(Box::new(Feed {
+                    core,
+                    app,
+                    file: Mutex::new(file),
+                }))
+            });
             Self {
                 core,
                 app,
                 object,
-                source: (core.gst_bin_get_by_name)(object, c"in".as_ptr()),
+                source: if feed.is_null() {
+                    null_mut()
+                } else {
+                    (core.gst_bin_get_by_name)(object, c"in".as_ptr())
+                },
                 sink: (core.gst_bin_get_by_name)(object, c"out".as_ptr()),
                 bus: (core.gst_element_get_bus)(object),
-                feed: Box::into_raw(Box::new(feed)),
-                next: None,
-                is_new: true,
-                end: None,
-                rate: 0,
-                channels: 0,
+                feed,
             }
         };
-        if this.source.is_null() || this.sink.is_null() || this.bus.is_null() {
+        if this.source.is_null() != this.feed.is_null() || this.sink.is_null() || this.bus.is_null()
+        {
             return Err(Error::Unknown);
         }
         let callbacks = Callbacks {
@@ -266,15 +290,36 @@ impl Pipeline {
         };
         // SAFETY: the functions and what they get live longer than the pipeline, which copies the table.
         unsafe {
-            (app.gst_app_src_set_callbacks)(this.source, &callbacks, this.feed.cast(), null_mut());
+            if !this.feed.is_null() {
+                let feed = this.feed.cast();
+                (app.gst_app_src_set_callbacks)(this.source, &callbacks, feed, null_mut());
+            }
             (core.gst_element_set_state)(this.object, PLAYING);
         }
-        let Some((first, rate, channels)) = this.decode()? else {
-            return Err(Error::Damaged("there is no sound in it"));
-        };
-        (this.rate, this.channels) = (rate, channels);
-        this.next = Some(first);
         Ok(this)
+    }
+
+    /// In nanoseconds, if it is known.
+    fn length(&self) -> Option<u64> {
+        let mut length = 0;
+        // SAFETY: the pipeline lives, and the pointer is valid.
+        let is_known =
+            unsafe { (self.core.gst_element_query_duration)(self.object, TIME, &mut length) != 0 };
+        is_known.then(|| u64::try_from(length).ok()).flatten()
+    }
+
+    /// Goes on at a time in nanoseconds.
+    fn jump(&self, time: u64) -> Result<(), Error> {
+        let time = i64::try_from(time).unwrap_or(i64::MAX);
+        // SAFETY: the pipeline lives.
+        let is_there = unsafe {
+            (self.core.gst_element_seek_simple)(self.object, TIME, FLUSH_AND_EXACT, time)
+        } != 0;
+        if is_there {
+            Ok(())
+        } else {
+            Err(Error::Unsupported)
+        }
     }
 
     /// Ends it, and gives the file back.
@@ -293,32 +338,22 @@ impl Pipeline {
     /// Where the next bytes come from, or nothing while it waits for the disk or the network.
     fn place(&self) -> Option<u64> {
         // SAFETY: the feed lives as long as the pipeline.
-        let file = unsafe { (*self.feed).file.try_lock() };
-        file.ok().map(|file| file.at)
+        let feed = unsafe { self.feed.as_ref() }?;
+        feed.file.try_lock().ok().map(|file| file.at)
     }
 
-    /// The next frames, or nothing at the end.
-    fn decode(&mut self) -> Result<Option<(Part, u32, u8)>, Error> {
+    /// The next sample. `is_known` says that there was one before.
+    fn pull(&self, is_known: bool) -> Result<Pulled, Error> {
         /// In nanoseconds, and how often.
         const PATIENCE: u64 = 50_000_000;
         const TIMES: u32 = 100;
         let mut place = None;
         let mut idle = 0;
         loop {
-            // SAFETY: the sink lives, and the sample belongs to this function.
+            // SAFETY: the sink lives, and the sample belongs to whoever gets it.
             let sample = unsafe { (self.app.gst_app_sink_try_pull_sample)(self.sink, PATIENCE) };
             if !sample.is_null() {
-                // SAFETY: it is one, and it isn't used after it is given back.
-                let part = unsafe {
-                    let part = self.part(sample);
-                    (self.core.gst_mini_object_unref)(sample);
-                    part
-                };
-                match part {
-                    Some((part, ..)) if part.samples.is_empty() => continue,
-                    Some(part) => return Ok(Some(part)),
-                    None => return Err(Error::Unsupported),
-                }
+                return Ok(Pulled::Sample(sample));
             }
             // SAFETY: the bus lives, and the message belongs to this function.
             let message = unsafe { (self.core.gst_bus_pop_filtered)(self.bus, ERROR) };
@@ -327,21 +362,24 @@ impl Pipeline {
                 // SAFETY: it isn't used any more.
                 unsafe { (self.core.gst_mini_object_unref)(message) };
             }
-            // SAFETY: the sink lives, and so does the feed.
-            let (is_at_end, feed) =
-                unsafe { ((self.app.gst_app_sink_is_eos)(self.sink) != 0, &*self.feed) };
+            // SAFETY: the sink lives.
+            let is_at_end = unsafe { (self.app.gst_app_sink_is_eos)(self.sink) != 0 };
             if is_error || is_at_end {
-                let mut file = feed.file.lock().unwrap_or_else(PoisonError::into_inner);
-                return match file.problem.take() {
+                // SAFETY: the feed lives as long as the pipeline.
+                let problem = unsafe { self.feed.as_ref() }.and_then(|feed| {
+                    let mut file = feed.file.lock().unwrap_or_else(PoisonError::into_inner);
+                    file.problem.take()
+                });
+                return match problem {
                     Some(problem) => Err(Error::Input(problem)),
                     // A part is missing for this kind of file, or nobody knows it.
-                    None if self.rate == 0 => Err(Error::Unsupported),
-                    None => Ok(None),
+                    None if !is_known => Err(Error::Unsupported),
+                    None => Ok(Pulled::End),
                 };
             }
             // It has all that it wanted and yet does nothing: a strange file has confused it.
             let now = self.place();
-            idle = if now.is_some() && now == place {
+            idle = if self.feed.is_null() || now.is_some() && now == place {
                 idle + 1
             } else {
                 0
@@ -352,13 +390,81 @@ impl Pipeline {
             }
         }
     }
+}
+
+impl Drop for Pipe {
+    fn drop(&mut self) {
+        // SAFETY: once nothing runs any more, nobody uses the feed. The objects belong to this, and nothing isn't one.
+        unsafe {
+            (self.core.gst_element_set_state)(self.object, NOTHING);
+            for object in [self.source, self.sink, self.bus, self.object] {
+                if !object.is_null() {
+                    (self.core.gst_object_unref)(object);
+                }
+            }
+            if !self.feed.is_null() {
+                drop(Box::from_raw(self.feed));
+            }
+        }
+    }
+}
+
+impl Pipeline {
+    /// Decodes from the beginning.
+    fn new(mut input: Box<dyn Input>) -> Result<Self, Error> {
+        let format = if cfg!(target_endian = "little") {
+            "F32LE"
+        } else {
+            "F32BE"
+        };
+        // Pictures and films in the file aren't decoded.
+        let parts = format!(
+            "{} ! decodebin caps=audio/x-raw expose-all-streams=false \
+             ! audioconvert ! audio/x-raw,format={format},layout=interleaved ! appsink name=out sync=false max-buffers=4\0",
+            source_for(&mut *input)
+        );
+        let mut this = Self {
+            pipe: Pipe::new(&parts, Some(input))?,
+            next: None,
+            is_new: true,
+            end: None,
+            rate: 0,
+            channels: 0,
+        };
+        let Some((first, rate, channels)) = this.decode()? else {
+            return Err(Error::Damaged("there is no sound in it"));
+        };
+        (this.rate, this.channels) = (rate, channels);
+        this.next = Some(first);
+        Ok(this)
+    }
+
+    /// The next frames, or nothing at the end.
+    fn decode(&mut self) -> Result<Option<(Part, u32, u8)>, Error> {
+        loop {
+            let Pulled::Sample(sample) = self.pipe.pull(self.rate != 0)? else {
+                return Ok(None);
+            };
+            // SAFETY: it is one, and it isn't used after it is given back.
+            let part = unsafe {
+                let part = self.part(sample);
+                (self.pipe.core.gst_mini_object_unref)(sample);
+                part
+            };
+            match part {
+                Some((part, ..)) if part.samples.is_empty() => {}
+                Some(part) => return Ok(Some(part)),
+                None => return Err(Error::Unsupported),
+            }
+        }
+    }
 
     /// Takes what is in a sample, with its rate and its channels.
     ///
     /// # Safety
     /// It must be a sample of this pipeline.
     unsafe fn part(&self, sample: Object) -> Option<(Part, u32, u8)> {
-        let core = self.core;
+        let core = self.pipe.core;
         // SAFETY: a sample of the sink has all of these, and they live as long as it does.
         unsafe {
             let structure = (core.gst_caps_get_structure)((core.gst_sample_get_caps)(sample), 0);
@@ -450,35 +556,12 @@ impl Parts for Pipeline {
     fn jump(&mut self, frame: i64) -> Result<(), Error> {
         if frame <= 0 {
             // Some decoders keep what they heard before a jump, and before the beginning there is nothing to drop.
-            *self = Self::new(self.take_input())?;
+            *self = Self::new(self.pipe.take_input())?;
             return Ok(());
         }
-        let time = time_of(frame.unsigned_abs(), self.rate);
-        let time = i64::try_from(time).unwrap_or(i64::MAX);
-        // SAFETY: the pipeline lives.
-        let is_there = unsafe {
-            (self.core.gst_element_seek_simple)(self.object, TIME, FLUSH_AND_EXACT, time)
-        } != 0;
-        if !is_there {
-            return Err(Error::Unsupported);
-        }
+        self.pipe.jump(time_of(frame.unsigned_abs(), self.rate))?;
         self.next = None;
         self.is_new = true;
         Ok(())
-    }
-}
-
-impl Drop for Pipeline {
-    fn drop(&mut self) {
-        // SAFETY: once nothing runs any more, nobody uses the feed. The objects belong to this, and nothing isn't one.
-        unsafe {
-            (self.core.gst_element_set_state)(self.object, NOTHING);
-            for object in [self.source, self.sink, self.bus, self.object] {
-                if !object.is_null() {
-                    (self.core.gst_object_unref)(object);
-                }
-            }
-            drop(Box::from_raw(self.feed));
-        }
     }
 }

@@ -24,7 +24,7 @@ Learn Mosaic from the first line to a finished app. The chapters build on each o
 9. [Input](09-input.md): fields, forms, keys, fingers and focus
 10. [Shared state](10-shared-state.md): services, storage and contexts
 11. [Time and network](11-async.md): waiting, loading, failing
-12. [Screens](12-screens.md): routes, dialogs, menus and windows
+12. [Screens](12-screens.md): routes, dialogs, the menu bar, settings and windows
 13. [Motion](13-motion.md): what moves, appears and goes away
 
 ## Make it right

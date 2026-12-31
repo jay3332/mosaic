@@ -59,14 +59,14 @@ impl Stop {
 
 /// A place in the tree, from the inside out: next to which view it was in the one around it. The innermost view that is
 /// still there counts.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Place {
     steps: Vec<Step>,
     /// Something was pressed there.
     pub is_of_press: bool,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Step {
     around: NodeId,
     /// The first one after the place.

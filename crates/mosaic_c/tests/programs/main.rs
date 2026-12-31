@@ -8,14 +8,18 @@
 
 mod blocks;
 mod bodies;
+mod films;
 #[path = "../../../mosaic_interp/tests/library/sockets/joined.rs"]
 mod joined;
 #[path = "../../../../ci/left_out.rs"]
 mod left_out;
+#[path = "../../../mosaic_interp/tests/library/media/joined.rs"]
+mod media;
 mod monkey;
 mod native;
 mod person;
 mod pixels;
+mod sound;
 mod source;
 
 use std::path::{Path, PathBuf};

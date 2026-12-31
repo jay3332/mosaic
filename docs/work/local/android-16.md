@@ -1,6 +1,6 @@
 # Apps for Android 16
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 05:08 UTC
 Paths: `crates/mosaic_bundle/src/android/mod.rs`, `crates/mosaic_shell/tests/phones/`, `crates/mosaic_shell/tests/notifications.rs`, `.github/workflows/shell.yml`, `crates/mosaic_tools/src/doctor.rs`
 

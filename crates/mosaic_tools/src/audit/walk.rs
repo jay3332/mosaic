@@ -7,7 +7,6 @@ use mosaic_scene::{Modifiers, NamedKey, NodeId, Scene};
 use super::running::{Seen, place};
 use super::views::{around, role, words};
 use crate::stage::Stage;
-use crate::workspace::Workspace;
 
 /// Nobody presses Tab more often than this.
 const MOST: usize = 500;
@@ -70,7 +69,6 @@ pub(super) fn whereabouts(session: &mut Session) -> (usize, Option<String>) {
 /// Goes through the window. Gives what had the focus, in this order, or nothing if the window isn't the same any more. With `is_measured`,
 /// a long way is worth a word.
 pub(super) fn walk(
-    workspace: &Workspace,
     stage: &mut Stage,
     is_measured: bool,
     found: &mut Vec<Seen>,
@@ -80,7 +78,6 @@ pub(super) fn walk(
     let has_begun = stage.session().scene().focused().is_some();
     for _ in 0..MOST {
         let before = stage.session().scene().focused();
-        let stops = stage.session().scene().tab_stops();
         stage.session().act(&tab(false)).ok()?;
         let now = stage.session().scene().focused();
         if whereabouts(stage.session()) != start {
@@ -91,7 +88,7 @@ pub(super) fn walk(
             return None;
         }
         let Some(node) = now else { break };
-        if now == before && stops.len() > 1 {
+        if now == before && stage.session().scene().tab_stops().len() > 1 {
             // A field for text may take Tab for itself, if there is a way back.
             stage.session().act(&tab(true)).ok()?;
             if stage.session().scene().focused() == now {
@@ -117,7 +114,7 @@ pub(super) fn walk(
             found.push(Seen::of("2.4.11", message, change, place(stage, now)));
         } else if let Some(front) = stage.session().scene().unseen_in_front(node) {
             let what = place(stage, Some(front)).map(|span| {
-                let file = workspace.sources().file(span.file);
+                let file = stage.play().sources.file(span.file);
                 let name = file.path.rsplit(['/', '\\']).next().unwrap_or_default();
                 let line = file.line_col(span.start).line;
                 format!("what line {line} of `{name}` makes")

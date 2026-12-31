@@ -4,6 +4,7 @@
 pub(crate) mod data;
 pub(crate) mod head;
 pub(crate) mod markdown;
+mod media;
 mod models;
 mod reading;
 #[cfg(test)]
@@ -44,9 +45,18 @@ impl Asset {
 }
 
 /// What a file is, by its ending. Capital letters don't matter.
-const KINDS: [(&str, &[&str]); 2] = [
+const KINDS: [(&str, &[&str]); 3] = [
     ("image", &["png", "jpg", "jpeg", "webp", "gif", "svg"]),
     ("ModelData", &["glb"]),
+    (
+        "Media",
+        &["mp3", "wav", "flac", "m4a", "ogg", "opus", "mp4", "webm"],
+    ),
+];
+
+/// Endings of recordings that have to be saved in another way.
+const OTHER_MEDIA: [&str; 9] = [
+    "aac", "aif", "aiff", "wma", "mid", "midi", "mov", "avi", "mkv",
 ];
 
 /// Endings of models that have to be exported in another way.
@@ -69,6 +79,8 @@ pub(crate) enum Wanted {
     Picture,
     /// `asset("chair.glb")`
     Model,
+    /// `asset("song.mp3")`
+    Media,
     /// `icon = "logo.png"` of an app.
     Icon,
     /// `asset.text("notes.md")`
@@ -96,7 +108,7 @@ impl Wanted {
 
     /// Whether the type that is wanted says how it is read.
     pub fn has_type(self) -> bool {
-        matches!(self, Self::Model | Self::Value | Self::Texts)
+        matches!(self, Self::Model | Self::Media | Self::Value | Self::Texts)
     }
 
     /// Whether something else at this path could be meant.
@@ -104,6 +116,7 @@ impl Wanted {
         match self {
             Self::Picture | Self::Icon => !is_folder && is_picture(path),
             Self::Model => !is_folder && is_model(path),
+            Self::Media => !is_folder && is_media(path),
             Self::Text | Self::Bytes => !is_folder,
             Self::Names | Self::Texts => is_folder,
             Self::Value => !is_folder && data::Format::of(path).is_some(),
@@ -483,6 +496,11 @@ pub fn is_model(path: &str) -> bool {
     kind(path) == Some("ModelData")
 }
 
+/// Whether a file is a sound or a video that `asset` takes, by the ending of its path.
+pub fn is_media(path: &str) -> bool {
+    kind(path) == Some("Media")
+}
+
 /// The type of an asset.
 fn kind(path: &str) -> Option<&'static str> {
     let ending = ending(path)?;
@@ -528,14 +546,36 @@ impl Written<'_> {
                     let note = "a model ends with `.glb`: export it as glTF Binary";
                     return Some(error(message).note(note));
                 }
-                if is_model(self.path) {
-                    return Some(error(
-                        "this is a model, and a picture is wanted here".to_owned(),
-                    ));
+                if is(&OTHER_MEDIA) {
+                    let endings =
+                        crate::text::list_of_names(KINDS[2].1.iter().map(|e| format!(".{e}")));
+                    let note =
+                        format!("sounds and videos end with {endings}: save it as one of these");
+                    return Some(error(message).note(note));
+                }
+                let what = match kind(self.path) {
+                    Some("ModelData") => Some("model"),
+                    Some("Media") => Some("recording"),
+                    _ => None,
+                };
+                if let Some(what) = what {
+                    return Some(error(format!(
+                        "this is a {what}, and a picture is wanted here"
+                    )));
                 }
                 let endings = KINDS[0].1.iter();
                 let endings = crate::text::list_of_names(endings.map(|e| format!(".{e}")));
                 let mut diagnostic = error(message).note(format!("pictures end with {endings}"));
+                if self.seen_from.is_none() {
+                    let of = |kind: usize| {
+                        crate::text::list_of_names(KINDS[kind].1.iter().map(|e| format!(".{e}")))
+                    };
+                    diagnostic = diagnostic.note(format!(
+                        "sounds and videos end with {}, and models with {}",
+                        of(2),
+                        of(1)
+                    ));
+                }
                 // Only code can ask for the text or the bytes, and not a file with data.
                 let is_there = self.project.what_is_at(self.package, self.path) == There::File;
                 if is_there && self.seen_from.is_none() {
@@ -576,6 +616,7 @@ impl Written<'_> {
                 self.error("an asset is a file of the package, and this is an address");
             return Some(match self.wanted {
                 Wanted::Model => diagnostic.note("`ModelData.read(…)` reads the bytes of a model"),
+                Wanted::Media => diagnostic.note("`Media.url(…)` is a recording from the web"),
                 Wanted::Picture | Wanted::Icon => {
                     diagnostic.note("`image.url(…)` is a picture from the web")
                 }

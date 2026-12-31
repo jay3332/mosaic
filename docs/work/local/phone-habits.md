@@ -1,6 +1,6 @@
 # What people expect on phones
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 08:27 UTC
 Paths: crates/mosaic_abi/src/text_size.rs, crates/mosaic_check/src/apps/app.rs, crates/mosaic_ir/src/opt.rs, crates/mosaic_rt/src/front/swipe.rs, std/ui/pickers.mos, std/core/services.mos
 

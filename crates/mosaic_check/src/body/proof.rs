@@ -778,7 +778,15 @@ impl<'a> Body<'_, 'a> {
         let condition = self.c.condition_text(id);
         // `n += 1` stores `n + 1`.
         let written = self.c.text(span);
-        let text = compound(written).unwrap_or_else(|| written.to_string());
+        let text = match &value.kind {
+            // The span is that of its last word.
+            ExprKind::Token(token) if !written.contains('.') => {
+                let name = self.c.program.tokens[*token].name.as_str();
+                // `kit/space.lg` is written without its package.
+                name.rsplit('/').next().unwrap_or(name).to_string()
+            }
+            _ => compound(written).unwrap_or_else(|| written.to_string()),
+        };
         let unit = self.unit_of(value.ty);
         let is_same = matches!(
             misfit.known,

@@ -11,6 +11,7 @@ import { icons } from './icons.mjs';
 import { landing } from './landing.mjs';
 import { inlines, parse, plain, slug, walk, walkInlines } from './markdown.mjs';
 import { mosaic, parallel } from './mosaic.mjs';
+import { packages, state } from './packages.mjs';
 
 /** A program with more lines than this has a page for each of its files, and not all of them on one. */
 const LARGE = 2000;
@@ -89,6 +90,10 @@ export async function content({ root, command, cache }) {
   const from = readme.findIndex(b => b.id === 'where-things-stand');
   status.blocks.push(...readme.slice(from + 1, from + 1 + readme.slice(from + 1).findIndex(b => b.type === 'heading')).flatMap(states));
   document('bench/README.md', { path: 'benchmarks' });
+  const list = await packages(command);
+  const shelf = document('site/pages/packages.md', { path: 'packages', packages: true });
+  shelf.blocks.push({ type: 'paragraph', inline: state(list, new Date()) });
+  if (list?.length) shelf.blocks.push({ type: 'packages', list });
   for (const section of site.sections) {
     const all = section.groups.flatMap(g => g.pages);
     all.forEach((page, i) => Object.assign(page, { section, before: all[i - 1], after: all[i + 1] }));

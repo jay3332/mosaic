@@ -212,7 +212,7 @@ Two lines in the `app` make a small blog out of it: `route "/" => Reviews()` and
 
 - `review.head` is a `Head`. If a file has no `day`, or `stars: many`, `mosaic check` shows the line in it.
 - `review.title` is the `title` in the head, or the heading at the top of the text, or else the name of the file. `review.text` is the rest.
-- `at` says where the page of each file is. A link from one file to another, such as `[Emma](emma.md)`, works on GitHub and in your editor, and it leads to that page in your program.
+- `at` says where the page of each file is. A link from one file to another, such as `[Emma](emma.md)`, works on GitHub and in your editor, and it leads to that page in your program. If there is no such file, `mosaic check` shows the line.
 - Pictures lie beside the texts: `![The cover](dune.jpg)`.
 - What gives code its colors only comes along if a text can have code with a language, as after ` ```js `. Of texts that stand in the program or in such a folder this is known, and of what somebody types it isn't.
 
@@ -247,7 +247,7 @@ mosaic update
 mosaic remove covers
 ```
 
-`mosaic search` looks in a list of packages. What it finds can be added by its name alone, as in `mosaic add covers`. The address is what gets into `mosaic.toml`, so your program doesn't need the list. Somebody has looked at a package before it got into the list, but nobody has read all of its code: look at the repository before you use it.
+`mosaic search` looks in a list of packages, which is also on [a page of its own](https://jay3332.github.io/mosaic/packages). What it finds can be added by its name alone, as in `mosaic add covers`. The address is what gets into `mosaic.toml`, so your program doesn't need the list. Somebody has looked at a package before it got into the list, but nobody has read all of its code: look at the repository before you use it.
 
 `mosaic update` takes the newest versions that still fit. It also says when there is one that doesn't, and `--newest` takes that one.
 
@@ -271,6 +271,8 @@ about = "Covers for books, drawn from their title"
 git = "https://github.com/ana/covers"
 words = ["library", "reading"]
 ```
+
+If you like, `packages/covers.license` beside it says under which license it is, with a short name such as `MIT`.
 
 Two things are looked at there that nobody asks for elsewhere. The `version` in `mosaic.toml` has to be the one of the tag, so change it before you write `git tag`. And a name must not look like one that is taken: `c0vers` and `cov_ers` count as `covers`.
 

@@ -22,6 +22,7 @@ app Website {
   route "/spec/*rest" => Document()
   route "/examples/*rest" => Document()
   route "/agents/*rest" => Document()
+  route "/packages" => Document()
   route "/status" => Document()
   route "/benchmarks" => Document()
   route "/*rest" => Missing()

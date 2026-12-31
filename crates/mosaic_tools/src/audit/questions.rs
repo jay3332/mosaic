@@ -30,7 +30,8 @@ const fn ask(number: &'static str, ask: &'static str, about: About) -> Question 
     Question { number, ask, about }
 }
 
-const NO_FILMS: About = About::Nothing("Mosaic has no films and no sound yet");
+/// What shows a film, and what could.
+const FILMS: About = About::Uses(&["Video", "player"]);
 const FIELDS: &[&str] = &[
     "Field",
     "TextField",
@@ -57,18 +58,17 @@ const PRESSED: &[&str] = &["pointer_down", "pointer_move", "pointer_up"];
 #[rustfmt::skip]
 pub(super) const QUESTIONS: &[Question] = &[
     ask("1.1.1", "Does the label of every picture and icon say what somebody who sees it learns from it, and has what is only decoration none?", About::Uses(&["Image", "Icon", "Avatar", "Canvas", "Chart", "Sparkline", "Donut", "IconButton"])),
-    ask("1.2.1", "Is there a text for everything that is only heard or only seen?", NO_FILMS),
-    ask("1.2.2", "Do all films have captions?", NO_FILMS),
-    ask("1.2.3", "Is there a description or a text for what films show?", NO_FILMS),
-    ask("1.2.4", "Do live broadcasts have captions?", NO_FILMS),
-    ask("1.2.5", "Do films have a spoken description?", NO_FILMS),
+    ask("1.2.1", "Is there a text for everything that is only heard or only seen?", About::Uses(&["Video", "player", "sounds"])),
+    ask("1.2.2", "Do all films have captions that say what is said and heard?", FILMS),
+    ask("1.2.3", "Is there a description or a text for what films show?", FILMS),
+    ask("1.2.4", "Do live broadcasts have captions?", FILMS),
+    ask("1.2.5", "Do films have a spoken description?", FILMS),
     ask("1.3.1", "Is everything that looks like a heading, a list or a table one, with `Heading`, `RowList` or `Table`, and does every field have its label?", About::All),
     ask("1.3.2", "Does it make sense when it is read in the order of the source, also where `z` or `Layer` changes what lies where?", About::All),
-    ask("1.3.3", "Do texts name what they mean, and not only its shape, color or place, as \"the round button on the right\" does?", About::All),
+    ask("1.3.3", "Do texts name what they mean, and not only its shape, color, place or sound, as \"the round button on the right\" does?", About::All),
     ask("1.3.4", "Does everything work in both orientations?", About::Nothing("no program can lock the orientation")),
     ask("1.3.5", "Do fields that ask for something about the person, such as a name or an address, have the `input` for it, such as `.postal_code`?", About::Uses(FIELDS)),
     ask("1.4.1", "Is there a text, an icon or a shape wherever a color means something?", About::All),
-    ask("1.4.2", "Can sound that plays by itself be turned off?", NO_FILMS),
     ask("1.4.4", "Can everything still be read and used with text at 200%?", About::All),
     ask("1.4.5", "Are there no pictures of text, but for logos?", About::Uses(&["Image", "Canvas"])),
     ask("1.4.12", "Can everything still be read with 1.5 times the space between lines, and more between letters and words?", About::All),

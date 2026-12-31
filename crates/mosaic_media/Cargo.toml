@@ -1,6 +1,6 @@
 [package]
 name = "mosaic_media"
-description = "Sound: decoding, mixing and playing on every system"
+description = "Sound and video: decoding, mixing, playing and recording on every system"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [features]
-default = ["wav", "flac", "mp3", "vorbis", "system"]
+default = ["wav", "flac", "mp3", "vorbis", "system", "record", "picture", "camera"]
 # Samples as they are, also with A-law and µ-law.
 wav = []
 # FLAC in its own container.
@@ -19,6 +19,14 @@ mp3 = []
 vorbis = []
 # What the system decodes: AAC, and much more on most of them.
 system = []
+# What the microphone hears.
+record = []
+# The pictures of videos.
+picture = ["system"]
+# What the camera sees.
+camera = ["system"]
+# How long a file is, also of those that only the system decodes. For tools that build programs.
+about = []
 
 [target.'cfg(all(unix, not(target_vendor = "apple")))'.dependencies]
 libc = "0.2"
@@ -34,12 +42,15 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_LibraryLoader",
     "Win32_System_Threading",
     "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
 ] }
+
+[dev-dependencies]
+mosaic_image = { path = "../mosaic_image" }
 
 [target.'cfg(windows)'.dev-dependencies]
 windows-sys = { version = "0.61", features = [
     "Win32_Graphics_Gdi",
-    "Win32_UI_WindowsAndMessaging",
 ] }
 
 # The same versions as in the shell, here and below.

@@ -382,6 +382,7 @@ class Field extends Element {
 class Canvas extends Element {
   width = 300;
   height = 150;
+  toDataURL() { return 'data:image/png;base64,' }
   getContext(kind) {
     if (kind !== '2d') return null;
     const nothing = { width: 0, addColorStop() {}, setTransform() {} }, sizeOf = text => ({

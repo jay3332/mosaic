@@ -1,6 +1,6 @@
 # Controls that a finger feels
 
-Status: working
+Status: ready, and tested since with all others: [all-next.md](all-next.md)
 Updated: 2026-12-30 07:23 UTC
 Paths: std/ui/fields.mos, std/ui/lists.mos, docs/design/haptics.md, crates/mosaic_interp/tests/library/control_taps.mos
 

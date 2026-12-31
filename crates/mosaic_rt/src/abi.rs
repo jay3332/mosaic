@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 63;
+pub const INTERFACE: u32 = 65;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -901,6 +901,70 @@ pub struct SocketNews {
     pub data: *mut List<u8>,
 }
 
+/// `mos_tape_news`
+#[repr(C)]
+pub struct TapeNews {
+    /// A case of `What` of the library.
+    pub what: u8,
+    /// The recording that it is about.
+    pub number: i32,
+    /// A length or a place in ms.
+    pub place: f64,
+    /// The size of the picture of a video.
+    pub width: f64,
+    /// See `width`.
+    pub height: f64,
+    /// In words of the system.
+    pub text: TextRef,
+}
+
+/// `mos_heard`
+#[repr(C)]
+pub struct Heard {
+    /// A case of `Sense` of the library.
+    pub what: u8,
+    /// How loud it is, from 0 to 1.
+    pub level: f64,
+    /// How long it is, in ms.
+    pub place: f64,
+    /// All of it, as a WAV file.
+    pub data: *mut List<u8>,
+    /// In words of the system.
+    pub text: TextRef,
+}
+
+/// `mos_camera_sees`
+#[repr(C)]
+pub struct CameraSees {
+    /// A case of `Seen` of the library.
+    pub what: u8,
+    /// The size of what it sees.
+    pub width: f64,
+    /// See `width`.
+    pub height: f64,
+    /// Whether it looks at the person.
+    pub is_front: bool,
+    /// Whether there is one that looks away from the person.
+    pub has_back: bool,
+    /// See `has_back`.
+    pub has_front: bool,
+    /// In words of the system.
+    pub text: TextRef,
+}
+
+/// `mos_shot`
+#[repr(C)]
+pub struct Shot {
+    /// A JPEG file, or nothing.
+    pub data: *mut List<u8>,
+    /// The size of the photo.
+    pub width: f64,
+    /// See `width`.
+    pub height: f64,
+    /// Why there is none, in words of the system.
+    pub text: TextRef,
+}
+
 /// `mos_located`
 #[repr(C)]
 pub struct Located {
@@ -1189,6 +1253,7 @@ pub struct App {
     pub once: bool,
     pub size_themes: u8,
     pub step_back: Option<unsafe extern "C" fn(window: *mut Frame, only_asks: bool) -> bool>,
+    pub films: Option<unsafe extern "C" fn()>,
 }
 
 impl App {
