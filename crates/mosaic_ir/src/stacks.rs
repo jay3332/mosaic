@@ -43,8 +43,8 @@ use mosaic_base::{Idx, Span, define_index};
 use crate::opt::evaluate::{Evaluator, TokenValues};
 use crate::{Const, Expr, ExprKind, Program, ThemeId, TokenId, Ty, TypeTable};
 
-pub use places::Places;
 pub(crate) use places::named;
+pub use places::{Nested, Places};
 
 define_index! {
     /// All themes that are in force at a place, as one.

@@ -7,6 +7,7 @@
 //! - `app`: the themes of the app, and which others the program uses.
 //! - `shown`: which of them only tests show.
 //! - `check`: circles, tokens without a value, and pairs of colors that can't be read.
+//! - `nested`: themes inside of others, which lose what only the one around them says.
 //! - `asked`: colors that components of the library use on the ground of a theme that doesn't give them.
 
 mod app;
@@ -17,6 +18,7 @@ mod cycle;
 pub(crate) mod list;
 pub(crate) mod literals;
 mod misspelled;
+mod nested;
 mod shades;
 mod shown;
 mod uses;

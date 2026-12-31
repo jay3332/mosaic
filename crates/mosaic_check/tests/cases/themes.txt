@@ -704,3 +704,79 @@ app Reader {
   theme = Card
   window Main { Main() }
 }
+
+## a theme inside of another one that it doesn't extend
+import std.ui.{Base}
+theme Loud: Base { color { accent = #a02020 }; look { roundness = 0.0 }; func room(size: px) -> px = size * 2 }
+theme Roomy: Base { space { md = 40px } }
+export component Page { Column(theme: Loud) { Inner() } }
+component Inner { Column(theme: Roomy) { "Hi" } }
+>> theme.lost_tokens 5:33 `Roomy`: `Roomy` is shown inside of `Loud` and doesn't extend it, so `color.accent` of `Loud` is lost
+>>   note: the same goes for `look.roundness`, the function `room`
+>>   note: write `theme Roomy: Loud`, or say all of it in one theme
+
+## a theme for a part that the theme of the app says more than
+import std.ui.{Base, BaseDark, Button}
+template Round for Button { set radius = radius.full }
+theme Meadow: Base { look { hue = 140.0 }; use Round for Button }
+theme Roomy: Base { space { md = 40px } }
+app Hello {
+  theme = Meadow
+  window Main() { Column(theme: if dark { BaseDark } else { Roomy }) { "Hi" } }
+}
+>> theme.lost_tokens 7:33 `if dark { BaseDark } else { Roomy }`: `BaseDark` is shown inside of `Meadow` and doesn't extend it, so the template for `Button` of `Meadow` is lost
+>>   note: use a theme that extends `Meadow`, such as `Meadow.dark` or `Meadow.light`
+
+## themes for parts that lose nothing
+import std.ui.{Base}
+theme Meadow: Base { look { hue = 140.0 }; color { tile: Color = #ffffff } }
+theme Roomy: Meadow { space { md = 40px } }
+theme Other: Base { look { hue = 20.0 }; color { tile = #e0e0e0 } }
+theme Whole: Base { look { hue = 20.0 }; color { tile = #f0f0f0 } }
+app Hello {
+  theme = Meadow
+  window Main() {
+    Row {
+      Column(theme: Roomy) { Column(theme: Roomy.dark) { Column(theme: if dark { none } else { Base }) { "Hi" } } }
+      Column(theme: Other) { Column(theme: Meadow.dark) { Column(theme: Whole, background: color.tile) { "Hi" } } }
+    }
+  }
+}
+>> theme.missing_token 4:7 `Other`: the theme `Other` has no value for `color.tile`
+>>   11:98 `tile`: it is used here
+>>   fix (likely): give `color.tile` a value: 4:20 `` -> ` color { tile = #ffffff };`
+
+## what one use of a component is given is not inside of the theme of another one
+import std.ui.{Base}
+theme Loud: Base { color { accent = #a02020 } }
+theme Roomy: Base { space { md = 40px } }
+component Tile {
+  property children: View
+  Column { children }
+}
+component Wide {
+  property children: View
+  Tile { children }
+}
+export component Page {
+  Row {
+    Wide(theme: Loud) { "Hi" }
+    Wide { Column(theme: Roomy) { "Hi" } }
+  }
+}
+
+## what is given to a component stands inside of its theme
+import std.ui.{Base}
+theme Loud: Base { color { accent = #a02020 } }
+theme Roomy: Base { space { md = 40px } }
+component Tile {
+  property children: View
+  Column(theme: Loud) { children }
+}
+component Wide {
+  property children: View
+  Tile { children }
+}
+export component Page { Wide { Column(theme: Roomy) { "Hi" } } }
+>> theme.lost_tokens 12:46 `Roomy`: `Roomy` is shown inside of `Loud` and doesn't extend it, so `color.accent` of `Loud` is lost
+>>   note: write `theme Roomy: Loud`, or say all of it in one theme

@@ -1,9 +1,9 @@
 //! Which piles there can be around each component and in each block.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use mosaic_abi::PropId;
-use mosaic_base::{BitSet, Idx, IndexVec};
+use mosaic_base::{BitSet, Idx, IndexVec, Span};
 
 use super::{PileId, Stacks, Window};
 use crate::{
@@ -28,6 +28,17 @@ pub struct Places {
     comps: IndexVec<CompId, usize>,
 }
 
+/// A theme that a `theme:` puts in force, and one that is around it there.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Nested {
+    /// Where the value of `theme:` is written.
+    pub span: Span,
+    /// The theme on top of the pile around it.
+    pub around: ThemeId,
+    /// The one for the part.
+    pub theme: ThemeId,
+}
+
 impl Places {
     /// Finds the piles of a program in windows like these.
     pub fn of(program: &Program, stacks: &Stacks, windows: &[Window]) -> Self {
@@ -35,6 +46,16 @@ impl Places {
         finder.program();
         let windows = windows.iter().map(|window| stacks.window(*window).index());
         finder.solve(stacks, windows.collect())
+    }
+
+    /// Themes inside of others in windows like these, each pair once for each `theme:`. Only what can be followed is here, from a window to the
+    /// `theme:`: nothing in a view that a list holds or a test renders, and no theme that only the running program knows.
+    pub fn nested(program: &Program, stacks: &Stacks, windows: &[Window]) -> Vec<Nested> {
+        let mut finder = Finder::new(program);
+        finder.is_followed = true;
+        finder.program();
+        let windows = windows.iter().map(|window| stacks.window(*window).index());
+        finder.nested(stacks, windows.collect())
     }
 
     /// The piles that there can be around a component: the themes for its computed values, functions and handlers.
@@ -58,22 +79,22 @@ impl Places {
 const ANYWHERE: usize = 0;
 /// Directly in a window.
 const WINDOW: usize = 1;
+/// How many places, each with the way to it, are looked at for themes in others. The largest programs have some thousands.
+const MOST: usize = 1 << 20;
 
 /// The themes that a `theme:` can put on top.
 #[derive(Clone, Default)]
 struct Choice {
     tops: Vec<(ThemeId, Option<bool>)>,
+    /// Those that it only can be because nobody knows better.
+    guessed: Vec<(ThemeId, Option<bool>)>,
     /// It can also be `none`, which leaves everything as it is around.
     is_none: bool,
 }
 
 impl Choice {
     fn add(&mut self, tops: &[(ThemeId, Option<bool>)]) {
-        for top in tops {
-            if !self.tops.contains(top) {
-                self.tops.push(*top);
-            }
-        }
+        add_to(&mut self.tops, tops);
     }
 
     fn apply(&self, stacks: &Stacks, around: &BitSet) -> BitSet {
@@ -83,7 +104,7 @@ impl Choice {
             BitSet::default()
         };
         for pile in around.iter().map(PileId::new) {
-            for (theme, is_dark) in &self.tops {
+            for (theme, is_dark) in self.tops.iter().chain(&self.guessed) {
                 set.insert(stacks.on(pile, *theme, *is_dark).index());
             }
         }
@@ -91,10 +112,34 @@ impl Choice {
     }
 }
 
+fn add_to(all: &mut Vec<(ThemeId, Option<bool>)>, new: &[(ThemeId, Option<bool>)]) {
+    for top in new {
+        if !all.contains(top) {
+            all.push(*top);
+        }
+    }
+}
+
 /// Whatever is around one place is around another too, after a `theme:` between them.
 struct Step {
     to: usize,
     choice: Option<Choice>,
+    /// Where the `theme:` is.
+    span: Span,
+    way: Way,
+}
+
+/// How a step goes between components.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Way {
+    /// It stays in one.
+    Inside,
+    /// Into one that is given no views.
+    Into,
+    /// Into one that this use gives views, by its number.
+    With(usize),
+    /// Back to a view that this use has given.
+    Back(usize),
 }
 
 struct Finder<'p> {
@@ -109,6 +154,11 @@ struct Finder<'p> {
     shown: HashSet<(usize, *const Expr)>,
     /// The component of the code that is looked at for views that can't be followed.
     comp: Option<CompId>,
+    /// Guesses don't count.
+    is_followed: bool,
+    /// Uses of components that give them views, by their addresses, and the place of each view.
+    uses: HashMap<*const CompUse, usize>,
+    given: HashMap<(usize, CellId), usize>,
 }
 
 impl<'p> Finder<'p> {
@@ -128,6 +178,9 @@ impl<'p> Finder<'p> {
             followed: HashSet::new(),
             shown: HashSet::new(),
             comp: None,
+            is_followed: false,
+            uses: HashMap::new(),
+            given: HashMap::new(),
         }
     }
 
@@ -143,7 +196,16 @@ impl<'p> Finder<'p> {
     }
 
     fn step(&mut self, from: usize, to: usize) {
-        self.steps[from].push(Step { to, choice: None });
+        self.go(from, to, Way::Inside);
+    }
+
+    fn go(&mut self, from: usize, to: usize, way: Way) {
+        self.steps[from].push(Step {
+            to,
+            choice: None,
+            span: Span::default(),
+            way,
+        });
     }
 
     /// The place under a `theme:`, if there is one among these attributes.
@@ -157,10 +219,18 @@ impl<'p> Finder<'p> {
             seen: HashSet::new(),
         };
         themes.code(comp, &attr.value);
-        let choice = Some(themes.choice);
+        let mut choice = themes.choice;
+        if self.is_followed {
+            choice.guessed.clear();
+        }
         let to = self.steps.len();
         self.steps.push(Vec::new());
-        self.steps[at].push(Step { to, choice });
+        self.steps[at].push(Step {
+            to,
+            choice: Some(choice),
+            span: attr.value.expr.span,
+            way: Way::Inside,
+        });
         to
     }
 
@@ -172,12 +242,12 @@ impl<'p> Finder<'p> {
             let windows = app.windows.iter().map(|window| window.comp);
             let provided = app.provides.iter().map(|(_, provided)| provided.comp);
             for comp in windows.chain(provided) {
-                self.step(WINDOW, self.comps[comp]);
+                self.go(WINDOW, self.comps[comp], Way::Into);
             }
         }
         for (id, comp) in program.comps.iter_enumerated() {
             if program.app.is_none() && comp.exported {
-                self.step(WINDOW, self.comps[id]);
+                self.go(WINDOW, self.comps[id], Way::Into);
             }
             if !comp.blocks.is_empty() {
                 self.step(self.comps[id], self.inside(id, BlockId(0)));
@@ -227,7 +297,7 @@ impl<'p> Finder<'p> {
                 self.step(at, self.inside(comp, *body));
             }
             View::ProvideService { value, body, .. } => {
-                self.step(at, self.comps[value.comp]);
+                self.go(at, self.comps[value.comp], Way::Into);
                 self.step(at, self.inside(comp, *body));
             }
             View::Slot { value, .. } => self.show(Some(comp), at, &value.expr),
@@ -246,9 +316,30 @@ impl<'p> Finder<'p> {
 
     fn usage(&mut self, comp: Option<CompId>, at: usize, usage: &CompUse) {
         let at = self.under(comp, at, &usage.outer);
-        self.step(at, self.comps[usage.comp]);
+        let mut views = usage.props.iter().filter(|(_, v)| self.is_view(v.expr.ty));
+        let way = if views.next().is_some() {
+            let next = self.uses.len();
+            Way::With(*self.uses.entry(usage).or_insert(next))
+        } else {
+            Way::Into
+        };
+        self.go(at, self.comps[usage.comp], way);
         for (cell, value) in &usage.props {
-            self.show(comp, self.slot(usage.comp, *cell), &value.expr);
+            let Way::With(number) = way else { break };
+            if !self.is_view(value.expr.ty) {
+                continue;
+            }
+            let place = match self.given.get(&(number, *cell)) {
+                Some(place) => *place,
+                None => {
+                    let place = self.steps.len();
+                    self.steps.push(Vec::new());
+                    self.given.insert((number, *cell), place);
+                    self.go(self.slot(usage.comp, *cell), place, Way::Back(number));
+                    place
+                }
+            };
+            self.show(comp, place, &value.expr);
         }
         for gesture in &usage.outer_gestures {
             self.usage(comp, at, gesture);
@@ -297,7 +388,7 @@ impl<'p> Finder<'p> {
                     // What `Router()` shows: the page of any route.
                     FuncBody::Intrinsic(_) => {
                         for route in program.app.iter().flat_map(|app| &app.routes) {
-                            self.step(at, self.comps[route.comp]);
+                            self.go(at, self.comps[route.comp], Way::Into);
                         }
                     }
                     _ => {}
@@ -356,8 +447,9 @@ impl<'p> Finder<'p> {
 
     fn solve(mut self, stacks: &Stacks, windows: BitSet) -> Places {
         let anywhere = Choice {
-            tops: self.named.clone(),
+            guessed: self.named.clone(),
             is_none: true,
+            ..Choice::default()
         };
         let mut sets = vec![BitSet::default(); self.steps.len()];
         sets[ANYWHERE] = anywhere.apply(stacks, &windows);
@@ -392,6 +484,81 @@ impl<'p> Finder<'p> {
         }
     }
 
+    /// In the sets, all uses of a component are mixed: what one of them gives it is around what another one gives, too. This goes back from a
+    /// component to the use that led into it.
+    fn nested(&self, stacks: &Stacks, windows: BitSet) -> Vec<Nested> {
+        let mut found = Vec::new();
+        let mut choices = self.steps.iter().flatten().flat_map(|step| &step.choice);
+        if choices.all(|choice| choice.tops.is_empty()) {
+            return found;
+        }
+        let mut is_shown = vec![false; self.steps.len()];
+        for step in self.steps.iter().flatten() {
+            is_shown[step.to] = true;
+        }
+        let first = self.comps.iter().copied().filter(|at| !is_shown[*at]);
+        // The uses that led to a place, each with the ones before it. The first is none at all.
+        let mut paths: Vec<(usize, usize)> = vec![(0, usize::MAX)];
+        let mut numbers: HashMap<(usize, usize), usize> = HashMap::new();
+        let mut open = Vec::new();
+        for at in first.chain([WINDOW]) {
+            open.extend(windows.iter().map(|pile| (at, 0, PileId::new(pile))));
+        }
+        let mut seen: HashSet<(usize, usize, PileId)> = open.iter().copied().collect();
+        while let Some((at, path, pile)) = open.pop() {
+            for step in &self.steps[at] {
+                let path = match step.way {
+                    Way::Inside => path,
+                    Way::Into => 0,
+                    Way::With(usage) => {
+                        let mut before = path;
+                        while before != 0 && paths[before].1 != usage {
+                            before = paths[before].0;
+                        }
+                        // A component in itself, once more.
+                        if before != 0 {
+                            continue;
+                        }
+                        *numbers.entry((path, usage)).or_insert_with(|| {
+                            paths.push((path, usage));
+                            paths.len() - 1
+                        })
+                    }
+                    Way::Back(usage) if paths[path].1 == usage => paths[path].0,
+                    Way::Back(_) => continue,
+                };
+                let mut piles = Vec::new();
+                match &step.choice {
+                    None => piles.push(pile),
+                    Some(choice) => {
+                        if choice.is_none {
+                            piles.push(pile);
+                        }
+                        for (theme, is_dark) in &choice.tops {
+                            let nested = Nested {
+                                span: step.span,
+                                around: stacks.top(pile),
+                                theme: *theme,
+                            };
+                            if !found.contains(&nested) {
+                                found.push(nested);
+                            }
+                            piles.push(stacks.on(pile, *theme, *is_dark));
+                        }
+                    }
+                }
+                for pile in piles {
+                    let next = (step.to, path, pile);
+                    if seen.len() < MOST && seen.insert(next) {
+                        open.push(next);
+                    }
+                }
+            }
+        }
+        found.sort_by_key(|nested| (nested.span.file, nested.span.start));
+        found
+    }
+
     /// All places that a place leads to.
     fn inside_of(&self, place: usize) -> BitSet {
         let mut found = BitSet::default();
@@ -405,7 +572,7 @@ impl<'p> Finder<'p> {
 
     fn spread(&self, stacks: &Stacks, sets: &mut [BitSet], mut open: Vec<usize>) {
         while let Some(place) = open.pop() {
-            for Step { to, choice } in &self.steps[place] {
+            for Step { to, choice, .. } in &self.steps[place] {
                 let set = match choice {
                     Some(choice) => choice.apply(stacks, &sets[place]),
                     None => sets[place].clone(),
@@ -513,8 +680,12 @@ impl Themes<'_, '_> {
                         };
                         inner.expr(comp, lets, &args[0]);
                         let form = form_of(name.as_str());
-                        let tops = inner.choice.tops.iter().map(|(theme, _)| (*theme, form));
-                        self.choice.add(&tops.collect::<Vec<_>>());
+                        let formed = |tops: &[(ThemeId, Option<bool>)]| {
+                            let tops = tops.iter().map(|(theme, _)| (*theme, form));
+                            tops.collect::<Vec<_>>()
+                        };
+                        self.choice.add(&formed(&inner.choice.tops));
+                        add_to(&mut self.choice.guessed, &formed(&inner.choice.guessed));
                     }
                     _ => self.any(e.ty),
                 }
@@ -527,7 +698,7 @@ impl Themes<'_, '_> {
 
     /// It can be every theme that somebody names.
     fn any(&mut self, ty: TyId) {
-        self.choice.add(&self.finder.named);
+        add_to(&mut self.choice.guessed, &self.finder.named);
         self.choice.is_none |= matches!(self.finder.program.types.get(ty), Ty::Optional(_));
     }
 }

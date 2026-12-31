@@ -502,7 +502,7 @@ Every view accepts these, including your own components, where they apply to the
 | Focus | `focusable`, `autofocus` (on a component, the first view inside that can have the focus gets it), `tab_index` (-1 can have the focus but is skipped by Tab), `focus_group: Axis?` (arrow keys move inside), `focus_ring: Color` (inherited; drawn 2px thick and 2px outside whatever has keyboard focus. `.clear` draws none, and counts for the view itself only) |
 | Commands | `command: Command?` makes a view the control for a command: a click runs it before `on click`, its keys are heard, the view is `disabled` with it, and a press leaves the focus in a text field. `commands: List<Command>` only lets the keys be heard |
 | Direction | `direction: TextDirection?`: the view and everything inside run this way, and code there reads it as `direction`. `none` changes nothing |
-| Theme | `theme: Theme`: the view, its other arguments and everything inside use another theme, as in `Column(theme: Night)` or `theme: Studio.dark` |
+| Theme | `theme: Theme`: the view, its other arguments and everything inside use another theme, as in `Column(theme: Night)` or `theme: Studio.dark`. It has to extend the theme around it, or say all that this one says: otherwise something would be lost (`theme.lost_tokens`) |
 | Tooling | `id: string` for tests and tools |
 
 Every view also takes space inside: `pad: Insets` with `pad_x pad_y pad_top pad_bottom pad_start pad_end`. Containers add `gap: px`, `align` and `justify`.

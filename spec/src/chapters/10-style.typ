@@ -85,8 +85,11 @@ At every place, one theme is #term("theme in force")[in force]. It is the progra
 - `theme: T` in the call of a view or component puts $T$ in force for it, for all of its own code, and for everything that is shown inside.
 - The other arguments and the block of this call use $T$ too. The expression after `theme:` itself uses the theme around the call.
 - $T$ is exactly the theme that is given. It doesn't follow what the system asks for. If it is `none`, nothing changes.
+- $T$ takes nothing from the theme $U$ around it. So it must not lose what $U$ says: for each value, function and template that $U$ or a theme that it extends gives, and that $T$ doesn't extend, $T$ gives one itself. `look.dark` doesn't count, and neither does what a terminal's theme says, nor a token of the program for a $T$ of a package, which can't know it. This is checked where it is known while compiling that $U$ can be around the call.
 - The computed values of a component use the theme that is in force where the component is, not that of the view that reads them. A function uses the theme of the code that calls it.
 - `theme` can only be an argument. A template or rule can't set it, because it depends on the theme which templates there are.
+
+#error-rule("theme.lost_tokens")[A theme for a part doesn't extend the one around it, and loses something that this one says.]
 
 #example[The name of the song is painted in the colors of `Night`, also when the app is light. The line around it has the color of the app's theme, because `line` is a value of `Player`.
 ```mosaic
