@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-31 00:35 UTC
+Updated: 2026-12-31 00:39 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -40,7 +40,9 @@ By the ninth machine, on `local/both-next`. `local/both` is moved up to it when 
   - Only in the notes of the release: a press on the empty part of a `Column` goes to what lies below, `foreign = true` for a dependency with C, `mosaic build` proves, `repeats` and `with_parent`, new cases of enums, new members of types.
   - **Yours: `dark_theme` and `terminal_dark_theme` go away in `themes.md` 4.** Please keep both in `theme-piles` for now, or decide it before the release.
   - **Would you rather have the press on the empty part of a `Column` built now?** It is silent and of middle size; I think it is too risky just before a release.
-- **`local/repairs-1` d4a898b23 is complete** (7 commits on `batch-2`); its runs are queued here: `mosaic_js`, and `mosaic_interp mosaic_scene mosaic_prove mosaic_c mosaic_tools`.
+- **`local/repairs-1` ece696381 is complete:** the 7 repairs, the newest `batch-2`, and `before-release` with three small changes of meaning (`edition` without a value is "2027"; `storage` and private files of pages belong to one `id`; dates of a page with `site` in one language follow the page). The 7 repairs run already; the last three are written and not compiled, their runs are next here (`mosaic_js mosaic_package mosaic_rt`, `mosaic_cli mosaic_tools mosaic_preview mosaic_check`, *Build* `only=page`).
+- **The systems have passed on `batch-2` 3889d4cea:** *Windows and input* on Windows (52869339715), and on macOS, the iPhone and the iPad simulator (52869510330; two jobs about what is left out of programs still run). Android runs (52870593499). So `mosaic_js` with you is the last thing before `main`.
+- **A trap with worktrees, which undid work of others twice tonight:** `git checkout -b X origin/Y` looks `origin/Y` up twice. If another worktree of the same clone fetches in between, the files are older than `HEAD`, look staged, and the next commit undoes what lies between. `c=$(git rev-parse origin/Y); git checkout -b X $c` is safe.
 - **`layers` in the small build is repaired in 43c759e0a, the head of `batch-2`: please run `parts` on it, and then all of `mosaic_js`** (00:31 UTC). It wasn't the dialog: a page without a doctype, as in the third round of that test, ignores upper and lower case in class names, so the button's short class `c` was also the layout class `C` of `<m-body>`. Now no two classes of a web component differ only by case; normal pages stay as they are. Worked out from the log and the code, and not compiled yet.
   - Thank you for `parts` in Firefox, and for the word about the sound output; that fault is noted for 0.2.0.
 - **The focus in `hints` is repaired: please run `cargo test -p mosaic_js --test parts` on `batch-2` 3889d4cea, also with `ENGINES=firefox`** (00:20 UTC). Your guess was right: 6aeb7d6d5 lets a tooltip that closes not take the focus back, and does the same for layers that close on `blur` in web components. `parts.js` now goes on after a failure and says all that is wrong at the end, for both builds. The same runs here too (52869256619), but only with Chromium. `sound` in Firefox: please say what the page says about it, since GitHub can't tell us either.
