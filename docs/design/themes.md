@@ -1,7 +1,7 @@
 # Themes
 
 One design for everything that a theme can't do yet: follow the window, follow light and dark, change a part of the window, take a color that somebody has chosen, belong to a package, and be changed in an editor.
-It answers [additions 17](additions.md#17-what-five-translated-programs-asked-for) (number 2 under "to be designed"), additions 19 (number 12), and the entries 58, 62, 63 and 64 of the [report about the web site](../work/local/site.md). **Everything here is designed, and nothing is built.** Until it is built, [chapter 10 of the specification](../../spec/src/chapters/10-style.typ) says what holds. Whoever builds a step changes the specification and the skills in the same commit.
+It answers [additions 17](additions.md#17-what-five-translated-programs-asked-for) (number 2 under "to be designed"), additions 19 (number 12), and the entries 58, 62, 63 and 64 of the [report about the web site](../work/local/site.md). **Of all this, rules 1, 2, 4 and 5 of [part 2](#2-themes-lie-on-each-other) are built, and nothing else.** [How they are built](../work/local/theme-piles.md) is simpler than what part 13 says: every pile that isn't just its uppermost theme is a whole theme of its own. For the rest, [chapter 10 of the specification](../../spec/src/chapters/10-style.typ) says what holds. Whoever builds a step changes the specification and the skills in the same commit.
 
 | | Part | [Steps](#16-in-which-order) | Size |
 | --- | --- | --- | --- |
@@ -216,7 +216,7 @@ For the first program, on a narrow window of a device with light colors:
 "What the theme says holds, and the rest stays as it is" is true for every theme, also for one that is already around. `Base` says every token of the library, so `theme: Base` gives a part the standard look. Only `look.dark` it doesn't say ([part 4](#4-light-and-dark)).
 
 - Nothing changes for a program that has one theme and no `theme:` on a view.
-- What a `theme:` on a view means does change: today it is the whole theme, and forgets what is around it (entry 63).
+- What a `theme:` on a view means has changed: it was the whole theme, and forgot what is around it (entry 63).
 - **Functions** of a theme are found like tokens, among the sheets that extend the theme in which the function was first declared. So a theme of another package can't replace a function by accident, because it has the same name.
 - **Templates**: of all sheets with a `use … for Button`, the highest one counts. `Base` says for every component of the library which template it has, also if it is none, so `theme: Base` takes the program's templates away.
 - **On a component**, `Hero(theme: Compact)` puts the sheet around the whole component, as today. If the outermost view in `Hero` has a theme of its own, that one lies on it.

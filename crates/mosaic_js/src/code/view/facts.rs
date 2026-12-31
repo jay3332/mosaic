@@ -12,8 +12,11 @@ use mosaic_ir::{
     FuncBody, FuncId, HandlerEvent, Pattern, PatternVar, Program, ServiceId, ThemeId, Ty, View,
 };
 
+use crate::css::Pair;
+
 use super::super::calls::{Calls, cells_of, cells_of_expr, does_something};
 use super::Moving;
+use super::laid::Laid;
 use super::values::reads_tokens;
 
 /// Facts about all components.
@@ -26,8 +29,10 @@ pub(in crate::code) struct Facts {
     pub has_parts: bool,
     /// The themes that the program can have anywhere, the usual one first.
     pub themes: Vec<ThemeId>,
-    /// Those that code uses as values, for a view or for the page.
-    pub given: Vec<ThemeId>,
+    /// Those that parts of the page can have, or all of it if code sets that.
+    pub given: Vec<Pair>,
+    /// What themes make of each other.
+    pub laid: Laid,
     /// Tokens that aren't the same constant in all of [`Facts::themes`], so that code has to ask the theme for them.
     pub varying: BitSet,
     /// Components that look for views by their `id`.
@@ -127,8 +132,8 @@ impl AsksFocus {
 }
 
 impl Facts {
-    /// Somebody outside of the program gives the properties of the `open` components.
-    pub fn of(program: &Program, services: &Calls, open: &[CompId]) -> Self {
+    /// Somebody outside of the program gives the properties of the `open` components. `has_tests` is for a program that is made for its tests.
+    pub fn of(program: &Program, services: &Calls, open: &[CompId], has_tests: bool) -> Self {
         let mut looks = Looks {
             program,
             has_parts: false,
@@ -137,9 +142,23 @@ impl Facts {
         };
         walk::walk_program(&mut looks, program);
         let mut themes = usual_themes(program);
+        let laid = match (looks.has_parts, themes.first(), themes.last()) {
+            (true, Some(&light), Some(&dark)) => Laid::of(program, Pair { light, dark }, has_tests),
+            _ => Laid::default(),
+        };
+        let mut given: Vec<Pair> = Vec::new();
         for id in &looks.themes {
-            if !themes.contains(id) {
-                themes.push(*id);
+            // A test can also give it to the page.
+            let alone = has_tests.then(|| Pair::from(*id));
+            for part in alone.into_iter().chain(laid.all_of(*id)) {
+                if !given.contains(&part) {
+                    given.push(part);
+                }
+            }
+        }
+        for id in given.iter().flat_map(|part| [part.light, part.dark]) {
+            if !themes.contains(&id) {
+                themes.push(id);
             }
         }
         let more: Vec<ThemeId> = (themes.iter())
@@ -207,7 +226,8 @@ impl Facts {
             is_ordered: is_ordered(program),
             has_parts: looks.has_parts,
             themes,
-            given: looks.themes,
+            given,
+            laid,
             varying,
             asks_focus: AsksFocus::of(program),
         }

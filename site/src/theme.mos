@@ -83,7 +83,7 @@ theme FirstDark: First {
 
 /// Programs on the first page, which are dark in the light too.
 theme Ink: Site {
-  look { dark = true }
+  look { dark = true, is_bold = false }
   color {
     surface = #14152e
     text = #ffffff
@@ -99,7 +99,7 @@ theme InkDark: Ink {
 
 /// White on indigo, for what is promised.
 export theme Promise: Site {
-  look { dark = true, keyword_weight = 700 }
+  look { dark = true, is_bold = false, keyword_weight = 700 }
   color {
     surface = color.indigo
     // What is chosen or below the pointer, with white words on it too.
@@ -119,6 +119,7 @@ export theme Promise: Site {
 
 /// Dark on the color of the sky, for where programs run.
 export theme Sky: Site {
+  look { dark = false, is_bold = false }
   color {
     surface = color.cyan
     text = #10112a
@@ -164,11 +165,11 @@ export func title_theme(path: string, is_dark: bool) -> Theme = match path.split
   case _ => ink(is_dark)
 }
 
-/// The theme of a whole page.
+/// The theme of a whole page, also of a light one on a device that is dark.
 export func page_theme(is_first: bool, is_dark: bool) -> Theme = if is_first {
-  if is_dark { FirstDark } else { First }
+  if is_dark { FirstDark } else { First.light }
 } else {
-  if is_dark { SiteDark } else { Site }
+  if is_dark { SiteDark } else { Site.light }
 }
 
 /// The theme of a program on the first page.

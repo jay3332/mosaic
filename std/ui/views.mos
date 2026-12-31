@@ -141,8 +141,9 @@ export intrinsic component View {
   /// A view that disappears in one place and appears in another with the same name moves between them, with the
   /// motion of `animate`, or else `motion.settle`.
   property shared: string = ""
-  /// Everything inside, and the view itself, takes its tokens from this theme. It stays the same when the system
-  /// changes between light and dark. With `none`, the default, nothing changes.
+  /// Everything inside, and the view itself, takes its tokens from this theme. What it and the themes that it
+  /// extends don't say stays as it is around the view, also whether it is dark. `T.light` and `T.dark` say that too.
+  /// With `none`, the default, nothing changes.
   property theme: Theme? = none
   // Meaning
   /// What it is for screen readers, such as `.slider` or `.list`. With `on click` it is a `.button` by itself, and

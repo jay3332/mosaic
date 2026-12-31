@@ -8,7 +8,7 @@ use mosaic_abi::follows_text;
 use mosaic_base::{BitSet, Idx, Span};
 use mosaic_ir::opt::evaluate::{Evaluator, MOST_WORK, TokenValues};
 use mosaic_ir::opt::growing;
-use mosaic_ir::stacks::{PileId, Stacks};
+use mosaic_ir::stacks::{PileId, Places, Stacks, Window};
 use mosaic_ir::visit::read::{self, Visitor};
 use mosaic_ir::{CompId, CompUse, Const, Expr, ExprKind, Program, ThemeId, TokenId, Ty};
 use mosaic_solver::{Formula, Rational};
@@ -34,6 +34,7 @@ pub(crate) struct WorkedOut {
     /// What tokens are in each theme.
     tokens: RefCell<HashMap<PileId, TokenValues>>,
     named: OnceCell<Named>,
+    laid: OnceCell<Vec<PileId>>,
     /// The tokens that aren't the same at all sizes of text.
     growing: OnceCell<BitSet>,
 }
@@ -47,9 +48,14 @@ struct Named {
 }
 
 impl WorkedOut {
-    /// The themes that a component may be in besides those of the window: any that a `theme:` in the program can name. A component that only
-    /// a window shows has none around it.
-    pub(super) fn themes_around(&self, program: &Program, comp: Option<CompId>) -> Vec<ThemeId> {
+    /// The themes that a component may be in besides those of the window: any that a `theme:` in the program can name, on those that can be around it.
+    /// A component that only a window shows has none around it.
+    pub(super) fn themes_around(
+        &self,
+        program: &Program,
+        stacks: &Stacks,
+        comp: Option<CompId>,
+    ) -> Vec<PileId> {
         let named = self.named.get_or_init(|| Named::in_program(program));
         let windows = program.app.iter().flat_map(|app| &app.windows);
         let mut windows = windows.map(|window| window.comp);
@@ -59,9 +65,20 @@ impl WorkedOut {
             return Vec::new();
         }
         let themes = named.themes.iter().map(|id| ThemeId(*id));
-        themes
-            .filter(|id| !program.hidden_themes.contains(id))
-            .collect()
+        let themes = themes.filter(|id| !program.hidden_themes.contains(id));
+        if program.laid.is_empty() {
+            return themes.map(|id| stacks.alone(id, None)).collect();
+        }
+        self.laid(program, stacks).to_vec()
+    }
+
+    /// Everything that a `theme:` of the program puts in force somewhere.
+    pub(super) fn laid(&self, program: &Program, stacks: &Stacks) -> &[PileId] {
+        self.laid.get_or_init(|| {
+            let places = Places::of(program, stacks, &Window::ALL);
+            let all = places.pairs().iter().map(|(_, inner)| *inner);
+            all.collect::<BTreeSet<_>>().into_iter().collect()
+        })
     }
 
     fn token(

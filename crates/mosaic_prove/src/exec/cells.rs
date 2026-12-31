@@ -256,7 +256,6 @@ impl Machine<'_> {
     /// The themes that a window may have.
     pub fn themes(&mut self) -> Rc<Vec<(Formula, PileId)>> {
         if self.environment.themes.is_empty() {
-            let window = |is_dark| self.stacks.window(Window::new(false, is_dark));
             let mut all: Vec<PileId> = match &self.program.app {
                 Some(app) => {
                     let is_terminal = app.targets.iter().any(|target| target == "terminal");
@@ -268,10 +267,8 @@ impl Machine<'_> {
                         [false, true].map(|is_dark| Window::new(is_terminal, is_dark))
                     });
                     let windows = windows.map(|window| self.stacks.window(window));
-                    let around = self.worked_out.themes_around(self.program, self.shown);
-                    let around = around
-                        .into_iter()
-                        .map(|id| self.stacks.on(window(false), id, None));
+                    let around =
+                        (self.worked_out).themes_around(self.program, &self.stacks, self.shown);
                     let usual: Vec<PileId> = windows.chain(around).collect();
                     // Each size of text that the person can have has themes of its own.
                     let steps = self.environment.text_sizes.clone();
@@ -288,8 +285,11 @@ impl Machine<'_> {
                                 && !self.program.hidden_themes.contains(id)
                     };
                     let all = self.program.themes.indices().filter(in_windows);
-                    let pile = |id| self.stacks.on(window(false), id, None);
-                    all.map(pile).collect()
+                    let mut all: Vec<PileId> = all.map(|id| self.stacks.alone(id, None)).collect();
+                    if !self.program.laid.is_empty() {
+                        all.extend(self.worked_out.laid(self.program, &self.stacks));
+                    }
+                    all
                 }
             };
             let mut seen = HashSet::new();

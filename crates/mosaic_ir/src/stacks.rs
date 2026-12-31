@@ -42,14 +42,16 @@
 
 mod places;
 
-use mosaic_abi::{MORE_CONTRAST, TEXT_SIZES, follows_text, font_sized, sized};
+use mosaic_abi::{MORE_CONTRAST, PropId, TEXT_SIZES, follows_text, font_sized, sized};
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use mosaic_base::{Idx, Span, define_index};
 
 use crate::opt::evaluate::{Evaluator, TokenValues};
-use crate::{Const, Expr, ExprKind, Program, ThemeId, TokenId, Ty, TypeTable};
+use crate::{
+    Attr, BlockId, CompId, Const, Expr, ExprKind, Program, ThemeId, TokenId, Ty, TypeTable, View,
+};
 
 pub use places::{Lay, Places, named};
 
@@ -275,6 +277,40 @@ impl Stacks {
         match step >= MORE_CONTRAST {
             true => format!("{name}, more contrast"),
             false => name,
+        }
+    }
+}
+
+/// Whether the root of a component can have a theme of its own, so that one that a use gives it lies below that.
+pub fn has_theme_at_root(program: &Program, comp: CompId) -> bool {
+    has_theme_in(program, comp, &mut vec![comp])
+}
+
+/// `seen` are the components whose roots have been looked at, which can show each other.
+fn has_theme_in(program: &Program, comp: CompId, seen: &mut Vec<CompId>) -> bool {
+    let of = &program.comps[comp];
+    let is_given = |attrs: &[Attr]| attrs.iter().any(|attr| attr.prop == PropId::Theme);
+    let mut is_in = |view: &View| match view {
+        View::Node(node) => is_given(&node.attrs),
+        View::Comp(usage) => {
+            let is_new = !seen.contains(&usage.comp);
+            seen.push(usage.comp);
+            is_given(&usage.outer) || is_new && has_theme_in(program, usage.comp, seen)
+        }
+        _ => false,
+    };
+    let mut block = BlockId(0);
+    loop {
+        match of.blocks[block].views.as_slice() {
+            [view @ (View::Node(_) | View::Comp(_))] => return is_in(view),
+            [View::ProvideContext { body, .. } | View::ProvideService { body, .. }] => {
+                block = *body;
+            }
+            [] => return false,
+            _ => {
+                let mut views = of.blocks.iter().flat_map(|block| &block.views);
+                return !program.laid.is_empty() || views.any(is_in);
+            }
         }
     }
 }

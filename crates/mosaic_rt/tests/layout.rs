@@ -402,6 +402,7 @@ fn structs_are_the_same_in_c() {
     same!(out, abi::FileEntry, "mos_file_entry", tag, value = "as");
     same!(out, abi::FileDone, "mos_file_done", tag, error = "as.error");
     same!(out, abi::Theme, "mos_theme", name, dark, tokens);
+    same!(out, abi::Laid, "mos_laid", around, theme, gives);
     same!(
         out,
         abi::Window,
@@ -453,7 +454,9 @@ fn structs_are_the_same_in_c() {
         size_themes,
         contrast_themes,
         step_back,
-        films
+        films,
+        laid,
+        laid_count
     );
     same!(
         out,

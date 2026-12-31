@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 67 // changes whenever something here changes
+#define MOS_INTERFACE 72 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -303,6 +303,8 @@ bool mos_node_has_press(mos_node node, const void *gesture);
 // `theme` in a view: a place in mos_app.themes for the node and everything in it, or MOS_NO_THEME for that of what is around it.
 #define MOS_NO_THEME UINT32_MAX
 void mos_node_theme(mos_node node, uint32_t theme);
+// The same for what the use of a component gives its root, with the number of the layer that it adds there. The node's own theme lies on it.
+void mos_node_theme_around(mos_node node, uint32_t layer, uint32_t theme);
 
 // A Column with `lazy`: during layout the library calls `items` for those of its items that must exist, then mos_settle. They are in ranges `from` up
 // to, but not including, `to`, in order: the ones near the visible part, and any others that have the focus, a press, a gesture or the start of a drag.
@@ -715,6 +717,11 @@ typedef struct mos_theme {
   const mos_prop *tokens; // mos_app.token_count of them
 } mos_theme;
 
+// What a theme makes of the one around it, where that isn't just the theme. All are places in mos_app.themes for the usual size of text and contrast.
+typedef struct mos_laid {
+  uint16_t around, theme, gives;
+} mos_laid;
+
 struct mos_frame;
 typedef struct mos_window {
   const char *name;
@@ -731,8 +738,8 @@ typedef struct mos_app {
   const mos_theme *themes;
   const mos_window *windows;    // all open at the start where a program can have several, otherwise the first one
   uint16_t constant_count, theme_count, token_count, window_count;
-  uint8_t light_theme, dark_theme;
-  uint8_t terminal_theme, terminal_dark_theme; // for terminals with a light and with a dark background
+  uint16_t light_theme, dark_theme;
+  uint16_t terminal_theme, terminal_dark_theme; // for terminals with a light and with a dark background
   uint8_t fidelity; // native, balanced, exact
   uint8_t optimize; // balanced, speed, size, memory
   uint8_t renderer; // auto, cpu, gpu
@@ -755,14 +762,16 @@ typedef struct mos_app {
   bool once;                  // whoever starts the program again gets the one that runs
   // For a program that follows the size of text of the system: how many of `themes` there are for one size. Behind them they come again in the same
   // order for each larger one, in the steps of `TEXT_SIZES` in mosaic_abi. Everywhere else a theme is one of the first ones. Otherwise 0.
-  uint8_t size_themes;
+  uint16_t size_themes;
   // Where those begin that a person gets who wants more contrast: all of the others once more. Without sizes of text, `size_themes` is the same number,
   // because it is how many themes there are. 0 if the program has none.
-  uint8_t contrast_themes;
+  uint16_t contrast_themes;
   // `router.step_back`: a person goes back with the button or the gesture of a phone. False if there is nowhere to go. With `only_asks` it stays. Like
   // `push` otherwise.
   bool (*step_back)(struct mos_frame *window, bool only_asks);
   void (*films)(void); // `mos_tape_films` in a program that shows what its players play. Null if they are only heard, and then it has no code for more
+  const mos_laid *laid; // where themes lie on each other
+  uint16_t laid_count;
 } mos_app;
 
 // `main` of a program is `return mos_main(&app, argc, argv);`.
@@ -783,7 +792,7 @@ typedef struct mos_surroundings {
   double window_width, window_height;
   bool dark, reduced_motion;
   bool right_to_left;
-  uint8_t theme; // place in mos_app.themes
+  uint16_t theme; // place in mos_app.themes
   bool can_hover; // the main pointer is no finger
   int32_t fonts; // how often the fonts have changed, and with them the sizes of texts
   uint8_t storage_problem; // why the last mos_storage_set or mos_storage_remove didn't work, as `StorageProblem?`: 0 no room, 1 not allowed, or MOS_NO_CASE

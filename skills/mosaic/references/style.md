@@ -44,6 +44,8 @@ app Garden {
 }
 ```
 
+`theme: T` at a view puts `T` on what is around it, for this part: `Column(theme: Compact) { … }`. What `T` doesn't say stays, also whether it is dark. `T.dark` and `T.light` say that too. So a theme for a part says only what is different there.
+
 ## States and variants
 
 ```mosaic

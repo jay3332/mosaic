@@ -84,7 +84,9 @@ pub(crate) struct More {
     pub draw: Option<(DrawFn, Cx)>,
     pub arrange: Option<(ArrangeFn, Cx)>,
     /// The theme from here on, as a place in `mos_app.themes`.
-    pub theme: Option<u8>,
+    pub theme: Option<u16>,
+    /// Those that uses of components give their root, which is this node: the layer of the use and the theme, the innermost first.
+    pub themes_around: Vec<(u32, u16)>,
     pub themed: Vec<(u32, Themed)>,
     /// The pictures of each slot that has any, and of [`DRAWING`]. The node is an owner of them.
     pub pictures: Vec<(u32, Vec<u32>)>,

@@ -424,6 +424,7 @@ void mos_node_arrange(mos_node n, mos_size (*arrange)(void *cx, mos_children chi
 }
 void mos_node_rearrange(mos_node n) { mcu_mark(n, SIZE, SIZE_BELOW); }
 void mos_node_theme(mos_node n, uint32_t theme) { MOS_UNUSED(n), MOS_UNUSED(theme); } // one theme for everything
+void mos_node_theme_around(mos_node n, uint32_t layer, uint32_t theme) { MOS_UNUSED(n), MOS_UNUSED(layer), MOS_UNUSED(theme); }
 
 // Events --------------------------------------------------------------------------------------------------------------
 

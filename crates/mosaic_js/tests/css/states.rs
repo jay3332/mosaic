@@ -128,7 +128,7 @@ fn states_look_as_if_written_down() {
             themes: if made.nights.is_empty() {
                 Vec::new()
             } else {
-                vec![ThemeId(2)]
+                vec![ThemeId(2).into()]
             },
             ..Options::default()
         };

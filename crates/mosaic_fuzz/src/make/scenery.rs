@@ -330,11 +330,13 @@ impl Gen {
         Scene { items, steps }
     }
 
-    /// Themes in themes, templates that use others, and rules.
+    /// Themes in themes and on others, templates that use others, and rules.
     fn styled(&mut self, name: &str) -> Scene {
-        let [theme, other, quiet, wide, part] = [(); 5].map(|()| self.type_name());
+        let [theme, other, over, framed] = [(); 4].map(|()| self.type_name());
+        let [quiet, wide, part] = [(); 3].map(|()| self.type_name());
         let [group, id, shown] = [(); 3].map(|()| self.text_name());
         let (a, b, c) = (self.length(1, 9), self.length(1, 9), self.length(1, 9));
+        let top = if self.chance(50) { &over } else { &other };
         let items = vec![
             format!(
                 "theme {theme}: Base {{\n  look {{ hue = {}.0; density = 1.{} }}\n  space {{ {group} = space.md + {a} }}\n}}",
@@ -344,6 +346,20 @@ impl Gen {
             format!(
                 "theme {other}: {theme} {{\n  look {{ dark = {} }}\n  space {{ md = {b} }}\n}}",
                 self.chance(50)
+            ),
+            // It says little, so what is around it shows through.
+            format!(
+                "theme {over}: Base {{\n  {}\n}}",
+                match self.rng.below(3) {
+                    0 => format!("space {{ sm = {} }}", self.length(1, 9)),
+                    1 => format!("look {{ dark = {} }}", self.chance(50)),
+                    _ => "look { density = 1.5 }".to_owned(),
+                }
+            ),
+            format!(
+                "component {framed} {{\n  property children: View\n  property is_low: bool\n  \
+                 Column(theme: if is_low {{ {over} }} else {{ {} }}) {{ children }}\n}}",
+                self.one_of(&["none", "Base", "Base.dark"])
             ),
             format!(
                 "template {quiet} for View {{\n  set pad = space.sm\n  when hovered {{ set pad = {} }}\n}}",
@@ -362,16 +378,18 @@ impl Gen {
                 "component {name} {{\n  state on = false\n  Column(when on {{ set gap = space.md }}) {{\n    \
                  {part}(\"{id}1\", use {quiet})\n    {part}(\"{id}2\", use {wide}, theme: {theme}.dark, pad_top: raw 0px)\n    \
                  {part}(\"{id}3\", use {wide}(by: {a}), theme: if on {{ {other} }} else {{ {theme} }})\n    \
+                 Column(theme: {theme}) {{ {framed}(is_low: on) {{ {part}(\"{id}4\", theme: {top}) }} }}\n    \
+                 {framed}(is_low: true, theme: if on {{ {other} }} else {{ none }}) {{ {part}(\"{id}5\") }}\n    \
                  Switch(\"{id}\", value: bind on)\n  }}\n}}"
             ),
         ];
-        let ids: Vec<String> = (1..=3)
+        let ids: Vec<String> = (1..=5)
             .flat_map(|i| [format!("{id}{i}"), format!("{id}{i}_in")])
             .collect();
         let mut steps = self.places(&ids);
         steps.push(format!(
             "view.by_id(\"{id}{}\").hover()",
-            self.rng.below(3) + 1
+            self.rng.below(5) + 1
         ));
         steps.extend(self.places(&ids));
         steps.push(format!("view.find(.switch, \"{id}\").click()"));

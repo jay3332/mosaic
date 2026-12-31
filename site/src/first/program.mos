@@ -3,7 +3,7 @@
 import first.invite.{InviteRow}
 import first.parts.{Caption, Paragraph, Says, Topic}
 import sizes.{sizes}
-import std.ui.{Base, BaseDark}
+import std.ui.{Base}
 import words.{CodeLine, Lines}
 
 export component TheProgram {
@@ -52,7 +52,7 @@ export component ThePromise {
 component Sample {
   property is_dark: bool
   Box(
-    theme: if is_dark { BaseDark } else { Base },
+    theme: if is_dark { Base.dark } else { Base.light },
     align: .stretch,
     background: color.surface,
     radius: radius.lg,

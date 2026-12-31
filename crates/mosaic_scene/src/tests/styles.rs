@@ -3,7 +3,7 @@
 use mosaic_abi::{Extent, Interaction, NodeKind, PropId, TextAlign, Tristate};
 
 use super::{Spec, World, block, column, px, row, text, view};
-use crate::{Cond, Input, NodeId, Point, Size, StyleDef, StyleRule, StyleValue, Value};
+use crate::{Cond, Input, NodeId, Point, Size, StyleDef, StyleRule, StyleValue, ThemeId, Value};
 
 const RED: u32 = 0xff00_00ff;
 const GREEN: u32 = 0x00ff_00ff;
@@ -593,4 +593,56 @@ fn parts_with_their_own_theme() {
         world.scene.prop(moved, PropId::Color),
         Value::Color(0xff00_00ff)
     );
+}
+
+/// A theme on another one gives what the program has said that the two make together, wherever it comes to lie on it.
+#[test]
+fn themes_on_each_other() {
+    let mut world = World::new(200.0, 200.0);
+    let color = |n: u32| vec![Value::Color(n)];
+    world.scene.set_theme(color(1), false);
+    let [loud, roomy, both, moved] =
+        [2, 3, 4, 5].map(|n| world.scene.define_theme(color(n), n == 4));
+    let own = column().token(PropId::Color, 0).style;
+    let own = world.scene.define_style(own);
+    world.scene.add_layer(world.scene.root(), own);
+    let inner = text("a").when(Cond::Dark, &[(PropId::Opacity, Value::F32(0.5))]);
+    let node = world.add(column().with([column().with([inner])]));
+    let part = world.child(node, 0);
+    let inner = world.child(part, 0);
+    let shown = |world: &mut World| {
+        world.check();
+        let of = |prop| world.scene.prop(inner, prop);
+        let (Value::Color(color), Value::F32(opacity)) = (of(PropId::Color), of(PropId::Opacity))
+        else {
+            panic!("they are numbers");
+        };
+        (color, opacity < 1.0)
+    };
+    world.scene.use_theme(part, Some(roomy));
+    assert_eq!(shown(&mut world), (3, false));
+    // It can also be said later.
+    let of_window = [ThemeId::WINDOW, loud, moved];
+    world.scene.set_laid([[loud, roomy, both]]);
+    assert_eq!(shown(&mut world), (3, false));
+    world.scene.use_theme(node, Some(loud));
+    assert_eq!(shown(&mut world), (4, true));
+    world.scene.change_theme(both, color(6), false);
+    assert_eq!(shown(&mut world), (6, false));
+    // What a call gives the root of a component lies below what that has itself, whichever comes first.
+    world.scene.use_theme(node, None);
+    world.scene.use_theme_around(part, 1, Some(loud));
+    assert_eq!(shown(&mut world), (6, false));
+    world.scene.use_theme_around(part, 2, Some(roomy));
+    assert_eq!(shown(&mut world), (6, false));
+    world.scene.use_theme_around(part, 1, None);
+    assert_eq!(shown(&mut world), (3, false));
+    world.scene.use_theme(part, Some(loud));
+    world.scene.use_theme_around(part, 2, None);
+    assert_eq!(shown(&mut world), (2, false));
+    // The window has a theme too, which is another one later.
+    world.scene.set_laid([of_window]);
+    assert_eq!(shown(&mut world), (5, false));
+    world.scene.set_laid([]);
+    assert_eq!(shown(&mut world), (2, false));
 }

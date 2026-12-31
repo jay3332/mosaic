@@ -726,11 +726,19 @@ void mos_around_free(mos_around *a) {
   mos_free(a, sizeof *a);
 }
 
+// What a theme makes of the one around it.
+static uint16_t laid_on(uint32_t around, uint32_t theme) {
+  for (const mos_laid *l = mos_program->laid, *end = l + mos_program->laid_count; l < end; l++)
+    if (l->around == around && l->theme == theme) return l->gives;
+  return (uint16_t)theme;
+}
+
 static void around_changed(mos_around *a, mos_surroundings new) {
   if (a->theme != MOS_NO_THEME) {
     // Text has the size there that it has in the window, and the same contrast.
     uint32_t count = mos_program->size_themes, size = count ? new.theme / count * count : 0;
-    new.theme = (uint8_t)(a->theme + size), new.dark = mos_program->themes[a->theme].dark;
+    uint16_t theme = laid_on(new.theme - size, a->theme);
+    new.theme = (uint16_t)(theme + size), new.dark = mos_program->themes[theme].dark;
   }
   mos_surroundings old = a->now;
   a->now = new;

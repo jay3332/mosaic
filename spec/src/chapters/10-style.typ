@@ -26,12 +26,11 @@ A #term[theme] is a list of groups of tokens, functions, and templates that are 
 
 `t: T = e` declares the token $t$, unless a theme that is extended has it already. `t = e` gives a value to a token that a theme that is extended has, or that the module knows, and declares one where there is none. The tokens of the group `look` of `Base`, and its functions, need a theme that extends `Base`.
 
-A theme isn't a copy of the one it extends. The values are found when they are used, starting from the theme that is in force:
+A theme isn't a copy of the one it extends. The values are found when they are used, among the themes that are in force. These are a list $T_0, T_1, …$ that ends with `Plain`: a theme, the one that it extends, and so on, and where parts of the program have themes of their own (#sec("style-parts")), also those around them.
 
-#algorithm("Value of a token", takes: [a theme $T$ and a token $t$], gives: [a value])[
-  + Let $T_0 = T$, let $T_1$ be the theme that $T_0$ extends, and so on up to `Plain`.
+#algorithm("Value of a token", takes: [the themes in force $T_0, T_1, …$ and a token $t$], gives: [a value])[
   + Take the first $T_i$ in this order that has a value for $t$, and evaluate it.
-  + While evaluating it, find every other token in the same way, again starting at $T$ and not at $T_i$. Do the same for functions of the theme.
+  + While evaluating it, find every other token in the same way, again starting at $T_0$ and not at $T_i$. Do the same for functions of the theme, among those $T_j$ that extend the theme which has declared the function first, and this one.
 ]
 
 So a token that is replaced changes everything that is made from it, also in the themes that this one extends:
@@ -39,16 +38,16 @@ So a token that is replaced changes everything that is made from it, also in the
 #infer(
   name: "S-Token",
   $i = min { j | t in op("dom") T_j }$,
-  $T tack T_i (t) arrow.b.double v$,
-  $T tack t arrow.b.double v$,
+  $T_0, T_1, … tack T_i (t) arrow.b.double v$,
+  $T_0, T_1, … tack t arrow.b.double v$,
 )
 
-In words: under the theme $T$, a token has the value of its nearest definition, evaluated under $T$ itself.
+In words: a token has the value of its nearest definition, evaluated under all themes that are in force.
 
 - Values may use other tokens in any order, constants, pure functions and the theme's functions. They can't use members, contexts or services.
 - The `func`s of a theme can be called only in that theme and in themes that extend it. A theme that declares a function with the same name and type replaces it.
 - A replaced token keeps its type: the new value must fit.
-- A token that is not in `Plain` has a value in every theme: where neither the theme $T$ nor one that it extends defines it, that of the theme that adds the token, evaluated under $T$. So libraries can have tokens. In two cases that is most likely a mistake, and an error, if the project itself adds the token: when a theme of the project has no value for it, and when the `app` sets no `theme`.
+- A token that is not in `Plain` has a value in every theme: where none of the themes in force defines it, that of the theme that adds the token, evaluated under those in force. So libraries can have tokens. In two cases that is most likely a mistake, and an error, if the project itself adds the token: when a theme of the project has no value for it, and when the `app` sets no `theme`.
 - The themes that the program uses are the light and the dark one of the app, every theme whose name stands in an expression, and the `dark` and `light` forms of all these if the program uses them.
 - A theme is one of tests if only tests, `explore`s and what these alone use name it, and the `app` doesn't set it. In a package without an `app`, everything that the package exports counts as used by the program. A theme of tests is checked together with what these tests and `explore`s show, and says nothing about other code.
 
@@ -80,13 +79,36 @@ The value `dark`, in conditions and expressions, is `look.dark` of the theme in 
 
 === The theme of a part <style-parts>
 
-At every place, one theme is #term("theme in force")[in force]. It is the program's light or dark theme, unless a call on the way there has the universal argument `theme`:
+At every place, themes lie on each other, and all of them together are the #term("theme in force")[theme in force]. In a window, these are the program's light or dark theme and those that it extends. The universal argument `theme` puts another one on them:
 
-- `theme: T` in the call of a view or component puts $T$ in force for it, for all of its own code, and for everything that is shown inside.
+- `theme: T` in the call of a view or component puts $T$ on top for it, for all of its own code, and for everything that is shown inside. The themes that $T$ extends come with it, down to the first one that is in force already. If $T$ itself is already in force, it moves to the top.
+- What $T$ and the themes that come with it don't say, stays as it is around the call.
 - The other arguments and the block of this call use $T$ too. The expression after `theme:` itself uses the theme around the call.
-- $T$ is exactly the theme that is given. It doesn't follow what the system asks for. If it is `none`, nothing changes.
+- Whether the part is dark is said by the first theme that has a value for `look.dark`, as for every token. So a $T$ that doesn't say it is dark in a dark window. `T.dark` and `T.light` say it, and so does a `BaseDark` that is given as `theme`. If $T$ is `none`, nothing changes.
+- If the root of a component has a `theme` of its own, and its call too, the one of the root lies on that of the call.
+- `render C() with { theme: T }` in a test is about the window: it has $T$ and what $T$ extends, and nothing below.
 - The computed values of a component use the theme that is in force where the component is, not that of the view that reads them. A function uses the theme of the code that calls it.
 - `theme` can only be an argument. A template or rule can't set it, because it depends on the theme which templates there are.
+
+#example[In `Compact`, distances are smaller. The rest, such as the red of `Warning`, is that of the place where the list is.
+```mosaic
+import std.ui.{Base}
+
+theme Warning: Base { color { accent = #b3261e } }
+theme Compact: Base { space { md = 6px } }
+
+component Files {
+  property names: List<string>
+  Column(theme: Compact, gap: space.md) {
+    for name in names { Text(name, color: color.accent) }
+  }
+}
+
+component Lost {
+  property names: List<string>
+  Column(theme: Warning) { Files(names) }
+}
+```]
 
 #example[The name of the song is painted in the colors of `Night`, also when the app is light. The line around it has the color of the app's theme, because `line` is a value of `Player`.
 ```mosaic
@@ -136,7 +158,7 @@ component Quotation {
 === Templates of a theme <style-theme-templates>
 
 `use T(…) for C` in a theme applies a template to every use of the component $C$ while the theme is in force. It is weaker than everything written in a call of $C$, and stronger than what $C$ sets itself.
-The nearest theme that has a `use` for $C$ counts, and the others, further up, are left out. If it has several for $C$, all of them count, as in a call: the last one is the strongest.
+The first of the themes in force that has a `use` for $C$ counts, and the others are left out. If it has several for $C$, all of them count, as in a call: the last one is the strongest.
 
 == Contrast <style-contrast>
 

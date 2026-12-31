@@ -20,6 +20,7 @@ use crate::Entry;
 use crate::code::locale::own_language;
 use crate::code::members::PLACE;
 use crate::code::{Gen, Want};
+use crate::css::Pair;
 use crate::js::tree::Prop;
 use crate::js::{self, Stmt};
 use crate::runtime::Part as Of;
@@ -72,6 +73,7 @@ impl<'p> Gen<'p> {
         elements.extend(asks.roles);
         Wanted {
             themes: self.view_facts().given.clone(),
+            inside: self.view_facts().laid.inside.clone(),
             // The page around a part says it.
             sets_dark: asks.sets_dark || matches!(self.options.entry, Entry::Parts(_)),
             can_claim: asks.claims,
@@ -218,16 +220,27 @@ impl<'p> Gen<'p> {
         js::Func::arrow(vec![up], body).into()
     }
 
-    /// `startThemes(Day, Night)`, if code reads values of the theme.
-    pub(in crate::code) fn start_themes(&mut self) -> Option<Stmt> {
-        if !self.runtime.parts.has(Of::THEME) {
-            return None;
-        }
+    /// `startThemes(Day, Night)`, if code reads values of the theme, and `layThemes(Both)`, if others look at what is around them.
+    pub(in crate::code) fn start_themes(&mut self) -> Vec<Stmt> {
         let usual = super::facts::usual_themes(self.program);
-        let light = usual.first()?.0;
-        let dark = usual.last()?.0;
-        let args = vec![self.theme(light), self.theme(dark)];
-        Some(Stmt::expr(self.call("startThemes", args, Span::default())))
+        let (true, Some(&light), Some(&dark)) = (
+            self.runtime.parts.has(Of::THEME),
+            usual.first(),
+            usual.last(),
+        ) else {
+            return Vec::new();
+        };
+        let args = vec![self.theme(light.0), self.theme(dark.0)];
+        let mut start = vec![Stmt::expr(self.call("startThemes", args, Span::default()))];
+        if self.view_facts().laid.is_needed {
+            let both = self.theme_pair(Pair { light, dark });
+            start.push(Stmt::expr(self.call(
+                "layThemes",
+                vec![both],
+                Span::default(),
+            )));
+        }
+        start
     }
 
     /// Browsers follow links by themselves. The script only has to know of them where it has a say in clicks too: what is around a link must not be clicked

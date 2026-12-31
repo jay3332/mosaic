@@ -31,7 +31,7 @@ const bottom_bar: px = 60px
 export component Frame {
   consume config
   computed face: Theme? = match config.settings.theme {
-    case light => Harbor
+    case light => Harbor.light
     case dark => HarborDark
     case auto => none
   }

@@ -144,6 +144,10 @@ impl<'p> Uses<'p> {
         for theme in &program.themes {
             self.say(format_args!("theme {}", theme.name));
         }
+        for laid in &program.laid {
+            let [around, theme] = [laid.around, laid.theme].map(|(id, form)| (id.0, form));
+            self.say(format_args!("{theme:?} on {around:?} is {}", laid.gives.0));
+        }
         if let Some(app) = &program.app {
             for theme in [app.theme, app.dark_theme] {
                 self.say(format_args!("may use {}", program.themes[theme].name));

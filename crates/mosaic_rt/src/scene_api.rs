@@ -251,26 +251,56 @@ pub extern "C" fn mos_node_has_press(node: Number, gesture: Cx) -> bool {
 /// The theme of a node and of all in it: a place in `mos_app.themes`, or `MOS_NO_THEME` for that of what is around it.
 #[unsafe(no_mangle)]
 pub extern "C" fn mos_node_theme(node: Number, theme: u32) {
+    use_theme(node, None, theme);
+}
+
+/// The same for what the use of a component gives its root, with the number of the layer that it adds there. The node's own theme lies on it.
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_node_theme_around(node: Number, layer: u32, theme: u32) {
+    use_theme(node, Some(layer), theme);
+}
+
+fn use_theme(node: Number, layer: Option<u32>, theme: u32) {
     with(|rt| {
-        let theme = u8::try_from(theme).ok();
+        let theme = u16::try_from(theme).ok();
         let Some(entry) = rt.nodes.get(node) else {
             return;
         };
         let (window, Some(id)) = (usize::from(entry.window), entry.node) else {
             return;
         };
-        if entry.more.as_ref().and_then(|more| more.theme) == theme {
+        let before = entry.more.as_ref().and_then(|more| match layer {
+            Some(layer) => {
+                let mut around = more.themes_around.iter();
+                around.find(|(at, _)| *at == layer).map(|(_, theme)| *theme)
+            }
+            None => more.theme,
+        });
+        if before == theme {
             return;
         }
         if let Some(more) = rt.nodes.more(node) {
-            more.theme = theme;
+            match layer {
+                Some(layer) => {
+                    let around = &mut more.themes_around;
+                    around.retain(|(at, _)| *at != layer);
+                    let at = around.partition_point(|(at, _)| *at < layer);
+                    theme
+                        .iter()
+                        .for_each(|theme| around.insert(at, (layer, *theme)));
+                }
+                None => more.theme = theme,
+            }
         }
         rt.has_parts = true;
         let Some((scene, known)) = rt.windows[window].both() else {
             return;
         };
         let theme = theme.map(|theme| rt.sheet.part_theme(theme, known, scene));
-        scene.use_theme(id, theme);
+        match layer {
+            Some(layer) => scene.use_theme_around(id, layer, theme),
+            None => scene.use_theme(id, theme),
+        }
         rt.themes_changed();
     });
 }

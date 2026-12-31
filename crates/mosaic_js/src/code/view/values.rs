@@ -16,7 +16,7 @@ use super::html::{self, Element, NodeRef, Part};
 use super::plan::{What, address};
 use crate::code::members::opened_by;
 use crate::code::{Gen, Missing, Order, Want, short_name};
-use crate::css::{Reading, Test};
+use crate::css::{Pair, Reading, Test};
 use crate::js::tree::{Binary, Prop, StmtKind as Js};
 use crate::js::{self, Item, Name, Stmt, Var};
 
@@ -179,6 +179,49 @@ impl<'p> Gen<'p> {
         self.body.cells.theme_bits() | part
     }
 
+    /// What a part of the page has, as a value.
+    pub(super) fn theme_pair(&mut self, pair: Pair) -> js::Expr {
+        if !pair.follows() {
+            return self.theme(pair.light.0);
+        }
+        let pairs = &mut self.views.theme_pairs;
+        let known = pairs.iter().position(|other| *other == pair);
+        let at = known.unwrap_or_else(|| {
+            pairs.push(pair);
+            pairs.len() - 1
+        });
+        // Their numbers come behind those of the themes.
+        let id = (self.program.themes.len() + at) as u32;
+        if let Some(var) = self.views.themes.get(&id) {
+            return (*var).into();
+        }
+        let var = self.var(&pair.name(self.program));
+        self.views.themes.insert(id, var);
+        var.into()
+    }
+
+    /// `a => a === Loud ? LoudRoomy : Roomy`: what a theme gives on the one around it, if that isn't always the theme itself.
+    fn theme_on(&mut self, id: ThemeId) -> Option<js::Expr> {
+        let facts = self.view_facts();
+        let others: Vec<(Pair, Pair)> = facts.laid.others(id).collect();
+        if others.is_empty() {
+            return None;
+        }
+        let around = self.var("a");
+        let mut value = match facts.laid.fixed(id) {
+            Some(fixed) => self.theme_pair(fixed),
+            None => self.theme(id.0),
+        };
+        if facts.laid.fixed(id).is_none() {
+            for (outer, gives) in others.into_iter().rev() {
+                let [outer, gives] = [outer, gives].map(|pair| self.theme_pair(pair));
+                let test = js::Expr::binary(Binary::Eq, around.into(), outer);
+                value = js::Expr::cond(test, gives, value);
+            }
+        }
+        Some(js::Func::giving(vec![around], value).into())
+    }
+
     /// A theme as a value.
     pub(in crate::code) fn theme(&mut self, id: u32) -> js::Expr {
         if let Some(var) = self.views.themes.get(&id) {
@@ -205,11 +248,33 @@ impl<'p> Gen<'p> {
         let dark = crate::css::named_token(self.program, "look.dark");
         let mut items = Vec::with_capacity(waiting.len());
         for (id, var) in waiting {
+            if let Some(at) = (id as usize).checked_sub(self.program.themes.len()) {
+                let pair = self.views.theme_pairs[at];
+                let name = mosaic_base::Symbol::new(&pair.name(self.program));
+                let [light, dark] = [pair.light, pair.dark].map(|id| self.theme(id.0));
+                let props = vec![
+                    Prop::Named(Name::new("_name"), js::Expr::Str(name)),
+                    Prop::Named(Name::new("_l"), light),
+                    Prop::Named(Name::new("_d"), dark),
+                ];
+                items.push(Item {
+                    var,
+                    value: js::Expr::Object(props),
+                    at: self.program.themes[pair.light].span,
+                    pure: true,
+                });
+                continue;
+            }
             let theme = &self.program.themes[ThemeId(id)];
             let mut props = vec![Prop::Named(Name::new("_name"), js::Expr::Str(theme.name))];
             let is_dark = dark.and_then(|token| theme.values.get(token));
             let is_dark = is_dark.and_then(super::element::boolean) == Some(true);
             props.push(Prop::Named(Name::new("_dark"), js::Expr::Bool(is_dark)));
+            if self.view_facts().laid.is_needed
+                && let Some(on) = self.theme_on(ThemeId(id))
+            {
+                props.push(Prop::Named(Name::new("_on"), on));
+            }
             for token in &tokens {
                 let name = self.token_name(*token);
                 let program = self.program;

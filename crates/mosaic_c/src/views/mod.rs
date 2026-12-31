@@ -92,6 +92,7 @@ impl<'c, 'p> Views<'c, 'p> {
         let reached = reach::reach(cx, &roots);
         let mut names = cx.names.clone();
         for name in [
+            "laid",
             "themes",
             "constants",
             "files",

@@ -1,5 +1,7 @@
 //! Themes: which of them a page can show, and the values of tokens in each.
 
+use std::collections::BTreeSet;
+
 use mosaic_ir::style::Constant;
 use mosaic_ir::{Expr, Program, ThemeId, TokenId};
 
@@ -7,12 +9,49 @@ use super::Options;
 use super::value::boolean;
 use super::when::{Fact, When};
 
+/// The theme of a part of a page, or of all of it: the one that it has in the light, and the one in the dark. If something around it follows the page, it
+/// does so too, and these are two.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Pair {
+    /// While the page is light.
+    pub light: ThemeId,
+    /// While the page is dark.
+    pub dark: ThemeId,
+}
+
+impl From<ThemeId> for Pair {
+    fn from(theme: ThemeId) -> Self {
+        Self {
+            light: theme,
+            dark: theme,
+        }
+    }
+}
+
+impl Pair {
+    /// Whether it is another theme in the dark.
+    pub fn follows(self) -> bool {
+        self.light != self.dark
+    }
+
+    /// The value of `data-theme`.
+    pub fn name(self, program: &Program) -> String {
+        let [light, dark] = [self.light, self.dark].map(|id| program.themes[id].name);
+        match self.follows() {
+            true => format!("{light}-{dark}"),
+            false => light.to_string(),
+        }
+    }
+}
+
 /// A theme in the place where it is used.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Mode {
     pub theme: ThemeId,
     pub place: Place,
     pub is_dark: bool,
+    /// For a part, all that it has.
+    pub part: Pair,
     /// It is there for people who want more contrast, in the place of the one of these that isn't.
     pub has_contrast: bool,
 }
@@ -25,6 +64,14 @@ pub(crate) enum Place {
     Dark,
     /// In a part of the page, or on all of it when the program says so.
     Part,
+    /// The same, when the page is dark, for a part that has another one then. It comes right behind that one.
+    PartInDark,
+}
+
+impl Place {
+    pub const fn is_part(self) -> bool {
+        matches!(self, Self::Part | Self::PartInDark)
+    }
 }
 
 /// The themes of a page, the usual one first.
@@ -32,6 +79,8 @@ pub(crate) enum Place {
 pub(crate) struct Themes<'p> {
     program: &'p Program,
     pub modes: Vec<Mode>,
+    /// The parts that can be in each part, as [`Options::inside`].
+    inside: BTreeSet<(Pair, Pair)>,
     /// The program can choose between light and dark.
     sets_dark: bool,
     /// Something always says whether the page is dark, and it needn't be what the device says.
@@ -55,6 +104,7 @@ impl<'p> Themes<'p> {
             theme,
             place,
             is_dark: is_dark(theme) || place == Place::Dark && dark_token.is_none(),
+            part: theme.into(),
             has_contrast: false,
         };
         let mut modes: Vec<Mode> = light.map(|id| mode(id, Place::Page)).into_iter().collect();
@@ -62,12 +112,22 @@ impl<'p> Themes<'p> {
             dark.filter(|id| light != Some(*id))
                 .map(|id| mode(id, Place::Dark)),
         );
-        for &id in &options.themes {
-            if !modes
+        for &part in &options.themes {
+            if modes
                 .iter()
-                .any(|m| m.place == Place::Part && m.theme == id)
+                .any(|m| m.place == Place::Part && m.part == part)
             {
-                modes.push(mode(id, Place::Part));
+                continue;
+            }
+            modes.push(Mode {
+                part,
+                ..mode(part.light, Place::Part)
+            });
+            if part.follows() {
+                modes.push(Mode {
+                    part,
+                    ..mode(part.dark, Place::PartInDark)
+                });
             }
         }
         let more = modes.iter().filter_map(|mode| {
@@ -82,6 +142,7 @@ impl<'p> Themes<'p> {
         Self {
             program,
             modes,
+            inside: options.inside.clone(),
             sets_dark: options.sets_dark,
             is_part: options.is_part,
         }
@@ -130,9 +191,22 @@ impl<'p> Themes<'p> {
         values.all(|v| v.as_ref() == Some(&first)).then_some(first)
     }
 
-    /// The name that `data-theme` has for a theme.
-    pub fn attribute(&self, theme: ThemeId) -> String {
-        format!("[data-theme={}]", self.program.themes[theme].name)
+    /// The selector for a part.
+    pub fn attribute(&self, part: Pair) -> String {
+        format!("[data-theme={}]", part.name(self.program))
+    }
+
+    /// When a view is in a part, and in none that is in that one.
+    fn in_part(&self, part: Pair) -> When {
+        let mut when = When::fact(Fact::Around(self.attribute(part)));
+        // shortcut: for two parts that can both be in the other one, it only asks whether they are anywhere around.
+        let inner = self.inside.iter().filter(|(outer, inner)| {
+            *outer == part && inner != outer && !self.inside.contains(&(*inner, *outer))
+        });
+        for (_, inner) in inner {
+            when = when.and(&When::fact(Fact::Around(self.attribute(*inner))).not());
+        }
+        when
     }
 
     /// When a mode is in use, for the views in it.
@@ -147,8 +221,13 @@ impl<'p> Themes<'p> {
 
     /// The same without a word about contrast.
     fn in_contrast(&self, mode: &Mode) -> When {
-        if mode.place == Place::Part {
-            return When::fact(Fact::Around(self.attribute(mode.theme)));
+        if mode.place.is_part() {
+            let when = self.in_part(mode.part);
+            return match (mode.part.follows(), mode.place) {
+                (false, _) => when,
+                (true, Place::PartInDark) => when.and(&self.dark_page()),
+                (true, _) => when.and(&self.dark_page().not()),
+            };
         }
         let mut when = match (self.has_dark(), mode.place) {
             (false, _) => When::always(),
@@ -157,7 +236,7 @@ impl<'p> Themes<'p> {
         };
         let parts = self.modes.iter().filter(|m| !m.has_contrast);
         for part in parts.filter(|m| m.place == Place::Part) {
-            when = when.and(&When::fact(Fact::Around(self.attribute(part.theme))).not());
+            when = when.and(&When::fact(Fact::Around(self.attribute(part.part))).not());
         }
         when
     }

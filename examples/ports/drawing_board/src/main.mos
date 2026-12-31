@@ -38,5 +38,5 @@ app DrawingBoard {
 }
 
 export component Main {
-  Window(light_look: Chalk, dark_look: ChalkDark)
+  Window(light_look: Chalk.light, dark_look: ChalkDark)
 }

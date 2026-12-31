@@ -232,7 +232,7 @@ fn only_used_tokens_that_differ_are_custom_properties() {
     }
     let options = Options {
         sets_dark: true,
-        themes: vec![ThemeId(2)],
+        themes: vec![ThemeId(2).into()],
         is_readable: true,
         ..Options::default()
     };

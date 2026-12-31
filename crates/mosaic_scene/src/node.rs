@@ -185,9 +185,9 @@ pub(crate) struct Own {
     /// What moves about it.
     pub motion: Option<Box<Moving>>,
     /// A theme that is used here and inside.
-    pub theme: Option<u8>,
+    pub theme: Option<u16>,
     /// Themes that calls of components give their root, which is this node: the number of the call and the theme, the outermost first.
-    pub themes_around: Vec<(u32, u8)>,
+    pub themes_around: Vec<(u32, u16)>,
     /// `inert` is set on the node itself.
     pub inert: bool,
     /// For an item of a lazy container that is far from the others that exist: where it stands, from where the first of
@@ -434,7 +434,7 @@ pub(crate) struct Node {
     /// See [`dirty`].
     pub dirty: u8,
     /// Whose tokens it uses, in `Scene::themes`.
-    pub theme: u8,
+    pub theme: u16,
     /// How far it and everything inside it paint beyond its box, in px: top, right, bottom, left. Never less than
     /// that, but maybe more.
     pub over: [u16; 4],
@@ -530,7 +530,7 @@ impl Node {
     }
 
     /// The themes that begin here, each on those before it.
-    pub fn own_themes(&self) -> impl Iterator<Item = u8> {
+    pub fn own_themes(&self) -> impl Iterator<Item = u16> {
         let around = self.own.iter().flat_map(|own| &own.themes_around);
         let own = self.own.iter().filter_map(|own| own.theme);
         around.map(|(_, theme)| *theme).chain(own)

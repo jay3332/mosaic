@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 67;
+pub const INTERFACE: u32 = 72;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -1192,6 +1192,16 @@ pub struct Theme {
     pub tokens: *const Prop,
 }
 
+/// `mos_laid`: what a theme makes of the one around it, where that isn't just the theme.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+#[allow(missing_docs)] // As in the header.
+pub struct Laid {
+    pub around: u16,
+    pub theme: u16,
+    pub gives: u16,
+}
+
 /// `struct mos_frame`: a component that is shown.
 #[repr(C)]
 pub struct Frame {
@@ -1230,10 +1240,10 @@ pub struct App {
     pub theme_count: u16,
     pub token_count: u16,
     pub window_count: u16,
-    pub light_theme: u8,
-    pub dark_theme: u8,
-    pub terminal_theme: u8,
-    pub terminal_dark_theme: u8,
+    pub light_theme: u16,
+    pub dark_theme: u16,
+    pub terminal_theme: u16,
+    pub terminal_dark_theme: u16,
     pub fidelity: u8,
     pub optimize: u8,
     pub renderer: u8,
@@ -1251,10 +1261,12 @@ pub struct App {
     pub arrive_files: Option<unsafe extern "C" fn(window: *mut Frame, paths: *mut List<TextRef>)>,
     pub schemes: *const *const c_char,
     pub once: bool,
-    pub size_themes: u8,
-    pub contrast_themes: u8,
+    pub size_themes: u16,
+    pub contrast_themes: u16,
     pub step_back: Option<unsafe extern "C" fn(window: *mut Frame, only_asks: bool) -> bool>,
     pub films: Option<unsafe extern "C" fn()>,
+    pub laid: *const Laid,
+    pub laid_count: u16,
 }
 
 impl App {
@@ -1295,7 +1307,7 @@ pub struct Surroundings {
     pub dark: bool,
     pub reduced_motion: bool,
     pub right_to_left: bool,
-    pub theme: u8,
+    pub theme: u16,
     pub can_hover: bool,
     pub fonts: i32,
     pub storage_problem: u8,

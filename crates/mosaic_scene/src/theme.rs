@@ -13,7 +13,7 @@ use crate::{NodeId, Scene, Value};
 
 /// Names a theme of a [`Scene`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct ThemeId(u8);
+pub struct ThemeId(u16);
 
 /// The values of all tokens.
 #[derive(Debug, Default)]
@@ -23,7 +23,7 @@ pub(crate) struct Theme {
 }
 
 /// Themes that lie on each other: what the second one makes of the first one, where that isn't the second one itself.
-pub(crate) type Laid = HashMap<(u8, u8), u8>;
+pub(crate) type Laid = HashMap<(u16, u16), u16>;
 
 impl ThemeId {
     /// That of the window.
@@ -87,7 +87,7 @@ impl Scene {
     /// Makes a theme for parts of the window known, for [`use_theme`](Self::use_theme). Themes live as long as the
     /// scene. There can be 255; further ones are that of the window.
     pub fn define_theme(&mut self, tokens: Vec<Value>, dark: bool) -> ThemeId {
-        let Ok(id) = u8::try_from(self.themes.len()) else {
+        let Ok(id) = u16::try_from(self.themes.len()) else {
             return ThemeId(0);
         };
         self.themes.push(Theme { tokens, dark });
@@ -169,7 +169,7 @@ impl Scene {
     }
 
     /// What a node with a theme of its own inherits: the window's values in that theme.
-    pub(crate) fn start_again(&mut self, theme: u8, around: &Inherited) -> Inherited {
+    pub(crate) fn start_again(&mut self, theme: u16, around: &Inherited) -> Inherited {
         let mut made = Inherited {
             align: around.align,
             rtl: around.rtl,

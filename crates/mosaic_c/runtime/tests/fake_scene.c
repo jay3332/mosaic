@@ -462,6 +462,11 @@ void mos_node_theme(mos_node n, uint32_t theme) {
   at(n);
   if (fake_log) theme == MOS_NO_THEME ? printf("  %u: the theme around it\n", n) : printf("  %u: theme %s\n", n, mos_program->themes[theme].name);
 }
+void mos_node_theme_around(mos_node n, uint32_t layer, uint32_t theme) {
+  if (theme != MOS_NO_THEME && theme >= mos_program->theme_count) wrong("there is no such theme", n);
+  at(n);
+  if (fake_log) printf("  %u: theme %s from layer %u\n", n, theme == MOS_NO_THEME ? "of what is around it" : mos_program->themes[theme].name, layer);
+}
 void mos_node_lazy(mos_node n, void (*items)(void *cx, const mos_range *ranges, uint32_t count), void *cx) { at(n)->items = items, at(n)->lister = cx; }
 void mos_node_splice(mos_node n, uint32_t from, uint32_t taken, uint32_t put) {
   node *x = at(n);
@@ -1433,7 +1438,7 @@ static bool run_line(char *line) {
   } else if (!strcmp(what, "resize") || !strcmp(what, "dark") || !strcmp(what, "theme")) {
     if (*what == 'r') around.window_width = atof(word(&line)), around.window_height = atof(word(&line));
     if (*what == 'd') around.dark = on, around.theme = on ? mos_program->dark_theme : mos_program->light_theme;
-    if (*what == 't') around.theme = (uint8_t)atoi(line);
+    if (*what == 't') around.theme = (uint16_t)atoi(line);
     mos_surroundings_set(window, &around);
     mos_settle();
     fake_layout();

@@ -142,7 +142,7 @@ impl Scene {
     pub(crate) fn each_value_in(
         &self,
         ix: u32,
-        theme: u8,
+        theme: u16,
         group: Group,
         mut f: impl FnMut(PropId, &Value),
     ) {

@@ -310,7 +310,7 @@ fn every_style_sheet_is_right() {
                 themes: if made.nights.is_empty() {
                     Vec::new()
                 } else {
-                    vec![ThemeId(2)]
+                    vec![ThemeId(2).into()]
                 },
                 ..Options::default()
             };
@@ -409,7 +409,7 @@ import std.ui.{Base}",
     let many = themes.find(|(_, theme)| theme.name.as_str() == "Many");
     let options = Options {
         is_readable: true,
-        themes: vec![many.expect("the theme").0],
+        themes: vec![many.expect("the theme").0.into()],
         ..Options::default()
     };
     let text = sheet(&program, options).text;

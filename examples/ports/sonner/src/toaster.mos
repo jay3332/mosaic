@@ -66,8 +66,9 @@ export component Toaster {
   /// Dark toasts on a light page and the other way round.
   property invert: bool = false
   property shade: Shade = .light
-  /// For light toasts in a dark app. Where both are light or both are dark, the toasts have the theme of the app.
-  property light_look: Theme = ToastLook
+  /// For light toasts in a dark app. It has to say that it isn't dark, as `.light` does. Where both are light or both are dark, the toasts have
+  /// the theme of the app.
+  property light_look: Theme = ToastLook.light
   /// For dark toasts in a light app.
   property dark_look: Theme = ToastLookDark
   /// Other icons for some kinds. `.usual` keeps the icon.

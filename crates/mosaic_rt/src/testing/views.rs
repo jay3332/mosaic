@@ -217,7 +217,7 @@ pub(crate) unsafe extern "C" fn mos_test_render(
     let or = |given: i8, usual: i8| if given >= 0 { given > 0 } else { usual > 0 };
     let dark = or(look.dark, usual.dark);
     let themes = [look.theme, usual.theme].into_iter();
-    let theme = themes.filter_map(|theme| u8::try_from(theme).ok()).next();
+    let theme = themes.filter_map(|theme| u16::try_from(theme).ok()).next();
     let size = Size::new(width as f32, height as f32);
     let around = with(|rt| {
         let theme = theme.unwrap_or_else(|| rt.theme_for(dark, 0, false));

@@ -224,6 +224,69 @@ import std.ui.{BaseDark, Button}
     );
 }
 
+/// Themes of parts lie on what is around them. What a theme doesn't say comes from below, also after the program is optimized.
+#[test]
+fn themes_on_each_other() {
+    const SOURCE: &str = r#"
+theme Loud: Base { color { accent = #ff0000 } }
+theme Roomy: Base { space { md = 40px } }
+theme Paper: Base { look { dark = false } }
+component Says {
+  property name: string
+  Text("$name ${space.md} ${if look.dark { "dark" } else { "light" }} ${if color.accent == #ff0000 { "red" } else { "usual" }}")
+}
+component Framed {
+  Column(theme: Roomy) { Says("framed") }
+}
+component App {
+  state is_loud = true
+  Column(theme: if is_loud { Loud } else { none }) {
+    Column(theme: Roomy) { Says("nested") }
+    Column(theme: Roomy) { Column(theme: Loud) { Says("other way") } }
+    Column(theme: Base) { Says("moved") }
+    Column(theme: Paper) { Column(theme: Roomy) { Says("paper") } }
+    Column(theme: BaseDark) { Column(theme: Base.light) { Says("forms") } }
+    Framed(theme: Paper)
+    Button(on click => is_loud = !is_loud) { "more" }
+  }
+}
+import std.ui.{Base, BaseDark, Button}
+"#;
+    let program = program(&Project::single("app.mos", SOURCE)).expect("there is an `App`");
+    let seen = run(&program);
+    assert_eq!(seen.wrong, BTreeSet::new());
+    let optimized = Rc::new(opt((*program).clone(), &OptOptions::default()));
+    let says = |program: &Rc<Program>, is_dark: bool, is_loud: bool| {
+        let mut session = start(program, is_dark);
+        if !is_loud {
+            let press = "click button more".parse::<Action>().expect("it is a step");
+            session.act(&press).expect("it can be pressed");
+        }
+        let tree = session.tree();
+        let names = ["nested", "other way", "moved", "paper", "forms", "framed"];
+        names.map(|name| {
+            let at = tree.find(&format!("{name} ")).expect("it is there");
+            let rest = &tree[at + name.len() + 1..];
+            rest.split(['"', '\n']).next().unwrap_or(rest).to_owned()
+        })
+    };
+    let all = [(false, true), (true, true), (false, false), (true, false)];
+    let found = all.map(|(is_dark, is_loud)| {
+        let found = says(&program, is_dark, is_loud);
+        assert_eq!(found, says(&optimized, is_dark, is_loud));
+        found.join(", ")
+    });
+    assert_eq!(
+        found,
+        [
+            "40px light red, 40px light red, 12px light usual, 40px light red, 12px light usual, 40px light red",
+            "40px dark red, 40px dark red, 12px dark usual, 40px light red, 12px light usual, 40px light red",
+            "40px light usual, 40px light red, 12px light usual, 40px light usual, 12px light usual, 40px light usual",
+            "40px dark usual, 40px dark red, 12px dark usual, 40px light usual, 12px light usual, 40px light usual",
+        ]
+    );
+}
+
 /// A program without an app has the dark theme of the library in the dark, as in a browser.
 #[test]
 fn without_an_app() {

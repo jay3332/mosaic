@@ -36,7 +36,7 @@ export component PageScreen {
   computed shown: PublicPage = draft ?? page
   computed is_editing = draft != none
   computed face: Theme? = match shown.theme {
-    case light => Harbor
+    case light => Harbor.light
     case dark => HarborDark
     case auto => none
   }

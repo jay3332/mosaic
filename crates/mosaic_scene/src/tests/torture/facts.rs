@@ -231,6 +231,7 @@ pub(super) fn again(
     for (_, tokens, dark) in &program.themes {
         new.define_theme(tokens.clone(), *dark);
     }
+    new.set_laid(program.laid());
     new.set_theme(program.tokens.clone(), program.dark);
     new.set_rtl(scene.rtl);
     new.set_reduced_motion(scene.reduced_motion);

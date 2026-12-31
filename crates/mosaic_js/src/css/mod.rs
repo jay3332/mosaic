@@ -39,8 +39,8 @@
 //!   `:has`, which CSS doesn't have. [`Sheet::unsaid`] says for which views that is so.
 //! - A view can be given very many views at different places in a program. A sheet that people read leaves out some rules for it then, and names it at the start:
 //!   it would have many megabytes otherwise.
-//! - Where themes set with `theme:` are in each other, tokens are always those of the nearest one. But a rule for `dark`, or for a token whose *kind* of value
-//!   differs between themes, asks only whether such a theme is anywhere around.
+//! - Where themes set with `theme:` are in each other, tokens are always those of the nearest one. But if each of two can be in the other one, a rule for
+//!   `dark`, or for a token whose *kind* of value differs between themes, asks only whether such a theme is anywhere around.
 //!
 //! [`Styles::node`]: mosaic_ir::style::Styles::node
 //! [`Styles::outer`]: mosaic_ir::style::Styles::outer
@@ -79,7 +79,7 @@ use std::rc::Rc;
 use mosaic_abi::NodeKind;
 use mosaic_base::IndexVec;
 use mosaic_ir::style::{Slot, Style};
-use mosaic_ir::{CompId, Expr, Program, ThemeId};
+use mosaic_ir::{CompId, Expr, Program};
 
 pub use form::Form;
 pub use motion::may_go_with_parent;
@@ -92,6 +92,7 @@ pub use when::What;
 
 pub(crate) use motion::{can_spring, is_animation, motion_script};
 pub(crate) use text::number;
+pub use theme::Pair;
 pub(crate) use theme::named_token;
 
 use state::Reader;
@@ -114,8 +115,10 @@ pub struct Options<'p> {
     pub can_mirror: bool,
     /// The program calls `setDark`.
     pub sets_dark: bool,
-    /// Themes that the program sets for a view, or for the page.
-    pub themes: Vec<ThemeId>,
+    /// Themes that parts of the page can have, or all of it if the program sets that.
+    pub themes: Vec<Pair>,
+    /// Which of them can be somewhere in which other one: the outer one first.
+    pub inside: BTreeSet<(Pair, Pair)>,
     /// The program has gestures that claim a press.
     pub can_claim: bool,
     /// It is for shadow roots in pages of others. In each is an `<m-body class="root C">` in place of the page, with an attribute `data-dark` that is always
@@ -144,6 +147,7 @@ impl Default for Options<'_> {
             can_mirror: false,
             sets_dark: false,
             themes: Vec::new(),
+            inside: BTreeSet::new(),
             can_claim: false,
             is_part: false,
             address: Rc::new(str::to_string),

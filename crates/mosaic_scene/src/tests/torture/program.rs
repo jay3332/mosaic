@@ -84,15 +84,26 @@ impl Program {
             calls: 0,
             random: Random::new(random.next().into()),
         };
-        for dark in [false, true] {
+        for dark in [false, true, true, false] {
             let tokens = tokens(random);
             let id = scene.define_theme(tokens.clone(), dark);
             program.themes.push((id, tokens, dark));
         }
+        scene.set_laid(program.laid());
         scene.set_theme(program.tokens.clone(), false);
         let own = scene.define_style(made::window_style());
         scene.add_layer(scene.root(), own);
         program
+    }
+
+    /// What the first two themes make of each other, and one of them of the window. The others are only there for this.
+    pub fn laid(&self) -> [[ThemeId; 3]; 3] {
+        let id = |at: usize| self.themes[at].0;
+        [
+            [id(0), id(1), id(2)],
+            [id(1), id(0), id(3)],
+            [ThemeId::WINDOW, id(0), id(3)],
+        ]
     }
 
     /// All views, those in the window first.

@@ -94,7 +94,7 @@ fn followers(
     open: &[CompId],
 ) -> Vec<(CompId, usize)> {
     let services = Calls::of(program);
-    let facts = Facts::of(program, &services, open);
+    let facts = Facts::of(program, &services, open, false);
     let mut found = Vec::new();
     for (id, comp) in program.comps.iter_enumerated() {
         if !matches!(comp.kind, CompKind::View) {

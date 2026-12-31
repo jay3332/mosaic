@@ -179,7 +179,7 @@ pub(crate) struct Asks {
 }
 
 /// What shared values depend on: the theme, and which rules hold.
-type Key = (u8, u32);
+type Key = (u16, u32);
 
 /// Computed values shared by nodes for which the same rules hold.
 struct Shared<T>(Vec<(Key, Rc<T>)>);
@@ -374,7 +374,7 @@ impl Stack {
     /// The shared layout style for a theme and some rules, made with `make` if it isn't there yet.
     pub fn shared_layout(
         &mut self,
-        theme: u8,
+        theme: u16,
         rules: u32,
         make: impl FnOnce(&Self) -> LayoutStyle,
     ) -> Rc<LayoutStyle> {
@@ -395,7 +395,7 @@ impl Stack {
     /// The same for looks.
     pub fn shared_look(
         &mut self,
-        theme: u8,
+        theme: u16,
         rules: u32,
         make: impl FnOnce(&Self) -> Look,
     ) -> Rc<Look> {
@@ -415,7 +415,7 @@ impl Stack {
 
     /// If what a node passes on follows from what its parent does, the theme and the rules that hold: what matters of
     /// that.
-    pub fn inherited_key(&self, theme: u8, rules: u32) -> Option<Key> {
+    pub fn inherited_key(&self, theme: u16, rules: u32) -> Option<Key> {
         self.shares(Group::Inherited)
             .then(|| (theme, self.mask(Group::Inherited, rules)))
     }

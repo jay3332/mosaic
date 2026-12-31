@@ -326,7 +326,7 @@ impl Runtime {
     }
 
     /// The theme that is right for a window, with text of this size, and with more contrast or without.
-    pub fn theme_for(&self, dark: bool, text_size: u8, high_contrast: bool) -> u8 {
+    pub fn theme_for(&self, dark: bool, text_size: u8, high_contrast: bool) -> u16 {
         let app = self.app;
         let theme = match (crate::front::has_cells(), dark) {
             (true, true) => return app.terminal_dark_theme,
@@ -336,7 +336,7 @@ impl Runtime {
         };
         let has_sizes = app.size_themes != app.contrast_themes;
         let sized = if has_sizes {
-            text_size * app.size_themes
+            u16::from(text_size) * app.size_themes
         } else {
             0
         };
@@ -349,27 +349,28 @@ impl Runtime {
     }
 
     /// The theme that a node uses, as a place in `mos_app.themes`.
-    pub fn theme_at(&mut self, number: Number) -> u8 {
+    pub fn theme_at(&mut self, number: Number) -> u16 {
         let Some(entry) = self.nodes.get(number) else {
             return 0;
         };
         let (window, mut node) = (entry.window, entry.node);
         let place = usize::from(window);
+        let mut parts = Vec::new();
         if self.has_parts {
             while let Some(id) = node {
                 let entry = self
                     .nodes
                     .number(window, id)
                     .and_then(|n| self.nodes.get(n));
-                let own = |entry: &Entry| entry.more.as_ref()?.theme;
-                if let Some(theme) = entry.and_then(own) {
-                    let around = self.windows[place].known.theme;
-                    return self.sheet.in_size_of(theme, around);
+                if let Some(more) = entry.and_then(|entry| entry.more.as_ref()) {
+                    parts.extend(more.theme);
+                    parts.extend(more.themes_around.iter().map(|(_, theme)| *theme));
                 }
                 node = self.windows[place].scene().and_then(|s| s.parent(id));
             }
         }
-        self.windows[place].known.theme
+        let theme = self.windows[place].known.theme;
+        self.sheet.inside(theme, parts)
     }
 
     /// Computes the values of slots that depend on the theme again.

@@ -51,9 +51,11 @@ pub(crate) struct Known {
     /// By the number of the style.
     styles: Vec<Option<StyleId>>,
     /// The themes of parts of the window: a place in `mos_app.themes`, and what the scene calls it.
-    pub themes: Vec<(u8, mosaic_scene::ThemeId)>,
+    pub themes: Vec<(u16, mosaic_scene::ThemeId)>,
     /// The theme of the window.
-    pub theme: u8,
+    pub theme: u16,
+    /// The scene knows what themes make of each other.
+    has_laid: bool,
     /// The root of the window has the style for everything in it.
     has_outermost: bool,
     /// How many uses the scene has values for.
@@ -105,7 +107,7 @@ impl Sheet {
     }
 
     /// The value of a token in a theme.
-    pub fn value(&mut self, theme: u8, wanted: Use) -> Value {
+    pub fn value(&mut self, theme: u16, wanted: Use) -> Value {
         match wanted {
             Use::Token(token, kind) => {
                 let Some(prop) = self.token(theme, token) else {
@@ -131,7 +133,7 @@ impl Sheet {
         }
     }
 
-    fn token(&self, theme: u8, token: u16) -> Option<Prop> {
+    fn token(&self, theme: u16, token: u16) -> Option<Prop> {
         // SAFETY: the program has as many themes and tokens as it says, and they never change.
         let theme = unsafe { abi::slice(self.app.themes, usize::from(self.app.theme_count)) }
             .get(usize::from(theme))?;
@@ -140,7 +142,7 @@ impl Sheet {
     }
 
     /// The motion of transitions that don't say their own.
-    pub fn usual_motion(&mut self, theme: u8, leaves: bool) -> Motion {
+    pub fn usual_motion(&mut self, theme: u16, leaves: bool) -> Motion {
         let token = if leaves {
             self.app.exit_motion
         } else {
@@ -153,7 +155,7 @@ impl Sheet {
     }
 
     /// The value of a token that the program names in `mos_app`, where 0 is none and 1 the first one.
-    fn named(&mut self, theme: u8, token: u16, kind: ValueKind) -> Value {
+    fn named(&mut self, theme: u16, token: u16, kind: ValueKind) -> Value {
         match token.checked_sub(1) {
             Some(token) => self.value(theme, Use::Token(token, kind)),
             None => Value::Unset,
@@ -161,7 +163,7 @@ impl Sheet {
     }
 
     /// Whether a theme is a dark one.
-    pub fn is_dark(&self, theme: u8) -> bool {
+    pub fn is_dark(&self, theme: u16) -> bool {
         // SAFETY: as in `token`.
         let themes = unsafe { abi::slice(self.app.themes, usize::from(self.app.theme_count)) };
         themes.get(usize::from(theme)).is_some_and(|t| t.dark)
@@ -252,7 +254,7 @@ impl Sheet {
         id
     }
 
-    fn values(&mut self, theme: u8) -> Vec<Value> {
+    fn values(&mut self, theme: u16) -> Vec<Value> {
         (0..self.uses.len())
             .map(|at| self.value(theme, self.uses[at]))
             .collect()
@@ -277,9 +279,49 @@ impl Sheet {
     }
 
     /// A theme that a part of a window has, with text of the size and the contrast that it has in another theme, that of the window.
-    pub fn in_size_of(&self, theme: u8, window: u8) -> u8 {
-        let size = window.checked_div(self.app.size_themes).unwrap_or(0);
-        theme + size * self.app.size_themes
+    pub fn in_size_of(&self, theme: u16, window: u16) -> u16 {
+        theme + self.size_of(window)
+    }
+
+    /// Where the themes begin that have text of the size and the contrast of this one.
+    fn size_of(&self, theme: u16) -> u16 {
+        let size = theme.checked_div(self.app.size_themes).unwrap_or(0);
+        size * self.app.size_themes
+    }
+
+    fn laid(&self) -> &'static [abi::Laid] {
+        // SAFETY: the program has as many as it says, and they never change.
+        unsafe { abi::slice(self.app.laid, usize::from(self.app.laid_count)) }
+    }
+
+    /// The theme inside of parts with their own, the innermost first, of a window with this one.
+    pub fn inside(&self, window: u16, parts: Vec<u16>) -> u16 {
+        let size = self.size_of(window);
+        let on = |around, theme| {
+            let laid = self.laid().iter();
+            let mut found = laid.filter(|laid| laid.around == around && laid.theme == theme);
+            found.next().map_or(theme, |laid| laid.gives)
+        };
+        size + parts.into_iter().rev().fold(window - size, on)
+    }
+
+    /// Tells a scene what themes make of each other, if it has any for parts.
+    fn show_laid(&mut self, known: &mut Known, scene: &mut Scene) {
+        if self.app.laid_count == 0 {
+            return;
+        }
+        known.has_laid = true;
+        let of_window = known.theme - self.size_of(known.theme);
+        let mut all = Vec::new();
+        for laid in self.laid() {
+            let [theme, gives] =
+                [laid.theme, laid.gives].map(|theme| self.known_theme(theme, known, scene));
+            if laid.around == of_window {
+                all.push([mosaic_scene::ThemeId::WINDOW, theme, gives]);
+            }
+            all.push([self.known_theme(laid.around, known, scene), theme, gives]);
+        }
+        scene.set_laid(all);
     }
 
     /// What the root of a window says for everything in it.
@@ -302,7 +344,7 @@ impl Sheet {
     }
 
     /// Changes the theme of a window.
-    pub fn use_theme(&mut self, theme: u8, known: &mut Known, scene: &mut Scene) {
+    pub fn use_theme(&mut self, theme: u16, known: &mut Known, scene: &mut Scene) {
         let before = std::mem::replace(&mut known.theme, theme);
         if !std::mem::replace(&mut known.has_outermost, true) {
             let style = scene.define_style(self.outermost());
@@ -312,6 +354,9 @@ impl Sheet {
         scene.set_theme(self.values(theme), self.is_dark(theme));
         if self.in_size_of(0, before) != self.in_size_of(0, theme) {
             self.show_parts(known, scene);
+        }
+        if known.has_laid {
+            self.show_laid(known, scene);
         }
         let (surface, settle) = (self.app.surface_token, self.app.settle_token);
         if let Value::Color(surface) = self.named(theme, surface, ValueKind::Color) {
@@ -325,7 +370,19 @@ impl Sheet {
     /// What a scene calls a theme for a part of it.
     pub fn part_theme(
         &mut self,
-        theme: u8,
+        theme: u16,
+        known: &mut Known,
+        scene: &mut Scene,
+    ) -> mosaic_scene::ThemeId {
+        if !known.has_laid {
+            self.show_laid(known, scene);
+        }
+        self.known_theme(theme, known, scene)
+    }
+
+    fn known_theme(
+        &mut self,
+        theme: u16,
         known: &mut Known,
         scene: &mut Scene,
     ) -> mosaic_scene::ThemeId {

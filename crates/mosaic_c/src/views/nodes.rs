@@ -508,27 +508,31 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         }
     }
 
-    /// `theme:` of a node, which comes before everything else.
+    /// `theme:` of a node, which comes before everything else. If it is that of a use, and the root of the component can have one too, `below` is the
+    /// layer of the use.
     pub(super) fn theme(
         &mut self,
         t: &mut Text<'v, 'c, 'p>,
         layer: &LayerPiece<'p>,
         place: &str,
+        below: Option<&str>,
         when: When,
     ) {
         let Some(theme) = layer.theme else { return };
+        let call = match below {
+            Some(layer) => format!("mos_node_theme_around({place}, {layer}, "),
+            None => format!("mos_node_theme({place}, "),
+        };
         if let Some(spot) = layer.spot {
             let bits = self.bits(&reads::of(self.views.cx.program, self.plan.id, &theme.expr));
             let around = self.plan.around(Some(spot));
             let body = t.aside(usize::from(when != When::New), |t| {
-                t.line(&format!("mos_node_theme({place}, {around}->theme);"));
+                t.line(&format!("{call}{around}->theme);"));
             });
             self.slot_when(t, bits, when, &body);
             return;
         }
-        self.with_theme(t, theme, when, &|theme| {
-            format!("mos_node_theme({place}, {theme})")
-        });
+        self.with_theme(t, theme, when, &|theme| format!("{call}{theme})"));
     }
 
     /// Goes into a view with a theme that code looks at, whose number is given back for [`Writer::leave_spot`].

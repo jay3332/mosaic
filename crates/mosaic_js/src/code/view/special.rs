@@ -14,6 +14,7 @@ use super::html::{Element, NodeRef, Part};
 use super::plan::UseIx;
 use crate::Entry;
 use crate::code::{Gen, Want, in_step};
+use crate::css::Pair;
 use crate::js::tree::{Binary, Prop, StmtKind as Js};
 use crate::js::{self, Name, Stmt, Var};
 use crate::runtime::Part as Of;
@@ -623,15 +624,18 @@ impl<'p> Gen<'p> {
             return;
         };
         let (bits, mut stmts, theme) = self.theme_value(attr);
-        let fixed = constant_theme(&attr.value.expr);
+        let fixed = self.fixed_theme(attr);
         let is_known = match (fixed, html) {
-            (Some(id), Some(html)) => {
-                let name = self.program.themes[mosaic_ir::ThemeId(id)].name;
-                html.set("data-theme", name.as_str());
+            (Some(part), Some(html)) => {
+                html.set("data-theme", &part.name(self.program));
                 true
             }
             _ => false,
         };
+        if self.view_facts().laid.is_needed {
+            let n = (!is_known).then(|| self.node_var(&host.outer));
+            return self.lay_theme(bits, stmts, theme, n);
+        }
         let theme = self.stable_in(&mut stmts, "theme", theme);
         let n = self.node_var(&host.outer);
         let mut set = Vec::new();
@@ -642,12 +646,28 @@ impl<'p> Gen<'p> {
         self.provide_theme(bits, stmts, theme, set);
     }
 
-    /// The argument `theme` of a call, for the styles of the element that is the root of the component. Its code counts where the call is, and not
+    /// The argument `theme` of a call, for the styles of the element that is the root of the component, which can have its `own`. Its code counts where the call is, and not
     /// in the theme that it gives.
-    pub(super) fn theme_of_root(&mut self, attrs: &'p [Attr], host: &Host, around: Around) {
+    pub(super) fn theme_of_root(
+        &mut self,
+        attrs: &'p [Attr],
+        own: &'p [Attr],
+        host: &Host,
+        around: Around,
+    ) {
         let Some(attr) = theme_among(attrs) else {
             return;
         };
+        if theme_among(own).is_some_and(|own| self.fixed_theme(own).is_some()) {
+            // That lies on this one, and doesn't change.
+            return;
+        }
+        if self.view_facts().laid.is_needed {
+            let at = self.frame().owner;
+            let n = self.node_var(&host.outer);
+            let show = self.call("showTheme", vec![at.into(), n], Span::default());
+            return self.once(vec![Stmt::expr(show)]);
+        }
         let inside = self.go_to(around);
         let (bits, mut stmts, theme) = self.theme_value(attr);
         self.go_to(inside);
@@ -662,6 +682,10 @@ impl<'p> Gen<'p> {
         let around = (self.frame().owner, self.frame().theme_bits);
         if let Some(attr) = theme_among(attrs) {
             let (bits, mut stmts, theme) = self.theme_value(attr);
+            if self.view_facts().laid.is_needed {
+                self.lay_theme(bits, stmts, theme, None);
+                return around;
+            }
             let theme = self.stable_in(&mut stmts, "theme", theme);
             self.provide_theme(bits, stmts, theme, Vec::new());
         }
@@ -676,8 +700,49 @@ impl<'p> Gen<'p> {
         before
     }
 
+    /// What the part of an argument `theme` has, if it is always the same.
+    fn fixed_theme(&mut self, attr: &Attr) -> Option<Pair> {
+        let id = constant_theme(&attr.value.expr)?;
+        self.view_facts().laid.fixed(mosaic_ir::ThemeId(id))
+    }
+
+    /// The same as [`Self::provide_theme`] in a program with themes that look at what is around them. `node` shows it, if that isn't in its HTML.
+    fn lay_theme(
+        &mut self,
+        bits: u32,
+        mut stmts: Vec<Stmt>,
+        theme: js::Expr,
+        node: Option<js::Expr>,
+    ) {
+        self.uses(Of::THEME);
+        let _ = self.new_owner();
+        let p = self.frame().owner;
+        self.frame().theme_bits |= bits;
+        let lay = self.call("layTheme", vec![p.into(), theme.clone()], Span::default());
+        let show = node.map(|n| self.call("showTheme", vec![p.into(), n], Span::default()));
+        let show = show.map(Stmt::expr);
+        if bits == 0 {
+            stmts.push(Stmt::expr(lay));
+            stmts.extend(show);
+            return self.when_new(stmts);
+        }
+        let change = self.changing_var("setTo");
+        self.make(Stmt::variable(change, None));
+        let mut first = vec![Stmt::expr(js::Expr::assign(change.into(), lay))];
+        first.extend(show);
+        let again = js::Expr::call(change.into(), vec![theme], Span::default());
+        let test = self.is_new();
+        stmts.push(Stmt::new(Js::If(test, first, vec![Stmt::expr(again)])));
+        self.loud_piece(bits, stmts);
+    }
+
     /// The cells that a theme depends on, and what computes it.
     fn theme_value(&mut self, attr: &'p Attr) -> (u32, Vec<Stmt>, js::Expr) {
+        if self.view_facts().laid.is_needed
+            && let Some(part) = self.fixed_theme(attr)
+        {
+            return (0, Vec::new(), self.theme_pair(part));
+        }
         let bits = self.bits_of(&attr.value);
         let comp = self.body.cells.comp();
         let (stmts, theme) = self.apart(|g| g.code(comp, &attr.value, Want::Keep));

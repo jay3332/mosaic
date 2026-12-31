@@ -492,10 +492,12 @@ pub fn growing(program: &Program) -> BitSet {
     }
 }
 
+/// With more than these, a compiled program gets no themes for other sizes of text or for more contrast: it would grow by megabytes.
+const MOST_THEMES: usize = 1 << 10;
+
 /// Whether the program gets its themes for each size of text.
 fn has_sizes(program: &mut Program) -> bool {
-    // Compiled programs have a byte for the number of a theme.
-    let is_possible = program.themes.len() * TEXT_SIZES.len() < usize::from(u8::MAX);
+    let is_possible = program.themes.len() * TEXT_SIZES.len() < MOST_THEMES;
     let Some(app) = &mut program.app else {
         return false;
     };
@@ -522,7 +524,7 @@ fn contrast(program: &mut Program, sizes: bool) -> Option<TokenId> {
         return None;
     }
     // As in `has_sizes`.
-    if begin * 2 >= usize::from(u8::MAX) || !is_shown {
+    if begin * 2 >= MOST_THEMES || !is_shown {
         *note = None;
         return None;
     }

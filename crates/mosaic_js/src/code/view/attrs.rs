@@ -307,7 +307,7 @@ impl<'p> Gen<'p> {
         let inside = self.go_to(around);
         self.direction_attribute(&usage.usage.outer, &host, None);
         self.go_to(inside);
-        self.theme_of_root(&usage.usage.outer, &host, around);
+        self.theme_of_root(&usage.usage.outer, &of.node.attrs, &host, around);
     }
 
     // Classes and values

@@ -11,15 +11,14 @@ mod search;
 mod sizes;
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use mosaic_abi::{EventId, NodeKind, PropId};
 use mosaic_base::{Idx, IndexVec, Span, define_index};
 use mosaic_ir::style::{Layer, Style, Styles};
 use mosaic_ir::{
-    CellId, CompId, CompKind, CompUse, Expr, ExprKind, Node, Pattern, PatternVar, Program, ThemeId,
-    View,
+    CellId, CompId, CompKind, CompUse, Expr, ExprKind, Node, Pattern, PatternVar, Program, View,
 };
 
 use super::element::{Element, boolean, case, constant, has};
@@ -200,7 +199,8 @@ pub(in crate::code) struct Plan<'p> {
 
 /// What is asked for before the plan begins.
 pub(in crate::code) struct Wanted {
-    pub themes: Vec<ThemeId>,
+    pub themes: Vec<css::Pair>,
+    pub inside: BTreeSet<(css::Pair, css::Pair)>,
     pub sets_dark: bool,
     pub can_claim: bool,
     pub can_mirror: bool,
@@ -272,7 +272,7 @@ impl<'p> Plan<'p> {
     fn find_dropped(&self) -> Vec<(i32, i32)> {
         let nodes = self.nodes.iter().flat_map(|of| &of.node.handlers);
         let calls = self.uses.iter().flat_map(|of| &of.usage.outer_handlers);
-        let mut found = std::collections::BTreeSet::new();
+        let mut found = BTreeSet::new();
         for handler in nodes.chain(calls) {
             if self.program.is_for_carried(handler) {
                 let (what, before) = self.program.numbers(handler.func);
@@ -564,6 +564,7 @@ impl<'p> Plan<'p> {
                 can_mirror: wanted.can_mirror,
                 sets_dark: wanted.sets_dark,
                 themes: wanted.themes.clone(),
+                inside: wanted.inside.clone(),
                 can_claim: wanted.can_claim || picks,
                 is_part: matches!(options.entry, crate::Entry::Parts(_)),
                 address: std::rc::Rc::new(crate::output::asset_address),

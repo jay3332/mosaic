@@ -260,6 +260,7 @@ fn parts(looked: &Looked) -> Vec<(&'static str, Box<dyn Debug + '_>)> {
         contexts,
         tokens,
         themes,
+        laid,
         usual,
         hidden_themes,
         plain_theme,
@@ -293,6 +294,7 @@ fn parts(looked: &Looked) -> Vec<(&'static str, Box<dyn Debug + '_>)> {
         ("contexts", Box::new(contexts)),
         ("tokens", Box::new(tokens)),
         ("themes", Box::new(themes)),
+        ("themes on each other", Box::new(laid)),
         (
             "usual themes",
             Box::new((usual, hidden_themes, plain_theme)),

@@ -162,6 +162,33 @@ export const provideTheme = (at, theme) => {
     at._u();
   };
 };
+/**
+ * For a program with themes that lie on each other, after `startThemes`: the theme of the page. Then a theme can have `_on`, a function that tells what it gives in
+ * a part with another one. And what gives two themes, because something around it follows the page, is an object with `_l` for the light one and `_d` for the dark
+ * one. Its rule in the style sheet does the same, so `data-theme` stays as it is.
+ */
+export const layThemes = all => { ownTheme._all = all };
+/** `provideTheme` for such a program. The context also has `_all`, which what lies on it looks at, and `_said` if it isn't just what is around it. */
+export const layTheme = (at, theme) => {
+  const outer = follow(at, themeOf(at), 1, 1), holder = provide(at, 'theme');
+  (at._u = () => {
+    const all = theme ? theme._on ? theme._on(outer._all) : theme : outer._all, now = all._l ? [all._l, all._d][+around._dark] : all;
+    if (holder._all === all && holder._v === now && holder._said === !!theme) return;
+    holder._all = all, holder._v = now, holder._said = !!theme;
+    notify(holder, 1);
+  })();
+  return to => {
+    theme = to;
+    at._u();
+  };
+};
+/** Puts the theme that `at` got from `layTheme` on an element. The root of a component can have several, its own one first, and those of calls around it. */
+export const showTheme = (at, el) => {
+  const holder = at._scope.theme, o = child(at), all = el._themes ||= [];
+  all.push(holder);
+  follow(o, holder, 1, 1);
+  (o._u = () => setTheme(el, all.some(one => one._said) && all[0]._all))();
+};
 
 /** What a test has given in place of the choice of the device: `dark`, `reduced_motion`, `can_hover`, `direction` or `theme`. Or `motion`: whether things take time to move. */
 export const setAround = (name, value) => {
@@ -172,6 +199,7 @@ export const setAround = (name, value) => {
   else if (name === 'theme') {
     setTheme(root, value);
     if (value) ownTheme._of = [value, value];                  //?THEME
+    if (value) ownTheme._all = value;                          //?LAID
   } else if (name === 'can_hover') surroundings._hovers = value;
   else surroundings._less = value;
   if (around._on) lookAround();

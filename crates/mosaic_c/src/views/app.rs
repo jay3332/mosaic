@@ -7,8 +7,8 @@ use mosaic_ir::locale::Directions;
 use mosaic_ir::outside::{has_messages_with_places, shows_films};
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
-    App, CompId, CompKind, Const, Expr, ExprKind, Fidelity, FuncId, Optimize, Program, ServiceId,
-    ThemeId, TokenId, Ty,
+    App, CompId, CompKind, Const, Expr, ExprKind, Fidelity, FuncId, Laid, Optimize, Program,
+    ServiceId, ThemeId, TokenId, Ty,
 };
 
 use super::Views;
@@ -166,6 +166,9 @@ fn used_themes(program: &Program, app: Option<&App>) -> Vec<bool> {
     }
     let mut find = Find(program, vec![false; program.themes.len()]);
     read::walk_program(&mut find, program);
+    for laid in laid(program) {
+        find.1[laid.gives.index()] = true;
+    }
     if let Some(app) = app {
         for theme in program
             .themes
@@ -183,6 +186,12 @@ fn used_themes(program: &Program, app: Option<&App>) -> Vec<bool> {
             .for_each(|theme| find.1[theme] = true);
     }
     find.1
+}
+
+/// What themes make of each other. Compiled programs have no forms that are made while they run.
+fn laid(program: &Program) -> impl Iterator<Item = &Laid> {
+    let laid = program.laid.iter();
+    laid.filter(|laid| laid.around.1.is_none() && laid.theme.1.is_none())
 }
 
 /// How many themes there are for one size of text and one contrast, or 0 if there are none for others.
@@ -293,6 +302,18 @@ impl<'c, 'p> Views<'c, 'p> {
         let mut calls = self.define_library_calls(out) + &self.define_direction(out);
         if shows_films(program) {
             calls.push_str(", .films = mos_tape_films");
+        }
+        let laid: Vec<String> = laid(program)
+            .map(|laid| {
+                let numbers = [laid.around.0, laid.theme.0, laid.gives].map(|id| id.0);
+                format!("{{{}, {}, {}}}", numbers[0], numbers[1], numbers[2])
+            })
+            .collect();
+        if !laid.is_empty() {
+            let count = laid.len();
+            let laid = super::style::wrapped(&laid);
+            out.push(&format!("static const mos_laid laid[] = {{{laid}}};\n"));
+            _ = write!(calls, ", .laid = laid, .laid_count = {count}");
         }
         if let Some(app) = app {
             if !app.schemes.is_empty() {

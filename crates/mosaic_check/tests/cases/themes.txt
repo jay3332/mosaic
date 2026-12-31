@@ -672,6 +672,24 @@ app Hello {
 >>   note: `dark_theme` is shown where dark colors are asked for, and `look.dark` decides which form the colors have that `Night` doesn't set
 >>   fix (likely): say that it is dark: 1:14 `` -> ` look { dark = true }`
 
+## themes for parts that say little
+theme Loud: Base { color { accent = #b00020 } }
+theme Roomy: Base { space { md = 40px } }
+component App { Column(theme: Loud) { Column(theme: Roomy, pad: space.md) { Text("Hi", color: color.accent) } } }
+import std.ui.{Base}
+
+## contrast of a theme on another one
+theme Sky: Base { color { surface = #10112a, text = #ffffff } }
+theme Ink: Base { color { text = #10112a } }
+component App { Column(theme: Sky) { Column(theme: Ink) { Text("Hi") } } }
+import std.ui.{Base}
+
+## a token in a circle, only where one theme lies on another
+theme Wide: Base { space { md = space.sm * 2 } }
+theme Low: Base { space { sm = space.md / 2 } }
+component App { Column(theme: Wide) { Column(theme: Low) { Box(width: space.sm, height: space.md) } } }
+import std.ui.{Base}
+
 ## themes for the dark that are dark
 theme Mine: Base { look { hue = 40.0 } }
 theme Night: Base { look { dark = true } }

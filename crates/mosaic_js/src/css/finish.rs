@@ -791,7 +791,7 @@ impl Page<'_, '_, '_> {
         };
         let is_dark = |place: Place| themes.modes.iter().any(|m| m.place == place && m.is_dark);
         let (light, dark) = (!is_dark(Place::Page), is_dark(Place::Dark));
-        let has_parts = themes.modes.iter().any(|mode| mode.place == Place::Part);
+        let has_parts = themes.modes.iter().any(|mode| mode.place.is_part());
         let mut root = if themes.modes.is_empty() {
             Vec::new()
         } else {
@@ -805,7 +805,7 @@ impl Page<'_, '_, '_> {
         };
         if themes.has_dark() && light && dark {
             root.push(("color-scheme".into(), "light dark".into()));
-        } else if !light || has_parts && is_dark(Place::Part) {
+        } else if !light || has_parts && (is_dark(Place::Part) || is_dark(Place::PartInDark)) {
             root.push(scheme(!light));
         }
         if self.moves_sizes() || has("interpolate-size") {
@@ -817,7 +817,7 @@ impl Page<'_, '_, '_> {
         let mut order: Vec<usize> = (0..themes.modes.len()).collect();
         order.sort_by_key(|i| {
             let mode = &themes.modes[*i];
-            (mode.place == Place::Part, mode.has_contrast)
+            (mode.place.is_part(), mode.has_contrast)
         });
         for i in order {
             let mode = &themes.modes[i];
@@ -849,7 +849,15 @@ impl Page<'_, '_, '_> {
                     let mut decls = tokens(i);
                     decls.extend(named(&defaults.part));
                     decls.push(scheme(mode.is_dark));
-                    out.rule(&themes.attribute(mode.theme), &decls);
+                    out.rule(&themes.attribute(mode.part), &decls);
+                }
+                Place::PartInDark => {
+                    let light = &themes.modes[i - 1];
+                    let mut decls = others(&tokens, [i, i - 1]);
+                    if light.is_dark != mode.is_dark {
+                        decls.push(scheme(mode.is_dark));
+                    }
+                    self.write_in_dark(out, "", &themes.attribute(mode.part), &decls);
                 }
             }
         }
@@ -921,15 +929,15 @@ impl Page<'_, '_, '_> {
         at: [usize; 2],
     ) {
         let themes = &self.css.read.themes;
-        let others = |[now, before]: [usize; 2]| -> Vec<(String, String)> {
-            let both = tokens(now).into_iter().zip(tokens(before));
-            let others = both.filter(|(now, before)| now != before);
-            others.map(|(now, _)| now).collect()
+        let mut decls = others(tokens, at);
+        let light = match mode.place {
+            Place::Dark => Some([themes.modes.len() / 2, 0]),
+            Place::PartInDark => Some(at.map(|i| i - 1)),
+            Place::Page | Place::Part => None,
         };
-        let mut decls = others(at);
-        if mode.place == Place::Dark {
+        if let Some(light) = light {
             // The light ones hold in the dark too, unless it says something itself.
-            let light = others([themes.modes.len() / 2, 0]);
+            let light = others(tokens, light);
             for (name, text) in tokens(at[0]) {
                 let is_in = |all: &[(String, String)]| all.iter().any(|(n, _)| *n == name);
                 if is_in(&light) && !is_in(&decls) {
@@ -964,8 +972,39 @@ impl Page<'_, '_, '_> {
             }
             Place::Part => {
                 out.inside(&[more]);
-                out.rule(&themes.attribute(mode.theme), &decls);
+                out.rule(&themes.attribute(mode.part), &decls);
             }
+            Place::PartInDark => {
+                let more = format!("{MORE_CONTRAST} and ");
+                self.write_in_dark(out, &more, &themes.attribute(mode.part), &decls);
+            }
+        }
+        out.inside(&[]);
+    }
+
+    /// What a part has when the page is dark. `more` is what else the media query asks.
+    fn write_in_dark(&self, out: &mut Writer, more: &str, part: &str, decls: &[Decl]) {
+        if decls.is_empty() {
+            return;
+        }
+        let dark = format!("@media{more}(prefers-color-scheme:dark)");
+        let (sets_dark, is_part) = (self.css.read.themes.sets_dark(), self.css.options.is_part);
+        if !is_part {
+            out.inside(&[dark]);
+            match sets_dark {
+                true => out.rule(
+                    &format!(":root:where(:not([data-dark=\"0\"])) {part}"),
+                    decls,
+                ),
+                false => out.rule(part, decls),
+            }
+        }
+        if sets_dark || is_part {
+            let more = more
+                .strip_suffix(" and ")
+                .map(|more| format!("@media{more}"));
+            out.inside(more.as_slice());
+            out.rule(&format!("[data-dark=\"1\"] {part}"), decls);
         }
         out.inside(&[]);
     }
@@ -1073,6 +1112,13 @@ fn asked(view: &ViewCss) -> Vec<&'static str> {
         out.push("--flip");
     }
     out
+}
+
+/// The values of a mode that aren't those of another one.
+fn others(tokens: &dyn Fn(usize) -> Vec<Decl>, [now, before]: [usize; 2]) -> Vec<Decl> {
+    let both = tokens(now).into_iter().zip(tokens(before));
+    let others = both.filter(|(now, before)| now != before);
+    others.map(|(now, _)| now).collect()
 }
 
 /// A space in front of a query that begins with a word.

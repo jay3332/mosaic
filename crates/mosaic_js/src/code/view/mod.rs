@@ -13,6 +13,7 @@ mod events;
 pub(super) mod facts;
 pub(crate) mod guest;
 pub(crate) mod html;
+mod laid;
 mod lets;
 pub(super) mod live;
 mod meaning;
@@ -79,6 +80,8 @@ pub(super) struct Views<'p> {
     has_inert: bool,
     /// Themes that code uses as values.
     themes: HashMap<u32, Var>,
+    /// Those of parts that follow the page, whose numbers come behind those of all others.
+    theme_pairs: Vec<crate::css::Pair>,
     /// Views for calls in functions, by the address of the call.
     calls: HashMap<usize, Var>,
     /// The view of a text.
@@ -213,6 +216,7 @@ impl<'p> Gen<'p> {
             self.program,
             &self.services,
             &self.options.entry.open(self.program),
+            self.options.entry == crate::Entry::Tests,
         );
         let facts = Rc::new(facts);
         self.views.facts = Some(facts.clone());

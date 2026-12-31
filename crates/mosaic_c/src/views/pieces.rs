@@ -1,5 +1,6 @@
 //! Bringing the views of a frame up to date: components in it, `if`, `match`, `for`, slots, and what it provides.
 
+use mosaic_ir::stacks::has_theme_at_root;
 use mosaic_ir::{BlockId, CellId, CellKind, Code, CompKind, HandlerEvent};
 
 use super::facts::needs_dress;
@@ -162,7 +163,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             is_root: false,
         };
         let around = self.enter_spot(t, Some(&node.layer), When::Both);
-        self.theme(t, &node.layer, &at, When::Both);
+        self.theme(t, &node.layer, &at, None, When::Both);
         if let Some(inner) = &node.inner {
             self.show_use(t, inner, &inside);
         }
@@ -238,7 +239,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 let number = views.layers_of(of.comp).to_string();
                 t.need(Item::Style(outer.made.style));
                 let style = &views.style_names[outer.made.style];
-                self.theme(t, outer, &root, When::New);
+                let layer = has_theme_at_root(views.cx.program, of.comp).then_some(&*number);
+                self.theme(t, outer, &root, layer, When::New);
                 t.line(&format!("mos_node_layer({root}, &{style});"));
                 self.slots(t, outer, &root, &number, When::New);
                 self.carries(t, outer, &root, When::New);
@@ -342,8 +344,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         };
         // Without a root view there is nothing yet that shows it, and all of it runs when there is.
         let deeper = if is_one { 1 } else { 2 };
+        let is_below = has_theme_at_root(self.views.cx.program, usage.usage.comp);
         let text = t.aside(deeper, |t| {
-            self.theme(t, outer, &root, When::Later);
+            self.theme(t, outer, &root, is_below.then_some(&*number), When::Later);
             self.slots(t, outer, &root, &number, When::Later);
             self.carries(t, outer, &root, When::Later);
             let place = Place {
@@ -417,7 +420,10 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         if let Some(outer) = &usage.outer {
             body.need(Item::Style(outer.made.style));
             let style = &self.views.style_names[outer.made.style];
-            self.theme(&mut body, outer, "root", When::New);
+            let is_below = has_theme_at_root(self.views.cx.program, usage.usage.comp);
+            if !is_below {
+                self.theme(&mut body, outer, "root", None, When::New);
+            }
             let number = if is_one {
                 body.line(&format!("mos_node_layer(root, &{style});"));
                 self.views.layers_of(usage.usage.comp).to_string()
@@ -426,6 +432,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 body.line(&format!("{field} = mos_node_layer(root, &{style});"));
                 field
             };
+            if is_below {
+                self.theme(&mut body, outer, "root", Some(&number), When::New);
+            }
             self.slots(&mut body, outer, "root", &number, When::New);
             self.carries(&mut body, outer, "root", When::New);
             let place = Place {
