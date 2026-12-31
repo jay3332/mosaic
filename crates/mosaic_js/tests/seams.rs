@@ -283,6 +283,7 @@ component Main {
     Button(on click => to = if to == "" { "/both" } else { "" }) { "Lead" }
   }
 }
+import std.ui.{Button}
 "#;
 
 #[test]

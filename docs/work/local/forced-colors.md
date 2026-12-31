@@ -1,7 +1,7 @@
 # Controls that can be seen with forced colors
 
-Status: working
-Updated: 2026-12-30 16:17 UTC
+Status: ready
+Updated: 2026-12-31 00:17 UTC
 Paths: crates/mosaic_js/src/css/finish.rs, crates/mosaic_js/src/css/mod.rs, crates/mosaic_js/src/code/view/start.rs, crates/mosaic_js/src/code/view/plan.rs, crates/mosaic_js/tests/seams.rs, crates/mosaic_js/tests/seams/seams.js, docs/design/web.md
 
 On top of `local/high-contrast`.
@@ -25,7 +25,7 @@ On top of `local/high-contrast`.
 
 ## How it was tested
 
-A new part of the test `rules_between_the_parts` opens nine kinds of them in Chromium with forced colors, light and dark, takes pictures, and asks for a contrast of 3 between their parts and for a difference between on and off. At its end it takes the rules away again, and each of the nine has to fail then. It hasn't run yet.
+A new part of the test `rules_between_the_parts` opens nine kinds of them in Chromium with forced colors, light and dark, takes pictures, and asks for a contrast of 3 between their parts and for a difference between on and off. At its end it takes the rules away again, and each of the nine has to fail then. It has passed in run 52851064306, in a development and a release build.
 
 ## Not confirmed
 
