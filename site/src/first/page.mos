@@ -2,6 +2,7 @@
 
 import content.{Words}
 import first.begin.{Begin}
+import first.features.{About, Feature, Features, PageSizes}
 import first.hero.{Hero}
 import first.mistakes.{Mistakes}
 import first.program.{TheProgram}
@@ -17,6 +18,9 @@ struct Shown {
   program: List<CodeLine> = []
   answer: List<Words> = []
   dashboard: int = 0
+  topics: List<Feature> = []
+  sizes: PageSizes = PageSizes()
+  more: List<About> = []
 }
 
 export component FirstPage {
@@ -31,6 +35,7 @@ export component FirstPage {
       TheProgram(lines: shown.program)
       Targets(lines: shown.dashboard)
       Mistakes(answer: shown.answer)
+      Features(topics: shown.topics, page_sizes: shown.sizes, more: shown.more)
       Begin()
     }
   }

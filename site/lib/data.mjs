@@ -1,10 +1,10 @@
 // Writes the pages as data for the site in Mosaic: one JSON file for each page, and one with the list of all pages. The types are those of
 // `src/content.mos` and `src/catalog.mos`: an enum is an object with one entry, and a field that has its default is left out.
 
-import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { named } from './content.mjs';
+import { answer, features, parts } from './features.mjs';
 import { looked_for } from './layout.mjs';
 import { inlines } from './markdown.mjs';
 import { table } from './packages.mjs';
@@ -378,24 +378,25 @@ const plain_text = n => (typeof n === 'string' ? n : n.children.map(plain_text).
 
 // --- The first page
 
-/** Its programs and what the command says about one of them, as `landing.mjs` shows them. */
+/** Its programs, what the command says about them, and what pages weigh, as `landing.mjs` shows them. */
 function first({ root, command, highlight }) {
-  const folder = join(root, 'site/programs');
-  const invite = readFileSync(join(folder, 'invite.mos'), 'utf8').trimEnd().split('\n');
+  const invite = readFileSync(join(root, 'site/programs/invite.mos'), 'utf8').trimEnd().split('\n');
   const promised = invite.findIndex(line => line.trim() === 'spec {');
   /** Each line alone, because it goes on under its own beginning where the window is too narrow. */
   const color = lines => lines.map(line => short({ indent: /^ */.exec(line)[0], words: colored(highlight(line.trimStart(), 'mosaic')) }));
-  const answer = spawnSync(command, ['check', 'save.mos'], { cwd: folder, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } }).stdout.trimEnd();
-  const message = line => {
-    const wrong = /^((?:error|warning)\[[\w.]+\])(.*)$/.exec(line);
-    const marks = /^(\s*\|\s*)(\^+)(.*)$/.exec(line);
-    if (/^(maybe|fix):|^\d+ [+]/.test(line)) return [{ text: line, kind: 'right' }];
-    const parts = wrong ? ['', wrong[1], wrong[2]] : marks ? marks.slice(1) : [line, '', ''];
-    return parts.map((text, i) => short({ text, kind: i === 1 ? 'wrong' : undefined })).filter(w => w.text);
-  };
+  const said = text => text.split('\n').flatMap(line => {
+    const { before, marked, after, kind } = parts(line);
+    return [{ text: before }, short({ text: marked, kind }), { text: after }].filter(w => w.text).concat({ text: '\n' });
+  }).slice(0, -1);
+  const { topics, sizes, more } = features({ root, command });
+  const words = text => text.split('`').map((text, i) => short({ text, style: i % 2 ? 'code' : undefined })).filter(w => w.text);
+  const linked = ({ title, text, link: [name, path] }) => ({ title, text: words(text), name, to: /^https:/.test(path) ? path : `/${path.replace(/\/$/, '')}` });
   return {
     program: color([...invite.slice(0, promised - 1), invite.at(-1)]),
-    answer: answer.split('\n\n')[0].split('\n').flatMap(line => [...message(line), { text: '\n' }]).slice(0, -1),
+    answer: said(answer({ root, command }, 'check', 'save', 'syntax.handler')),
     dashboard: readFileSync(join(root, 'examples/dashboard.mos'), 'utf8').trimEnd().split('\n').length,
+    topics: topics.map(topic => ({ about: linked(topic), shown: topic.shown.map(({ program, answer }) => (program ? { lines: color(program.split('\n')) } : { answer: said(answer) })) })),
+    sizes: { about: linked(sizes), caption: sizes.caption, bars: sizes.bars },
+    more: more.map(linked),
   };
 }

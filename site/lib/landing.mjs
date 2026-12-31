@@ -3,7 +3,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { answer, features, parts } from './features.mjs';
 import { escape, lines } from './highlight.mjs';
 import { mark } from './pieces.mjs';
 import { same } from './pictures.mjs';
@@ -24,19 +24,24 @@ export function landing({ root, command, highlight, href, picture }) {
   const colored = color(invite);
   const row = [...colored.slice(0, promised - 1), colored.at(-1)];
 
-  const answer = spawnSync(command, ['check', 'save.mos'], { cwd: folder, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } }).stdout.trimEnd();
-  if (!answer.includes('error[syntax.handler]')) throw new Error(`\`mosaic check\` says something else about site/programs/save.mos:\n${answer}`);
-  const message = answer.split('\n\n')[0].split('\n').map(text => {
-    const marked = /^((?:error|warning)\[[\w.]+\])(.*)$/.exec(text) ?? /^(\s*\|\s*)(\^+)(.*)$/.exec(text);
-    if (/^(maybe|fix):|^\d+ [+]/.test(text)) return line(`<i class=good>${escape(text)}</i>`, 2);
-    if (/^\s*\|/.test(text)) return line(escape(marked[1]) + `<i class=bad>${marked[2]}</i>` + escape(marked[3]), 0);
-    return line(marked ? `<i class=bad>${escape(marked[1])}</i>${escape(marked[2])}` : escape(text), 2);
-  });
+  /** What the command says, with colors. What a line repairs or continues goes on under its own beginning. */
+  const said = text => text.split('\n').map(row => {
+    const { before, marked, after, kind } = parts(row);
+    return line(escape(before) + (marked ? `<i class=${kind === 'right' ? 'good' : 'bad'}>${escape(marked)}</i>` : '') + escape(after), /^\s*\|/.test(row) ? 0 : 2);
+  }).join('');
+  const message = said(answer({ root, command }, 'check', 'save', 'syntax.handler'));
 
   const count = readFileSync(join(root, 'examples/dashboard.mos'), 'utf8').trimEnd().split('\n').length;
 
   const go = (path, words, quiet = '') => `<a class="go${quiet}" href="${href(path)}">${words}</a>`;
   const [unix, windows] = INSTALL.map(command => `<figure class=code><pre>${escape(command)}</pre></figure>`);
+
+  const { topics, sizes, more } = features({ root, command });
+  const inline = text => escape(text).replace(/`([^`]+)`/g, '<code>$1</code>');
+  const link = ([words, path]) => `<a href="${/^https:/.test(path) ? path : href(path)}">${words}</a>`;
+  const says = ({ title, text, link: to }) => `<div class=says><h2>${title}</h2>\n<p>${inline(text)}</p><p>${link(to)}</p></div>`;
+  const listing = ({ program, answer }) => `<pre class=answer>${program ? code(color(program.split('\n'))) : said(answer)}</pre>`;
+  const largest = Math.max(...sizes.bars.map(bar => bar.size));
 
   return `<main id=the-text>
 <section class="t hero">
@@ -70,7 +75,21 @@ ${mark('class=sign aria-hidden=true')}
 <section class="t mistakes">
 <div class=says><h2>Mistakes come with their fix.</h2>
 <p>Habits from other languages are recognized and translated. What is certain, <code>mosaic&nbsp;fix</code> changes by itself. That helps people, and the <a href="${href('agents/')}">coding agents</a> that work with them.</p></div>
-<pre class=answer>${message.join('')}</pre>
+<pre class=answer>${message}</pre>
+</section>
+${topics.map(topic => `<section class="t feature">
+${says(topic)}
+<div class=shown>${topic.shown.map(listing).join('')}</div>
+</section>`).join('\n')}
+<section class="t feature">
+${says(sizes)}
+<figure class=bars><figcaption>${sizes.caption}</figcaption><ul>${sizes.bars.map(({ name, size }) => `<li><span>${name}</span><i style="width:${(size / largest * 80).toFixed(1)}%"></i><b>${size.toFixed(1)}</b></li>`).join('')}</ul></figure>
+</section>
+<section class="t begin">
+<div class=says><h2>And there is more.</h2></div>
+<ul>
+${more.map(({ title, text, link: to }) => `<li><b>${title}</b><span>${inline(text)}</span><span>${link(to)}</span></li>`).join('\n')}
+</ul>
 </section>
 <section class="t begin" id=today>
 <div class=says><h2>Begin in three steps.</h2>

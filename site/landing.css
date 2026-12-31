@@ -30,13 +30,20 @@
 .phone,.terminal{overflow:hidden}.targets{grid-template-columns:5fr 6fr!important}.targets>*{grid-column:span 2}
 .targets figure{border:1px solid var(--line)}
 .targets .phone,.targets .terminal{grid-column:span 1;height:230px}.terminal{background:#0B0C18}.landing .terminal img{width:auto;height:340px;max-width:none}
-.begin ol{list-style:none;display:grid;gap:22px}.begin li{display:grid;gap:4px;align-content:start;justify-items:start;padding-top:14px;border-top:1px solid var(--line)}
+.begin :is(ol,ul){list-style:none;display:grid;gap:22px}.begin li{display:grid;gap:4px;align-content:start;justify-items:start;padding-top:14px;border-top:1px solid var(--line)}
 .begin b{font-weight:600;color:var(--ink)}.begin code{overflow-wrap:anywhere;color:var(--body)}.begin .acts{margin:0}
+
+/* What is longer has the longer bar. The number is at its end, so that nobody has to measure. */
+.shown{display:grid;gap:10px;min-width:0}
+.landing .bars figcaption{padding:0 0 18px}.bars ul{list-style:none;display:grid;gap:14px}
+.bars li{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;color:var(--mute)}
+.bars span{flex:1 0 100%}.bars i{height:14px;background:var(--line)}.bars b{font-weight:500;font-variant-numeric:tabular-nums}
+.bars li:first-child{color:var(--ink)}.bars li:first-child i{background:var(--act)}
 
 @media(min-width:600px){
 .landing{--head:38px;--room:60px}.landing h1{font-size:64px}.says .say{font-size:24px}
 .landing .answer{padding:24px 28px}.targets .phone,.targets .terminal{height:320px}.landing .terminal img{height:100%}
-.begin ol{grid-template-columns:repeat(3,minmax(0,1fr))}
+.begin :is(ol,ul){grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @media(min-width:900px){
 .get pre{padding:20px 110px 20px 22px}.landing .get .copy{inset:9px 9px auto auto}
@@ -44,7 +51,7 @@
 .landing .hero{grid-template-columns:minmax(0,1fr) 300px;align-items:center;padding-block:76px}.get{grid-column:span 2}
 .sign{display:block;width:100%;height:auto}
 .landing h1{font-size:80px}.says .say{font-size:26px}.hero .acts{margin-top:14px}
-.landing .program,.landing .mistakes{grid-template-columns:5fr 7fr;align-items:center}
+.landing .program,.landing .mistakes,.landing .feature{grid-template-columns:5fr 7fr;align-items:center}
 .landing .targets{grid-template-columns:6fr 2fr 4fr!important;gap:36px 18px}.targets .says{grid-column:span 3}.targets .window{grid-column:span 1}
 .targets .phone,.targets .terminal{height:0;min-height:100%}.landing .terminal img{width:100%;object-fit:cover;object-position:0 0}
 }

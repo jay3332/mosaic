@@ -1,0 +1,138 @@
+//! What else there is to say about Mosaic, one thing in each part. The texts come from the generator, which measures and asks for what they say.
+
+import content.{Words}
+import first.parts.{Beside, Caption, Dark, InCode, Lead, Paragraph, Says, Topic}
+import floor.{tablet}
+import sizes.{sizes}
+import words.{CodeLine, Lines, Program}
+
+/// A few sentences with a title, and a link to more.
+export struct About {
+  title: string = ""
+  text: List<Words> = []
+  name: string = ""
+  to: string = ""
+}
+
+/// A program, or what the command says about one.
+export struct Shown {
+  lines: List<CodeLine> = []
+  answer: List<Words> = []
+}
+
+export struct Feature {
+  about: About
+  shown: List<Shown> = []
+}
+
+/// What a page weighs, in kB.
+export struct Bar {
+  name: string
+  size: float
+}
+
+export struct PageSizes {
+  about: About = About()
+  caption: string = ""
+  bars: List<Bar> = []
+}
+
+export component Features {
+  property topics: List<Feature>
+  property page_sizes: PageSizes
+  property more: List<About>
+  consume sizes
+
+  Column(gap: sizes.joint) {
+    for topic in topics key topic.about.title {
+      Topic {
+        Beside {
+          Told(topic.about)
+          Column(gap: raw 10px) {
+            for (i, one) in topic.shown.enumerated() key i {
+              Dark {
+                if one.lines.is_empty { Program(one.answer) } else { Lines(one.lines) }
+              }
+            }
+          }
+        }
+      }
+    }
+    Topic {
+      Beside {
+        Told(page_sizes.about)
+        Bars(page_sizes)
+      }
+    }
+    Topic {
+      Says(title: "And there is more.") {}
+      Grid(role: .list, columns: if window.width >= tablet { 3 } else { 1 }, gap: raw 22px) {
+        for one in more key one.title {
+          Column(role: .list_item, gap: raw 4px, pad_top: raw 14px, border_top: Border(color.line)) {
+            Text(one.title, font: sizes.body_font.with(weight: 600), color: color.text)
+            Sentences(one.text)
+            Onward(one)
+          }
+        }
+      }
+    }
+  }
+}
+
+component Told {
+  property about: About
+  Says(title: about.title) {
+    Sentences(about.text)
+    Onward(about)
+  }
+}
+
+component Sentences {
+  property words: List<Words>
+  consume sizes
+  Text(use Paragraph(sizes)) {
+    for word in words {
+      if word.style.is_code {
+        Span(word.text, use InCode(sizes))
+      } else {
+        Span(word.text)
+      }
+    }
+  }
+}
+
+component Onward {
+  property about: About
+  consume sizes
+  Text(use Paragraph(sizes)) { Span(about.name, href: about.to, use Lead) }
+}
+
+/// The first one is that of Mosaic. The number is at the end of its bar, so that nobody has to measure.
+component Bars {
+  property page_sizes: PageSizes
+  consume sizes
+  computed largest = page_sizes.bars.map(bar => bar.size).max_by(size => size) ?? 1.0
+
+  Column(gap: raw 14px) {
+    Caption(page_sizes.caption)
+    Column(role: .list, gap: raw 14px) {
+      for (i, bar) in page_sizes.bars.enumerated() key bar.name {
+        Column(role: .list_item, gap: raw 4px) {
+          Text(bar.name, font: sizes.body_font, color: if i == 0 { color.text } else { color.text_muted })
+          Row(gap: raw 12px, align: .center) {
+            Box(
+              width: 80% * (bar.size / largest),
+              height: 14px,
+              background: if i == 0 { color.accent } else { color.line },
+            )
+            Text(
+              bar.size.fixed(1),
+              font: sizes.body_font,
+              color: if i == 0 { color.text } else { color.text_muted },
+            )
+          }
+        }
+      }
+    }
+  }
+}
