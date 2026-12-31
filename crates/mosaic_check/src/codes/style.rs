@@ -509,7 +509,7 @@ app Mosaic {
     error(
         "theme.lost_tokens",
         "A theme inside of another one loses what that one says",
-        "`theme:` puts a whole theme in force. What only the theme around it says doesn't hold in it, so a color or a size would silently be the standard one there. Let the theme for the part extend the one around it, or say all of it in one theme. A theme that gives all of that itself loses nothing, and neither do `Base` and `Base.dark` of the library.",
+        "`theme:` puts a whole theme in force. What only the theme around it says doesn't hold in it, so a color or a size would silently be the standard one there. Let the theme for the part extend the one around it, or say all of it in one theme. A theme that gives all of that itself loses nothing, and neither do `Base` and `Base.dark` of the library. The same holds for `Card(theme: Loud)` if the root view of `Card` has a theme itself, because the one of the use takes its place.",
         r#"
 import std.ui.{Base}
 

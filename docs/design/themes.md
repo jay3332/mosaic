@@ -1,7 +1,7 @@
 # Themes
 
 One design for everything that a theme can't do yet: follow the window, follow light and dark, change a part of the window, take a color that somebody has chosen, belong to a package, and be changed in an editor.
-It answers [additions 17](additions.md#17-what-five-translated-programs-asked-for) (number 2 under "to be designed"), additions 19 (number 12), and the entries 58, 62, 63 and 64 of the [report about the web site](../work/local/site.md). **Everything here is designed, and nothing is built.** Until it is built, [chapter 10 of the specification](../../spec/src/chapters/10-style.typ) says what holds. Whoever builds a step changes the specification and the skills in the same commit.
+It answers [additions 17](additions.md#17-what-five-translated-programs-asked-for) (number 2 under "to be designed"), additions 19 (number 12), and the entries 58, 62, 63 and 64 of the [report about the web site](../work/local/site.md). **Everything here is designed, and nothing is built.** Themes that lie on each other are planned for 0.2.0. In 0.1.0 a `theme:` on a view is a whole theme, and one that would lose something of the theme around it is the error `theme.lost_tokens`: see [what 0.1.0 does](#what-010-does). Until the rest is built, [chapter 10 of the specification](../../spec/src/chapters/10-style.typ) says what holds. Whoever builds a step changes the specification and the skills in the same commit.
 
 | | Part | [Steps](#16-in-which-order) | Size |
 | --- | --- | --- | --- |
@@ -229,6 +229,15 @@ For the first program, on a narrow window of a device with light colors:
   ```
 
   A part that needs `color.paper` where nobody says it is the error `theme.missing_token`. The compiler knows all piles, so nothing can be missing while a program runs. For every other token rule 4 finds a value, as additions 17 (27) decided.
+
+### What 0.1.0 does
+
+There is no pile yet: `theme: T` puts all of `T` in force, and nothing of the theme around it. So that no program relies on that, the checker refuses a `theme:` where a pile would give another value for a token, another function or another template (`theme.lost_tokens`). What to write instead is a theme that extends the one around it, `theme Roomy: Loud`, or one theme that says all of it. Where nothing is lost, everything comes from the same theme with both rules, so such a program means the same in 0.2.0, with these exceptions:
+
+- **Light and dark.** In 0.1.0 `Column(theme: Roomy)` is light in a dark window if `Roomy` doesn't say `look.dark`. In a pile it is dark, like the window. Who wants it light writes `Roomy.light`, which is light with both rules.
+- **`BaseDark` for a part.** In 0.1.0 it is the whole look of the library in the dark. By rule 2 it would be only a sheet that says `dark`, and leave the accent of the program. So that programs keep their meaning, `BaseDark` has to bring `Base` to the top in 0.2.0, as `Base.dark` does.
+- **A token of the program in a theme of the library.** `Base` can't say `color.tile`, so in it 0.1.0 has the value of the theme that declares the token. A pile has that of the theme around, which can be another one. That isn't reported.
+- **Where the checker can't know what is around**: a theme from a property or a state, a view that a list holds, what only a test renders, and a component inside of itself. In a terminal, what `TerminalTheme` says and a theme for a window doesn't.
 
 **Why this way.** CSS variables lie on each other too, but `--soft: color-mix(…, var(--accent))` is worked out where it is written. Who changes `--accent` further inside must write `--soft` again, and nobody says so. In Flutter a `Theme` for a part is a whole one, and one copies the outer one with `copyWith`. Nested themes of web libraries (Radix, Nuxt UI) keep what they don't say, but only for a fixed list of settings.
 

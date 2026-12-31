@@ -777,3 +777,34 @@ component Wide {
 export component Page { Wide { Column(theme: Roomy) { "Hi" } } }
 >> theme.lost_tokens 12:46 `Roomy`: `Roomy` is shown inside of `Loud` and doesn't extend it, so `color.accent` of `Loud` is lost
 >>   note: write `theme Roomy: Loud`, or say all of it in one theme
+
+## a theme that the one around it is made from
+import std.ui.{Base}
+theme Loud: Base { color { accent = #a02020 } }
+theme Roomy: Loud { space { md = 40px } }
+export component Page { Column(theme: Roomy) { Column(theme: Loud) { "Hi" } } }
+>> theme.lost_tokens 4:62 `Loud`: `Loud` is shown inside of `Roomy` and doesn't extend it, so `space.md` of `Roomy` is lost
+>>   note: `Roomy` extends `Loud`, so write a theme that extends `Roomy` and says what is different here
+
+## the theme for a component takes the place of the one that its root has
+import std.ui.{Base}
+theme Loud: Base { color { accent = #a02020 } }
+theme Roomy: Loud { space { md = 40px } }
+component Framed { Column(theme: Roomy) { "Hi" } }
+component Twice { Framed() }
+component Plain { Column(theme: Loud) { "Hi" } }
+export component Page {
+  Column {
+    Framed(theme: Loud)
+    Twice(theme: Loud.dark)
+    Plain(theme: Roomy)
+    Column(theme: Loud) { Framed() }
+    Framed(theme: Roomy.dark)
+  }
+}
+>> theme.lost_tokens 6:33 `Loud`: `Loud` is shown inside of `Roomy` and doesn't extend it, so `space.md` of `Roomy` is lost
+>>   note: `Roomy` extends `Loud`, so write a theme that extends `Roomy` and says what is different here
+>> theme.lost_tokens 9:19 `Loud`: `Loud` takes the place of `Roomy`, which the root of `Framed` has, so `space.md` of `Roomy` is lost
+>>   note: put `Framed` into a view with this theme: `Column(theme: Loud) { … }`
+>> theme.lost_tokens 10:23 `dark`: the dark form of `Loud` takes the place of `Roomy`, which the root of `Framed` has, so `space.md` of `Roomy` is lost
+>>   note: put `Framed` into a view with this theme: `Column(theme: Loud.dark) { … }`

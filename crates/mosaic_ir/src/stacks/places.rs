@@ -39,6 +39,19 @@ pub struct Nested {
     pub theme: ThemeId,
 }
 
+/// A theme that the use of a component puts in force in place of the one that its root view has itself.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Replaced {
+    /// Where the value of the use's `theme:` is written.
+    pub span: Span,
+    /// The component whose root view has a theme.
+    pub comp: CompId,
+    /// That theme.
+    pub own: ThemeId,
+    /// The one that the use gives.
+    pub by: ThemeId,
+}
+
 impl Places {
     /// Finds the piles of a program in windows like these.
     pub fn of(program: &Program, stacks: &Stacks, windows: &[Window]) -> Self {
@@ -56,6 +69,16 @@ impl Places {
         finder.program();
         let windows = windows.iter().map(|window| stacks.window(*window).index());
         finder.nested(stacks, windows.collect())
+    }
+
+    /// Uses of components with a `theme:` whose root view has one itself. That of the use takes its place.
+    pub fn replaced(program: &Program) -> Vec<Replaced> {
+        let mut finder = Finder::new(program);
+        finder.is_followed = true;
+        finder.program();
+        let mut found = finder.replaced;
+        found.sort_by_key(|replaced| (replaced.span.file, replaced.span.start));
+        found
     }
 
     /// The piles that there can be around a component: the themes for its computed values, functions and handlers.
@@ -159,6 +182,7 @@ struct Finder<'p> {
     /// Uses of components that give them views, by their addresses, and the place of each view.
     uses: HashMap<*const CompUse, usize>,
     given: HashMap<(usize, CellId), usize>,
+    replaced: Vec<Replaced>,
 }
 
 impl<'p> Finder<'p> {
@@ -181,6 +205,7 @@ impl<'p> Finder<'p> {
             is_followed: false,
             uses: HashMap::new(),
             given: HashMap::new(),
+            replaced: Vec::new(),
         }
     }
 
@@ -210,9 +235,23 @@ impl<'p> Finder<'p> {
 
     /// The place under a `theme:`, if there is one among these attributes.
     fn under(&mut self, comp: Option<CompId>, at: usize, attrs: &[Attr]) -> usize {
-        let Some(attr) = attrs.iter().find(|attr| attr.prop == PropId::Theme) else {
+        let Some((choice, span)) = self.choice(comp, attrs) else {
             return at;
         };
+        let to = self.steps.len();
+        self.steps.push(Vec::new());
+        self.steps[at].push(Step {
+            to,
+            choice: Some(choice),
+            span,
+            way: Way::Inside,
+        });
+        to
+    }
+
+    /// The themes that the `theme:` among these attributes can give, and where it is.
+    fn choice(&self, comp: Option<CompId>, attrs: &[Attr]) -> Option<(Choice, Span)> {
+        let attr = attrs.iter().find(|attr| attr.prop == PropId::Theme)?;
         let mut themes = Themes {
             finder: self,
             choice: Choice::default(),
@@ -223,15 +262,42 @@ impl<'p> Finder<'p> {
         if self.is_followed {
             choice.guessed.clear();
         }
-        let to = self.steps.len();
-        self.steps.push(Vec::new());
-        self.steps[at].push(Step {
-            to,
-            choice: Some(choice),
-            span: attr.value.expr.span,
-            way: Way::Inside,
-        });
-        to
+        Some((choice, attr.value.expr.span))
+    }
+
+    /// Notes what this use takes the place of: the themes of the root view, and of its root view if that is a component too.
+    fn note_replaced(&mut self, comp: Option<CompId>, usage: &CompUse) {
+        let Some((choice, span)) = self.choice(comp, &usage.outer) else {
+            return;
+        };
+        let mut seen = vec![usage.comp];
+        while let Some(of) = seen.last().copied() {
+            let root = self.program.comps[of].blocks.iter().next();
+            let (attrs, next) = match root.map(|root| root.views.as_slice()) {
+                Some([View::Node(node)]) => (&node.attrs, node.comp.as_deref()),
+                Some([View::Comp(usage)]) => (&usage.outer, Some(usage.as_ref())),
+                _ => return,
+            };
+            if let Some((own, _)) = self.choice(Some(of), attrs) {
+                for (own, _) in own.tops {
+                    let by = choice.tops.iter().map(|(theme, _)| Replaced {
+                        span,
+                        comp: of,
+                        own,
+                        by: *theme,
+                    });
+                    for replaced in by.collect::<Vec<_>>() {
+                        if !self.replaced.contains(&replaced) {
+                            self.replaced.push(replaced);
+                        }
+                    }
+                }
+            }
+            match next {
+                Some(next) if !seen.contains(&next.comp) => seen.push(next.comp),
+                _ => return,
+            }
+        }
     }
 
     // Views
@@ -315,6 +381,9 @@ impl<'p> Finder<'p> {
     }
 
     fn usage(&mut self, comp: Option<CompId>, at: usize, usage: &CompUse) {
+        if self.is_followed {
+            self.note_replaced(comp, usage);
+        }
         let at = self.under(comp, at, &usage.outer);
         let mut views = usage.props.iter().filter(|(_, v)| self.is_view(v.expr.ty));
         let way = if views.next().is_some() {
