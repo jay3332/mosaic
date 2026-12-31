@@ -361,6 +361,9 @@ test('layers: the page and its focus', async () => {
   document.addEventListener('keydown', hear);
   await open(beside), same(focus(), 'page'), inside(beside, '#in').focus(), await input('press', 'ArrowDown'), same(heard.splice(0), []);
   page.focus(), await input('press', 'ArrowDown'), same(heard.splice(0), ['ArrowDown']), await input('click', ...middle(page)), await pause(0), same([taken(), focus()], [['shut books-beside'], 'page']);
+  // What closes because the focus goes to the page doesn't take it back.
+  const own = inside(beside, '#own');
+  own._blur = () => { beside.open = false }, own.focus(), await open(beside), page.focus(), same([focus(), m.layers.length], ['page', 0]);
   document.removeEventListener('keydown', hear), el.remove(), await pause(0), taken(), guests._page.length = 0;
 });
 

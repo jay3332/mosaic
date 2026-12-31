@@ -18,6 +18,7 @@ use crate::facts;
 use crate::pictures;
 use crate::protocol::{Reply, markdown, range};
 use crate::question::Question;
+use crate::theme::Look;
 use crate::walk::{Node, parts, path_to};
 
 /// Answers `textDocument/hover`.
@@ -294,7 +295,7 @@ pub fn picture(analysis: &Analysis, id: DefinitionId) -> Option<String> {
             Some(pictures::icon(path, 48))
         }
         None | Some(Ty::Color) => {
-            let color = pictures::color_of(value)?;
+            let color = pictures::color_of(value).or_else(|| worked_out(analysis, value))?;
             Some(format!(
                 "{} `{}`",
                 pictures::swatch(color),
@@ -303,6 +304,15 @@ pub fn picture(analysis: &Analysis, id: DefinitionId) -> Option<String> {
         }
         Some(_) => None,
     }
+}
+
+/// The color of a token that is computed from others, if the project has it with this value and not with that of another theme.
+fn worked_out(analysis: &Analysis, value: &Expr) -> Option<u32> {
+    let look = Look::of(&analysis.project);
+    let (group, name) = look
+        .tokens()
+        .find(|&(group, name)| look.value_span(group, name) == Some(value.span))?;
+    look.color(group, name)
 }
 
 /// The value in the declaration of a constant or token.
