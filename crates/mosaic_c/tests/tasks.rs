@@ -80,6 +80,10 @@ impl Make {
     }
     fn name(&mut self, start: &str) -> String {
         self.names += 1;
+        // The struct of a task has a field with this name.
+        if start == "v" && self.locals.iter().all(|l| l.name != "result") {
+            return "result".to_owned();
+        }
         format!("{start}{}", self.names)
     }
 
@@ -251,7 +255,7 @@ impl Make {
                 if calls.len() < 2 {
                     return self.print(out);
                 }
-                let names: Vec<String> = calls.iter().map(|_| self.name("v")).collect();
+                let names: Vec<String> = calls.iter().map(|_| self.name("w")).collect();
                 let texts: Vec<&str> = calls.iter().map(|c| c.0.as_str()).collect();
                 _ = writeln!(
                     out,

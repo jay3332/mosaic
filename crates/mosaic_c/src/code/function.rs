@@ -91,9 +91,9 @@ impl<'p> Shape<'p> {
     /// Names of the parameters.
     pub(super) fn names(&self) -> (Names, Vec<String>) {
         let mut names = Names::default();
-        // `fn` is the function value, `c` the same with what it captures, and `out` gets the result of a task.
+        // `fn` is the function value, `c` the same with what it captures, and `out` gets the result of a task, which has it in `result` until then.
         if self.value.is_some() || self.is_async {
-            ["fn", "c", "out"]
+            ["fn", "c", "out", "result"]
                 .iter()
                 .for_each(|name| names.reserve(name));
         }
