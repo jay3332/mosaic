@@ -142,23 +142,30 @@ export component Inside { Pick(at: 1) }
 
 #[test]
 fn works_in_a_page_of_somebody_else() {
+    try_in_pages(true);
+}
+
+#[test]
+fn a_small_one_works_in_a_page_of_somebody_else() {
+    try_in_pages(false);
+}
+
+fn try_in_pages(is_dev: bool) {
     if !common::has_browser() || common::is_other_engine() {
         return;
     }
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/parts/parts.js");
-    for is_dev in [true, false] {
-        let (output, _) = build(BOOKS, is_dev).expect("it can be built");
-        let folder = common::folder(if is_dev { "parts_dev" } else { "parts" });
-        for file in &output.files {
-            std::fs::write(folder.join(&file.path), &file.text).expect("a file for a test");
-        }
-        for (name, source) in [("radio.js", RADIO), ("layers.js", LAYERS)] {
-            let (output, _) = build(source, is_dev).expect("it can be built");
-            let script = output.text("index.js").expect("a script");
-            std::fs::write(folder.join(name), script).expect("a file for a test");
-        }
-        common::node(&folder, script, &[]);
+    let (output, _) = build(BOOKS, is_dev).expect("it can be built");
+    let folder = common::folder(if is_dev { "parts_dev" } else { "parts" });
+    for file in &output.files {
+        std::fs::write(folder.join(&file.path), &file.text).expect("a file for a test");
     }
+    for (name, source) in [("radio.js", RADIO), ("layers.js", LAYERS)] {
+        let (output, _) = build(source, is_dev).expect("it can be built");
+        let script = output.text("index.js").expect("a script");
+        std::fs::write(folder.join(name), script).expect("a file for a test");
+    }
+    common::node(&folder, script, &[]);
 }
 
 /// What goes on without a view ends with the last element that has to do with it, also if that only has it through something else.

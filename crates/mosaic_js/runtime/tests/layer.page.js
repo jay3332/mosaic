@@ -336,6 +336,8 @@ test('hover_only: only for a focus that somebody moves', async () => {
   const escape = async () => { await input('press', 'Escape'), await pause(50); return [taken(), here()] };
   find('opener')._click = () => { open = true, mark(o, 1) };
   await input('press', 'Tab'), await until(() => m.layers.length), same(here(), ['opener', 'first']);
+  // The hint doesn't keep the focus.
+  await input('press', 'Tab'), await pause(50), same(here(), ['other']), await input('press', 'Shift+Tab'), await until(() => m.layers.length), same(here(), ['opener', 'first']);
   // A dialog that begins at its cross, and the way back.
   await input('press', 'Enter'), await pause(50), same([here(), find('cross').matches(':focus-visible')], [['cross', 'dialog'], true]);
   same(await escape(), [['dialog'], ['opener']]);

@@ -85,11 +85,9 @@ def main():
     print(adb("install", str(next((folder / "out").rglob("*.apk")))))
 
     start()
-    for name in ("RECORD_AUDIO", "CAMERA"):
-        # The question for the camera comes after the answer for the microphone.
-        if name == "CAMERA":
-            screen_with("Microphone refused")
-        question = screen_with(r"permission_deny\w*button")
+    # The question for the camera comes right after the answer for the microphone, and is in front of what the program says about that.
+    for what in ("", "take pictures"):
+        question = screen_with(rf"(?s){what}.*permission_deny\w*button")
         node = next(node for node in re.findall(r"<node[^>]*>", question) if re.search(r"permission_deny\w*button", node))
         left, top, right, bottom = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups())
         adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
