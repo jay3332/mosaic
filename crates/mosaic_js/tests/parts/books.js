@@ -725,7 +725,7 @@ startParts({
   img, canvas, svg { display: block; outline: none; }
   .icon { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .e:empty::before { content: "\\200b"; }
-  :host { display: block; }
+  :host { display: grid; grid-template: 100%/100%; }
   :host([hidden]) { display: none; }
   /* Every view. */
   .m { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid; flex: none; }

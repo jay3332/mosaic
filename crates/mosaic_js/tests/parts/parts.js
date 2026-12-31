@@ -195,6 +195,13 @@ const checks = {
     await p.evaluate(() => { document.body.append(kept) }), await p.waitForFunction(() => /play/.test(kept.shadowRoot.textContent));
     same(await p.evaluate(() => tape.paused), true), await button.click(), await p.waitForFunction(() => !tape.paused);
   },
+  /** An element is as high as what is in it, or as the page wants. Without a doctype, `100%` can be the height of the page. */
+  async heights(open) {
+    for (const style of ['', '/* no doctype */']) {
+      const p = await open('<books-ask id=one></books-ask><books-ask id=two style="height: 200px"></books-ask>', style + ' body { height: 3000px }');
+      same(await p.evaluate(() => [one, two].map(el => [el, el.shadowRoot.querySelector('m-body')].map(el => Math.round(el.getBoundingClientRect().height)))), [[36, 36], [200, 200]]);
+    }
+  },
   /** What is modal covers the window, whatever is around its element, and the page hears nothing of what happens there. */
   async layers(open) {
     for (const style of ['', hostile, '/* no doctype */']) {

@@ -1024,13 +1024,15 @@ fn for_part(reset: &mut Vec<rules::Rule>, has: &dyn Fn(&str) -> bool) {
             .extend(page.iter().filter(|(name, _)| name != "height").cloned());
         rule.decls.extend(own);
     }
+    // In a block without a height, `height: 100%` is that of `<body>` if the page has no `<!doctype>`. In a grid it never is.
+    let grid = vec![decl("display", "grid"), decl("grid-template", "100%/100%")];
     let around = [
-        (":host", decl("display", "block")),
-        (":host([hidden])", decl("display", "none")),
+        (":host", grid),
+        (":host([hidden])", vec![decl("display", "none")]),
     ];
-    reset.extend(around.map(|(selector, decl)| rules::Rule {
+    reset.extend(around.map(|(selector, decls)| rules::Rule {
         selector: selector.into(),
-        decls: vec![decl],
+        decls,
         note: None,
     }));
 }
