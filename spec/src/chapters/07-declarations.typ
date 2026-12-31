@@ -60,6 +60,10 @@ shared = { path = "../shared" }
 - `path` leads to the folder of another package, relative to this one.
 - `git` is the address of a repository with a package at its root, and `version` the least version that will do. Two addresses are the same repository if they differ only in a `/` or `.git` at the end, or in upper and lower case in the name of the host.
 
+With `foreign = true` in its table, a dependency may bring foreign code, itself or through its own dependencies. A package brings foreign code if one of its modules has an `extern` block (#sec("interop-extern")) or a `platform` view (#sec("interop-platform")). Only the package that is built decides this: the key does nothing in the `mosaic.toml` of a dependency. `false` is the same as no key.
+
+#error-rule("package.foreign", severity: "warning")[A dependency of the package that is built brings foreign code, and doesn't have `foreign = true`.]
+
 A #term("package version")[version] is three numbers with dots: `2.1.0`. In a dependency, missing numbers at the end are 0. The files of a version are those of the commit with one of the tags `2.1.0` and `v2.1.0`, or, where the last numbers are 0, the same without them.
 Versions are compared number by number. Two are _compatible_ if their first numbers are equal.
 

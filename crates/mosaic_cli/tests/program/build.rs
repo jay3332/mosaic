@@ -794,6 +794,13 @@ fn takes_scripts_of_packages_along() {
     ]);
     let ran = folder.run(&["build", "-t", "web"]);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    // Such code can do what it wants, so whoever builds the program has to allow it.
+    let warning = "`kit` brings foreign code, and `mosaic.toml` doesn't allow it";
+    assert!(ran.out.contains(warning), "{}", ran.out);
+    let allowed = manifest.replace("\"kit\" }", "\"kit\", foreign = true }");
+    folder.write("mosaic.toml", allowed);
+    let ran = folder.run(&["build", "-t", "web"]);
+    assert!(!ran.out.contains("foreign"), "{}", ran.out);
     let script = folder.read("dist/web/app.js");
     for address in [
         "\"./scripts/src/say.js\"",
